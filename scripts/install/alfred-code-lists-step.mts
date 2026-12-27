@@ -178,7 +178,7 @@ function settleSelection(ctx: InstallerContext): void
     ctx.defaultEvidence = [];
     ctx.defaultSurface = false;
     const noSelectionGiven = !ctx.args.installedOnly && !ctx.args.selection && !ctx.args.all && ctx.args.action !== 'uninstall';
-    // A stamp whose read-back then finds nothing installed (below) is no install to keep: it takes the default too.
+    // A stamp whose read-back then finds nothing installed (alfred-code-command.mts) is no install to keep: it takes the default too.
     ctx.keptByDefault = noSelectionGiven && Boolean(ctx.stampFile || ctx.legacyUnstamped);
     if (ctx.keptByDefault) ctx.args.installedOnly = true;
     else if (noSelectionGiven) takeDefault(ctx);

@@ -31,7 +31,6 @@ export const SHADOWING: readonly (readonly string[])[] = [['CLAUDE.md'], [CLAUDE
 // data root's default (`.alfred`: the stack's docs and its servers' data) and the 2.0.0 server folders too.
 export const SKIP_DIRS = new Set(['.git', 'node_modules', 'bin', 'obj', 'dist', 'build', 'out', 'target', 'vendor', '.venv', 'venv', '__pycache__', '.serena', '.playwright', '.memory-mcp', '.alfred', '.alfred-memory']);
 
-export const PACKAGE_FILE = 'package.json';
 export const TOOL_MANIFEST = 'dotnet-tools.json';
 export const LINKED_BINS: readonly string[] = ['node_modules', '.bin'];
 export const WINDOWS_SHIM = /\.(cmd|ps1)$/i;

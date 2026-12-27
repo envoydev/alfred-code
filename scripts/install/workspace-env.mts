@@ -13,8 +13,6 @@ import { readWorkspace, realOf } from './workspace-record.mts';
 import type { Ctx, Env, EnvPlan, Ignore } from './workspace-types.mts';
 import { isPlainObject } from '../core/values.mts';
 
-const csv = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-
 // A stack seed: the value still at its managed-env ledger hash AND the catalog default, or an old seed a reseed migration
 // moves (the update would reset it anyway - the scoring's 0 and empty list, B1 of the 2026-11-03 usage audit) - an
 // installer answer off the default (`--auto-compact on`, a walk's value) is ledgered the same way and is the project's own (D5).
@@ -140,8 +138,8 @@ export function envPlan(ctx: Ctx): EnvPlan | null
         if (!layout.VARIABLE_KEYS.includes(name) || own.includes(key) || own.includes(name) || layout.MEMBER_NEVER.has(name) || layout.CHAIN_PRUNE_NEVER.has(name)) continue;
         if (rows[key] === stamp.valueHash(value) && chained[name] === String(value)) add(plan.copies, key);
     }
-    const memberParts = new Set(w.members.flatMap((m) => csv(settingsEnv(m.root).ALFRED_CODE_HOOKS_OFF)).filter((e) => e.includes(':')));
-    plan.hooksOffDrop = csv(env.ALFRED_CODE_HOOKS_OFF).filter((e) => e.includes(':') && memberParts.has(e));
+    const memberParts = new Set(w.members.flatMap((m) => layout.splitList(settingsEnv(m.root).ALFRED_CODE_HOOKS_OFF)).filter((e) => e.includes(':')));
+    plan.hooksOffDrop = layout.splitList(env.ALFRED_CODE_HOOKS_OFF).filter((e) => e.includes(':') && memberParts.has(e));
     return plan;
 }
 

@@ -1,15 +1,10 @@
 // paste.mts - the paste check of the layer-table gate: the decision table a call makes, the latest one before an ask, and what the gate says when the assistant's text does not show it.
 // Pure: the transcript's rows in, a verdict out.
 import { auditFiles, fileVoidLine, redirectsStdout } from './audit-redirects.mts';
-import { AUDIT_RE, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, PRINTED, TABLE_RE, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE } from './constants.mts';
+import { AUDIT_PROOF, AUDIT_RE, AUDIT_ROWS_NAMED, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, PRINTED, TABLE_RE, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE } from './constants.mts';
 import { blockingRecords, layersAsked, recorded, resultText } from './transcript.mts';
 import type { Block, Printed, Row, TableSpec, ToolInput, Voided } from './types.mts';
 import { tableAlone } from './walk.mts';
-
-const AUDIT_PROOF = /\b(REDUNDANT|MISSING|DISABLED|JUDGMENT-DROP|JUDGMENT-ADD)\b/;
-// B2 (R3): the ask's own question shows the rows only where a state word stands beside a NAME (an item with a '-', '_', '.'
-// or '/' in it: 'MISSING (alfred-x, alfred-y)', 'MISSING: rules/x.md'). A count ('2 MISSING', 'MISSING: 3') names no row.
-const AUDIT_ROWS_NAMED = new RegExp(`${AUDIT_PROOF.source}[\\s:(,]*(?:(?:rule|agent|skill|hook|plugin)s?\\s+)?[A-Za-z0-9]+[-_./][\\w./-]*`);
 
 // What the check knows beside the rows: the judged ask's id and input, the prelude's reading of an ask the idle timeout
 // closed, and whether the gate already printed a call's table on the user's screen.

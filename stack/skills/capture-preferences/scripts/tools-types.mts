@@ -123,8 +123,8 @@ export interface PluginListEntry
     projectPath?: unknown;
     mcpServers?: unknown;
 }
-// A plugin's record in installed_plugins.json.
-export interface InstallRecord
+// A plugin's record in installed_plugins.json whose install folder a check has read.
+export interface InstalledPlugin
 {
     installPath: string;
     projectPath?: unknown;
@@ -238,6 +238,7 @@ export interface Loader
     memoryRowMatches?(value: unknown, hash: string | null): boolean;
     docsMemoryDir?(projectRoot: string, options: { env: Env }): string;
     docsMemoryRefusal(projectRoot: string, options: { wanted: string; tracked?: (file: string) => boolean; ours: (value: unknown) => boolean; home: string; platform?: string }): Refusal | null;
+    memoryDirNamed?(value: string, home: string): string | null;
     memoryDirSetting(projectRoot: string, options: SettingsOptions): string | null;
     docsMemoryShare(projectRoot: string, options: SettingsOptions): Share | null;
     dirKey(dir: string): string;

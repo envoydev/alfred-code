@@ -33,6 +33,7 @@ import { pruneCopies, retiredKeep, copyRender, ruleHome, ruleClaim, skillTestOf 
 import { copyLibraryOf, childAway, pruneAway } from './alfred-code-copy-2.mts';
 import { retiredApprovals, serversRetireDue } from './alfred-code-mcps.mts';
 import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts';
+import { relPosix } from '../core/paths.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -371,5 +372,5 @@ export function installHooksAndRules(ctx: Ctx): void
 export function warnUnignoredLocal(root: string, file: string, { rt, log }: Pick<Ctx, 'rt' | 'log'>): void
 {
     if (rt.spawnCommand('git', ['check-ignore', '-q', '--', path.relative(root, file)], { cwd: root, stdio: 'ignore' }).status === 1)
-        log(`  !! settings.local.json: created for this machine's own values - git does not ignore it here; add ${path.relative(root, file).split(path.sep).join('/')} to .gitignore`);
+        log(`  !! settings.local.json: created for this machine's own values - git does not ignore it here; add ${relPosix(root, file)} to .gitignore`);
 }

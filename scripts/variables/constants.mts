@@ -2,7 +2,6 @@
 import { AGENTS_KEY } from '../../stack/hooks/layout-variables.mts';
 
 export const COMMANDS = ['set', 'show', 'recommend', 'agents', 'env'] as const;
-export const SCOPES = ['project', 'user', 'local'];
 /** `docsIgnored`: the walk reads it as 'ask the user'. */
 export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2, docsIgnored: 3 });
 export const PAIR_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;

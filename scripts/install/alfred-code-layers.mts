@@ -32,6 +32,7 @@ import { instructionFilesStep } from './alfred-code-instructions.mts';
 import { releaseVersion } from './release-version.mts';
 import { convertVariablesStep, isLinkedChild, variablesStep } from './alfred-code-variables.mts';
 import { readTextOrNull } from '../core/disk-reads.mts';
+import { relPosix } from '../core/paths.mts';
 
 // Claude Code's own tuning (the modes refresh) is written only where Claude Code is served. Left out, the keys an earlier run
 // wrote stay as they are and are named once, through the `tuning-left:claude` told-tracked entry; served again, the entry goes.
@@ -235,12 +236,12 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     // The drop is a tidy-up: a file git cannot be asked about, or the exclude file unreadable, leaves the line in place and says so.
     if (ctx.args.scope === 'local' && dataCovered && !/^!\//m.test(readTextOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) || '!/'))
     {
-        const left = (f: string, why: string): void => note(`${path.relative(projectRoot, f).split(path.sep).join('/')}: the data root's line was not removed (${why}) - it stays`);
+        const left = (f: string, why: string): void => note(`${relPosix(projectRoot, f)}: the data root's line was not removed (${why}) - it stays`);
         try { for (const f of rewriteOwnLine({ projectRoot, root, drop: true, onRefused: left })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`); }
         catch (err)
         {
             const file = (err as { file?: unknown }).file;
-            note(`${typeof file === 'string' ? path.relative(projectRoot, file).split(path.sep).join('/') : 'the exclude file'}: the data root's line could not be ${(err as { op?: unknown }).op === 'read' ? 'read' : 'removed'} (${(err as Error).message}) - it stays`);
+            note(`${typeof file === 'string' ? relPosix(projectRoot, file) : 'the exclude file'}: the data root's line could not be ${(err as { op?: unknown }).op === 'read' ? 'read' : 'removed'} (${(err as Error).message}) - it stays`);
         }
     }
     const docsCovered = (dataCovered && Boolean(dataRoot.docsInsideRoot({ root, docsPath }))) || STACK_IGNORE.includes(own);

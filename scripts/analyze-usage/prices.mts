@@ -2,7 +2,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { errCode, errMessage } from './format.mts';
+import { errorText } from '../core/values.mts';
+import { errCode } from './format.mts';
 import type { MsgRec, PriceFile, PriceRates, PriceRow, PriceTableState } from './types.mts';
 
 // ---------- list prices ----------
@@ -21,7 +22,7 @@ export function priceTable(): PriceTableState {
     if (!Array.isArray(t.models)) throw new Error('no models array');
     priceCache = { table: t, byId: new Map(t.models.map((m): [string, PriceRow] => [m.id, m])) };
   } catch (e) {
-    priceCache = { error: errCode(e) === 'ENOENT' ? 'not found' : errMessage(e) };
+    priceCache = { error: errCode(e) === 'ENOENT' ? 'not found' : errorText(e) };
   }
   return priceCache;
 }

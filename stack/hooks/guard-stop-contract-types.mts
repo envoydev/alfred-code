@@ -42,7 +42,7 @@ export type ScanInto = { user: Exposure | null, any: number, block: number, answ
 export type ScanState = ScanInto & { v: number, path: string, ino: number, scanned: number, tail: string, lines: number, whole: boolean, parsed: boolean, seen: boolean };
 /** a transcript row that carries a message (turnWork and execLineMissed keep only those) */
 export type MessageRow = Row & { message: NonNullable<Row['message']> };
-/** an approval ask over nothing shown: what it asks over (blindApproval, waitForOwnMessage) */
+/** an approval ask over nothing shown: what it asks over (approvalOverNothingShown, waitForOwnMessage) */
 export type BlindVerdict = { noun: string | null; shown: number; pointer: boolean };
 export type ParkedState = { acts: boolean, unnamed: Array<Record<string, unknown>> };
 export type ShellStep = { index: number, run: string, file?: undefined, make?: undefined, del?: undefined, mkdir?: undefined }

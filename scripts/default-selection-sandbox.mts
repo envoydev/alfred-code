@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from './core/paths.mts';
 import * as rt from './install/runtime.mts';
 import { computeClosure } from './stack-select-command.mts';
 import type { Graph, Picks } from './stack-select-command.mts';
@@ -14,7 +15,7 @@ import { SEED } from './seed-sandbox/constants.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 export const recs = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'recommendations.json'), 'utf8')) as { always: Picks; stacks: Record<string, Picks> };
-export const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-graph.json'), 'utf8')) as Graph;
+const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-graph.json'), 'utf8')) as Graph;
 export const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-manifest.json'), 'utf8')) as { skills: string[]; agents: string[] };
 export const OLD_TAGS = ['v3.21.1', 'v3.22.0'];
 const SKIPPED = /(^|\/)(state|statistics)(\/|$)|\.stamp$|\.lock$/;
@@ -76,7 +77,7 @@ export function snapshot(repo: string): Map<string, string>
         for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
         {
             const at = path.join(dir, entry.name);
-            const rel = path.relative(repo, at).split(path.sep).join('/');
+            const rel = relPosix(repo, at);
             if (SKIPPED.test(rel)) continue;
             if (entry.isSymbolicLink()) files.set(rel, `link ${fs.readlinkSync(at)}`);
             else if (entry.isDirectory()) walk(at);

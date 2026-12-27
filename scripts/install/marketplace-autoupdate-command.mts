@@ -21,7 +21,6 @@
 // Lines: `auto-update: ask <key>` | `auto-update: on|off for <key> (<where>)` | `auto-update: not asked - <why>`, and
 // for --apply / --decline one `auto-update: ...` line saying what was written. Exit 0, 2 on a usage error.
 import fs, { existsSync, realpathSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as brand from './brand.mts';
@@ -34,6 +33,7 @@ import { ALIAS, CANONICAL, EXIT_USAGE, FLAG, FORCE_ENV, INSTALLED_FILE, KNOWN_FI
 import type { AutoUpdateState, Declared, FileRead, Json, Layer, Layers, MapOf, NotAsked, StateOptions } from './marketplace-autoupdate-types.mts';
 import { pluginsBase } from './source.mts';
 import { writeLike } from './workspace.mts';
+import { accountDir } from '../core/account-dir.mts';
 import { isPlainObject } from '../core/values.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./marketplace-autoupdate.js', import.meta.url));
@@ -65,7 +65,7 @@ function mapOf(data: unknown): MapOf | null
 // Every settings layer, highest precedence first: managed, this project's local and shared files, the account's.
 function layersOf({ projectRoot, env, managedFile }: { projectRoot: string; env: NodeJS.ProcessEnv; managedFile?: string | undefined }): Layers
 {
-    const configDir = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+    const configDir = accountDir(env);
     const userFile = path.join(configDir, 'settings.json');
     const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
     const layers: Layer[] = managedFiles(managedFile || managedSettingsFile(process.platform, env)).map((file) => ({ kind: 'managed', label: 'managed settings', file, read: readFile(file) }));

@@ -10,7 +10,7 @@ const capUnjudged = (ctx: DispatchContext, g: CapGate): void => capProbe(ctx, g)
 
 // --- ALFRED_CODE_MAXIMUM_RUN_AGENTS (the maximum-run-agents design of 2026-10-27) --------------------------------
 // How many of a session's agents may run at once, counted in agent-cap.mts's per-session registry. The module is
-// required inside a try, so a copy without it runs every rule below unchanged. A dispatch this call's cap block passed
+// required inside a try, so a copy without it runs every other rule unchanged. A dispatch this call's cap block passed
 // holds a pending file; a later exit 2 or deny drops it, and a later ask keeps it marked `asked` (CapHold.keep): the user may
 // approve it, so a fan-out wider than the cap cannot run over it, and the count releases it when the transcript holds
 // the call's result - a decline included (agent-cap.mts count). This wrapper sits after the telemetry one and leaves it as it is.

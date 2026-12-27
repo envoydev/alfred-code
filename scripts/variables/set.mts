@@ -4,6 +4,7 @@ import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
 import { AGENTS_KEY, parseAgents } from '../../stack/hooks/layout-variables.mts';
 import { accountUnread, mineBlocked, teamState, teamTracked, unreadChoice } from '../install/agents-mine.mts';
+import { relPosix } from '../core/paths.mts';
 import { teamAgents } from '../install/agents-read.mts';
 import * as stamp from '../install/stamp-command.mts';
 import * as variables from '../install/variables.mts';
@@ -60,7 +61,7 @@ function recordAnswer(args: Args, got: { refused: string[] }): void
     catch (err)
     {
         const why = err instanceof Error ? ('code' in err && err.code ? String(err.code) : err.message) : String(err);
-        const rel = path.relative(path.resolve(args.root), file).split(path.sep).join('/');
+        const rel = relPosix(path.resolve(args.root), file);
         complain([`!! ${rel} could not be written (${why}) - the value is set, but its answer is not recorded, so an update may take it for a seed`]);
     }
 }

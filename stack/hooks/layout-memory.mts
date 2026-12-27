@@ -1,5 +1,5 @@
 // layout-memory.mts - release 3: an ancestor's memory folder and docs root, fs and path only. Part of the layout engine, copied beside
-// layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+// layout.mts (HOOK_ENGINES); layout.mts re-exports what others read.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

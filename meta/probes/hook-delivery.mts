@@ -6,7 +6,8 @@
 //   prints '<mark>: main-<n>' (the first main request holding it) or '<mark>: absent' per mark, then
 //   'requests=<n> main=<m> exit=<code>'. The run is kept in <runs>/<label>/ (requests/, events/, stdout.txt, run.log,
 //   home/, acct/); a label that already has a folder is refused, so a retry takes a new label. Exit 2 on that and on a
-//   command line it cannot use - an unknown flag, a missing or unreadable value - before any folder is made.
+//   command line it cannot use - an unknown flag, a missing or unreadable value, a <cwd> that
+//   is no folder - before any folder is made.
 // the scripted turn, in the order typed: --read <file>, --skill <name>, --agent, --step <json of { name, input }>.
 //   A dispatched agent runs beside the session (an async launch), so its requests interleave with the session's: a
 //   step carrying "sub": true waits for a subagent's request - one whose first message holds SUBAGENT-TURN, which
@@ -105,6 +106,7 @@ function parseOptions(argv: readonly string[]): Options
     const cut = argv.indexOf('--');
     const [cwd, label, ...rest] = cut >= 0 ? argv.slice(0, cut) : argv;
     if (!cwd || !label) throw new UsageError(USAGE);
+    if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`no such folder: ${cwd}`);
     const values = new Map<string, string>();
     const steps: Step[] = [];
     const cliArgs: string[] = [];

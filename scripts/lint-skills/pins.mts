@@ -23,7 +23,7 @@ export function realpathPinsFor(files: TextFile[]): Record<string, number>
 export function lintRealpathPins(files: TextFile[], pins: Record<string, number> = REALPATH_PINS): string[]
 {
     const out: string[] = [];
-    const seen = new Set();
+    const seen = new Set<string>();
     for (const { file, text } of files)
     {
         if (!REALPATH_TEST_FILE.test(file)) continue;

@@ -1,7 +1,8 @@
 // One collect run: the context resolved, every store planned, the gate passed, then the bundle and its receipt written.
 import path from 'node:path';
 import { STORES } from '../collect-stores.mts';
-import { inside, realOf } from '../collect-stores/paths.mts';
+import { realOf } from '../collect-stores/paths.mts';
+import { isInside } from '../core/paths.mts';
 import { Refusal, messageOf } from './arguments.mts';
 import { INCOMING_SUFFIX, PART_SUFFIX, RECEIPT_FILE, RECEIPT_VERSION, SECOND_COPIES, TOOLS_USAGE } from './constants.mts';
 import { gate } from './git-gate.mts';
@@ -91,7 +92,7 @@ function runCollect(opts: Options, deps: Deps): { message: string; receipt: Rece
 {
     const ctx = resolveContext(opts, deps);
     refuseOut(ctx);
-    if (opts.moveToolUsage && !inside(realOf(ctx.fs, ctx.out), realOf(ctx.fs, ctx.dataRoot)))
+    if (opts.moveToolUsage && !isInside(realOf(ctx.fs, ctx.dataRoot), realOf(ctx.fs, ctx.out)))
         throw new Refusal(`--move-tool-usage needs --out inside the project's data root (${ctx.dataRoot}), the one place a moved ledger stays the project's record - drop the flag to copy it`);
     const planned = planStores(ctx);
     const writes = pathsToWrite(planned);

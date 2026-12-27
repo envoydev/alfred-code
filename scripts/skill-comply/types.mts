@@ -58,6 +58,8 @@ export interface RepRow { step: string; before: string; after: string; outcome: 
 export interface Command { cmd: string; kind: string; note?: string | undefined }
 export interface PlanShape { skills: string[]; levels: string[]; budget: string | number }
 export interface ReplayOptions extends PlanShape { source?: string | undefined; out: string; model?: string | undefined; claude?: string; effort?: string | undefined; tokenKeychain?: string | undefined; tokenEnv?: string | undefined }
+/** What a replay's plan reads: the keys to unset, a skill's expectation file, and the selection its fixture installs. */
+export interface ReplayReads { envKeys: () => string[]; expectation: (skill: string) => LoadedExpectation; selection: (e: Expectation, root: string) => Record<string, string[]> }
 export interface Flags
 {
     level?: string; skill?: string; source?: string; out?: string; model?: string; effort?: string; claude?: string; 'max-budget-usd'?: string; 'token-keychain'?: string; 'token-env'?: string;

@@ -7,7 +7,6 @@ import { firstSentence, invalidReason } from './validate.mts';
 import { holds, text } from './values.mts';
 import type { CatalogRow, EnvRow, EnvState, Migration, Values } from './types.mts';
 
-
 // Whether a `group_off` group is at its off value: only when its owner and every non-mode row riding with it all sit there.
 function groupAtOff(row: CatalogRow, catalog: CatalogRow[], values: Values): boolean
 {

@@ -2,7 +2,8 @@
 // workspace's project.json. Pure - the texts come through the `FileSource` a caller hands in.
 import path from 'node:path';
 import { relPosix } from '../core/paths.mts';
-import { ANGULAR_JSON, EXTENSION_MANIFEST, PACKAGE_JSON, ROOT_DIR } from '../scan-evidence-stacks/constants.mts';
+import { PACKAGE_FILE } from '../core/file-names.mts';
+import { ANGULAR_JSON, EXTENSION_MANIFEST, ROOT_DIR } from '../scan-evidence-stacks/constants.mts';
 import {
     DECLARED_MANAGER, DEFAULT_MANAGER, DEFAULT_NX_RUNNER, LOCKFILES, NODE_FRAMEWORKS, NPM_PLACEHOLDER_TEST, NX_APPLICATION, NX_CONFIG, NX_PROJECT, NX_RUNNERS,
     PROJECT_ROOT_TOKEN, RUN_SCRIPTS, SOLUTION_FILE, TSCONFIG, WORKSPACE_ROOT_TOKEN,
@@ -105,7 +106,7 @@ function nxProject(root: string, file: string, source: FileSource): NxProject | 
 function nxWorkspace(root: string, files: readonly string[], source: FileSource): Manifests['nx']
 {
     if (!files.includes(path.join(root, NX_CONFIG))) return { runner: DEFAULT_NX_RUNNER, projects: [] };
-    const runner = NX_RUNNERS[packageManager(root, root, objectIn(path.join(root, PACKAGE_JSON), source) ?? {}, source)] || DEFAULT_NX_RUNNER;
+    const runner = NX_RUNNERS[packageManager(root, root, objectIn(path.join(root, PACKAGE_FILE), source) ?? {}, source)] || DEFAULT_NX_RUNNER;
     const projects = files.filter(file => path.basename(file) === NX_PROJECT).map(file => nxProject(root, file, source)).filter(project => project !== null);
     const rank = (project: NxProject): number => (project.type === NX_APPLICATION ? 0 : 1);
     projects.sort((a, b) => rank(a) - rank(b) || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
@@ -123,7 +124,7 @@ export function readManifests(root: string, files: readonly string[], source: Fi
 {
     const named = (name: string): string[] => files.filter(file => path.basename(file) === name);
     const projects = dotnetProjects(root, files, source);
-    const packages = named(PACKAGE_JSON).map(file => nodePackage(root, file, source)).filter(row => row !== null);
+    const packages = named(PACKAGE_FILE).map(file => nodePackage(root, file, source)).filter(row => row !== null);
     const extensions = named(EXTENSION_MANIFEST).map(file => browserExtension(root, file, source)).filter(row => row !== null);
     const nx = nxWorkspace(root, files, source);
     if (!projects.length && !packages.length && !extensions.length && !nx.projects.length) return null;

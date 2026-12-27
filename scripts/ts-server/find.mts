@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { SERVER_PACKAGE, TYPESCRIPT_PACKAGE, TSSERVER_FILE, PACKAGE_FILE, SHIM_PACKAGES, STATE } from './constants.mts';
+import { PACKAGE_FILE } from '../core/file-names.mts';
+import { SERVER_PACKAGE, TYPESCRIPT_PACKAGE, TSSERVER_FILE, SHIM_PACKAGES, STATE } from './constants.mts';
 import type { TsServerSeams } from './types.mts';
 
 // The server's package folder from its bin: up from the file the bin resolves to, else below npm's Windows shim.

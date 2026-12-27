@@ -8,15 +8,12 @@ import { BYTE_ORDER_MARK } from '../core/text-files-constants.mts';
 import { AGENTS_FILES, CLAUDE_FILES, GENERATED_RULE, IMPORT_HOPS, MAIN_ACTOR, MARKER_FILE, ROOT, SESSIONS_DIR, UNSENT_LINE } from './constants.mts';
 import { importsOf } from './texts.mts';
 import type { Account, Inventory, Json, JsonRead, Layer, Marker, Member, MemoryFile } from './types.mts';
-import { isDirectory, namesIn } from '../core/disk-reads.mts';
-
-/** Reads a file's text, or null where it cannot be read. */
-export const readSoft = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+import { namesIn, readTextOrNull } from '../core/disk-reads.mts';
 
 // { value } or { error }: a malformed file is a row of its own, never a crash and never silently empty.
 export function readJson(file: string): JsonRead
 {
-    const text = readSoft(file);
+    const text = readTextOrNull(file);
     if (text === null) return { missing: true };
     try { return { value: JSON.parse(text.replace(BYTE_ORDER_MARK, '')) }; }
     catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
@@ -53,7 +50,7 @@ export function stackInventory(root: string = ROOT): Inventory
             const p = path.join(dir, e.name);
             if (e.isDirectory()) walk(p);
             else if (e.name.endsWith('.md'))
-                for (const m of String(readSoft(p) || '').matchAll(GENERATED_RULE))
+                for (const m of String(readTextOrNull(p) || '').matchAll(GENERATED_RULE))
                     if (!rules.has(m[1] ?? '')) generated.add(m[1] ?? '');
         }
     };
@@ -101,7 +98,7 @@ export function memoryFiles(projectRoot: string): MemoryFile[]
         if (seen.has(abs) || hops > IMPORT_HOPS) return;
         seen.add(abs);
         const shownAs = path.relative(projectRoot, abs) || path.basename(abs);
-        const text = readSoft(abs);
+        const text = readTextOrNull(abs);
         if (text === null) { out.push({ source: shownAs, chars: 0, note: `import from ${via} - missing` }); return; }
         const sent = injectedRuleText(text);
         out.push({ source: shownAs, chars: sent.length, note: via ? `imported by ${via}` : 'memory file', text: sent });
@@ -117,7 +114,7 @@ export function membersEntered(projectRoot: string, dir: string = path.join(proj
 {
     const one = (file: string): Marker | null =>
     {
-        const lines = String(readSoft(path.join(dir, file)) || '').split('\n');
+        const lines = String(readTextOrNull(path.join(dir, file)) || '').split('\n');
         const words = (lines[0] ?? '').split(' ');
         const [chars, session, actor] = words.slice(-3);
         if (words[0] !== '/' || words.length < 5 || !Number.isInteger(Number(chars))) return null;

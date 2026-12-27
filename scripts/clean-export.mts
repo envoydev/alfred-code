@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as rt from './install/runtime.mts';
-import { RELEASE_SOURCE } from './stamp-compare/constants.mts';
+import { RELEASE_SOURCE_FILE } from './install/source-constants.mts';
 
 const require = createRequire(import.meta.url);
 const EXPORT_MARK = 'source: clean-export';
@@ -26,7 +26,7 @@ function isReplaceable(dest: string): boolean
     if (stat === undefined) return true;
     if (!stat.isDirectory()) return false;
     if (fs.readdirSync(dest).length === 0) return true;
-    try { return fs.readFileSync(path.join(dest, RELEASE_SOURCE), 'utf8').split('\n').includes(EXPORT_MARK); }
+    try { return fs.readFileSync(path.join(dest, RELEASE_SOURCE_FILE), 'utf8').split('\n').includes(EXPORT_MARK); }
     catch { return false; }
 }
 
@@ -70,7 +70,7 @@ export function cleanExport(repo: string, dest: string): { files: number; dest: 
     let version = '0.0.0';
     try { version = JSON.parse(fs.readFileSync(path.join(out, 'setup-plugin/.claude-plugin/plugin.json'), 'utf8')).version || version; }
     catch { /* a tree without the plugin manifest still exports */ }
-    fs.writeFileSync(path.join(out, RELEASE_SOURCE), `sha: ${sha}\nref: ${ref}\nversion: ${version}\n${EXPORT_MARK}\ntree: ${dirty}\n`);
+    fs.writeFileSync(path.join(out, RELEASE_SOURCE_FILE), `sha: ${sha}\nref: ${ref}\nversion: ${version}\n${EXPORT_MARK}\ntree: ${dirty}\n`);
 
     return { files: written, dest: out, sha, ref, version };
 }

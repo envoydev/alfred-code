@@ -3,132 +3,20 @@
 // of the prompt. A copied hook module (HOOK_MODULES):
 // the guard requires it inside a try and reads nothing past the boundary without it. Nothing here touches the disk, the
 // process or the environment - the guard hands in what it knows.
-interface ShellWord { raw: string; s: number }
-interface ShellRedirect { op: string; target: ShellWord }
-interface ShellCandidateWord { name: string; at: number; chain: readonly string[] }
-interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[]; end?: number | undefined }
-interface ArgEntry { word: ShellWord; text: string; search: boolean }
-interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean; moves?: boolean }
-interface FlagSpec { pattern: RegExp; file: RegExp | null; none: RegExp | null; values: Set<string>; attached?: boolean }
-interface ReadHit { tool: string | undefined; path: string; search: boolean }
-interface ScanUnit { cmds: readonly ShellCommand[]; expandVars: (text: string, at: number) => string; anchorAt: (at: number) => string | undefined; texts?: readonly { text: string; index: number }[] }
-interface ReadEnv {
-  dequote: (raw: string) => string;
-  isVar: (word: string) => boolean;
-  platform: string;
-  tool?: string | undefined;
-  root: string;
-  cwd: string;
-  resolve: (word: string, base: string) => string;
-  exists: (path: string) => boolean;
-  key: (path: string) => string;
-  inZone: (path: string) => boolean;
-  searchZone: (path: string) => boolean;
-}
-interface ReadTextOptions { boundary: string; homes: readonly (string | null | undefined)[]; seat?: boolean | undefined; platform: string }
-interface CarryingUnit<Entry> { carried?: readonly Entry[] | undefined; key?: string | undefined }
-type Dequote = (raw: string) => string;
+import {
+    ASSIGNING_VERBS, ASSIGNS_NAME, BARE_DRIVE, BARE_M_VERBS, CD_VERBS, DATABASE_VERB, DEFAULT_ASSIGNS, EXPLICIT_PATH, FIND_EXPRESSION, FIND_OPTION, FIND_VERBS,
+    GIT_FILE_ATTACHED, GIT_FILE_VERBS, KNOWN_PLACE_VARS, LISTING_VERB, LITERAL_TILDE_VERBS, LONG_FLAG_TILDE, LOOPS_OUT, OS_FOLDER, PATH_IN_TEXT, PATTERN_VERBS,
+    PLAIN_TEXT, PLAIN_VAR, POWERSHELL_LISTING_VERB, POWERSHELL_RECURSE_FLAG, POWERSHELL_TOOL, PROSE_FLAGS, PROSE_VERBS, QUIET_VERBS, QUOTED_PATH, QUOTED_TILDE,
+    QUOTED_WORD, READ_ALSO, READ_GLOB_CHAR, READ_NEXT_STEP, READ_PATHS_SHOWN, READ_SEAT_STEP, RECURSE_FLAG, ROOT_VERBS, SCRIPT_TEXT, SCRIPT_VERB, SHELL_PATHS_MAX,
+    SHELL_SCRIPTS_MAX, SHELL_WORDS_MAX, SHORT_CLUSTER, SHORT_FLAG, STDIN_WORD, STEP_UP, TOOLCHAIN_SEGMENTS, WIN_ABS_PATH,
+} from './cross-read-constants.mts';
+import type {
+    ArgEntry, CarryingUnit, Dequote, FlagSpec, PathCandidate, ReadEnv, ReadHit, ReadTextOptions, ScanUnit, ShellCommand, ShellWord,
+} from './cross-read-types.mts';
 
-export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
-export const READ_PATHS_SHOWN = 3;
-export const READ_BRANCH = Object.freeze({ read: 'read-outside', search: 'search-outside' });
-const READ_NEXT_STEP = 'Stay inside the workspace, or ask the user in chat why the files past it are needed before trying again - do not reach them by another command. The user can join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code\'s own prompt. `/add-dir` does not open this guard.';
-const READ_SEAT_STEP = "A subagent does not read outside its session's workspace: stop this step and say in your result which files past it you needed - the main session asks the user.";
-const READ_GLOB_CHAR = /[*?[{]/;
-const BARE_DRIVE = /^[A-Za-z]:$/;
-// Folders under HOME that hold tools, not projects.
-const TOOLCHAIN_SEGMENTS = Object.freeze(['go/pkg', 'miniconda3', 'anaconda3', 'miniforge3', 'snap', 'Android', 'flutter', 'sdk', 'development/flutter']);
-// The folders the OS keeps apart from user work, by platform.
-const OS_FOLDER: Readonly<Record<string, string>> = Object.freeze({ darwin: 'library', win32: 'appdata' });
+export { READ_BRANCH, READ_PATHS_SHOWN, READ_TOOLS, SHELL_SCRIPTS_MAX } from './cross-read-constants.mts';
 
-// The shell route: at most 64 existing paths are judged per command, 512 words looked at and 8 carried scripts read (work,
-// never time).
-const SHELL_PATHS_MAX = 64;
-const SHELL_WORDS_MAX = 512;
-export const SHELL_SCRIPTS_MAX = 8;
-const PROSE_VERBS = new Set(['echo', 'printf']);
-// The verbs that move the shell's folder (shell-writes-words-constants.mts CD_VERB). Their operand is judged at the verb's own index, so it
-// resolves from the folder before that move: `cd sub; cd ..` reads `..` from `sub`, once.
-const CD_VERBS = new Set(['cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location']);
-// A step back up from a folder the guard does not know (stepsBack): the whole word of a `cd` into a plain variable, the
-// variables that name a known place, what counts as giving a variable a value, and the commands that may follow the step.
-const PLAIN_VAR = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/;
-const KNOWN_PLACE_VARS = ['PWD', 'OLDPWD', 'HOME', 'CLAUDE_PROJECT_DIR'];
-const STEP_UP = /^\.\.\/?$/;
-const ASSIGNS_NAME = /^([A-Za-z_]\w*)\+?=/;
-const ASSIGNING_VERBS = new Set(['read', 'mapfile', 'readarray', 'getopts']);
-const LOOPS_OUT = /\.\.|^["']?[/~$`]/;
-const QUIET_VERBS = new Set(['echo', 'printf', 'pwd', 'true', ':']);
-const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
-// A word `echo` prints as it stands: no glob, variable, redirect or substitution in it.
-const PLAIN_TEXT = /^[^*?[\]{}()$`<>\\'"~]+$/;
-// `${name=word}` and `${name:=word}`, which give the name a value.
-const DEFAULT_ASSIGNS = /\$\{([A-Za-z_]\w*):?=/g;
-// `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand
-// before the `F` in a cluster (`-aF<file>`), so `-mFoo` stays a message. `-F-` is stdin, and a `~` right after the flag is no home
-// (see LONG_FLAG_TILDE for `--file=~`).
-const GIT_FILE_ATTACHED = /^-[aeinopqsvz]*F(.+)$/;
-const GIT_FILE_VERBS = new Set(['commit', 'tag']);
-const STDIN_WORD = '-';
-// A `~` right after `--name=` in one word stays literal in bash and zsh (they expand it at the start of a word, and after `=` in
-// an assignment only), so the program gets `~/x`. That names no place under HOME only for a verb that opens the word as written:
-// git, rg, ls, cat, sed and tar (measured: `tar --file=~/x` and GNU tar 1.35 / sed 4.9 open a file called `~`). npm expands `~/`
-// itself in a path option (`npm --prefix=~/x prefix` printed the home path), and so does the grep the Bash tool runs - Claude
-// Code's bundled ugrep reads `--file=~/x` from HOME - so grep, npm, pnpm and every verb not listed ask as before.
-const LONG_FLAG_TILDE = /^--[^=]+=~/;
-const LITERAL_TILDE_VERBS = Object.freeze(['git', 'rg', 'ls', 'cat', 'sed', 'tar']);
-// The flags whose value is a sentence for a person: a commit message, a PR title or body. `-F` is no sentence flag: git
-// commit and tag read the file it names, so its value is a plain word, judged like any other (`-F -` is stdin, a flag).
-const PROSE_FLAGS = new Set(['-m', '--message', '--body', '--title', '--notes', '--description', '--subject']);
-// The verbs whose `-m` is a unit, a merge or a layout and takes no value.
-const BARE_M_VERBS = new Set(['du', 'df', 'wc', 'sort', 'ls']);
-// A verb whose first plain word is its pattern, never a root, unless a flag gives the pattern (`pattern`: its value is the
-// pattern) or means there is none (`none`). `file` names a file of patterns, read like any file. `values` are the flags
-// that take the next word, one set for each verb.
-const EQ_PATTERN = /^(?:-e|--regexp)$/;
-const EQ_FILE = /^(?:-f|--file)$/;
-const GREP_FLAGS: FlagSpec = Object.freeze({ pattern: EQ_PATTERN, file: EQ_FILE, none: null, values: new Set(['-A', '-B', '-C', '-m', '-d', '-D', '--include', '--exclude', '--exclude-dir',
-  '--exclude-from', '--max-count', '--context', '--after-context', '--before-context', '--label', '--binary-files', '--devices', '--directories']) });
-const RG_FLAGS: FlagSpec = Object.freeze({ pattern: EQ_PATTERN, file: EQ_FILE, none: /^--(?:files|type-list)$/, values: new Set(['-A', '-B', '-C', '-m', '-g', '-t', '-T', '-j', '-d', '-M', '-E', '-r',
-  '--glob', '--iglob', '--type', '--type-not', '--max-filesize', '--color', '--threads', '--context', '--max-depth', '--max-count', '--after-context', '--before-context', '--replace',
-  '--engine', '--encoding', '--path-separator', '--pre', '--pre-glob', '--sort', '--sortr', '--max-columns', '--ignore-file', '--type-add', '--type-clear', '--colors']) });
-// ag and ack: `-g` takes a file-name pattern in place of the search pattern, and `-f` is no file flag - ack's `-f` lists the
-// files it would search, with no pattern at all.
-const AG_FLAGS: FlagSpec = Object.freeze({ pattern: /^-g$/, file: null, none: null, values: new Set(['-A', '-B', '-C', '-G', '-m', '-p', '-W', '--depth', '--ignore', '--ignore-dir',
-  '--file-search-regex', '--path-to-ignore', '--workers', '--pager', '--max-count']) });
-const ACK_FLAGS: FlagSpec = Object.freeze({ pattern: /^-g$/, file: null, none: /^-f$/, values: new Set(['-A', '-B', '-C', '-m', '-t', '--ignore-dir', '--ignore-file', '--type', '--max-count',
-  '--after-context', '--before-context', '--context', '--pager']) });
-const PATTERN_VERBS = new Map<string, FlagSpec>([['grep', GREP_FLAGS], ['egrep', GREP_FLAGS], ['fgrep', GREP_FLAGS], ['rg', RG_FLAGS], ['ag', AG_FLAGS], ['ack', ACK_FLAGS]]);
-const SHORT_CLUSTER = /^-[A-Za-z]{2,}$/;
-const SHORT_FLAG = /^-[A-Za-z]/;
-// A verb whose every plain word is a root it walks, and the ones that walk only with a recursion flag.
-const ROOT_VERBS = new Set(['fd', 'fdfind', 'tree', 'du', 'locate', 'plocate']);
-const LISTING_VERB = /^(?:ls|dir|gci|get-childitem)$/i;
-// `-R` and `--recursive` are case-sensitive (`ls -r` reverses the sort). PowerShell's own `-Recurse` and `-r` fold case: for
-// `gci` and `Get-ChildItem` anywhere, and for `ls` and `dir` (its aliases) when the call runs under the PowerShell tool.
-const RECURSE_FLAG = /^(?:-(?!ReadOnly$)[A-Za-z1]*R[A-Za-z1]*|--recursive)$/;
-const POWERSHELL_RECURSE_FLAG = /^-(?:r|recurse)$/i;
-const POWERSHELL_LISTING_VERB = /^(?:gci|get-childitem)$/i;
-const FIND_VERBS = new Set(['find', 'gfind']);
-// find's own leading options, which come before its roots.
-const FIND_OPTION = /^-(?:[EHLPXdsx]+|O\d)$/;
-// Where find's roots end: its first test, action or group.
-const FIND_EXPRESSION = /^(?:-.*|\(|\\\(|!)$/;
-// A runtime or shell whose script words are searched for a path, and a database client whose every argument is.
-const SCRIPT_VERB = /^(?:node(?:js)?|deno|bun|python[\d.]*|py|ruby|perl|php|pwsh|powershell|sh|bash|zsh|dash|ksh|eval)$/;
-// A word of a script, not a file name: it holds a blank, a quote or a paren.
-const SCRIPT_TEXT = /[\s'"(]/;
-const DATABASE_VERB = /^(?:sqlite3?|duckdb|psql)$/;
-const QUOTED_TILDE = /^["']/;
-const EXPLICIT_PATH = /^(?:[~/]|\.\.[/\\])/;
-const WIN_ABS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
-const PATH_IN_TEXT = /(?<![\w.~/\\:-])(?:~[\\/]|\$\{?(?:HOME|USERPROFILE)\}?[\\/]|[A-Za-z]:[\\/]|\/)[^\s'"`;,)<>|&]+/g;
-// A path that is the whole of a quoted text, so a blank in it is part of the name; the caller asks the disk whether it is one.
-const QUOTED_PATH = /(['"`])((?:~[\\/]|\$\{?(?:HOME|USERPROFILE)\}?[\\/]|[A-Za-z]:[\\/]|\/)[^'"`\n]*)\1/g;
 const pathsIn = (text: string): string[] => [...(text.match(PATH_IN_TEXT) || []), ...[...text.matchAll(QUOTED_PATH)].map((found) => found[2] as string).filter((found) => /\s/.test(found))];
-const POWERSHELL_TOOL = /^PowerShell$/i;
-const READ_ALSO = 'Blocked: this call also reads outside this workspace (No keeps the work workspace only) - ';
-
 const foldsCase = (platform: string) => platform === 'win32' || platform === 'darwin';
 const foldFor = (platform: string): ((text: string) => string) => (foldsCase(platform) ? (text) => String(text).toLowerCase() : (text) => String(text));
 

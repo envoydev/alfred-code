@@ -1,6 +1,5 @@
 // What a line of an instruction file claims: the paths its code spans name and the programs its commands run
 // (scripts/agents-md-check/). Pure.
-import path from 'node:path';
 import { BUILTINS, CLAUSE_END, CMDLET, COMMAND_PREFIXES, COMMAND_SPLIT, DOCS_PLACEHOLDER, DOT_EXTENSION, DOTFILE, ENV_ASSIGNMENT, FILE_EXT, LINE_SUFFIX,
     LIST_SEP, NEGATION, NOT_A_PATH, PROGRAM, RECEIVER, RELATIVE_PATH, SUBJECT_ABSENT, SUFFIX_WORDS, TRAILING_COMMENT } from './constants.mts';
 import { spanEnd } from './markdown.mts';
@@ -41,7 +40,6 @@ export function isDenied(prose: string, from: number, to: number): boolean
     return NEGATION.test(prose.slice(start, end)) || SUBJECT_ABSENT.test(prose.slice(to, end));
 }
 
-export const posixPath = (file: string): string => file.split(path.sep).join('/');
 export const trimSlashes = (text: string): string => text.replace(/\/+$/, '');
 
 // The path a code span names, or null when it names something else. An absolute or home path is the machine's, a

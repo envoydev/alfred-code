@@ -4,7 +4,8 @@ import path from 'node:path';
 import * as rt from '../install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { expectationProblems } from './check.mts';
 import { BILLED, BILLED_TIMEOUT_MS, EXPECT_DIR, EXPECT_FILE, PREP, RETIRED_STILL_READ, ROOT, SCAFFOLD_FILE, SHOWN_COMMAND, STEP_TIMEOUT_MS } from './constants.mts';
-import type { Command, Expectation, LoadedExpectation, ReleaseGraph } from './types.mts';
+import { replayCommands } from './replay-plan.mts';
+import type { Command, Expectation, LoadedExpectation, ReleaseGraph, ReplayOptions } from './types.mts';
 import { list } from './values.mts';
 
 /**
@@ -75,6 +76,9 @@ export function replaySelection(e: Expectation, root = ROOT): Record<string, str
             if (Array.isArray(v)) out[k] = [...new Set([...(out[k] || []), ...v])];
     return out;
 }
+
+/** Plans a replay over this tree's expectation files. */
+export const replayPlan = (options: ReplayOptions): Command[] => replayCommands(options, { envKeys: stackEnvKeys, expectation: loadExpectation, selection: replaySelection });
 
 /** Runs a plan's steps in order: a preparation step that fails ends it, a billed or grading one is recorded and passed over. */
 export function runLive(cmds: Command[], { timeoutMs = BILLED_TIMEOUT_MS }: { timeoutMs?: number } = {}): void

@@ -1,6 +1,6 @@
 // guard-ungated-commit-runs-1.mts - the steps of the gate in the order its `main` runs them: the acts a call names, the repository they run in, the
 // review words, whether a publish is gated, and the bar and receipt of a commit. Each takes the call's context first and fills it.
-// A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
+// A part of guard-ungated-commit-command.mts. It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -111,7 +111,7 @@ export function readActs(ctx: UngatedCommitContext): void {
   ctx.createsPr = PUSH_GATE_ON && ctx.forgeLib ? createdPr(ctx.forgeLib, { mcp: ctx.isMcpCall, payload: ctx.payload, command: ctx.command, cwd: ctx.gitCwd, parsed: ctx.parsed }) : null;
   ctx.createsRelease = PUSH_GATE_ON && !ctx.isMcpCall ? createdRelease(ctx.command, ctx.parsed) : '';
 
-  // Every `git add` in the command: what a commit after it takes in (the staged-diff scan and the receipt count, below).
+  // Every `git add` in the command: what a commit after it takes in, for the staged-diff scan and the receipt count.
   ctx.addCalls = ctx.calls.filter((c) => c.sub === 'add');
 }
 
@@ -254,7 +254,7 @@ export function loadHiddenChars(ctx: UngatedCommitContext): void {
 export function passUnjudgedCommit(ctx: UngatedCommitContext, commit: CommitMatch): void {
   // A SCRATCH commit is no project history: git runs in a checkout other than the project's own, on a DETACHED HEAD, under
   // the temp dir or the harness's scratch root (audit 2026-10-11 SD16, session 5e550009: a throwaway replay commit in a
-  // detached scratch worktree was held for the project's receipt). The staged scan above still ran; a branch, the
+  // detached scratch worktree was held for the project's receipt). The staged scan (scanStaged in the command file) still ran; a branch, the
   // project's own tree or a path outside the temp roots is gated as before.
   if (commit.call && ctx.gitTop && !(ctx.projectDir && ctx.gitTop === topOf(ctx, ctx.projectDir))) {
     // hook-prelude.mts tempRoots is the one home; the inline list stays for a prelude older than this hook
@@ -262,7 +262,7 @@ export function passUnjudgedCommit(ctx: UngatedCommitContext, commit: CommitMatc
       const UID = typeof process.getuid === 'function' ? process.getuid() : null;
       const realOr = (p: string) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
       return [(require('os') as typeof import('os')).tmpdir(), ...(UID != null ? [`/tmp/claude-${UID}`, `/private/tmp/claude-${UID}`] : [])].map(realOr); })();
-    const under = tmpRoots.some((d) => ctx.gitTop === d || ctx.gitTop!.startsWith(d.endsWith(path.sep) ? d : d + path.sep));
+    const under = tmpRoots.some((d) => ctx.gitTop === d || ctx.gitTop?.startsWith(d.endsWith(path.sep) ? d : d + path.sep));
     let detached = false;
     if (under) {
       try { execFileSync(...ctx.gitSafe(['symbolic-ref', '-q', 'HEAD'], { cwd: ctx.gitTop, timeout: ctx.gitTimeout(), stdio: 'ignore' })); } catch (e) { detached = !!e && (e as { status?: number }).status === 1; }

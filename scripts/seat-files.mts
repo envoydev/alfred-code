@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
+import { AGENTS_DIR } from './core/repo-paths.mts';
 
 // The front matter keys the seat tests read.
 interface SeatMeta { model?: string; effort?: string; maxTurns?: number; description: string; tools?: string; skills?: string[]; [key: string]: unknown }
@@ -11,11 +12,10 @@ interface SeatMeta { model?: string; effort?: string; maxTurns?: number; descrip
 interface Site { file: string; marker: string }
 
 const ROOT = path.join(import.meta.dirname, '..');
-const AGENTS = path.join(ROOT, 'stack', 'agents');
 
 export const squash = (s: string): string => s.replace(/\s+/g, ' ');
-export const seats = fs.readdirSync(AGENTS).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
-export const read = (seat: string): string => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
+export const seats = fs.readdirSync(AGENTS_DIR).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
+export const read = (seat: string): string => fs.readFileSync(path.join(AGENTS_DIR, `${seat}.md`), 'utf8');
 export const readRel = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const split = (text: string): { meta: SeatMeta; body: string } =>
 {

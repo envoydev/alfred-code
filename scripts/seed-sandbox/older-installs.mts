@@ -1,8 +1,9 @@
 // An installed sandbox project turned back into what an older release left.
 import fs from 'node:fs';
 import path from 'node:path';
+import { DATA_ROOT_KEY } from '../core/file-names.mts';
 import { valueHash } from '../install/stamp-command.mts';
-import { DATA_PATH_KEY, STAMP_NAME, STORE_KINDS } from './constants.mts';
+import { STAMP_NAME, STORE_KINDS } from './constants.mts';
 
 // An older install whose data sits under R (a custom root, retired for the fixed `.alfred`): this seed's own install
 // with its folder renamed to R, the key in settings.json and the stamp's `data-root:` line and ledger row naming it -
@@ -25,11 +26,11 @@ export function plantOlderRoot(repo: string, R = 'var/data'): string
     fs.renameSync(path.join(repo, '.alfred'), to);
     const file = path.join(repo, '.claude', 'settings.json');
     const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-    settings.env = { ...(settings.env || {}), [DATA_PATH_KEY]: R };
+    settings.env = { ...(settings.env || {}), [DATA_ROOT_KEY]: R };
     fs.writeFileSync(file, JSON.stringify(settings, null, 2));
     const stampFile = path.join(repo, '.claude', STAMP_NAME);
     const lines = fs.readFileSync(stampFile, 'utf8').split('\n').filter((l) => !/^(data-root|links):/.test(l)).join('\n').replace(/\n*$/, '');
-    fs.writeFileSync(stampFile, `${lines.replace(/settings\.json:ALFRED_CODE_DATA_PATH=[0-9a-f]{64}/, `settings.json:${DATA_PATH_KEY}=${valueHash(R)}`)}\ndata-root: ${R}\n`);
+    fs.writeFileSync(stampFile, `${lines.replace(/settings\.json:ALFRED_CODE_DATA_PATH=[0-9a-f]{64}/, `settings.json:${DATA_ROOT_KEY}=${valueHash(R)}`)}\ndata-root: ${R}\n`);
     return to;
 }
 

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BRAND, stampFile } from '../install/brand.mts';
 import { versionTag } from '../install/source.mts';
-import { COMPARE_TIMEOUT_MS, RELEASE_SOURCE } from './constants.mts';
+import { RELEASE_SOURCE_FILE } from '../install/source-constants.mts';
+import { COMPARE_TIMEOUT_MS } from './constants.mts';
 import type { Compare, Stamp } from './types.mts';
 
 // A 1.x project's stamp keeps its old name until the next update rewrites it: a missing
@@ -27,7 +28,7 @@ export function readStampFile(file: string): Stamp
 
 export async function snapshotHead(dir: string): Promise<Stamp>
 {
-    const rs = readStampFile(path.join(dir, RELEASE_SOURCE));
+    const rs = readStampFile(path.join(dir, RELEASE_SOURCE_FILE));
     if (rs.sha) return rs;
     // A clone fallback has no RELEASE-SOURCE - its git HEAD is the same truth.
     // The one Windows-safe spawn (R105), loaded only on this fallback: a snapshot that lacks it falls through to the

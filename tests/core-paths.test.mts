@@ -20,6 +20,7 @@ test('isInside: the folder and what is below it, not a sibling that starts with 
     assert.ok(isInside('/p', '/p/a/b', path.posix));
     assert.ok(isInside('/p', '/p/..a', path.posix));
     assert.ok(!isInside('/p', '/q', path.posix));
+    assert.ok(!isInside('/p', '/p-x', path.posix));
     assert.ok(!isInside('/p/a', '/p', path.posix));
 });
 

@@ -52,7 +52,7 @@ export const SCRIPT_EXT_RE = /\.(?:bat|cmd|ps1|psm1|sh|bash)$/i;
 export const DEPENDENCY_TREE_RE = /(?:^|[\/\\])(?:node_modules|vendor|\.venv|venv|\.nuget|__pycache__|\.git)(?:[\/\\]|$)/;
 // A CHECK is something that returns a pass/fail the session can read: a test run, a build, a lint,
 // a CI status read. A test run is SCOPED when it names one project, one file, one filter.
-// Each kind is read at the COMMAND WORD of a segment (`commandHeads` below), past env assignments, shell keywords and
+// Each kind is read at the COMMAND WORD of a segment (`commandHeads`, classify-checks.mts), past env assignments, shell keywords and
 // the wrappers a runner rides (`CI=1 npx jest`, `timeout 300 dotnet test`). A path prefix is allowed
 // (`./node_modules/.bin/jest`) and the trailing boundary keeps a FILE NAME out (`jest.config.js`, `pytest.ini`): a
 // config file named on a command line is not a run. Matching anywhere in the segment scored `grep -rn jest
@@ -209,7 +209,7 @@ export const INSTRUMENT_NOTE = 'records only with ALFRED_CODE_INSTRUMENT=1, defa
 export const RUN_DECISIONS: readonly string[] = Object.freeze(['ask', 'park', 'deny']);
 
 // The Stop build check (check-turn-build.js) ships off and turns on per project 'after a measured
-// week'; the done-gate probe above is that measurement. An UNCHECKED claim is an unrun one the user's
+// week'; the done-gate probe (probes.mts) is that measurement. An UNCHECKED claim is an unrun one the user's
 // two named exceptions do not excuse (a rule against running tests, no tests found) - the split's
 // skill-loaded, loaded-earlier and missed buckets. At TURN_CHECK_THRESHOLD of them in the newest
 // TURN_CHECK_WINDOW sessions - one session in three - validate and status paste ONE advisory row. The
@@ -273,7 +273,7 @@ export const JUDGMENT_HEAD_RE = /FILL IN|per skill run|waste analysis|protocol c
 export const MACHINE_TABLE_SECTION_RE = /guard blocks/i;
 // A locator in any spelling the skill's own sections prescribe: the protocol check cites `turn N`,
 // the waste rows cite `L<n>`. Both are a row of the transcript the bundle ships, and both are
-// range-checked against it below.
+// range-checked against it in check-report.mts.
 export const LOCATOR_RE = /\b(?:L\d+|turns?\s+\d+|lines?\s+\d+|rows?\s+\d+)\b/i;
 // The guard after the digits keeps a date or a clock time from reading as one ('row 2026-10-05T10:55' named row 2026);
 // a range end ('L12-14') still reads its start.

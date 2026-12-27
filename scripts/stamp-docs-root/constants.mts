@@ -9,6 +9,3 @@ export const RULE_HASH = /(^|,)alfred-docs-root=[^,]*/;
 export const CLAUDE_DIR_FLAG = '--claude-dir';
 export const REPROBE_FLAG = '--reprobe-versioning';
 export const SEED_FLAG = '--seed-versioning';
-
-/** The domain that needs no watch.json. */
-export const ARCHITECTURE = 'architecture';

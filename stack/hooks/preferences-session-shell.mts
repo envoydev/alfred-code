@@ -84,8 +84,9 @@ function standsAt(command: unknown, cwd: string): (w: ShellWord) => string | nul
 }
 // What a shell command marks: a whole-file reader naming a doc by its path and printed where the model reads it, a
 // `docs.js show <doc>#<id>` of one section, or a `sed -n` / `head` / `tail` range printing whole sections - each
-// section from its heading to its last line of text, and the doc when the ranges reach all of it, as a Read's do. A range piped on into another stage or sent to a file prints nothing the
-// model reads, and neither does a doc the command writes. A name in an echo, a toc `show` and a peek mark nothing.
+// section from its heading to its last line of text, and the doc when the ranges reach all of it, as a Read's do. A range
+// piped on into another stage or sent to a file prints nothing the model reads, and neither does a doc the command writes.
+// A name in an echo, a toc `show` and a peek mark nothing.
 export function shellMarks(ctx: Context, command: string, targets: string[], cwd: string): string[] {
   const reader = (shellReader as ShellReader);
   let words: ShellWord[] = [];

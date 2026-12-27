@@ -94,7 +94,8 @@ test('the stand-in answers the first main request that holds the prompt with one
 test('nothing measured has a code of its own: a flag it does not know, a value it cannot use, a run folder it cannot make', () =>
 {
     const probe = (...args: string[]) => spawnSync(process.execPath, [PROBE, '--claude', FAKE, ...args], { encoding: 'utf8' });
-    for (const args of [['--leg', 'hok'], ['--lge', 'hook'], ['--leg', 'hook', '--runs'], ['--leg', 'hook', '--runs', FAKE]])
+    for (const args of [['--leg', 'hok'], ['--lge', 'hook'], ['--leg', 'hook', '--runs'], ['--leg', 'hook', '--runs', FAKE],
+        ['--leg', 'hook', '--runs', dir(), '--claude', path.join(TMP, 'no-such-program')]])
     {
         const r = probe(...args);
         assert.strictEqual(r.status, 4, `${args.join(' ')}: ${r.stdout}${r.stderr}`);

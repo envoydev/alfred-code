@@ -14,6 +14,7 @@ import path from 'node:path';
 import { hashBuffer, hashItem } from './library.mts';
 import { AGENTS_MD_NOTE, INSTRUCTION_FILES, INSTRUCTION_NAMES, PROJECT_NAME_TOKEN } from './seeds-constants.mts';
 import type { GitMove, Log } from './seeds-types.mts';
+import { relPosix, toPosix } from '../core/paths.mts';
 
 // The H1 placeholder is stamped with the repo folder name - the same __TOKEN__ convention as the docs-root rule.
 // The body the seed writes into .claude/AGENTS.md for this project, or null with no template - also the
@@ -124,7 +125,7 @@ export function refreshSeededAgentsMd({ projectRoot, sourceDir, kind = 'agents',
     if (body === null) return false;
     if (now === body) return true;
     try { fs.writeFileSync(dest, body); }
-    catch (err) { note(`${path.relative(projectRoot, dest).split(path.sep).join('/')} could not be refreshed from this release's template (${(err as Error).message}) - it keeps the earlier seed`); return false; }
+    catch (err) { note(`${relPosix(projectRoot, dest)} could not be refreshed from this release's template (${(err as Error).message}) - it keeps the earlier seed`); return false; }
     log(`  ${path.basename(dest)}: the unfilled seed refreshed from this release's template - nothing in it was yours`);
     return true;
 }
@@ -141,7 +142,7 @@ function respellReinclude(projectRoot: string, files: string[], from: string = '
         const next = text.replace(line, `$1!$2.claude/${to}$3`);
         if (next === text) continue;
         fs.writeFileSync(file, next);
-        done.push(path.relative(projectRoot, file).split(path.sep).join('/'));
+        done.push(relPosix(projectRoot, file));
     }
     return done;
 }
@@ -173,7 +174,7 @@ export function moveSeededClaudeMd({ projectRoot, sourceDir, ledgerHash = '', ha
     const local = ['CLAUDE.local.md', path.join('.claude', 'CLAUDE.local.md')].find((rel) => fs.existsSync(path.join(projectRoot, rel)));
     if (local)
     {
-        log(`  .claude/CLAUDE.md: left in place - ${local.split(path.sep).join('/')} keeps any AGENTS.md unread, so a renamed seed would stop loading`);
+        log(`  .claude/CLAUDE.md: left in place - ${toPosix(local)} keeps any AGENTS.md unread, so a renamed seed would stop loading`);
         return 'kept-local';
     }
     let unedited = false;

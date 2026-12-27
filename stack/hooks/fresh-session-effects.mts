@@ -35,7 +35,7 @@ export function transcriptHead(): string {
 export function transcriptSize(): number { try { return fs.statSync(String(freshSessionState.payload.transcript_path || '')).size; } catch { return 0; } }
 
 // A JSON file's value; it throws where the file is absent or no JSON.
-export const jsonIn = (file: string): any => JSON.parse(fs.readFileSync(file, 'utf8'));
+export const jsonIn = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'));
 // Whole or not at all: a reader beside this write never sees half a file.
 export function writeJson(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });

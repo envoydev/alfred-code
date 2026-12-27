@@ -1,5 +1,5 @@
 // state.mts - the load-time state of guard-layer-table-command.mts, as one cell (Rule S of the file-splits plan).
-// The command file assigns each field at the place its `let` or `const` stood, and the parts of the gate read the fields here and keep no state of their own. The gate runs as its own process, so the cell lives as long as the file did.
+// The command file assigns every field before a part of the gate reads one, and the parts keep no state of their own. The gate runs as its own process, so the cell lives for one call.
 import type { Payload } from './types.mts';
 type LayerTableState = {
   payload: Payload;

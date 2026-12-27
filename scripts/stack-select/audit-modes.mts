@@ -5,10 +5,8 @@ import { readIgnoresOf } from '../redundant-ignored/effects.mts';
 import { findEvidenceGaps, findJudgment, findStackMissing, findStackRedundant } from './audit.mts';
 import { findDependents } from './closure.mts';
 import { CATEGORY_LAYER, EXIT } from './constants.mts';
-import { Stop, requiredText, type Inputs } from './inputs.mts';
+import { requiredText, usage, type Inputs } from './inputs.mts';
 import type { Graph } from './types.mts';
-
-const usage = (text: string): Stop => new Stop(`stack-select: ${text}`, EXIT.usage);
 
 // Without --installed, --missing and --evidence-gaps are the FRESH-INSTALL mode setup's
 // suggestions use: nothing is installed yet, so every seed and every matched signal is a line.

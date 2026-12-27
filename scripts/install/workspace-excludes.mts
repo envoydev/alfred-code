@@ -14,7 +14,7 @@ import * as stamp from './stamp-command.mts';
 import type { Log, Env, Exec, Ignore, Member, LocatedOk, RefreshOptions, Ancestors } from './workspace-types.mts';
 import { CHAIN_DEPTH, GLOB_META, PLURAL_SINCE, WALK_DEPTH, WIDE } from './workspace-constants.mts';
 import { releaseLock, tryLock } from './workspace-lock.mts';
-import { relPosix } from '../core/paths.mts';
+import { relPosix, toPosix } from '../core/paths.mts';
 import { workspaceOn, locate, readWorkspace, sayGarbage, writeWorkspace, realOf, realKey } from './workspace-record.mts';
 import { chain, isStamped } from './workspace-chain.mts';
 import { uniqSorted } from './workspace-lists.mts';
@@ -143,7 +143,7 @@ export function excludeGlobs(paths: string[], platform: NodeJS.Platform = proces
         // A folder (a trailing separator) matches everything below it: its path plus `/**`.
         const folder = /[\\/]$/.test(p) && (platform === 'win32' || p.endsWith('/'));
         let spelled = fs.existsSync(p) ? realOf(p) : p;
-        spelled = platform === 'win32' ? spelled.replace(/\\/g, '/') : spelled.split(path.sep).join('/');
+        spelled = platform === 'win32' ? spelled.replace(/\\/g, '/') : toPosix(spelled);
         if (folder) spelled = spelled.replace(/\/+$/, '');
         let glob = '';
         for (const c of spelled)

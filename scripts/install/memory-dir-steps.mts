@@ -8,6 +8,7 @@ import * as rt from './runtime.mts'; // every external command through the one W
 import * as layout from '../../stack/hooks/layout.mts';
 import { ATTRIBUTES_TEXT, MEMORY_INDEX, TRACKED_TIMEOUT_MS } from './memory-dir-constants.mts';
 import type { CopyCtx, Env, MemoryCtx, StaleLocal } from './memory-dir-types.mts';
+import { relPosix, toPosix } from '../core/paths.mts';
 
 // The env every memoryDirsOf call here reads: the run's account, plus its own CLAUDE_CODE_PROJECT_DIR_NAME, so a renamed
 // project folder names no default place (D10) rather than the default-named one.
@@ -24,7 +25,7 @@ export function shown(abs: string, root: string, home = os.homedir()): string
     const under = (base: string): string | null =>
     {
         const rel = path.relative(layout.realpathOrSelf(base), at);
-        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : null;
+        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? toPosix(rel) : null;
     };
     const inProject = under(root);
     if (inProject !== null) return inProject;
@@ -134,7 +135,7 @@ export function staleLocalStep(ctx: MemoryCtx): void
     {
         const top = layout.gitTopOf(ctx.projectRoot) || ctx.projectRoot;
         const { found, cut } = layout.staleLocalMemoryFiles(top, { tracked: staleTracked });
-        const rel = (p: string): string => path.relative(ctx.projectRoot, p).split(path.sep).join('/');
+        const rel = (p: string): string => relPosix(ctx.projectRoot, p);
         for (const x of found) ctx.log(`  !! memory: ${staleLocalLine(x, rel)}`);
         if (cut) ctx.log('  !! memory: the search for old settings.local.json files stopped at 20,000 entries');
     }

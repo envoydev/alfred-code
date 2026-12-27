@@ -5,6 +5,7 @@ import * as copy from './copy.mts';
 import * as docs from './docs.mts';
 import * as workspace from './workspace.mts';
 import * as variables from './variables.mts';
+import { GIT_TIMEOUT_MS } from './variables-constants.mts';
 import { convertVariables } from './variables-convert-step.mts';
 import { renamedRows } from './variables-convert.mts';
 import { normaliseValue } from './versioning/rank.mts';
@@ -13,6 +14,7 @@ import { readJson } from './json-file.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { rewriteOwnLine } from '../git-hygiene-command.mts';
 import type { Ctx, CtxFor, EnvRow } from './alfred-code-types.mts';
+import { relPosix } from '../core/paths.mts';
 
 // This run's project is a child joined to a workspace (workspace.envPlan, set by variablesStep).
 export const isLinkedChild = (ctx: Ctx): boolean => Boolean(ctx.childEnv && ctx.childEnv.linked);
@@ -28,19 +30,19 @@ function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | 
     const refused: { why: string, file: string | null, op: 'write' }[] = [];
     const left = (f: string, why: string, link: boolean): void =>
     {
-        const rel = path.relative(ctx.projectRoot, f).split(path.sep).join('/');
+        const rel = relPosix(ctx.projectRoot, f);
         if (!(link && f === path.join(ctx.projectRoot, '.gitignore'))) refused.push({ why, file: rel, op: 'write' });
         const told = ctx.ignoreRefusalsTold ??= new Set<string>();
         if (told.has(f)) return;
         told.add(f);
         ctx.note(`${rel}: the earlier ${root}/ ignore line was not rewritten (${why}) - it stays`);
     };
-    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root, onRefused: left })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
+    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root, onRefused: left })) ctx.log(`  variables: ${relPosix(ctx.projectRoot, f)} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
     catch (err)
     {
         ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`);
         const file = (err as { file?: unknown }).file;
-        return { why: (err as Error).message, file: typeof file === 'string' ? path.relative(ctx.projectRoot, file).split(path.sep).join('/') : null, op: (err as { op?: unknown }).op === 'read' ? 'read' : 'write' };
+        return { why: (err as Error).message, file: typeof file === 'string' ? relPosix(ctx.projectRoot, file) : null, op: (err as { op?: unknown }).op === 'read' ? 'read' : 'write' };
     }
     return refused[0] ?? null;
 }
@@ -51,7 +53,7 @@ function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | 
 export function reincludeAdvice(ctx: Ctx, root: string, source: string | undefined): { line: string, file: string } | null
 {
     let prefix = '';
-    try { prefix = String(ctx.rt.execCommand('git', ['rev-parse', '--show-prefix'], { cwd: ctx.projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })).trim(); }
+    try { prefix = String(ctx.rt.execCommand('git', ['rev-parse', '--show-prefix'], { cwd: ctx.projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GIT_TIMEOUT_MS })).trim(); }
     catch { return null; }
     const target = `${prefix}${root}/${layout.VARIABLES_FILE}`;
     const src = String(source || '').replace(/\\/g, '/');

@@ -15,6 +15,11 @@ export const TABLE_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--table\s+["']?([a
 // validate's own audit battery (no --table footer to prove against - the calls redirect to a file);
 // proof is the state word its rendered table is required to print verbatim.
 export const AUDIT_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--(redundant|missing|evidence-gaps|judgment)\b/;
+// The words that prove an audit's table is on screen.
+export const AUDIT_PROOF = /\b(REDUNDANT|MISSING|DISABLED|JUDGMENT-DROP|JUDGMENT-ADD)\b/;
+// B2 (R3): the ask's own question shows the rows only where a state word stands beside a NAME (an item with a '-', '_', '.'
+// or '/' in it: 'MISSING (alfred-x, alfred-y)', 'MISSING: rules/x.md'). A count ('2 MISSING', 'MISSING: 3') names no row.
+export const AUDIT_ROWS_NAMED = new RegExp(`${AUDIT_PROOF.source}[\\s:(,]*(?:(?:rule|agent|skill|hook|plugin)s?\\s+)?[A-Za-z0-9]+[-_./][\\w./-]*`);
 // B2 (R2): an audit that printed nothing - or only the harness's placeholder - has no table to paste, but only where its
 // stdout reaches the result: a call that redirects stdout to a file (`> f`, `>> f`, `| tee f`) always reads back empty, and
 // its table is the file's, so such a call keeps the state-word proof.

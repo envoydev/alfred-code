@@ -1,5 +1,5 @@
 // layout-chain.mts - the workspace chain (workspace layering, release 2): the data root of a folder, the record reader, the tree key and the
-// walk up the linked members. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+// walk up the linked members. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports what others read.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as workspaceFile from './workspace-file.mts';

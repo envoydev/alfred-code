@@ -71,9 +71,9 @@ export const hasProbeRow = (text: string, probe: string | undefined): boolean =>
   try { const row: LedgerRow = JSON.parse(line); return row.mode === 'probe' && row.kind === probe; } catch { return false; }
 });
 
-  // Cross-check against what the guards actually recorded in the FIELD. The replay is a model of
-  // how the hooks run; the ledger is what happened. A route the replay calls dead that the field
-  // shows firing means the harness has drifted, not that the gate is dead.
+// Cross-check against what the guards actually recorded in the FIELD. The replay is a model of
+// how the hooks run; the ledger is what happened. A route the replay calls dead that the field
+// shows firing means the harness has drifted, not that the gate is dead.
 export function fieldLines(field: Record<string, number>): string[] {
   const rows = Object.entries(field).sort((a, b) => b[1] - a[1]);
   if (!rows.length) return [];

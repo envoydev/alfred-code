@@ -6,7 +6,7 @@ import { GIT_VALUE, GIT_WORDS_MAX } from './shell-writes-constants.mts';
 import { parseShell } from './shell-writes-walk.mts';
 
 // ---- the git text the git guards judge (2.1.6 seam review M3) -----------------------------------------------------
-// `gitText` in shell-writes.mts is the ONE reader of a command for every guard that judges a git call (commit, push, force-push, the rm guard's git half):
+// `gitText` in shell-writes-git-text.mts is the ONE reader of a command for every guard that judges a git call (commit, push, force-push, the rm guard's git half):
 // git aliases expanded in place, every script the command hands a shell (`sh -c`, `eval`, a heredoc, a here-string, a script
 // FILE, an `if` / `for` body already parsed as ordinary commands) appended after a newline with its aliases expanded, all
 // inside ONE scan budget, then parsed once. `calls` are its git calls; `callDir(call)` is the directory a call runs in (its

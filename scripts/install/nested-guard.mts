@@ -8,12 +8,11 @@ import path from 'node:path';
 import { GUARDED_PATHS } from './nested-constants.mts';
 import type { Guard, RefusalOptions } from './nested-types.mts';
 import type { LedgerRows } from './settings-types.mts';
-import { lstatOrNull } from '../core/disk-reads.mts';
+import { isLink, lstatOrNull } from '../core/disk-reads.mts';
+import { toPosix } from '../core/paths.mts';
 
 export const realOf = (p: string): string | null => { try { return fs.realpathSync.native(p); } catch { return null; } };
-export const isLink = (p: string): boolean => { const st = lstatOrNull(p); return Boolean(st && st.isSymbolicLink()); };
 const isShared = (p: string): boolean => { const st = lstatOrNull(p); return Boolean(st && st.isFile() && st.nlink > 1); };
-export const toPosix = (p: string): string => p.split(path.sep).join('/');
 const within = (dir: string, base: string): boolean => dir === base || dir.startsWith(base + path.sep);
 
 // Where a link points, for the refusal line: its own text, else the real path.

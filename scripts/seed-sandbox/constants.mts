@@ -17,4 +17,3 @@ export const MACHINE_KEYS: readonly string[] = ['UV_EXCLUDE_NEWER', 'ANDROID_HOM
 export const FLOOR_RANGE = /NODE_FLOOR_RANGE = '>=(\d+\.\d+\.\d+)'/;
 export const STORE_KINDS = ['skills', 'agents', 'rules'];
 export const STAMP_NAME = 'alfred-code.stamp';
-export const DATA_PATH_KEY = 'ALFRED_CODE_DATA_PATH';

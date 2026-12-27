@@ -2,8 +2,7 @@
 import * as yaml from 'js-yaml';
 import { WORKFLOW_EVENT_SPLICE } from './constants-patterns.mts';
 import type { TextFile } from './types.mts';
-import { errorMessage } from './values.mts';
-import { isObjectOrArray } from '../core/values.mts';
+import { errorText, isObjectOrArray } from '../core/values.mts';
 
 // 55. Our own workflows are checked the way a PR reviewer would not bother to: an event field
 // spliced into a `run` script is shell the PR author writes (a title of `"; curl ... | sh #` runs);
@@ -17,7 +16,7 @@ export function lintWorkflows(files: TextFile[]): string[]
     {
         let doc: unknown;
         try { doc = yaml.load(text); }
-        catch (err) { out.push(`workflow ${file}: not parseable YAML - ${errorMessage(err).split('\n')[0]}`); continue; }
+        catch (err) { out.push(`workflow ${file}: not parseable YAML - ${errorText(err).split('\n')[0]}`); continue; }
         if (!isObjectOrArray(doc)) continue;
         const on = doc.on === undefined ? doc.true : doc.on;
         const triggers: unknown[] = typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on || {});

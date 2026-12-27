@@ -8,7 +8,7 @@ import { BACKGROUND_STALE_MS, ENDED_STATUS_RE, FINITE_WATCH_RE, LAUNCH_TOOL_RE, 
 import { readTail } from './guard-stop-contract-io.mts';
 import { LAUNCH_TAIL_BYTES } from './guard-stop-contract-rows-constants.mts';
 import { resultText } from './guard-stop-contract-rows.mts';
-import { logDir } from './guard-stop-contract-state.mts';
+import { loadPrelude, logDir, probeName } from './guard-stop-contract-state.mts';
 import { DISPATCH_TOOL_RE, SHELL_TOOL_RE } from './guard-stop-contract-work-constants.mts';
 const require = createRequire(import.meta.url);
 
@@ -94,7 +94,7 @@ export function leftoverShells(transcriptFile: string): { id: string, command: s
   // a notice stands alone, wrapped or indented; a `running` one is an event and ends nothing
   const ended = (text: unknown) => {
     for (const part of String(text || '').split('<task-notification>').slice(1)) {
-      const notice = part.split('</task-notification>')[0]!;
+      const notice = part.split('</task-notification>')[0] ?? '';
       const id = /<task-id>([\w-]+)<\/task-id>/.exec(notice)?.[1];
       if (id && ENDED_STATUS_RE.test(STATUS_TAG_RE.exec(notice)?.[1] ?? '')) running.delete(id);
     }
@@ -121,10 +121,10 @@ export function leftoverShells(transcriptFile: string): { id: string, command: s
           if (commands.has(b.tool_use_id)) {
             const text = resultText(b);
             const id = told?.backgroundTaskId || told?.taskId || (MOVED_SHELL_RE.exec(text) || MONITOR_SHELL_RE.exec(text))?.[1];
-            if (id) running.set(String(id), commands.get(b.tool_use_id)!);
+            if (id) running.set(String(id), commands.get(b.tool_use_id) ?? '');
           } else if (asks.has(b.tool_use_id)
             && (stops.has(b.tool_use_id) || ENDED_STATUS_RE.test(String(told?.task?.status || STATUS_TAG_RE.exec(resultText(b))?.[1] || '')))) {
-            running.delete(asks.get(b.tool_use_id)!);
+            running.delete(asks.get(b.tool_use_id) ?? '');
           }
         }
       }
@@ -141,15 +141,14 @@ export function leftoverHoldText(ctx: StopContractContext): string {
     const file = (require('./agent-cap.mts') as typeof import('./agent-cap.mts')).subagentTranscript(main, sid, agent);
     const report = String(input?.message || '');
     const left = file ? leftoverShells(file).filter((s) => !new RegExp(`(?<![\\w-])${s.id}(?![\\w-])`).test(report)) : [];
-    const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
     const untold = left.filter((s) => {
       try {
-        fs.writeFileSync(`${logDir(ctx)}/guard-stop-leftover-${safe(agent)}-${safe(s.id)}.told`, new Date().toISOString(), { flag: 'wx' });
+        fs.writeFileSync(`${logDir(ctx)}/guard-stop-leftover-${probeName(agent)}-${probeName(s.id)}.told`, new Date().toISOString(), { flag: 'wx' });
         return true;
       } catch { return false; }
     });
     if (!untold.length) return '';
-    const { redactShapes } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    const { redactShapes } = loadPrelude();
     return untold.map((s) => `This seat started a shell that still runs: ${s.id} - ${redactShapes(s.command).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, TOLD_COMMAND_CHARS)}.\n`).join('')
       + 'Stop it (TaskStop, or end its process), or name it in your report if it must stay up. Then hand back again.\n';
   } catch { return ''; }

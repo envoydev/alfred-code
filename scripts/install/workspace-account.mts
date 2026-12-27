@@ -17,6 +17,7 @@ import { chain, isStamped } from './workspace-chain.mts';
 import { findParent } from './workspace-tree.mts';
 import { keepOnLeave, copyIn } from './workspace-role-leave.mts';
 import { keepRules } from './workspace-excludes.mts';
+import { accountDir } from '../core/account-dir.mts';
 import { isPlainObject } from '../core/values.mts';
 import { isDirectory, readTextOrEmpty } from '../core/disk-reads.mts';
 
@@ -27,8 +28,7 @@ import { isDirectory, readTextOrEmpty } from '../core/disk-reads.mts';
 // paths that differ while CLAUDE_CONFIG_DIR is unset, so every function takes the pair.
 export function accountPaths(env: Env = process.env): { configDir: string, accountFile: string }
 {
-    const home = os.homedir();
-    return { configDir: env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), accountFile: path.join(env.CLAUDE_CONFIG_DIR || home, '.claude.json') };
+    return { configDir: accountDir(env), accountFile: path.join(env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json') };
 }
 
 // Workspace stage 4c: what keeps a rule from being sent here, one `rules:` line each - for the install run and status.
@@ -75,7 +75,7 @@ export function accountStamps({ accountFile, except }: { accountFile: string, ex
     let data;
     try { data = parseJson(text); }
     catch { return { state: 'unreadable', stamps: [] }; }
-    const projects = data && typeof data.projects === 'object' && data.projects && !Array.isArray(data.projects) ? Object.keys(data.projects) : [];
+    const projects = data && isPlainObject(data.projects) ? Object.keys(data.projects) : [];
     const skip = except ? realKey(except) : null;
     const stamps: string[] = [];
     for (const root of projects)

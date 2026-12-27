@@ -1,5 +1,5 @@
 // guard-ungated-commit-judge.mts - the judge of a receipt: what the document says, clause by clause, and the receipt file it is read from.
-// The clauses stand in guard-ungated-commit-judge-consent.mts (whose word it is), -judge-tree.mts (what it covers) and -judge-review.mts (that a review ran).
+// The clauses stand in guard-ungated-commit-judge-consent.mts (whose word it is), guard-ungated-commit-judge-tree.mts (what it covers) and guard-ungated-commit-judge-review.mts (that a review ran).
 // What the hook is for: see guard-ungated-commit-command.mts.
 import fs from 'node:fs';
 import type { Answer, Receipt, ReceiptOpts, ReceiptRead, Refusal, ReviewedTree, Verdict } from './guard-ungated-commit-types.mts';

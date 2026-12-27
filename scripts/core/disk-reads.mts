@@ -18,6 +18,9 @@ export const isFile = (place: string): boolean => { try { return fs.statSync(pla
 /** What stands at a path itself, a link not followed; null where nothing can be looked at. */
 export const lstatOrNull = (place: string): fs.Stats | null => { try { return fs.lstatSync(place); } catch { return null; } };
 
+/** Tells whether a path itself is a link; one that cannot be looked at is none. */
+export const isLink = (place: string): boolean => lstatOrNull(place)?.isSymbolicLink() ?? false;
+
 /** The names in a folder, in the order the disk gives them; none where it cannot be listed. */
 export const namesIn = (folder: string): string[] => { try { return fs.readdirSync(folder); } catch { return []; } };
 

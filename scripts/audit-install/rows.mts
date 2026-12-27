@@ -1,5 +1,4 @@
 // The rows of the install audit, built from what effects.mts read, and the text the command prints (scripts/audit-install/).
-import path from 'node:path';
 import { SECRET_SHAPE, PEM_PRIVATE } from '../credential-shapes.mts';
 import { launchedPackage, isPinned } from './launch.mts';
 import { CELL_PIPE, COMMAND_HOOK, DEFAULT_ROOT, ESCAPED_PIPE, FLAG, JSON_INDENT, MCP_FILE, NOTHING_TO_REPORT, SEVERITY, SPLICES_INPUT, TABLE_HEAD, UNPINNED_OK, WIDE_SHELL } from './constants.mts';

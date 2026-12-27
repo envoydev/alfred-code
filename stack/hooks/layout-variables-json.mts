@@ -1,6 +1,6 @@
 // layout-variables-json.mts - the stack's variables file, either format: the file names, the env-name to PascalCase key rule, splitList, the
 // dotenv reader (readText, readDotenv) and the variables.json reader with its held-file rule. Part of the layout engine, copied beside
-// layout.mts (HOOK_ENGINES); layout-variables.mts and layout.mts re-export its names.
+// layout.mts (HOOK_ENGINES); layout-variables.mts and layout.mts re-export what others read.
 // A hook cannot import the installer, so the installer imports these names from here.
 import fs from 'node:fs';
 import path from 'node:path';

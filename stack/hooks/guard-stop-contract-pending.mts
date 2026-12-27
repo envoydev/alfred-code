@@ -36,7 +36,7 @@ export function onlyHandoffPending(closeTail: string) {
   return handed;
 }
 
-const blankRecords = (t: string) => t.replace(DECISION_RECORD_RE, (m) => m.replace(/[^\n]/g, ' '))
+const blankRecords = (t: string) => t.replace(DECISION_RECORD_RE, blankLines)
   .replace(DECISION_RECORD_LINE_RE, (m) => ' '.repeat(m.length));
 
 function blankOthersItems(text: string) {

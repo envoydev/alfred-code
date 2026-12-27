@@ -1,7 +1,7 @@
 // The CLAUDE.md files that keep an AGENTS.md from loading (scripts/agents-md-check/). Pure.
 import path from 'node:path';
 import { AGENTS_FILE, CLAUDE_DIR, KEEP_MARKER, SHADOWING, WHY } from './constants.mts';
-import { posixPath } from './claims.mts';
+import { relPosix } from '../core/paths.mts';
 import { importTargets } from './markdown.mts';
 import type { ReportedFinding } from './types.mts';
 
@@ -25,9 +25,9 @@ export function letsAgentsLoad(text: string, file: string, agents: string): bool
 
 export function shadowedRow(root: string, target: string, file: string): ReportedFinding
 {
-    const agentsImport = posixPath(path.relative(path.dirname(file), path.join(root, target)));
+    const agentsImport = relPosix(path.dirname(file), path.join(root, target));
     return {
-        file: posixPath(path.relative(root, file)), line: 1, kind: 'shadowed', what: target,
+        file: relPosix(root, file), line: 1, kind: 'shadowed', what: target,
         why: `${WHY.shadowed} - import it (\`@${agentsImport}\`) or set Project instructions to claude-md-and-agents-md in /config`,
     };
 }

@@ -36,6 +36,7 @@ import { releaseVersion } from './release-version.mts';
 import { copied, flatHere, KINDS, log, note, plain, readMarkets, stillHeld, storeList } from './alfred-code-steps.mts';
 import { moveAside } from './move-aside.mts';
 import { AGENTS_ASKED } from './agents-read.mts';
+import { relPosix } from '../core/paths.mts';
 
 /** Runs the layers over the settled context, links and stamps the result, then prints the closing lines. */
 export function layersAndStamp(ctx: InstallerContext): void
@@ -243,7 +244,7 @@ function pruneChainValues(ctx: InstallerContext, layerCtx: Ctx): void
     // No advice (the read failed) has no firm mark to judge the seed by: the remover waits for the next run.
     if (layerCtx.versioning.advice) workspace.pruneVersioningSeed(ctx.projectRoot, { env: ctx.env, advice: layerCtx.versioning.advice, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile), refuseTracked: ctx.args.scope === 'local',
         answeredEnv: Array.isArray(layerCtx.answeredEnv) ? layerCtx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile) });
-    else if (variables.read(own).values[DOCS_VERSIONING_KEY] !== undefined) log(ctx, `  workspace: ${DOCS_VERSIONING_KEY} in ${path.relative(ctx.projectRoot, own).split(path.sep).join('/')} is left as it is - the docs versioning advice could not be read this run`);
+    else if (variables.read(own).values[DOCS_VERSIONING_KEY] !== undefined) log(ctx, `  workspace: ${DOCS_VERSIONING_KEY} in ${relPosix(ctx.projectRoot, own)} is left as it is - the docs versioning advice could not be read this run`);
 }
 
 // The projects below take this run's excludes, links and skill keys now, not at their own next run. A project whose workspace

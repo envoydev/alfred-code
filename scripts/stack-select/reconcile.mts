@@ -1,8 +1,9 @@
 // Validate's per-layer reconcile table: the audit outputs of step 2 in, the table the walk pastes out. Pure - no file, no process.
 import { CATEGORY_LAYER, LAYER_CATEGORY, TRUNCATION_NOTE } from './constants.mts';
+import { HUD } from '../hud-statusline/constants.mts';
 import { tableLines } from './layout.mts';
 import {
-    AUDIT_LINE, CLAUDE_HUD, CLAUDE_HUD_ADVISORY, DISABLED_REASON, HEADER_CELLS, HOOK_FILE_EXTENSION, MIGRATION_FIELD, MIGRATION_HEAD,
+    AUDIT_LINE, CLAUDE_HUD_ADVISORY, DISABLED_REASON, HEADER_CELLS, HOOK_FILE_EXTENSION, MIGRATION_FIELD, MIGRATION_HEAD,
     MIGRATION_PATH, MIGRATION_PATH_LAYER, NOT_INSTALLED_TAIL, OWN_COPY_KIND, STATE, UNWIRE_MATCHER_SUFFIX,
 } from './reconcile-constants.mts';
 import type { AuditLine, MigrationEntry, ReconcileInput, ReconcileRow, RowState } from './reconcile-types.mts';
@@ -94,7 +95,7 @@ function rowsOf(layer: Layer, input: ReconcileInput): { rows: ReconcileRow[]; no
     for (const { parsed } of auditLines(input.missing, layer).filter((l) => l.kind === 'missing'))
     {
         // claude-hud is an optional pick: never a row to add, at most the advisory under the table.
-        if (layer === 'plugins' && parsed.name === CLAUDE_HUD) { notes.push(CLAUDE_HUD_ADVISORY); continue; }
+        if (layer === 'plugins' && parsed.name === HUD) { notes.push(CLAUDE_HUD_ADVISORY); continue; }
         rows.push({ name: parsed.name, state: mineOrMissing(layer, parsed.name, input), reason: parsed.reason.replace(NOT_INSTALLED_TAIL, '') });
     }
     for (const { parsed } of auditLines(input.evidence, layer).filter((l) => l.kind === 'evidence-missing'))

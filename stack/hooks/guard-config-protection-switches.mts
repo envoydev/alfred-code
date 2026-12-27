@@ -132,7 +132,7 @@ export const AUTO_RUN_KEY = layout?.AUTO_RUN_KEY || 'ALFRED_CODE_AUTO_RUN';
 const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\]\\s]*[:=]\\s*["']?1(?![\\w.])`);
 // What a settings text switches off - { off: the protective guards its csv names, all: disableAllHooks is true, twins: the
 // guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn / coreOff: the core keys it holds at
-// true and at false, autoRun: the variable is at 1, allow / allowEnv: the outside folders it lists } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
+// true and at false, autoRun: the variable is at 1, allow / allowEnv: the outside folders it lists, allowNamed: always false, since a parse says what the list holds } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
 export function offState(text: unknown): SettingsState | null {
   const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
   let data = null;

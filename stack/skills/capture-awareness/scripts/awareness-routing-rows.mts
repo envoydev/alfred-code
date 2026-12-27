@@ -52,8 +52,8 @@ export const routingRow = (name: string, map: RoutingMap, slots?: Slots): string
 // whose plugin and server share a name, and re-spelled for one whose names differ.
 export const pluginRoutingRow = (plugin: string, server: string, map: RoutingMap, slots?: Slots): string => rowFor(server, `mcp__plugin_${plugin}_${server}__`, map, slots);
 
-// A server's row with its own name and its tools' `prefix`, or the row that says where to look when the catalog has none.
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A server's row with its own name and its tools' `prefix`, or the row that says where to look when the catalog has none.
 function rowFor(server: string, prefix: string, map: RoutingMap, slots?: Slots): string
 {
     const key = routingKey(server);

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { dataRootOf } from '../../stack/mcp/data-root.mts';
+import { namesIn, nativeRealPath } from '../core/disk-reads.mts';
 import { planHud, resolveConfigDir } from '../hud-statusline-command.mts';
 import { resolveDocsRoot } from '../install/copy.mts';
 import { autoUpdateState } from '../install/marketplace-autoupdate-command.mts';
@@ -34,8 +35,7 @@ function repositoryOf(dir: string, env: NodeJS.ProcessEnv): string | null | unde
 // One spelling per folder, its links followed; Windows compares without case.
 function realPath(file: string): string
 {
-    let real: string;
-    try { real = fs.realpathSync.native(file); } catch { real = path.resolve(file); }
+    const real = nativeRealPath(file);
     return process.platform === 'win32' ? real.toLowerCase() : real;
 }
 
@@ -45,12 +45,7 @@ function isWorkspaceRecordRoot(root: string, env: NodeJS.ProcessEnv): boolean
 }
 
 // How many folders right under `root`, linked ones included, are repositories.
-function childRepositories(root: string): number
-{
-    let names: string[];
-    try { names = fs.readdirSync(root); } catch { return 0; }
-    return names.filter((name) => fs.existsSync(path.join(root, name, '.git'))).length;
-}
+const childRepositories = (root: string): number => namesIn(root).filter((name) => fs.existsSync(path.join(root, name, '.git'))).length;
 
 // A root in no repository that its workspace record, or its child repositories, name a workspace: it has no code of its own for the
 // architecture and code-style seats. A repository at HOME, a dotfiles checkout, is not the root's own. Where git cannot answer

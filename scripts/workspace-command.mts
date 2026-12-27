@@ -55,8 +55,9 @@ export async function main(): Promise<number>
     let code = 0;
     try
     {
-        const verb = VERBS[process.argv[2] ?? ''];
-        if (!verb) throw bad(`unknown verb '${process.argv[2] ?? ''}' - one of ${Object.keys(VERBS).join(', ')}`);
+        const name = process.argv[2] ?? '';
+        const verb = Object.hasOwn(VERBS, name) ? VERBS[name] : undefined;
+        if (!verb) throw bad(`unknown verb '${name}' - one of ${Object.keys(VERBS).join(', ')}`);
         await verb(out);
     }
     catch (e)

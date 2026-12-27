@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOTS, SKIPPED_FOLDER, TEXT_FILE } from './constants.mts';
 import type { Manifest, PluginEntry, RetiredPlugin, SweepFile } from './types.mts';
+import { relPosix } from '../core/paths.mts';
 
 const ROOT = path.join(import.meta.dirname, '..', '..');
 const readRepoJson = <T,>(...parts: string[]): T => JSON.parse(fs.readFileSync(path.join(ROOT, ...parts), 'utf8')) as T;
@@ -19,7 +20,7 @@ export function shippedTextFiles(roots: string[] = ROOTS, root: string = ROOT): 
         for (const d of entries)
         {
             const full = path.join(dir, d.name);
-            const rel = path.relative(root, full).split(path.sep).join('/');
+            const rel = relPosix(root, full);
             if (SKIPPED_FOLDER.test(rel)) continue;
             if (d.isDirectory()) { walk(full); continue; }
             if (!TEXT_FILE.test(d.name)) continue;

@@ -4,7 +4,7 @@ interface FileRow { file: string; active?: boolean }
 export interface HookRow { file: string; matcher?: string; event?: string; active?: boolean }
 interface PluginRow { id: string; active?: boolean }
 export interface McpRow { name: string; args: string; active?: boolean }
-export type Lists = { skills: string[]; agents: string[]; rules: string[]; hooks: string[]; plugins: string[]; mcps: string[] };
+type Lists = { skills: string[]; agents: string[]; rules: string[]; hooks: string[]; plugins: string[]; mcps: string[] };
 
 /** The shape of meta/stack-manifest.json as this loader reads it; every block may be missing. */
 export interface RawManifest

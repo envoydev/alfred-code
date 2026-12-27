@@ -4,7 +4,7 @@ import { hiddenChars } from '../../stack/hooks/hidden-chars.mts';
 import { HIDDEN_ONLY_ROOTS, PROOF_REACH } from './constants.mts';
 import { BANG_HANDOFF, CAP_NOUN, CAP_PROOF, CAP_VERB, SUPERPOWERS_CITE } from './constants-patterns.mts';
 import type { SourceText, TextFile } from './types.mts';
-import { errorMessage } from './values.mts';
+import { errorText } from '../core/values.mts';
 
 export function lintCapabilityClaims(files: SourceText[]): string[]
 {
@@ -51,7 +51,7 @@ export function lintOrchestrationRoster(deliberateSkills: string[], hookSrc: str
     if (!m) return ['guard-fresh-session-start-command.mts: no `const ORCHESTRATION = /.../;` line to check the roster against'];
     let re: RegExp;
     try { re = new RegExp((m[1] ?? '').slice(1, (m[1] ?? '').lastIndexOf('/'))); }
-    catch (err) { return [`guard-fresh-session-start-command.mts: ORCHESTRATION is not a usable regex (${errorMessage(err)})`]; }
+    catch (err) { return [`guard-fresh-session-start-command.mts: ORCHESTRATION is not a usable regex (${errorText(err)})`]; }
     return deliberateSkills
         .filter((name) => !re.test(name))
         .map((name) => `${name} declares disable-model-invocation but is absent from guard-fresh-session-start-command.mts's ORCHESTRATION list - the fresh-session offer will never fire for it`);

@@ -11,7 +11,7 @@ import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts'
 
 // THE INVERSE, for a run that asks nothing (`update --installed-only`): the selection lines the
 // project carries NOW on each plugin route. On those routes `.claude/` holds only the copies, so the
-// disk read alone found no seat and no hook - and the derivation above then switched every one of
+// disk read alone found no seat and no hook - and the derivation (state.mts) then switched every one of
 // them off. Each surface is read from the state ITS route writes: the enabled entries' contents
 // minus the seats `permissions.deny` names, and the hook catalog minus ALFRED_CODE_HOOKS_OFF (the stack ships no MCP
 // entry since 2.10.1, so none folds back). Deriving from these lines writes back the state they came from,

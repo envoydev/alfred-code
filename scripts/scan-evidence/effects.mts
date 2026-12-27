@@ -1,7 +1,7 @@
 // What the scans read of the disk and of git: the walk, the file texts, the capture stamp and the root's own facts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { relPosix } from '../core/paths.mts';
+import { relPosix, toPosix } from '../core/paths.mts';
 import { readCapped } from '../core/text-files.mts';
 import * as rt from '../install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { readWorkspace } from '../install/workspace.mts';
@@ -212,7 +212,7 @@ function samePath(a: string, b: string): boolean
 {
     const comparable = (file: string): string =>
     {
-        const text = realOf(file).split(path.sep).join('/').replace(/\/+$/, '');
+        const text = toPosix(realOf(file)).replace(/\/+$/, '');
         return process.platform === 'win32' ? text.toLowerCase() : text;
     };
     return comparable(a) === comparable(b);

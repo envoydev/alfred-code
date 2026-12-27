@@ -124,6 +124,20 @@ test('--summary leaves a SUMMARY.md it cannot read as it is, says so and still g
     assert.deepEqual(fs.readdirSync(root), ['SUMMARY.md'], 'no half-written file is left beside it');
 });
 
+test('--summary leaves a SUMMARY.md it cannot replace as it is, says so and still gates', { skip: process.platform === 'win32' || process.getuid?.() === 0 ? 'a folder closed to writing needs POSIX modes and a user who is not root' : false }, () =>
+{
+    const root = path.join(TMP, 'usage-report-closed');
+    fs.mkdirSync(root);
+    fs.writeFileSync(path.join(root, 'SUMMARY.md'), '# mine\n');
+    fs.chmodSync(root, 0o555);
+    const r = gate(['--done', '3', '--summary', root]);
+    fs.chmodSync(root, 0o755);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^BUNDLE-GATE: next .*\nSUMMARY: not written - .*SUMMARY\.md cannot be replaced \(E[A-Z]+\)/s);
+    assert.equal(fs.readFileSync(path.join(root, 'SUMMARY.md'), 'utf8'), '# mine\n');
+    assert.deepEqual(fs.readdirSync(root), ['SUMMARY.md'], 'no half-written file is left beside it');
+});
+
 // Audit 2026-10-20 C40, 5e550138: the gate said `next` 1,688 under the trigger after bundles that had grown the context
 // 26.7k and 15.0k, and that bundle ended 15.1k past it. The gate's own earlier readings in the transcript give the run's
 // largest growth between bundles; a margin under it closes now.

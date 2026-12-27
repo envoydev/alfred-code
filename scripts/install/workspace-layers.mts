@@ -1,19 +1,20 @@
 // Where a project's variable values can come from beside its own file: the settings layers the loader reads after it, and the
 // stamp's rows that tell a stack seed from a value the user typed.
-import os from 'node:os';
 import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
 import { readJson } from './json-file.mts';
 import * as stamp from './stamp-command.mts';
+import { accountDir } from '../core/account-dir.mts';
+import { isPlainObject } from '../core/values.mts';
 import type { Env } from './workspace-types.mts';
 
 // The layers the loader reads after the own file and before the members (layout-variables.mts ownLayers' order): the first holding a
 // value would answer once the own line left. Each is a [name, env object] pair; read through the loader's own `valueIn`.
 export function heldLayers(projectRoot: string, env: Env): [string, Record<string, unknown>][]
 {
-    const envIn = (f: string): Record<string, unknown> => { const e = (readJson(f) || {}).env; return e && typeof e === 'object' && !Array.isArray(e) ? e : {}; };
+    const envIn = (f: string): Record<string, unknown> => { const e = (readJson(f) || {}).env; return isPlainObject(e) ? e : {}; };
     return [['settings.json', envIn(path.join(projectRoot, '.claude', 'settings.json'))], ['account settings',
-        envIn(path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'))], ['the run\'s environment', layout.launchEnv(env)]];
+        envIn(path.join(accountDir(env), 'settings.json'))], ['the run\'s environment', layout.launchEnv(env)]];
 }
 
 // The first of those layers that holds `key`, as [name, value], else undefined. A settings file that cannot be read reads

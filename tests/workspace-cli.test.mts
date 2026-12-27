@@ -499,6 +499,13 @@ test('cascade refuses an answers entry outside the allow-list before that projec
 });
 
 // The answers file is a plain object, so a child named like an inherited member must read as one that gave no answer.
+test('a verb named like an inherited member is unknown, as any other wrong word', () =>
+{
+    const r = cli('toString');
+    assert.strictEqual(r.code, 2);
+    assert.match(r.out, /^!! workspace: unknown verb 'toString' - one of /);
+});
+
 test('cascade updates a child folder named constructor, which has no entry in the answers file', () =>
 {
     const at = tree({ ws: { stamp: true, record: { children: ['constructor'] } }, 'ws/constructor': { stamp: true, git: true, record: { parent: '..' } } });

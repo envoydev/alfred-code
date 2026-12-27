@@ -4,7 +4,7 @@ import type { ACTION, FILE_KIND, MODE } from './constants.mts';
 // Git's answer for one file: 'yes' (tracked), 'no' (not tracked, or no repository) or 'failed' (git did not answer clearly).
 export type TrackedAnswer = 'yes' | 'no' | 'failed';
 
-export type Mode = (typeof MODE)[keyof typeof MODE];
+type Mode = (typeof MODE)[keyof typeof MODE];
 
 // `other`: a folder or special file at the name.
 export type FileState =

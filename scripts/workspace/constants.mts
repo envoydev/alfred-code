@@ -10,7 +10,6 @@ export const UPDATE_TIMEOUT_MS = 600000;
 export const WHEN = ['init', 'update', 'configure'];
 /** The one job of an `account-instructions` call. */
 export const ACCOUNT_MODES = ['--check', '--apply', '--decline', '--remove'] as const;
-export const SHA256_RE = /^[0-9a-f]{64}$/;
 
 // ---- status ----
 /** The off-list entry that turns off the guard which applies the model file. */

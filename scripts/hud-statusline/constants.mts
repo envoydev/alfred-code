@@ -18,7 +18,6 @@ export const ITEM = { skip: 'skip', blocked: 'blocked', missing: 'missing', refr
 export const WHERE = { account: 'account', project: 'project (.claude/settings.local.json)' } as const;
 
 export const FLAG = { configDir: '--config-dir', project: '--project', catalog: '--catalog' } as const;
-export const FLAG_MARK = '--';
 export const USAGE = 'usage: node scripts/hud-statusline.js [--config-dir <dir>] [--project <dir>] [--catalog <file>]';
 export const EXIT = { ok: 0, blocked: 1, usage: 2 } as const;
 

@@ -1,7 +1,6 @@
 // The named values of stamp-compare.js: the paths it prints, the call it makes and the exit codes its callers branch on.
 export const STACK_PATHS = /^(stack|skills|agents|rules|hooks|templates)\//;
 export const DEFAULT_REPO = 'envoydev/alfred-code';
-export const RELEASE_SOURCE = 'RELEASE-SOURCE';
 export const COMPARE_TIMEOUT_MS = 20_000;
 /** The compare API lists at most this many files. */
 export const FILE_CAP = 300;

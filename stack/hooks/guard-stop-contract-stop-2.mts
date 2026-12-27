@@ -68,7 +68,7 @@ function awayHold(ctx: StopContractContext): 'hold' | 'pass' | 'capped' {
 export function passUnattended(ctx: StopContractContext, autoOn: boolean): boolean {
   // Every branch below asks a PERSON something - a decision, a pending step, a fresh session - and
   // with nobody at the terminal (hook-prelude.mts unattended) the block only buys another turn. The
-  // probes of guard-stop-contract-stop-1.mts still log, and so does the credential branch - its row is the record of the exposure.
+  // probes of guard-stop-contract-probes.mts still log, and so does the credential branch - its row is the record of the exposure.
   if (ctx.unattended(ctx.payload)) {
     // 'Next: the docs pass.' leaves a step pending in words the done-close read does not know: for an away run it is one, unless
     // a done-close exemption holds nothing there, or the close hands the user the paste for a fresh session.

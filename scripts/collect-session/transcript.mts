@@ -4,12 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
 import { eachLine, isDir, sidDir } from '../collect-stores/io.mts';
-import { inside, realOf } from '../collect-stores/paths.mts';
+import { realOf } from '../collect-stores/paths.mts';
 import type { Fsx } from '../collect-stores/types.mts';
 import { Refusal } from './arguments.mts';
 import { RECEIPT_FILE, SEAT_TRANSCRIPT, TAIL_MS, WRITE_TOOLS } from './constants.mts';
 import type { Scan, TranscriptLine, ToolUse, Options, Deps, Context } from './types.mts';
-import { toPosix } from '../core/paths.mts';
+import { isInside, toPosix } from '../core/paths.mts';
 import { DATA_ROOT } from '../core/file-names.mts';
 
 // One streamed pass over a transcript. `rows` counts the lines whose TOP-LEVEL object carries a timestamp (Claude
@@ -138,12 +138,12 @@ export function refuseOut(ctx: Context): void
     const fsx = ctx.fs;
     const out = realOf(fsx, ctx.out);
     const folder = realOf(fsx, path.dirname(ctx.transcript));
-    if (out === folder || inside(out, realOf(fsx, sidDir(ctx))))
+    if (out === folder || isInside(realOf(fsx, sidDir(ctx)), out))
         throw new Refusal(`--out ${ctx.out} lies in the transcript's own folder - pick a folder outside ${folder}`);
     const named: [string, string][] = [[path.join(ctx.dataRoot, 'state'), 'the data root\'s state/'], [ctx.docsRoot, 'the docs root']];
     for (const [root, what] of named)
     {
-        if (inside(out, realOf(fsx, root))) throw new Refusal(`--out ${ctx.out} lies inside ${what} (${root}), which the stores read by name - pick a folder outside it`);
+        if (isInside(realOf(fsx, root), out)) throw new Refusal(`--out ${ctx.out} lies inside ${what} (${root}), which the stores read by name - pick a folder outside it`);
     }
     if (fsx.existsSync(ctx.out) && !isDir(fsx, ctx.out)) throw new Refusal(`--out ${ctx.out} is a file`);
     const receipt = path.join(ctx.out, RECEIPT_FILE);

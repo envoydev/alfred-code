@@ -14,7 +14,7 @@ import { lintRealpathPins } from './pins.mts';
 import { lintBangHandoff, lintSuperpowersCites } from './prose-checks.mts';
 import { lintLegacyNames, lintOldLocations, lintRetiredLive, lintRetiredNames, lintUmbrellaTopics } from './retired-checks.mts';
 import { lintOldVariablesDocs, lintOldVariablesName } from './retired-variables.mts';
-import { errorMessage } from './values.mts';
+import { errorText } from '../core/values.mts';
 import { lintWorkflows } from './workflow-checks.mts';
 
 /** Checks 34, 41 and 61: reference pointers, reference contents and the ask templates. */
@@ -33,7 +33,7 @@ export function referencesAndAsks(): void
 export function ruleLoaderAndPlacement(): void
 {
     try { flagAll(ruleLoaderFindings(ruleFiles(), repoJson<{ always: { rules: string[] } }>('meta/recommendations.json').always.rules)); }
-    catch (err) { flag(`the rule-loader check could not run: ${errorMessage(err)} (check 73)`); }
+    catch (err) { flag(`the rule-loader check could not run: ${errorText(err)} (check 73)`); }
     flagAll(lintPluginPlacement());
     flagAll(lintRepoRootReserved());
 }
@@ -42,7 +42,7 @@ export function ruleLoaderAndPlacement(): void
 function checkedOr(inputs: string, unchecked: string, check: () => string[]): string[]
 {
     try { return check(); }
-    catch (err) { return [`${inputs} could not be read (${errorMessage(err)}), so ${unchecked}`]; }
+    catch (err) { return [`${inputs} could not be read (${errorText(err)}), so ${unchecked}`]; }
 }
 
 /** Checks 49 to 54, 59, 67, 63, 43 and 66: marketplace entries, preloads, dependencies, MCP names, seat tools and adapters. */

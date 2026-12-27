@@ -101,7 +101,7 @@ export function coreRows(): Map<string, PluginRow[]>
             for (const block of Array.isArray(blocks) ? blocks : [])
                 for (const h of block && Array.isArray(block.hooks) ? block.hooks : [])
                 {
-                    // Exec form names the script in `args` (build-marketplace.mts launch); shell form in the command line.
+                    // Exec form names the script in `args` (scripts/build-marketplace/hooks-block.mts launch); shell form in the command line.
                     const line = [h && h.command, ...(h && Array.isArray(h.args) ? h.args : [])].filter((x) => typeof x === 'string').join(' ');
                     const file = /([\w.-]+)\.js(?=["'\s]|$)/.exec(line);
                     if (!file) continue;

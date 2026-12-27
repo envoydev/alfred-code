@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { commandPlan, listHttp, listServer, listStdio } from '../stack/skills/capture-preferences/scripts/mcp-client.mts';
+import { commandPlan, listHttp, listServer, listStdio, resolveWin } from '../stack/skills/capture-preferences/scripts/mcp-client.mts';
 import { expand } from '../stack/skills/capture-preferences/scripts/mcp-client-answers.mts';
 import * as rt from '../scripts/install/runtime.mts';
 
@@ -213,6 +213,24 @@ test('an sse registration is not listed', async () =>
 {
     assert.deepStrictEqual(await listServer({ type: 'sse', url: 'http://127.0.0.1:9/sse' }), { ok: false, why: 'sse transport - taken from the session listing' });
     assert.deepStrictEqual(await listServer({}), { ok: false, why: 'no command or url' });
+});
+
+test('resolveWin matches install/runtime.mts: a name on PATH, a full path, and an environment with no PATHEXT', () =>
+{
+    const files = new Set(['C:\\n\\npx.cmd', 'C:\\t\\server.cmd', 'C:\\t\\server.exe']);
+    const isFile = (p: string): boolean => files.has(p);
+    const cases: [string, Record<string, string>, string][] = [
+        ['npx', { PATH: 'C:\\n' }, 'C:\\n\\npx.cmd'],
+        ['npx', { PATH: 'C:\\n', PATHEXT: '.EXE' }, ''],
+        ['C:\\t\\server.cmd', { PATH: 'C:\\n' }, 'C:\\t\\server.cmd'],
+        ['C:\\t\\server', { PATH: 'C:\\n' }, 'C:\\t\\server.exe'],
+        ['C:\\t\\gone.cmd', { PATH: 'C:\\n' }, ''],
+    ];
+    for (const [cmd, env, want] of cases)
+    {
+        assert.strictEqual(resolveWin(cmd, env, isFile), want, cmd);
+        assert.strictEqual(rt.resolveWin(cmd, env, isFile), want, `${cmd}, the installer's copy`);
+    }
 });
 
 test('commandPlan matches install/runtime.mts on win32', () =>

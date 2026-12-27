@@ -1,6 +1,5 @@
 // What the status tables read from disk, and the runner their children go through. Nothing here writes a file.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { readJson } from '../install/json-file.mts';
 import * as rt from '../install/runtime.mts';
@@ -26,9 +25,6 @@ export const exists = (p: string): boolean => fs.existsSync(p);
 export const sizeOf = (p: string): number => { try { return fs.statSync(p).size; } catch { return 0; } };
 export const modifiedAt = (p: string): number => fs.statSync(p).mtimeMs;
 export const stampText = (root: string): string | null => read(stampLib.stampFiles({ projectRoot: root }).read ?? '');
-
-/** The account's config folder: CLAUDE_CONFIG_DIR, else `~/.claude`. */
-export const accountDir = (env: NodeJS.ProcessEnv): string => env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 
 // The settings files' `env` laid as the body's STACK VIEW: settings.json with settings.local.json over it, key by key.
 export function stackView(root: string): Record<string, string>

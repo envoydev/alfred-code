@@ -55,6 +55,6 @@ export const ASYNC_HOOKS: Readonly<Record<string, string | readonly string[]>> =
 // So do the data-class guard and the dispatch guard: nothing else matches a WebSearch, a WebFetch or a Task call, so a crash
 // or a Node under the floor let it through. Both take 30 s, so a cold start does not refuse a call the guard never judged.
 // The plugin entry's two setup gates (run-dir-gate and
-// guard-layer-table, on their Bash rows only) set the key in `build-marketplace.mts`: they are no copy-route hooks.
+// guard-layer-table, on their Bash rows only) set the key in `build-marketplace/core-entry.mts`: they are no copy-route hooks.
 export const BLOCK_ON_FAILURE: Readonly<Record<string, readonly string[]>> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'], 'guard-web-command.js': ['PreToolUse'],
     'guard-cross-project-write.js': ['PreToolUse'], 'guard-config-protection.js': ['PreToolUse'], 'guard-data-class.js': ['PreToolUse'], 'guard-unapproved-dispatch.js': ['PreToolUse'] };

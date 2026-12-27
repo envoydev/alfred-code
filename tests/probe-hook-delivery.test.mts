@@ -193,6 +193,10 @@ test('hook-delivery probe: a command line it cannot use exits 2 before any folde
             assert.strictEqual(r.status, 2, `${bad.join(' ')}: ${r.stdout}${r.stderr}`);
             assert.ok(!fs.existsSync(path.join(s.runs, 'label')), `${bad.join(' ')} made no run folder`);
         }
+        const gone = spawnSync(process.execPath, [PROBE, path.join(s.root, 'gone'), 'label', '--runs', s.runs, '--claude', path.join(s.root, 'fake.js')], { encoding: 'utf8' });
+        assert.strictEqual(gone.status, 2, gone.stdout + gone.stderr);
+        assert.match(gone.stderr, /^no such folder: /);
+        assert.ok(!fs.existsSync(path.join(s.runs, 'label')), 'a wrong project folder made no run folder');
         const none = spawnSync(process.execPath, [PROBE], { encoding: 'utf8' });
         assert.strictEqual(none.status, 2);
         assert.match(none.stderr, /^usage: node hook-delivery\.mts/);

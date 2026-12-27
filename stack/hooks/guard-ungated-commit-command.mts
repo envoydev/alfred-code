@@ -308,7 +308,7 @@ function smallReceiptProblem(ctx: UngatedCommitContext, carried: Verdict | null,
 }
 
 // Trivial-diff exemption: total churn across this session's change - this commit plus what the session's
-// earlier trivial commits took in (barSet, above; the whole uncommitted tree when no session start can be read).
+// earlier trivial commits took in (barSet in guard-ungated-commit-bar.mts; the whole uncommitted tree when no session start can be read).
 // A chained `git add && git commit` stages mid-command, so the commit's set reads the add's own paths.
 // <= 2 files and <= 15 changed lines is the typo/one-line class; anything bigger gates.
 // Untracked files the commit takes in count too: `git diff HEAD` never lists them, so a feature landing in NEW

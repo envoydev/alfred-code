@@ -4,7 +4,7 @@ import { leaves } from '../plugin-settings-command.mts';
 import { ENTRY_FLAGS, SIGNAL_KINDS } from '../scan-evidence/constants.mts';
 import { MAX_ENV_QUESTIONS, NODE_PLATFORMS, SEED_DECISIONS } from './constants.mts';
 import type { EnvCatalog, EnvMigrations, EvidenceCatalog, JudgmentCatalog, Layer, PluginSettingsCatalog, SharedRules } from './types.mts';
-import { escapeRe } from './values.mts';
+import { escapeRegExp } from '../core/values.mts';
 
 // Lint the evidence catalog (meta/evidence.json) against the
 // artifact rosters: a typo'd key silently never matches (the scan just skips it),
@@ -124,7 +124,7 @@ export function lintPluginSettings(catalog: PluginSettingsCatalog, pluginRoster:
         // sibling's name and reads as verified while pointing at the wrong package's keys. The
         // INSTALLED version cannot be compared here: the PLUGINS manifest pins no version (it
         // installs newest), so that half is the walk's job, where `claude plugin list` is readable.
-        if (!new RegExp(`^${escapeRe(name)} \\d+\\.\\d+\\.\\d+`).test(String(entry.verified || ''))) out.push(`plugin-settings.json '${name}' needs a \`verified\` note opening with '${name} <version>' - the exact plugin and version its keys were read from, since a key the plugin does not read is a silent no-op and a row copied from another plugin reads as verified`);
+        if (!new RegExp(`^${escapeRegExp(name)} \\d+\\.\\d+\\.\\d+`).test(String(entry.verified || ''))) out.push(`plugin-settings.json '${name}' needs a \`verified\` note opening with '${name} <version>' - the exact plugin and version its keys were read from, since a key the plugin does not read is a silent no-op and a row copied from another plugin reads as verified`);
         if (!Array.isArray(entry.targets) || !entry.targets.length) { out.push(`plugin-settings.json '${name}' has no targets`); continue; }
         for (const t of entry.targets)
         {

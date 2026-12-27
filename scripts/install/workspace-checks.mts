@@ -12,6 +12,7 @@ import { relPosix } from '../core/paths.mts';
 import { readWorkspace, realOf, realKey } from './workspace-record.mts';
 import { stampedAncestors, chainExcludes } from './workspace-excludes.mts';
 import { accountPaths, accountValue } from './workspace-account.mts';
+import { isFile } from '../core/disk-reads.mts';
 import { isPlainObject } from '../core/values.mts';
 
 // ------------------------------------------------------------------ the exclude check (spec 3)
@@ -32,8 +33,7 @@ function agentsOnDisk(root: string): string[]
         for (const rel of ['AGENTS.md', path.join('.claude', 'AGENTS.md')])
         {
             const p = path.join(dir, rel);
-            try { if (fs.statSync(p).isFile()) out.push(p); }
-            catch { /* none here */ }
+            if (isFile(p)) out.push(p);
         }
     }
     return out;

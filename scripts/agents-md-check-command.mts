@@ -36,13 +36,15 @@
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { resolveDocsRoot } from './install/copy.mts';
 import { parseArguments } from './agents-md-check/arguments.mts';
 import { EXIT, NOTHING_TO_CHECK, REPORT, USAGE } from './agents-md-check/constants.mts';
-import { TEMPLATE_DEFAULT, checkText, findFiles, projectTree, readFileOrNull, readTarget, shadowedRows } from './agents-md-check/effects.mts';
+import { TEMPLATE_DEFAULT, checkText, findFiles, projectTree, readTarget, shadowedRows } from './agents-md-check/effects.mts';
 import { outlineRows, outlineSections } from './agents-md-check/outline.mts';
 import { findingLines, sizeLine } from './agents-md-check/report.mts';
 import type { Output, ReportedFinding } from './agents-md-check/types.mts';
+import { readTextOrNull } from './core/disk-reads.mts';
 export { GENERATED_STEM } from './agents-md-check/constants.mts';
 export { checkText, findFiles, shadowedRows };
 
@@ -79,7 +81,7 @@ function main(argv: readonly string[], output: Output): number
     if (args === null) { output.err(`${USAGE}\n`); return EXIT.usage; }
     const { mode, root } = args;
     const templateFile = args.templateFile ?? TEMPLATE_DEFAULT;
-    const template = readFileOrNull(templateFile);
+    const template = readTextOrNull(templateFile);
     const sections = mode === 'outline' ? outlineSections(template ?? '') : [];
     if (mode === 'outline' && !sections.length) { output.err(`${REPORT}: the template's authoring outline is unreadable - no section list to compare against\n`); return EXIT.usage; }
     if (mode === 'check' && template === null) output.err(`${REPORT}: template ${templateFile} unreadable - the template-text check did not run\n`);
@@ -90,12 +92,8 @@ function main(argv: readonly string[], output: Output): number
     return checkMain(root, files, template, output);
 }
 
-// The hook prelude puts a project's variables into process.env as it loads, so only the command's own process loads it.
-async function start(): Promise<void>
+if (IS_MAIN)
 {
-    const { blockingStdio } = await import('../stack/hooks/hook-prelude.mts');
     blockingStdio();
     process.exit(main(process.argv.slice(2), { out: (text) => process.stdout.write(text), err: (text) => process.stderr.write(text) }));
 }
-
-if (IS_MAIN) void start();

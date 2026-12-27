@@ -21,7 +21,8 @@ export const logDir = (ctx: StopContractContext): string => ctx.envOf(process.en
 export const sessionName = (input: Payload): string => String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_');
 /** a path, or an id, as a file name holds it: its last 80 characters */
 export const pathName = (value: unknown): string => String(value).replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-const probeName = (value: unknown): string => String(value).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
+/** an id as a file name holds it, its dashes kept: its last 80 characters */
+export const probeName = (value: unknown): string => String(value).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
 
 /** the marker of something logged once per session and `key` */
 export const onceFile = (ctx: StopContractContext, kind: string, key: unknown, ending = 'probed'): string =>

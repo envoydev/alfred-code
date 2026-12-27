@@ -3,7 +3,7 @@ import path from 'node:path';
 import { BARE, EXPORT_DIR, HOME_DIR, LOG_FILE, SESSION_VARIABLES, STACK_VARIABLE } from './constants.mts';
 import { MARKERS } from './markers.mts';
 import type { Files, FixturePaths, Recommendations, Step } from './types.mts';
-import { SCOPES } from '../variables/constants.mts';
+import { INSTALL_SCOPES } from '../install/stamp-constants.mts';
 
 /** The raw selection setup's walk would accept with every row kept: the always seed plus the profile's own. */
 export function selectionFor(recs: Recommendations, profile: string): Record<string, string[]>
@@ -24,7 +24,7 @@ export function checkedMarkers(recs: Recommendations, profile: string, scope: st
     const markers = MARKERS[profile];
     if (!markers) throw new Error(`profile-fixture: unknown profile '${profile}' - one of ${Object.keys(MARKERS).join(', ')}`);
     if (profile !== BARE && !recs.stacks?.[profile]) throw new Error(`profile-fixture: '${profile}' has markers but no stacks seed in recommendations.json`);
-    if (scope && !SCOPES.includes(scope)) throw new Error(`profile-fixture: --scope must be project, user or local, not '${scope}'`);
+    if (scope && !INSTALL_SCOPES.includes(scope)) throw new Error(`profile-fixture: --scope must be project, user or local, not '${scope}'`);
     return markers;
 }
 

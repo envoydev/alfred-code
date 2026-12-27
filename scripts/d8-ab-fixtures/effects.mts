@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnCommand } from '../install/runtime.mts';
+import { relPosix } from '../core/paths.mts';
 import { MARKERS, fixture } from '../profile-fixture.mts';
 import { BASE_IGNORE, COMMON, DEFAULTS, IDENTITY, OUTPUT_BYTES, SESSION_KEYS, TASK_FILE, TIMEOUT_MS } from './constants.mts';
 import { GENERATORS } from './ingest-log.mts';
@@ -21,7 +22,7 @@ export function walk(dir: string, base = dir, out: string[] = []): string[]
     {
         const p = path.join(dir, e.name);
         if (e.isDirectory()) walk(p, base, out);
-        else if (e.isFile()) out.push(path.relative(base, p).split(path.sep).join('/'));
+        else if (e.isFile()) out.push(relPosix(base, p));
     }
     return out;
 }

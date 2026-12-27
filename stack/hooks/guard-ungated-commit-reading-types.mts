@@ -10,7 +10,7 @@ export type Reading = { refused?: boolean, prRefused?: boolean, voided?: boolean
 
 // ---- Does the user's no name the call's own act? ----
 // One closed reader for the push, the pull request and the commit (branch re-review, rules J1 to J7). Each act of a call
-// is judged alone. A NAMED no is one of the shapes below; a BARE one is a stop word that is the whole message or its
+// is judged alone. A NAMED no is one of the shapes in guard-ungated-commit-refusal-constants.mts; a BARE one is a stop word that is the whole message or its
 // whole last clause. A past tense, a question and a clause about someone else match no shape, so they refuse nothing.
 export type Act = 'push' | 'merge' | 'release' | 'force' | 'pr' | 'commit';
 // Does a no with a target of its own ('don't push to main') reach this call?

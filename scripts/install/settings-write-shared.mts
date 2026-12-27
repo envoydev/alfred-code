@@ -1,6 +1,5 @@
 // What a write takes from the shared settings.json: the old skillOverrides keys a local-scope run sets under their new name in its own
 // file, and the stack's own stale rows, which leave the shared file.
-import fs from 'node:fs';
 import path from 'node:path';
 import { formatOf, stringifyLike } from './json-file.mts';
 import type { SettingsWriteContext } from './settings-write-context.mts';

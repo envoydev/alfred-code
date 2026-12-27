@@ -3,10 +3,11 @@
 // child it needs fails. Areas 6-8 are in report.mts.
 import path from 'node:path';
 import { MARKER } from '../install/native-rules-constants.mts';
+import { HOOKS_ROUTE_KEY } from '../install/plugins-constants.mts';
 import { LOCKED_HOOKS } from '../install/selection-constants.mts';
 import { HOOK_EXCLUDE } from '../install/selection.mts';
 import * as variables from '../install/variables.mts';
-import { GENERATED_RULES, HOOKS_VIA_PLUGIN_KEY, NONE } from './constants.mts';
+import { GENERATED_RULES, NONE } from './constants.mts';
 import { Unavailable } from './context.mts';
 import { denyRules, exists, hookCatalog, read, stackView, stampText, wiredHooks } from './effects.mts';
 import { floorBundle } from './floor.mts';
@@ -123,7 +124,7 @@ export function hooks(ctx: Ctx): string[]
     const off = new Set((stack[HOOKS_OFF_KEY] ?? '').split(',').map((s) => s.trim().replace(/\.js$/, '')).filter((s) => s !== '' && !s.includes(':')));
     // The route: the core enabled in the listing and the variable not `false`; with no CLI, the route the stamp recorded.
     const listed = ctx.plugins() !== null;
-    const viaPlugin = (listed ? ctx.core().on : /^hooks-route:\s*plugin\s*$/m.test(stampText(ctx.root) ?? '')) && stack[HOOKS_VIA_PLUGIN_KEY] !== 'false';
+    const viaPlugin = (listed ? ctx.core().on : /^hooks-route:\s*plugin\s*$/m.test(stampText(ctx.root) ?? '')) && stack[HOOKS_ROUTE_KEY] !== 'false';
     let rows: string[][];
     if (viaPlugin)
     {

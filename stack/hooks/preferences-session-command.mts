@@ -27,8 +27,8 @@
 // read live, its locked entries first AS THE SEED STATES THEM (an edited copy is named, never handed over as locked).
 // Both holds share ONE room of INLINE_CAP, git first; a user's entry that does not fit waits for the retry, which hands
 // it over (the docs after it waiting too), and the project doc's rest is named as a `docs.js show` line or a Read. A doc
-// handed over, or read WHOLE by
-// the actor (a Read with no range, a `cat` of it, a `docs.js show` of each of its sections), is marked in the actor's own
+// handed over, or read WHOLE by the actor (a Read with no range, a `cat` of it, a `docs.js show` of each of its
+// sections), is marked in the actor's own
 // record, <data root>/state/sessions/preferences-<session>-<actor>.json (preferences-session-marks.mts) - the OS temp dir when that cannot be written,
 // and no hold at all (a one-line note instead) when neither can. A /clear starts a new conversation, so a SessionStart
 // with the source `clear` deletes that actor's marks. A compaction keeps them (the hold fires once per

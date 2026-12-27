@@ -113,7 +113,7 @@ export function memoryStartLine({ projectRoot, env = process.env, platform = pro
         const read = loader.localSettingsFile(projectRoot, { home, platform });
         const local = read ? readJsonFile<{ autoMemoryDirectory?: unknown }>(read) : null;
         const row = local && typeof local === 'object' && typeof local.autoMemoryDirectory === 'string' ? local.autoMemoryDirectory.trim() : '';
-        const rowDir = /^~[\\/]/.test(row) ? path.join(home, row.slice(2)) : path.isAbsolute(row) ? path.resolve(row) : null;
+        const rowDir = loader.memoryDirNamed?.(row, home); // absent from an older loader: the last line then names the update
         if (setting && rowDir && loader.dirKey(rowDir) === loader.dirKey(dir))
             return `Memory: docs mode, but autoMemoryDirectory points at ${placeShown(projectRoot, setting, home)} from a setting that outranks .claude/settings.local.json, so Claude's own memory is not in ${docs} this session.`;
         const value = setting ? `points at ${placeShown(projectRoot, setting, home)}` : 'is not set';

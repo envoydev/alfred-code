@@ -1,13 +1,13 @@
 // layout-variables.mts - the stack's variables (workspace roles and variables, D3 / D4): the settings reader, the loader and applyVariables.
 // The keys sit in layout-variables-constants.mts, the file readers in layout-variables-json.mts, the agents' text in layout-agents.mts and the
-// AllowWriteOutside rules in layout-allow-outside.mts. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+// AllowWriteOutside rules in layout-allow-outside.mts. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports what others read.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { dirKey, gitTopOf, holdsRecord, projectRootOf, worktreeMain } from './layout-roots.mts';
 import { dataRootOf, isPlainObject, pathKey, workspaceChain } from './layout-chain.mts';
 import { modeFile } from './layout-memory.mts';
-import { agentsLine, parseAgents } from './layout-agents.mts';
+import { parseAgents } from './layout-agents.mts';
 import { allowOutsideOfParsed } from './layout-allow-outside.mts';
 import {
     AGENTS_KEY, AGENTS_LINE, ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_KEY, AUTO_RUN_KEY, HOOKS_OFF_JSON_KEY, HOOKS_OFF_KEY, MEMBER_NEVER, MODE_KEYS, OLD_KEYS,
@@ -16,7 +16,7 @@ import {
 import { OLD_VARIABLES_FILE, VARIABLES_FILE, envNameOf, leftoverIn, parseVariablesJson, readText, readVariables, splitList, variablesFileOf } from './layout-variables-json.mts';
 import type { AgentsRead, AllowOutsideRead, Env, InheritedMode, UnreadVariables, VariablesRead } from './layout-types.mts';
 
-// The names the installer and the scripts import from this file, each from the part that holds it.
+// The names the installer, the scripts and the tests import from this file, each from the part that holds it.
 export { agentsBothLines, agentsLine, parseAgents, shownAgents } from './layout-agents.mts';
 export { AGENTS_DEFAULT, AGENTS_KEY, AGENTS_VALUES, CLAUDE_NOT_SERVED, CURSOR_NOT_SERVED, LIST_KEYS, OLD_KEYS, VARIABLE_JSON_NAMES } from './layout-variables-constants.mts';
 export { OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, jsonNameOf, jsonPosition, splitList, variablesName } from './layout-variables-json.mts';

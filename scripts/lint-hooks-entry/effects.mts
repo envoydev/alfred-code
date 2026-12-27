@@ -6,7 +6,7 @@ import { RIDERS } from '../../stack/hooks/history-session-command.mts';
 import * as shellGuards from '../../stack/hooks/shell-guards-command.mts';
 import * as buildMod from '../build-marketplace.mts';
 import { HOOK_ENGINES, HOOK_MODULES } from '../install/alfred-code-lists.mts';
-import { errorMessage } from '../lint-skills/values.mts';
+import { errorText } from '../core/values.mts';
 import { ROOT } from '../lint-skills/constants.mts';
 import { COMMAND_SUFFIX, ENTRY_SUFFIX, HOOKS_DIR, PLUGIN_MANIFEST, RIDER_HOST } from './constants.mts';
 import { gateFinding, launchedHooks, unwiredFindings, wiredHooks } from './judge.mts';
@@ -45,13 +45,13 @@ export function lintHooksEntry(liveIn?: Record<string, unknown>): string[]
     let wanted: ReturnType<typeof buildMod.coreEntry>;
     let events: ReturnType<typeof buildMod.hooksBlock>;
     try { wanted = buildMod.coreEntry(); events = buildMod.hooksBlock(buildMod.parseHookWirings()); }
-    catch (err) { return [`the core's hooks could not be generated: ${errorMessage(err)}`]; }
+    catch (err) { return [`the core's hooks could not be generated: ${errorText(err)}`]; }
 
     let live = liveIn;
     if (!live)
     {
         try { live = JSON.parse(fs.readFileSync(path.join(ROOT, PLUGIN_MANIFEST), 'utf8')); }
-        catch (err) { return [`${PLUGIN_MANIFEST} could not be read: ${errorMessage(err)}`]; }
+        catch (err) { return [`${PLUGIN_MANIFEST} could not be read: ${errorText(err)}`]; }
     }
     if (!live || live.name !== wanted.name) return [`${PLUGIN_MANIFEST} is not the \`${wanted.name}\` manifest - run \`npm run plugin-manifest\`.`];
 

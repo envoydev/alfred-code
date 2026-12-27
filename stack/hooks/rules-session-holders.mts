@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { LOCKED_RULES, STAMP, STORE_RULES, STORE_RULE_MAX } from './rules-session-constants.mts';
+import { LOCKED_RULES, RULE_FILES, STAMP, STORE_RULES, STORE_RULE_MAX } from './rules-session-constants.mts';
 import { isDir, mdFiles, posixRelative } from './rules-session-files.mts';
 import { pathGlob, pathsOf, render } from './rules-session-read.mts';
 import type { FoundRule, Holder, HookPrelude, LoadedRule, Prelude, RuleSet } from './rules-session-types.mts';
@@ -45,7 +45,7 @@ function nearestRules(holders: Holder[], from: string, nativesCount: boolean, no
     const won = new Map<string, FoundRule | null>();
     holders.forEach((holder, depth) =>
     {
-        if (nativesCount) for (const f of mdFiles(path.join(holder.root, '.claude', 'rules'))) if (!won.has(f)) won.set(f, null);
+        if (nativesCount) for (const f of mdFiles(path.join(holder.root, ...RULE_FILES))) if (!won.has(f)) won.set(f, null);
         for (const f of mdFiles(path.join(holder.root, ...STORE_RULES)))
         {
             const file = path.join(holder.root, ...STORE_RULES, f);

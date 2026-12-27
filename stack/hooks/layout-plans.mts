@@ -1,5 +1,5 @@
 // layout-plans.mts - the top of layout.mts: the data and docs roots, the stats and plan paths, the plan files and the move map. Part of the
-// layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+// layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports what others read.
 import fs, { type Stats } from 'node:fs';
 import path from 'node:path';
 import { APPROVAL_NAME, PLAN_DEVICE, PLAN_ID } from './layout-constants.mts';

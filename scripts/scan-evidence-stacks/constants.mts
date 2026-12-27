@@ -74,7 +74,6 @@ export const FRAMEWORK_PACKAGE = /"(?:@angular\/[^"]*|@ionic\/[^"]*|wxt|@crxjs\/
 export const DOCKERFILE = 'Dockerfile';
 export const WORKFLOWS_PREFIX = '.github/workflows/';
 export const TS_CONFIGS: readonly string[] = ['tsconfig.json', 'jsconfig.json'];
-export const PACKAGE_JSON = 'package.json';
 export const JS_SOURCE = /\.(js|mjs|cjs|jsx)$/;
 export const CONFIG_FILE = /\.config\.[^/]*$/;
 

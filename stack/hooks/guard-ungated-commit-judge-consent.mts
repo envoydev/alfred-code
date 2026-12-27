@@ -12,7 +12,6 @@ import { answerHint, answeredWaiver, isOwnOptionLabel, noAskProblem, pickedAt } 
 import { quoteTyped } from './guard-ungated-commit-quote.mts';
 import { receiptRoute } from './guard-ungated-commit-receipts.mts';
 import { transcriptScan } from './guard-ungated-commit-scan.mts';
-import { takenBack } from './guard-ungated-commit-turns.mts';
 
 // The words in quote marks on a line, or null: no line, no quote, or a line still PENDING.
 function quotedOf(line: string | null): string | null {

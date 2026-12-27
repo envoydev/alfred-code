@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { argumentsOf } from './hud-statusline/arguments.mts';
+import { flagValues } from './core/flag-values.mts';
 import { EXIT, FLAG, USAGE } from './hud-statusline/constants.mts';
 import { applyHud, planHud, resolveConfigDir } from './hud-statusline/effects.mts';
 import { catalogEntry } from './hud-statusline/json.mts';
@@ -44,7 +44,7 @@ function readCatalog(file: string): JsonObject
 
 function optionsOf(argv: readonly string[]): PlanOptions
 {
-    const values = argumentsOf(argv);
+    const values = flagValues(argv, Object.values(FLAG), (argument) => `unknown argument '${argument}'`);
     const project = values.get(FLAG.project);
     const catalog = values.get(FLAG.catalog);
     return {

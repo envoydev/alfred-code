@@ -11,7 +11,7 @@
 // prints 'hook-answered: source=<value|none> at=<key path|-> claude=<version>', 'picked: source=...' or
 // 'picked: NOT RUN (<why>)', then one JSON summary line. Exit 0 as expected; 1 a hook-answered row opens `user`;
 // 2 the picked row has no source or one not opening `user`; 3 a leg ran and no answer row was found; 4 nothing was
-// measured - a flag it does not know or a value it cannot use, or a failure of the probe itself.
+// measured - a flag it does not know or a value it cannot use, a program that does not start, or a failure of the probe itself.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -216,7 +216,9 @@ async function print({ options, env }: Run, prompt: string, args: readonly strin
 {
     const turn = ['-p', prompt, ...args, ...PRINT_ARGS];
     const [program, list] = isScript(options.claude) ? [process.execPath, [options.claude, ...turn]] : [options.claude, turn];
-    return await runChild(program, list, { cwd: options.project, env }, PRINT_TIMEOUT_MS) ?? '';
+    const stdout = await runChild(program, list, { cwd: options.project, env }, PRINT_TIMEOUT_MS);
+    if (stdout === null) throw new Error(`${options.claude} did not start`);
+    return stdout;
 }
 
 function transcriptsUnder(dir: string): string[]

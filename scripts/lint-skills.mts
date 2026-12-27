@@ -20,7 +20,8 @@ import { hiddenChars } from '../stack/hooks/hidden-chars.mts';
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { lintHooksEntry } from './lint-hooks-entry/effects.mts';
 import { sweepCites } from './lint-cite-sweep/effects.mts';
-import { ROOT, SKILLS_DIR, MANIFEST_JSON, AGENTS_DIR, CLAUDE_RULES_DIR } from './lint-skills/constants.mts';
+import { AGENTS_DIR } from './core/repo-paths.mts';
+import { ROOT, SKILLS_DIR, MANIFEST_JSON, CLAUDE_RULES_DIR } from './lint-skills/constants.mts';
 import { repoTextFiles } from './lint-skills/effects.mts';
 import { flag, findings } from './lint-skills/findings.mts';
 import { realpathPinsFor } from './lint-skills/pins.mts';
@@ -28,7 +29,7 @@ import { citesAndDescriptions, environmentCatalog, graphVersionsAndEvidence, sec
 import { countsAndManifests, htmlInventory, skillsAndTokens } from './lint-skills/run-inventory.mts';
 import { referencesAndAsks, ruleLoaderAndPlacement, seatsAndAdapters, tailChecks } from './lint-skills/run-shipped.mts';
 import type { LintContext } from './lint-skills/types.mts';
-import { errorMessage } from './lint-skills/values.mts';
+import { errorText } from './core/values.mts';
 import * as stackGraph from './stack-graph.mts';
 export { lintFlowAskPresence, lintSetupAskPresence } from './lint-skills/ask-checks.mts';
 export { lintEnvironmentCatalog, lintEvidenceCatalog, lintJudgmentCatalog, lintPluginSettings, lintSharedRules } from './lint-skills/catalog-checks.mts';
@@ -78,7 +79,7 @@ function measureAlwaysOn(): ReturnType<typeof alwaysOnSurface> | null
     }
     catch (err)
     {
-        flag(`the always-on surface measurement could not run: ${errorMessage(err)}`);
+        flag(`the always-on surface measurement could not run: ${errorText(err)}`);
         return null;
     }
 }
@@ -88,7 +89,7 @@ function measureAlwaysOn(): ReturnType<typeof alwaysOnSurface> | null
 function conformanceFindings(): string[]
 {
     try { return lintConformance(loadClaims()); }
-    catch (err) { return [`meta/conformance.json could not be read (${errorMessage(err)}), so no claim's marker was checked (check 68)`]; }
+    catch (err) { return [`meta/conformance.json could not be read (${errorText(err)}), so no claim's marker was checked (check 68)`]; }
 }
 
 function main(): void
@@ -119,7 +120,7 @@ function main(): void
 
     // 25, 26, 27, 36 and 37: every named cite in the shipped text.
     try { sweepCites(ctx.dirs, new Set([...ctx.pluginsManifest.active, ...ctx.pluginsManifest.commented])); }
-    catch (err) { flag(`optional-cite check could not run: ${errorMessage(err)}`); }
+    catch (err) { flag(`optional-cite check could not run: ${errorText(err)}`); }
 
     referencesAndAsks();
     const alwaysOn = measureAlwaysOn();

@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { formatOf, parseJson, stringifyLike } from '../../stack/hooks/json-file.mts';
 import { ACCOUNT_DIR_NAME, ACCOUNT_FILE, ACCOUNT_ONLY_MODES, CONFIG_DIR_ENV, PROJECT_DIR_NAME, PROJECT_FILE } from './constants.mts';
-import { isInside, showLine, withMode } from './mode.mts';
+import { showLine, withMode } from './mode.mts';
 import type { JsonObject, Mode } from './types.mts';
+import { isInside } from '../core/paths.mts';
 import { isPlainObject } from '../core/values.mts';
 
 type Env = Record<string, string | undefined>;

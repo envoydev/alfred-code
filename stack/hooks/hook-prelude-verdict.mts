@@ -10,7 +10,7 @@ import { neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
 import { baseName, hookDisabled, isCliInvocation, profileOff } from './hook-prelude-gates.mts';
 import { classOf, cursorHost, guardLabel, guardLevel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
 import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, PARK_NO_PROMPT, ROUTE_LEAD,
-    SENTENCE_END_RE, SPAN_SENTENCE_END_RE } from './hook-prelude-constants.mts';
+    SENTENCE_END_RE, SPAN_SENTENCE_END_RE, STOPS } from './hook-prelude-constants.mts';
 import { parkAct, runIdOf } from './hook-prelude-park.mts';
 
 const require = createRequire(import.meta.url);
@@ -53,7 +53,6 @@ function firstSentence(text: string, input: Payload): string
 }
 // The text with each stop inside a file or folder name of the call's own path (`Contract No. 12.pdf`) held as a private-use character, one for
 // one, so that it ends no sentence; firstSentence puts the stop back.
-const STOPS = '.!?';
 function holdNames(text: string, input: Payload): string
 {
     const given = isPlainObject(input.tool_input) ? input.tool_input : {};

@@ -3,17 +3,16 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
-import { createRequire } from 'node:module';
 import type { Edit } from './guard-stop-contract-types.mts';
 import { SCORING_LEVEL_FALLBACK } from './guard-stop-contract-grade-constants.mts';
 import { gradeUnderLevel } from './guard-stop-contract-grade.mts';
+import { loadPrelude } from './guard-stop-contract-state.mts';
 import { GIT_TIMEOUT_MS, NO_SOURCE_FOLDER_RE, PROSE_FILE_RE, TEMP_TREE_RE } from './guard-stop-contract-work-constants.mts';
-const require = createRequire(import.meta.url);
 
 // Whether the project root is a git work tree; no git, no repository and a timeout are none.
 export const insideGitWorkTree = (root: string) => {
   try {
-    const run = spawnSync(...(require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['rev-parse', '--is-inside-work-tree'], {
+    const run = spawnSync(...loadPrelude().gitSafe(['rev-parse', '--is-inside-work-tree'], {
       cwd: root, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true,
     }));
     return !run.error && run.status === 0 && String(run.stdout).trim() === 'true';
@@ -32,7 +31,7 @@ export function mtimeOf(file: string | null | undefined) {
 // The pass a grade meets when no sentence names one: the scoring level the prelude reads, else 90.
 function defaultPassLevel()
 {
-    try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).scoringLevel(); } catch { return SCORING_LEVEL_FALLBACK; }
+    try { return loadPrelude().scoringLevel(); } catch { return SCORING_LEVEL_FALLBACK; }
 }
 
 // A source file for the cycle's build: no prose, no stack state, nothing under the temp tree. Judged without the project
@@ -59,7 +58,7 @@ export function ignoredEdits(root: string, edits: Edit[]): Set<Edit> {
   }
   let out = '';
   try {
-    const r = spawnSync(...(require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['check-ignore', '-z', '--stdin'], {
+    const r = spawnSync(...loadPrelude().gitSafe(['check-ignore', '-z', '--stdin'], {
       cwd: root, input: [...byQuery.keys()].join('\0') + '\0', encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true,
     }));
     if (!r.error && r.status === 0) out = String(r.stdout || '');

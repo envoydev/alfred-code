@@ -155,7 +155,7 @@ function globSource(glob: string): string
 }
 export const globRe = (glob: string): RegExp => new RegExp(`^${globSource(glob.replace(/^\.\//, ''))}$`);
 
-// What an entry's Scope: reaches - the one reader, and preferences-session-docs.mts takes it from here: nothing
+// What an entry's Scope: reaches - the one reader, and preferences-session-files.mts takes it from here: nothing
 // when any part is a plain area ('every language', 'Node.js') - the hook hands such an entry over for every edit; else
 // one test per glob, where a glob with no `/` matches the file name and a path with no glob character matches itself and
 // everything under it.

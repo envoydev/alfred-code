@@ -17,8 +17,8 @@ import * as variables from '../install/variables.mts';
 import { KEY as VERSIONING_KEY } from '../install/versioning/constants.mts';
 import { chainAnswers, normaliseValue } from '../install/versioning/rank.mts';
 import { chainValues } from '../install/workspace.mts';
-import { ARCHITECTURE } from './constants.mts';
-import { WATCH_FILE } from '../install/docs-constants.mts';
+import { ARCH, WATCH_FILE } from '../install/docs-constants.mts';
+import { relPosix } from '../core/paths.mts';
 
 // R87 / R89: which settings a PROJECT run reads and writes, by the install's scope (the stamp's
 // `scope:` line) - the rule the installer follows. At `local` scope the hooks see settings.local.json
@@ -74,7 +74,7 @@ function writeDecision(root: string, scope: string, value: string): string | nul
     for (const l of lines) if (l.startsWith('!!')) console.log(l);
     if (got.refused.length) return null;
     if (got.toLocal.length || got.toSettings.length) return 'settings.local.json env';
-    return path.relative(root, variables.fileOf(root)).split(path.sep).join('/');
+    return relPosix(root, variables.fileOf(root));
 }
 
 // The rule an ABSENT ALFRED_CODE_DOCS_VERSIONING is seeded by - the same rule as both installer seeds and docs-versioning.mts
@@ -95,7 +95,7 @@ function probeVersioning(root: string, docs: string): string
         domainDirs = fs.readdirSync(base, { withFileTypes: true })
             .filter(e => e.isDirectory() && !e.name.startsWith('.') && !RESERVED_DOMAIN_NAMES.has(e.name))
             .map(e => e.name)
-            .filter(n => n === ARCHITECTURE || fs.existsSync(path.join(base, n, WATCH_FILE)))
+            .filter(n => n === ARCH || fs.existsSync(path.join(base, n, WATCH_FILE)))
             .filter(n =>
             {
                 let watch: unknown;

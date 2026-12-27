@@ -119,7 +119,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   test-coverage-quality part (`quality/COVERAGE-QUALITY.md`, 2026-10-29: one skill, a topic word per part, a chain of all three behind one ask), and the awareness to `capture-awareness` (the user's ruling of 2026-10-16 merged the three captures that wrote
   the inventory rule, the run book and the sibling doc: `awareness/AGENTS-AWARENESS.md`, `awareness/RUN-AND-DEBUG-AWARENESS.md` (`PROJECT-AWARENESS.md`, its legacy name)
   and `awareness/RELATED-PROJECTS-AWARENESS.md`, plus ONE rule `alfred-awareness.md` whose `@` imports load all three at
-  every session start - an older install's docs and rules are moved by `docs.migrateAwareness`; the run book says how to build, start, reach, log into and hand-check the app, which the
+  every session start - an older install's docs and rules are moved by `docs-architecture.mts migrateAwareness`; the run book says how to build, start, reach, log into and hand-check the app, which the
   ten verifiers, `issue-diagnoser-runtime`, `evidence-gatherer` and `integration-reviewer` follow
   before they run it, reading the file only when it is not in context, pinned as `run-book-read-first`); never in a build flow).
   `task-solve-cross` is the single entry-point orchestrator (single-stack vertical per

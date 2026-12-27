@@ -178,7 +178,7 @@ function main() {
   if (outcome) deliver(ctx, outcome);
 }
 
-// main starts after the thin entry has set module.exports. runGuard (shell-guards-command.mts, which file-guards-command.mts uses for the Read
+// main starts after the thin entry has set module.exports. runGuard (shell-guards-runner.mts, which file-guards-command.mts uses for the Read
 // route) imports this module afresh per call and awaits `ran`; a process that started the thin entry leaves a throw unhandled, as a process
 // whose main threw did, with exit code 1.
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;

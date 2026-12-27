@@ -1,8 +1,14 @@
 // A markdown file's frontmatter as YAML, read the one way for every check. Pure.
 import * as yaml from 'js-yaml';
 import { FRONTMATTER } from '../core/frontmatter-constants.mts';
-import { yamlFailure } from './values.mts';
 import { isObjectOrArray } from '../core/values.mts';
+
+/** A js-yaml failure reads `reason` before `message`. */
+function yamlFailure(err: unknown): string
+{
+    if (err instanceof Error) return String(('reason' in err && err.reason) || err.message);
+    return String(undefined);
+}
 
 /**
  * The frontmatter a check rests on, or the finding that says why there is none.

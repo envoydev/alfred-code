@@ -2,7 +2,8 @@
 // file texts come through the `FileSource` a caller hands in.
 import path from 'node:path';
 import { relPosix } from '../core/paths.mts';
-import { BUILD_PROPS, CSPROJ_SUFFIX, PACKAGE_JSON } from '../scan-evidence-stacks/constants.mts';
+import { PACKAGE_FILE } from '../core/file-names.mts';
+import { BUILD_PROPS, CSPROJ_SUFFIX } from '../scan-evidence-stacks/constants.mts';
 import { countsFor } from '../scan-evidence-stacks/csproj.mts';
 import { ANY_FOLDER, FIRST_NUMBER, INCLUDE_ATTR, LAYERS, PACKAGES_PROPS, PACKAGE_REFERENCE, PACKAGE_SECTIONS, REGEX_SIGNS, VERSION_ATTR } from './constants.mts';
 import type { Catalog, Declared, Entry, FileSource, Found, Judgment, VersionConflict } from './types.mts';
@@ -55,7 +56,7 @@ export function collectPackages(root: string, files: readonly string[], source: 
 {
     return files.flatMap((file) =>
     {
-        const read = isDotnetManifest(file) ? dotnetPackages : path.basename(file) === PACKAGE_JSON ? npmPackages : null;
+        const read = isDotnetManifest(file) ? dotnetPackages : path.basename(file) === PACKAGE_FILE ? npmPackages : null;
         const text = read && source.read(file);
         return read && text ? read(text, relPosix(root, file)) : [];
     });

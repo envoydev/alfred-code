@@ -1,5 +1,5 @@
 // The two credential shapes guard-secret-value.js judges a literal by, for repo tooling that is not
-// a hook. The hook is copied into projects as a standalone file and cannot require this one, so the
+// a hook. The hook's files are copied into projects and cannot import this one, so the
 // lines are COPIES, pinned to the hook by meta/shared-rules.json (credential-literal-shapes,
 // credential-literal-pem): edit the hook first, then here. No g flag - a g-flagged regex keeps
 // lastIndex between .test calls and misses every other hit.

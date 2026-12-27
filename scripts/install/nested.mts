@@ -25,7 +25,8 @@ import * as stampLayer from './stamp-command.mts';
 import * as workspace from './workspace.mts';
 import { ENUMS } from './args-constants.mts';
 import * as guarding from './nested-guard.mts';
-import { isLink, realOf, toPosix } from './nested-guard.mts';
+import { realOf } from './nested-guard.mts';
+import { toPosix } from '../core/paths.mts';
 import { DATA_ROOT_WHY, KEEP_INSTRUCTION_FILE, LEFTOVER_CAP, LEFTOVER_WHY, LINE, OUTSIDE_WHY, PREFIX, SETTINGS_FILE, STACK_FOLDERS } from './nested-constants.mts';
 import type { Checked, CheckOptions, Collected, Log, Named, Refused, RemoveOptions, Segments } from './nested-types.mts';
 import * as modes from './modes.mts';
@@ -35,7 +36,7 @@ import * as runtime from './runtime.mts';
 import { FOLDER_CURSOR, LOG as CURSOR_LOG } from './cursor-rules/constants.mts';
 import { removeCursorRules } from './cursor-rules/remove.mts';
 import { ownExcludeLines } from './cursor-rules/exclude.mts';
-import { isDirectory } from '../core/disk-reads.mts';
+import { isDirectory, isLink } from '../core/disk-reads.mts';
 
 // The refusal for a `--path` before any file is looked at, or the segments it names.
 function segmentsOf(rel: unknown): Segments | Named

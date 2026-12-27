@@ -104,8 +104,8 @@ export const GO_ON = /^\s*(?:continue|go on|proceed|carry on|resume|keep going|y
 // ---- the seats ----------------------------------------------------------------------------------------------------
 // The read-only judges: a solution designer, a verifier, the three seats whose findings a preference shapes - the
 // code-quality analyzer, the security auditor and the integration reviewer - and the output scoring, which grades a plan
-// against the docs its producer read, handed the code docs. The architecture
-// analyzer, which reports smells, is handed the architecture doc alone (the user's ruling of 2026-10-22). A bare name is
+// against the docs its producer read, handed the code docs. The architecture analyzer, which reports smells, is handed
+// the architecture doc alone (the user's ruling of 2026-10-22). A bare name is
 // the stack's own only where the install stamp records its copy (the copy route). A project's own agent of the same name,
 // or another plugin's, is no judge here: like any seat it gets the code docs only where `seatGetsPush` says so.
 export const JUDGE = /^(?:[\w-]*solution-designer|[\w-]+-verifier|code-quality-analyzer|security-auditor|integration-reviewer|output-scoring)$/;

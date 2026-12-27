@@ -8,7 +8,7 @@ export const routeId = (r: { hook: string; event: string }, tool?: string) => `$
 export const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex').slice(0, HASH_CHARS);
 export const newExtraction = (): Extraction => ({ jobs: new Map(), counts: { rows: 0, toolUse: 0, stops: 0, prompts: 0, files: 0, subagentStops: 0 } });
 
-// A subagent's final text: its last assistant row's text blocks (the answer rows above keep only long
+// A subagent's final text: its last assistant row's text blocks (the answer rows below keep only long
 // ones, and a subagent's close - the one the SubagentStop gate judges - is often a single short line).
 function lastAssistantLine(lines: string[]): string {
   for (let i = lines.length - 1; i >= 0; i--) {

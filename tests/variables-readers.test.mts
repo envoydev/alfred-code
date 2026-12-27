@@ -29,6 +29,23 @@ const ALLOWED: Record<string, string> = {
     'scripts/install/alfred-code-mcps.mts:MEMORY': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
     'scripts/install/alfred-code-command.mts:env-lookup': 'main reads its own env parameter through ctx.env (the SEED refusal and the session-file check), not a settings view - the Rule L rename of that parameter made both hits',
     'scripts/install/alfred-code-hooks.mts:env-lookup': 'stage 6 M6 reads HOOKS_OFF out of the settings view - the guard key that stays in the settings files (spec D3), no moved key, held by "M6: an update of a joined child keeps a whole hook its off-list names by hand, a part entry too, and the re-run changes nothing"',
+    'scripts/install/alfred-code-closure-step.mts:env-lookup': 'reads HOOKS_OFF out of the settings read back - the guard key that stays in the settings files (spec D3), no moved key',
+    'scripts/install/mcp-account.mts:env-lookup': 'compares the env of an MCP server entry with the wanted one - no stack variable',
+    'stack/hooks/session-status-base.mts:env-lookup': 'envOf reads the env its caller hands it - the hook\'s env, which applyVariables fills',
+    ...Object.fromEntries(['AUTO_COMPACT', 'MEMORY', 'DOCS_VERSIONING']
+        .map((k) => [`scripts/install/alfred-code-variables.mts:${k}`, 'the keys whose flags the run compares with the loader\'s values - no settings read'])),
+    'scripts/install/versioning/constants.mts:DOCS_VERSIONING': 'the key name as a constant - no settings read',
+    'stack/hooks/docs-constants.mts:DOCS_VERSIONING': 'the key name as a constant - no settings read',
+    'stack/hooks/hook-prelude-scoring-constants.mts:TURN_CHECK': 'the switches strict mode turns on, by name - no settings read',
+    'stack/hooks/hook-prelude-scoring-constants.mts:SCORING': 'the switches an unset key reads as on, by name - no settings read',
+    ...Object.fromEntries(['CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K']
+        .map((k) => [`stack/hooks/fresh-session-types.mts:${k}`, 'the key names of a shape - no settings read'])),
+    ...Object.fromEntries(['CONTEXT_WINDOW_DEFAULT', 'CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K']
+        .map((k) => [`stack/hooks/fresh-session.mts:${k}`, 'freshAt reads the process env, which applyVariables fills'])),
+    'stack/hooks/check-turn-build-command.mts:TURN_CHECK': 'switchOn reads the hook\'s env, which applyVariables fills',
+    'stack/hooks/communication-reminder-modes.mts:SCORING': 'fromTag names the member whose mode file holds the state the line says - no moved variable is read',
+    'stack/hooks/hook-prelude-ask.mts:GUARD_ASK': 'reads the env it is handed - the hook\'s env, which applyVariables fills',
+    'stack/hooks/session-status-build.mts:HISTORY': 'envOf reads the env its caller hands it - the hook\'s env, which applyVariables fills',
     'scripts/install/docs-domains.mts:DOCS_VERSIONING': 'docsVersioningOnLeavingLocal compares the values its caller hands it (.variables and settings.local.json, each with its ledger env) against the ledger hash - no settings read, held by "install-scope: a move off local to <scope> reseeds the stack\'s local docs seed as git, with a line; the re-run changes nothing"',
     'scripts/install/settings-env.mts:DOCS_VERSIONING': 'merged view (settings env with the .variables values laid over it): the seed and --docs-versioning decide in it before the move writes .variables, held by "a fresh install with --docs-versioning <mode> writes the <mode>-shaped data ignore (<scope> scope)" and the AC7 fresh-install tests',
     'scripts/install/settings-write.mts:DOCS_VERSIONING': 'merged view (settings env with the .variables values laid over it): the seed and --docs-versioning decide in it before the move writes .variables, held by "a fresh install with --docs-versioning <mode> writes the <mode>-shaped data ignore (<scope> scope)" and the AC7 fresh-install tests',
@@ -73,16 +90,12 @@ const ALLOWED: Record<string, string> = {
     'stack/hooks/fresh-session-window.mts:FRESH_SESSION_AFTER_HOURS': 'afterHoursOf reads the env it is handed - the process env applyVariables fills',
 };
 
-// A file that names a settings file in a string literal or calls a settings reader.
-const SETTINGS_FILE = /(['"`])[^'"`\n]*settings(\.local)?\.json/;
-const SETTINGS_READER = /\b(settingFrom|readBackSettings|readSettings)\(/;
-
+// Every tracked file is read, whatever it names: a file whose settings path moved to a constants file reads the same settings.
 function scanned(): string[]
 {
     return execFileSync('git', ['ls-files', '*.js', '*.mts'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
         // the release matrices are test harnesses: they write 2.12.0-shaped settings on purpose, to update over them
-        .filter((f) => !(f.endsWith('.test.js') || f.endsWith('.test.mts') || isTestFixture(f, fs.readFileSync(path.join(ROOT, f), 'utf8'))) && !f.startsWith('scripts/fixtures/') && !f.startsWith('docs/workspace-layering-matrix/') && !WHOLE.has(f) && !/^stack\/hooks\/layout-[a-z-]+\.mts$/.test(f))
-        .filter((f) => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); return SETTINGS_FILE.test(t) || SETTINGS_READER.test(t); });
+        .filter((f) => !(f.endsWith('.test.js') || f.endsWith('.test.mts') || isTestFixture(f, fs.readFileSync(path.join(ROOT, f), 'utf8'))) && !f.startsWith('scripts/fixtures/') && !f.startsWith('docs/workspace-layering-matrix/') && !WHOLE.has(f) && !/^stack\/hooks\/layout-[a-z-]+\.mts$/.test(f));
 }
 
 // The rows one line hits. A process env read is no hit: the loader fills the process env, so those see the winner. A

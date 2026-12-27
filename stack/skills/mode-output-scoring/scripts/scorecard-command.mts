@@ -51,7 +51,6 @@ export { OUTPUTS } from './scorecard-constants.mts';
 export { levelOf } from './scorecard-effects.mts';
 export { grade, parseRubric, sealOf } from './scorecard-grade.mts';
 export { scoringDoc } from './scorecard-scoring.mts';
-export type { Rubric, ScoringDoc } from './scorecard-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./scorecard.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);

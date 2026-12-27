@@ -9,6 +9,8 @@ import * as rt from './runtime.mts'; // every external command through the one W
 import { GIT_CODE, GIT_TIMEOUT_MS } from './variables-constants.mts';
 import type { IgnoreVerdict, TrackedState } from './variables-types.mts';
 import { hasGitEntry } from '../../stack/hooks/variables-trust.mts';
+import { nativeRealPath } from '../core/disk-reads.mts';
+import { relPosix } from '../core/paths.mts';
 
 // What git says of the file (TrackedState): a missing git, a timeout, or exit 128 for a repository it refuses, such as dubious
 // ownership, is no answer - the same split `ignoreVerdict` makes for its own verdict.
@@ -19,7 +21,7 @@ export function trackedState(file: string): TrackedState
     // GIT_LITERAL_PATHSPECS: a lost folder's name sits in that path, and one holding `*`, `?` or `[` is an exact name, not a pattern.
     let cwd = path.dirname(file);
     while (!fs.existsSync(cwd) && path.dirname(cwd) !== cwd) cwd = path.dirname(cwd);
-    const rel = path.relative(cwd, file).split(path.sep).join('/');
+    const rel = relPosix(cwd, file);
     let status: number | null = null;
     try
     {
@@ -70,14 +72,13 @@ export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string
     const m = /^(.*?):(\d+):/.exec(String(git(['check-ignore', '-v', '--', rel]).stdout || ''));
     if (!m) return { ignored: true };
     // -v names a .gitignore from the repository's top, never the cwd.
-    const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
     const top = String(git(['rev-parse', '--show-toplevel']).stdout || '').trim();
     const mine = path.join(projectRoot, ...root.split('/'), '.gitignore');
     let head = '';
     try { head = fs.readFileSync(mine, 'utf8'); } catch { /* the rule's file is elsewhere */ }
-    const ruleFile = Boolean(top) && real(path.resolve(top, (m[1] as string)));
+    const ruleFile = Boolean(top) && nativeRealPath(path.resolve(top, (m[1] as string)));
     let ruleText: string | null = null;
     try { if (ruleFile) ruleText = fs.readFileSync(ruleFile, 'utf8'); } catch { /* the rule's file is unreadable */ }
-    const own = Boolean(top) && ((ruleFile === real(mine) && head.startsWith(DATA_IGNORE_HEAD)) || isStackText(ruleText));
+    const own = Boolean(top) && ((ruleFile === nativeRealPath(mine) && head.startsWith(DATA_IGNORE_HEAD)) || isStackText(ruleText));
     return { ignored: true, source: m[1], line: Number(m[2]), own };
 }

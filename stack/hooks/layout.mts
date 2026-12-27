@@ -11,7 +11,7 @@
 // path, os) plus the sibling parts below, which reach ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy
 // all of them beside themselves (HOOK_ENGINES) and load them with no prelude.
 // The code sits in the sibling parts `layout-*.mts` (the 350-line cap), copied with it as engines too; this file keeps the state paths and
-// settingFrom and re-exports every name.
+// settingFrom and re-exports what others read of the parts.
 import fs, { type Dirent } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -106,7 +106,7 @@ export { agentsLine, parseAgents, shownAgents } from './layout-agents.mts';
 export { allowOutsideOfParsed, allowOutsideRefusal } from './layout-allow-outside.mts';
 export { workspaceOn, valueIn, mainCounterpart, variablesOf, hooksOffOf, inheritedModes, launchEnv, applyVariables, planPageOn, allowOutsideOf, ownVariablesFiles,
     agentsOf, claudeServed, variablesUnread, heldUnread } from './layout-variables.mts';
-export { managedSettingsFile, memoryDirSetting, memoryDirsOf, defaultMemoryDirs, localSettingsFile, modeFile, staleLocalMemory, staleLocalMemoryFiles,
+export { managedSettingsFile, memoryDirNamed, memoryDirSetting, memoryDirsOf, defaultMemoryDirs, localSettingsFile, modeFile, staleLocalMemory, staleLocalMemoryFiles,
     trustedMemoryDir, trustedAdditionalDirs, docsRootOf } from './layout-memory.mts';
 export { unsafeLinkPath, unsafeLinkWalk } from './layout-links.mts';
 export { docsMemoryDir, docsMemoryRefusal, memoryRowHash, memoryRowMatches, memoryFiles, docsMemoryShare, chainProjectOf, memberOf, hasMembers, enterMember,

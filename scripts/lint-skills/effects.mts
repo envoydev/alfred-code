@@ -15,7 +15,8 @@ import { scopedFor } from '../scope-agent-preloads/effects.mts';
 import { loadIntent, navigationGrants, navigationTools } from '../seat-tools/effects.mts';
 import { REGISTERED_SERVER } from '../seat-tools/constants.mts';
 import { askTemplateFindings } from './ask-checks.mts';
-import { AGENTS_DIR, CAPABILITY_ROOTS, CLAUDE_RULES_DIR, MANIFEST_JSON, RESERVED_ROOT_NAMES, ROOT, SETUP_ASK_TEMPLATES, SKILLS_DIR, STACK_HTML, STOP_HOOK, VOICE_ROOTS, VOICE_SWEEP_SKIP } from './constants.mts';
+import { AGENTS_DIR } from '../core/repo-paths.mts';
+import { CAPABILITY_ROOTS, CLAUDE_RULES_DIR, MANIFEST_JSON, RESERVED_ROOT_NAMES, ROOT, SETUP_ASK_TEMPLATES, SKILLS_DIR, STACK_HTML, STOP_HOOK, VOICE_ROOTS, VOICE_SWEEP_SKIP } from './constants.mts';
 import { CAPABILITY_SWEEP_FILE, STACK_TEXT_FILE, VOICE_SWEEP_FILE } from './constants-patterns.mts';
 import { frontmatterMeta } from './frontmatter-yaml.mts';
 import { inlineScripts, rowStringFindings, scriptParseFinding, stackHtmlRows } from './page-checks.mts';
@@ -25,8 +26,7 @@ import { retiredQualityFindings } from './retired-checks.mts';
 import { preloadScopeFindings, seatPinFindings, seatRowServerFindings, seatServerFindings } from './seat-checks.mts';
 import { referenceContentsFindings, referencePointerFindings } from './skill-checks.mts';
 import type { AskFile, HtmlRows, Placement, RetiredMap, SeatPin, SkillText, SourceText, StackManifest, TextFile } from './types.mts';
-import { errorMessage } from './values.mts';
-import { isObjectOrArray } from '../core/values.mts';
+import { errorText, isObjectOrArray } from '../core/values.mts';
 import { entriesOf, sortedNamesIn } from '../core/disk-reads.mts';
 
 // ---- the readers
@@ -219,9 +219,6 @@ export function lintSkillHeadings(root = ROOT): string[]
 
 // 69. Every skill folder whose scripts/ holds a .js ships the CommonJS marker beside it (F12, the 2026-10-28 workspace
 // run): the scripts are CommonJS, and copied into a project whose package.json says "type": "module" they died on their
-
-// 69. Every skill folder whose scripts/ holds a .js ships the CommonJS marker beside it (F12, the 2026-10-28 workspace
-// run): the scripts are CommonJS, and copied into a project whose package.json says "type": "module" they died on their
 // first require. The marker rides the copy, the hash and uninstall like any other file of the skill.
 export function checkSkillScriptMarkers(root = ROOT): string[]
 {
@@ -255,7 +252,7 @@ export function lintPageScripts({ file = 'docs/alfred-code.html', html }: { file
     if (text === undefined)
     {
         try { text = repoText(file); }
-        catch (err) { return [`${file}: unreadable, so its script was not checked (${errorMessage(err)})`]; }
+        catch (err) { return [`${file}: unreadable, so its script was not checked (${errorText(err)})`]; }
     }
     const page = text;
     const unparsed = inlineScripts(page).flatMap((script) =>
@@ -279,7 +276,7 @@ export function lintHtmlSeatPins(html?: string, pins?: Map<string, SeatPin>): st
     if (text === undefined)
     {
         try { text = textOf(STACK_HTML); }
-        catch (err) { return [`docs/alfred-code.html: unreadable, so its seat pins were not checked (${errorMessage(err)})`]; }
+        catch (err) { return [`docs/alfred-code.html: unreadable, so its seat pins were not checked (${errorText(err)})`]; }
     }
     return seatPinFindings(text, pins ?? seatPins());
 }
@@ -291,7 +288,7 @@ export function lintPluginPlacement(placeIn?: Placement): string[]
     if (!place)
     {
         try { place = placement(); }
-        catch (err) { return [`plugin placement could not run: ${errorMessage(err)}`]; }
+        catch (err) { return [`plugin placement could not run: ${errorText(err)}`]; }
     }
     const out = placementFindings(place, repoJson('meta/stack-graph.json'));
     try
@@ -300,7 +297,7 @@ export function lintPluginPlacement(placeIn?: Placement): string[]
         const have = fs.existsSync(buildMod.ENTRIES_FILE) ? textOf(buildMod.ENTRIES_FILE) : null;
         if (have !== wanted) out.push('meta/plugin-entries.json is STALE - run `npm run plugin-manifest`; it is generated, never hand-edited.');
     }
-    catch (err) { out.push(`the plugin entries could not be generated: ${errorMessage(err)}`); }
+    catch (err) { out.push(`the plugin entries could not be generated: ${errorText(err)}`); }
     return out;
 }
 
@@ -334,7 +331,7 @@ function isTracked(base: string, rel: string): boolean
 export function lintCoreDependencies(manifestFile?: string, seedList: readonly string[] = CORE_DEP_PLUGINS): string[]
 {
     try { return coreDependencyFindings(readStackManifest(manifestFile).plugins, seedList); }
-    catch (err) { return [`meta/stack-manifest.json plugins[] could not be read: ${errorMessage(err)}`]; }
+    catch (err) { return [`meta/stack-manifest.json plugins[] could not be read: ${errorText(err)}`]; }
 }
 
 // 52. Spike S4 proved a plugin `bin/` entry lands on PATH on macOS and recorded Windows as NOT RUN:
@@ -367,14 +364,14 @@ export function lintMcpEntries(): string[]
 {
     let core: { name?: unknown; mcpServers?: unknown };
     try { core = repoJson('.claude-plugin/plugin.json'); }
-    catch (err) { return [`.claude-plugin/plugin.json could not be read: ${errorMessage(err)}`]; }
+    catch (err) { return [`.claude-plugin/plugin.json could not be read: ${errorText(err)}`]; }
     return mcpEntryFindings(core, readStackManifest().mcps);
 }
 
 export function lintAgentPreloads(): string[]
 {
     try { return preloadScopeFindings(scopedFor()); }
-    catch (err) { return [`the agent preloads could not be checked: ${errorMessage(err)}`]; }
+    catch (err) { return [`the agent preloads could not be checked: ${errorText(err)}`]; }
 }
 
 // 49. `liveIn` is a parsed plugin manifest for a test; the lint reads the committed file.
@@ -386,7 +383,7 @@ export function lintMarketplaceEntries(liveIn?: Record<string, unknown>, root = 
         const wanted = buildMod.buildEntries().find((e) => e.name === CORE);
         return manifestEntryFindings(live, wanted, fs.existsSync(path.join(root, '.claude-plugin', 'marketplace.json')));
     }
-    catch (err) { return [`the plugin manifest could not be checked: ${errorMessage(err)}`]; }
+    catch (err) { return [`the plugin manifest could not be checked: ${errorText(err)}`]; }
 }
 
 export function lintMarketplaceSchema(): string[]

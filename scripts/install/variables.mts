@@ -27,7 +27,9 @@ import { heldByGit, ignoreVerdict } from './variables-git.mts';
 import { ignoredLine, keptMineLine } from './variables-text.mts';
 import type { CatalogRow, Env, IgnoreVerdict, LocalSettings, LocalWithEnv, Updates, VariablesFile, WriteOptions, WriteWhy } from './variables-types.mts';
 import { isFile } from '../core/disk-reads.mts';
+import { relPosix } from '../core/paths.mts';
 import { sleepSync } from '../core/sleep.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // The variables' one door for the installer and the scripts: what a caller outside this feature uses of its parts.
 export { ENV_UNUSABLE, FILE } from './variables-constants.mts';
@@ -181,7 +183,7 @@ function localSettings(projectRoot: string): LocalSettings | null
     {
         const text = fs.readFileSync(file, 'utf8');
         const data = text.trim() ? parseJson(text) : {};
-        return data && typeof data === 'object' && !Array.isArray(data) ? { file, data, text } : null;
+        return isPlainObject(data) ? { file, data, text } : null;
     }
     catch { return null; }
 }
@@ -192,10 +194,10 @@ function localForWrite(projectRoot: string, local: LocalSettings | null): LocalW
     const file = path.join(projectRoot, '.claude', LOCAL);
     if (!local && fs.existsSync(file)) throw new Error(`.claude/${LOCAL} cannot be read - fix it, then run the set again`);
     const held: LocalSettings = local || { file, data: {}, text: null };
-    if (!held.data.env || typeof held.data.env !== 'object' || Array.isArray(held.data.env)) held.data.env = {};
+    if (!isPlainObject(held.data.env)) held.data.env = {};
     return (held as LocalWithEnv);
 }
-export const envNotObject = (env: unknown): boolean => env !== undefined && env !== null && (typeof env !== 'object' || Array.isArray(env));
+export const envNotObject = (env: unknown): boolean => env !== undefined && env !== null && !isPlainObject(env);
 const heldLocally = (local: LocalSettings | null, key: string): local is LocalWithEnv =>
 {
     const env = local && local.data.env;
@@ -349,7 +351,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     {
         const done = write(file, updates, { refuseTracked: runScope === 'local' });
         const wroteFile = done.file ?? file;
-        const wroteRel = path.relative(root, wroteFile).split(path.sep).join('/') || FILE; // after a re-route, not the file asked for
+        const wroteRel = relPosix(root, wroteFile) || FILE; // after a re-route, not the file asked for
         if (done.why === 'malformed')
         {
             const at = read(wroteFile).malformed;

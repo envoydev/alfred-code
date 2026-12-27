@@ -15,22 +15,24 @@ import { parseJson } from '../install/json-file.mts';
 import { stampFile } from '../install/brand.mts';
 import { agentsDataRoot, claudeServedAt } from '../install/agents-read.mts';
 import { resolveDocsRoot, ruleAt } from '../install/copy.mts';
+import { ROOTED_RULES } from '../install/alfred-code-lists.mts';
 import { DOCS_ROOT_MARK } from '../install/copy-constants.mts';
 import { cursorTracked } from '../install/cursor-rules/disk.mts';
 import type { Runtime } from '../install/cursor-rules/types.mts';
 import { hashBuffer, hashItem, renderSkillFile } from '../install/library.mts';
 import { spawnCommand } from '../install/runtime.mts';
 import { headingHash, headingOf, pastHeadings } from '../install/skill-headings.mts';
-import { COPY_KINDS, EXCLUDES_KEY, FILE, KIND, MARKDOWN_EXTENSION, ROOTED_RULES } from './constants.mts';
+import { COPY_KINDS, EXCLUDES_KEY, FILE, KIND, MARKDOWN_EXTENSION } from './constants.mts';
 import type { CopyFact, CopyKind, DenyFact, Env, ExcludeFacts, LayoutFacts, LayoutInput, Library, LibraryStamp, LinkFacts, LinkedKind, Overrides, Picks, RuleFacts, RuleText } from './types.mts';
-import { readTextOrNull, entriesOf } from '../core/disk-reads.mts';
+import { entriesOf, isDirectory, readTextOrNull } from '../core/disk-reads.mts';
+import { relPosix } from '../core/paths.mts';
 
 type RecordedLinks = ReturnType<typeof stampLib.readLinks>;
 
 const lstatOf = (file: string): fs.Stats | null => fs.lstatSync(file, { throwIfNoEntry: false }) || null;
 const isDir = (file: string): boolean => Boolean(fs.statSync(file, { throwIfNoEntry: false })?.isDirectory());
 const readJson = (file: string): Record<string, unknown> => { try { return parseJson(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
-const isAccountSkill = (configDir: string, name: string): boolean => { try { return fs.statSync(path.join(configDir, 'skills', name)).isDirectory(); } catch { return false; } };
+const isAccountSkill = (configDir: string, name: string): boolean => isDirectory(path.join(configDir, 'skills', name));
 const bare = (name: string): string => name.replace(MARKDOWN_EXTENSION, '');
 const namesIn = (lines: string[], category: string): string[] => lines.filter((l) => l.startsWith(`${category} `)).map((l) => l.slice(category.length + 1));
 
@@ -55,12 +57,13 @@ export function skillOverrides(project: string): Overrides
 export const sourceVersionOf = (source: string | null): unknown => (source ? readJson(path.join(source, 'setup-plugin', '.claude-plugin', 'plugin.json')).version || '' : '');
 
 // The hash of one item as the installer of `source` would write it: a skill's SKILL.md with the stamp path written back
-// (library.renderSkillFile), a rooted rule with the docs root substituted (ROOTED_RULES says why), any other file as it is.
+// (library.renderSkillFile), a rooted rule with the docs root substituted, any other file as it is. The source of a
+// rooted rule holds the placeholder and the project's copy the path, so a compare of the two as they stand would always say 'behind'.
 function shippedHash({ source, kind, name, docsRoot }: { source: string; kind: CopyKind; name: string; docsRoot: string }): string | null
 {
     if (kind === 'skills') return hashItem(path.join(source, 'stack', 'skills', name), renderSkillFile);
     const file = path.join(source, 'stack', kind, `${name}.md`);
-    const body = kind === 'rules' && ROOTED_RULES.has(name) ? readTextOrNull(file) : null;
+    const body = kind === 'rules' && ROOTED_RULES.includes(name) ? readTextOrNull(file) : null;
     return body === null ? hashItem(file) : hashBuffer(`${name}.md`, Buffer.from(body.split(DOCS_ROOT_MARK).join(docsRoot)));
 }
 
@@ -239,7 +242,7 @@ function sharedRepoRoot(project: string, roots: string[]): string | null
 {
     if (!roots.length || lstatOf(path.join(project, '.git'))) return null;
     const root = roots.find((r) => stampLib.readLinks(stampFile(path.join(r, '.claude')).write).some((e) => e.path.startsWith(`${KIND.agents}/`)));
-    return root ? path.relative(fs.realpathSync(project), root).split(path.sep).join('/') || '.' : null;   // the chain's roots are real paths
+    return root ? relPosix(fs.realpathSync(project), root) || '.' : null;   // the chain's roots are real paths
 }
 
 export function layoutFacts({ project, source, own, stamp, env }: LayoutInput): LayoutFacts

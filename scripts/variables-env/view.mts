@@ -2,7 +2,11 @@
 // ask rows grouped by `asked_with` and `group_off`. Each prints what the bodies made the model build by hand. Pure: rows in, text out.
 import { MODE_USAGE } from './constants.mts';
 import type { Ask, Cells, EnvReport, EnvRow } from './types.mts';
-import { ANSWER, ASKABLE_STATES, ASKS_PER_CALL, NOW_NOTE, PROBE_DETAIL_SPLIT, PROBE_FAILURE, REPORT_TEXT, SECRET_JOIN, SECRET_LINE, FOLD_DETAIL, LABEL, LABEL_ORDER, LEFTOVER_FALLBACK, LEFTOVER_REASON, MODE_COMMAND, MODE_DETAIL, MODE_WRITE_NOTE, NONE, NOTHING_TO_RECONCILE, OFFER_HEADER, TEXT, REASON_INTRODUCED, REASON_NO_VALUE, REASON_OLD_NAME, REPORT_HEADER, LINE_BREAKS, UNSET, VALIDATE_HEADER } from './view-constants.mts';
+import {
+    ANSWER, ASKABLE_STATES, ASKS_PER_CALL, FOLD_DETAIL, LABEL, LABEL_ORDER, LEFTOVER_FALLBACK, LEFTOVER_REASON, LINE_BREAKS, MODE_COMMAND,
+    MODE_DETAIL, MODE_WRITE_NOTE, NONE, NOTHING_TO_RECONCILE, NOW_NOTE, OFFER_HEADER, PROBE_DETAIL_SPLIT, PROBE_FAILURE, REASON_INTRODUCED,
+    REASON_NO_VALUE, REASON_OLD_NAME, REPORT_HEADER, REPORT_TEXT, SECRET_JOIN, SECRET_LINE, TEXT, UNSET, VALIDATE_HEADER,
+} from './view-constants.mts';
 import { TRUNCATION_NOTE } from '../stack-select/constants.mts';
 
 /** A padded table: the header, a rule, one line per row, the rule again. The last column is not padded. A line end or a tab in a cell reads as a space, so a row stays on one line. */

@@ -2,8 +2,8 @@
 //   plan --skill <capture|loop> [--projects '<picked>'] -- '<raw arguments>'
 //   next <run id> | set <run id> [<n>] ... | unit <type> <project> | resume --skill <s> -- '<raw arguments>' | resume --skill <s> --own | release <run id>
 // It writes the run file alone (quality-run-store.mts); its parts read the workspace (-units), the holds (-holds) and the docs'
-// states (-lines), and quality-run-change.mts holds the steps of `set`. A refusal is one line on
-// stderr and exit 2. Loaded by quality-run.js.
+// states (-lines), and quality-run-change.mts holds the steps of `set`. A refusal is one line on stderr and exit 2.
+// Loaded by quality-run.js.
 // The rule behind the run file: a session acts on a unit only while no other live session holds that project, and each call that takes
 // or changes a run checks it under the lock. What cannot be read counts as held.
 import fs from 'node:fs';

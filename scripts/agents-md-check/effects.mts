@@ -7,16 +7,16 @@ import { resolveDocsRoot } from '../install/copy.mts';
 import { LEGACY_DOCS_ROOT } from '../install/docs.mts';
 import { parseJson } from '../install/json-file.mts';
 import { checkFile } from './check-text.mts';
-import { CLAUDE_DIR, GIT_OUTPUT_MAX, INSTRUCTION_FILES, LINKED_BINS, PACKAGE_FILE, SKIP_DIRS, TOOL_MANIFEST, USER_MEMORY_FILE } from './constants.mts';
+import { CLAUDE_DIR, GIT_OUTPUT_MAX, INSTRUCTION_FILES, LINKED_BINS, SKIP_DIRS, TOOL_MANIFEST, USER_MEMORY_FILE } from './constants.mts';
 import { packageNames, programNames } from './manifests.mts';
 import { isAgentsFile, letsAgentsLoad, shadowedRow, shadowingFiles } from './shadow.mts';
 import type { CheckInput, ProjectTree, ReportedFinding, TreeIndex } from './types.mts';
-import { isFile, entriesOf } from '../core/disk-reads.mts';
+import { entriesOf, isFile, readTextOrNull } from '../core/disk-reads.mts';
+import { PACKAGE_FILE } from '../core/file-names.mts';
 
 export const TEMPLATE_DEFAULT = path.join(import.meta.dirname, '..', '..', 'stack', 'AGENTS.template.md');
 
 const exists = (file: string): boolean => fs.existsSync(file);
-export const readFileOrNull = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 
 // The text of a file the run was asked to check, or why it could not be read: its error code, else the message.
 export function readTarget(file: string): { text: string } | { problem: string }
@@ -57,7 +57,7 @@ function readManifests(root: string, files: readonly string[], name: string): { 
 {
     return files.filter((rel) => path.posix.basename(rel) === name).map((rel) =>
     {
-        const text = readFileOrNull(path.join(root, rel));
+        const text = readTextOrNull(path.join(root, rel));
         try { return { rel, manifest: text === null ? null : parseJson(text) as unknown }; }
         catch { return { rel, manifest: null }; }
     });
@@ -95,7 +95,7 @@ export function checkText({
     root, file, text, template = null, docsRoot = resolveDocsRoot(root), tree = projectTree(root), locate = tree.locate, isIgnored = tree.isIgnored,
 }: CheckInput): ReportedFinding[]
 {
-    const input = { root, file, text, template, seedTemplate: template ?? readFileOrNull(TEMPLATE_DEFAULT), docsRoot, legacyDocsRoot: LEGACY_DOCS_ROOT };
+    const input = { root, file, text, template, seedTemplate: template ?? readTextOrNull(TEMPLATE_DEFAULT), docsRoot, legacyDocsRoot: LEGACY_DOCS_ROOT };
     return checkFile(input, { ...tree, locate, isIgnored });
 }
 
@@ -135,7 +135,7 @@ export function shadowedRows(root: string, targets: readonly string[]): Reported
     {
         const agents = path.join(top, target);
         return shadowingFiles(top, target)
-            .filter((file) => isFile(file) && !isSameFile(file, userMemory) && !isSameFile(file, agents) && !letsAgentsLoad(readFileOrNull(file) ?? '', file, agents))
+            .filter((file) => isFile(file) && !isSameFile(file, userMemory) && !isSameFile(file, agents) && !letsAgentsLoad(readTextOrNull(file) ?? '', file, agents))
             .map((file) => shadowedRow(top, target, file));
     });
 }

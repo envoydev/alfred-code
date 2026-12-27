@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { HookRow, Manifest, McpRow, NameKind, RawManifest, SkillRow, StackNames } from './manifest-types.mts';
 
-export const MANIFEST = path.join('meta', 'stack-manifest.json');
+const MANIFEST = path.join('meta', 'stack-manifest.json');
 
 const renderHook = (row: HookRow): string => `${row.file}::${row.matcher || ''}::${row.event || ''}`;
 const renderSkill = (row: SkillRow): string => `${row.repo}|${row.name}`;

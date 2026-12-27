@@ -2,7 +2,7 @@
 import { AVAILABILITY_BLANKET, AVAILABILITY_GUARD, CLAUSE_AFTER, CLAUSE_BEFORE, DIRECTIVE_SHAPE, LOAD_VERB, TRAILING_DIRECTIVE } from './constants-patterns.mts';
 import { preloadedSkills } from './frontmatter-yaml.mts';
 import type { CiteOptions } from './types.mts';
-import { escapeRe } from './values.mts';
+import { escapeRegExp } from '../core/values.mts';
 
 // 38. The blanket covers the callout's OWN SECTION, never the whole file. The router hubs put the
 // callout at the top of the routing table it speaks for, and a whole-file blanket then silenced
@@ -84,7 +84,7 @@ function frontmatterSkipLines(lines: string[]): Set<number>
 function citeMatcher(names: string[]): RegExp | null
 {
     if (names.length === 0) return null;
-    const alts = [...names].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+    const alts = [...names].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
 
     return new RegExp(`(?<![A-Za-z0-9_./-])(${alts})(?![A-Za-z0-9_-]|\\.[A-Za-z0-9]|/)`, 'g');
 }
@@ -154,7 +154,7 @@ export function lintOptionalCites(file: string, text: string, optional: Set<stri
             const backticked = line[m.index - 1] === '`' && line[m.index + name.length] === '`';
             if (!backticked && !name.includes('-')) continue;
             const isAgent = agents.has(name) && !optional.has(name);
-            const cellRe = new RegExp(`(?<![A-Za-z0-9_./-])${escapeRe(name)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9]|/)`);
+            const cellRe = new RegExp(`(?<![A-Za-z0-9_./-])${escapeRegExp(name)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9]|/)`);
             const inLoadCell = cells !== null && [...loadCols].some(idx => cellRe.test(cells[idx] || ''));
             const before = line.slice(0, m.index);
             const sentence = before.slice(before.lastIndexOf('. ') + 1);
@@ -202,7 +202,7 @@ export function lintPluginCites(file: string, text: string, pluginNames?: Set<st
 {
     const findings: string[] = [];
     if (!pluginNames || pluginNames.size === 0) return findings;
-    const alts = [...pluginNames].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+    const alts = [...pluginNames].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
     const token = new RegExp(`(?<![A-Za-z0-9_./-])(${alts}):([a-z][a-z0-9-]*)(?![A-Za-z0-9_-]|\\.[A-Za-z0-9]|/)`, 'g');
     const bare = new RegExp('`(' + alts + ')`', 'g');
     const lines = text.split(/\r?\n/);

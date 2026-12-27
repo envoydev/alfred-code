@@ -5,6 +5,7 @@ import { valueHash } from './stamp-command.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as variables from './variables.mts';
 import type { Env, CatalogRow, Rows, Log } from './settings-types.mts';
+import { toPosix } from '../core/paths.mts';
 import { isPlainObject } from '../core/values.mts';
 
 // Two values of one key read the same: a list key by its items (`designer-plan, root-cause` is `designer-plan,root-cause`), any other by its text.
@@ -36,7 +37,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     const done = Object.keys(updates).length ? vars.write(file, updates, { order, refuseTracked }) : unread ? { changed: false, why: 'unreadable' as const } : { changed: false };
     // A write that waited out a conversion lands in the held file: that file is read back and named.
     const wrote = done.file ?? file;
-    const rel = path.join(path.basename(path.dirname(wrote)), path.basename(wrote)).split(path.sep).join('/');
+    const rel = toPosix(path.join(path.basename(path.dirname(wrote)), path.basename(wrote)));
     // A write that did not happen is said to the caller, which then holds back every seeded or moved line it kept for this file.
     if (done.why && outcome) outcome.unwritten = true;
     // A malformed variables.json is never written over: one sentence says what is wrong with it and where, never 'not writable'.

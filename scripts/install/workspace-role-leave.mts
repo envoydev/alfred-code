@@ -20,7 +20,6 @@ import { readWorkspace, realOf } from './workspace-record.mts';
 import { chain } from './workspace-chain.mts';
 import { chainValues, holdsStaleSeed, isSeed } from './workspace-env.mts';
 
-
 // copy.mts, and versioning/effects.mts through it, is loaded at the call alone (laggingLine): the hook module it loads lays the
 // project's variables over process.env, and a value keepOnLeave reads after that looks like a launch value, so none is kept.
 const require = createRequire(import.meta.url);

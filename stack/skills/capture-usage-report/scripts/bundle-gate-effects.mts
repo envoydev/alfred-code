@@ -101,8 +101,16 @@ export function writeSummary(summaryDir: string, named: BundleFolder[]): string
     if (next !== text)
     {
         const tmp = `${file}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, next);
-        fs.renameSync(tmp, file);
+        try
+        {
+            fs.writeFileSync(tmp, next);
+            fs.renameSync(tmp, file);
+        }
+        catch (e)
+        {
+            fs.rmSync(tmp, { force: true });
+            return `SUMMARY: not written - ${file} cannot be replaced (${(e as NodeJS.ErrnoException).code ?? 'error'})`;
+        }
     }
     const open = rows.filter((row) => row.open).length;
     return `SUMMARY: ${file} - ${rows.length - open} finished bundle(s), ${open} in progress`;

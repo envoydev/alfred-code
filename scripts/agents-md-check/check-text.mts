@@ -3,7 +3,8 @@
 import path from 'node:path';
 import { CLAUDE_DIR, COMMAND_HEADING, HEADING, HEREDOC, KEEP_MARKER, LINE_CONTINUED, LINK, NEVER_FILLED, PARENT_DIR, PLACEHOLDER, PROGRAM_PATH, PROMPT,
     PROMPT_ONLY_LANGS, RELATIVE_PATH, RULES_HEADING, SHELL_COMMENT_LINE, SHELL_LANGS, STACK_RULE_REF, TODO_MARK, URL_SCHEME, WHY } from './constants.mts';
-import { decodedTarget, isDenied, pathIn, patternSpans, posixPath, programsOf, trimSlashes } from './claims.mts';
+import { relPosix } from '../core/paths.mts';
+import { decodedTarget, isDenied, pathIn, patternSpans, programsOf, trimSlashes } from './claims.mts';
 import { fenceAfter, importsIn, normalize, proseOf, spanEnd, spansOf, stripComments } from './markdown.mts';
 import { templateRuns, unfilledSeed } from './template.mts';
 import type { Fence, FileToCheck, Finding, FindingKind, PathRead, ProjectTree, ProseLine, ReportedFinding, RulesSection, ShellLine } from './types.mts';
@@ -51,7 +52,7 @@ function pathJudge({ root, docsRoot, legacyDocsRoot }: FileToCheck, tree: Projec
             // `origin/main`, `application/json`
             if (needsFirstSegment && !bases.some((base) => tree.exists(path.join(base, named.split('/')[0] ?? '')))) return false;
             if (!anchored && !named.includes('/') && tree.packages().has(named)) return false;
-            const inProject = candidates.map((file) => posixPath(path.relative(root, file))).filter((rel) => rel && !rel.startsWith('..'));
+            const inProject = candidates.map((file) => relPosix(root, file)).filter((rel) => rel && !rel.startsWith('..'));
             return !inProject.some((rel) => tree.isIgnored(rel) && !isStaleDoc(rel));
         },
         // A path under the legacy docs root whose twin under the configured one exists: name the move.

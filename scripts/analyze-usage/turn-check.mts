@@ -1,8 +1,9 @@
 // the Stop build check advisory over the newest sessions.
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { accountDir } from '../core/account-dir.mts';
+import { SEEDED_DOCS_ROOT } from '../install/docs-constants.mts';
 import { parseJson } from '../install/json-file.mts';
 import { envOf, CORE_PLUGIN, hookProfile } from '../../stack/hooks/hook-prelude.mts';
 import { variablesOf } from '../../stack/hooks/layout.mts';
@@ -15,14 +16,12 @@ import type { Dict, SettingsFile } from './types.mts';
 // The two folders a project's block ledgers live in: the data root's statistics/ (2.8.0), then the docs root's, where a
 // session's file not moved yet still sits.
 export const blockDirsOf = (root: string, docsPath: unknown): string[] => [path.resolve(root, '.alfred', 'statistics', 'hook-blocks'),
-  path.resolve(root, String(docsPath || '.alfred/docs'), 'hook-blocks')];
-// The account's Claude Code folder.
-export const accountDir = (): string => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  path.resolve(root, String(docsPath || SEEDED_DOCS_ROOT), 'hook-blocks')];
 // One settings file as an object: a missing, unreadable or non-object file is {}.
 const readSettings = (f: string): SettingsFile => { try { const d: SettingsFile = parseJson(fs.readFileSync(f, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
 // The `env` objects of a project's settings as the hooks layer them - local over project over account; junk is none.
 export function settingsEnvsOf(root: string): Dict<unknown>[] {
-  return [path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), path.join(accountDir(), 'settings.json')]
+  return [path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), path.join(accountDir(process.env), 'settings.json')]
     .map((f) => { const env = readSettings(f).env; return env && typeof env === 'object' ? env : {}; });
 }
 // One stack setting (`DOCS_PATH`) as `envs` answer it: the first non-empty value, else undefined.
@@ -38,7 +37,7 @@ export function turnCheckAdvice(sessions: string[] | string, projectRoot: string
   // is advised nothing. A hook reads the profile as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE; the shell a command
   // body runs this from has no such variable, so the account settings' pluginConfigs answer after it: Claude Code reads
   // that key from user and managed settings only (code.claude.com/docs/en/settings-reference, 'pluginConfigs').
-  const configs = readSettings(path.join(accountDir(), 'settings.json')).pluginConfigs;
+  const configs = readSettings(path.join(accountDir(process.env), 'settings.json')).pluginConfigs;
   const stored = Object.entries(configs && typeof configs === 'object' ? configs : {})
     .filter(([id]) => id.split('@')[0] === CORE_PLUGIN).map(([, c]) => c && c.options && c.options.hook_profile).find((v): v is string => typeof v === 'string' && v !== '');
   const profile = hookProfile({ CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: process.env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE || stored || '' });

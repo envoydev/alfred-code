@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { relPosix } from '../core/paths.mts';
 import { detectedStacks, scan, walk } from '../scan-evidence/effects.mts';

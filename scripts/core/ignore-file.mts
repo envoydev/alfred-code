@@ -6,8 +6,9 @@ import path from 'node:path';
 import { ABSENT_CODE, DEFAULT_LABEL, ENCODING, LF, LINK_LOOP_CODE, MODE_BITS, OPEN_APPEND, OPEN_READ, TEMP_SUFFIX, WRITE_BITS } from './ignore-file-constants.mts';
 import type { Failed, Held, Stats } from './ignore-file-types.mts';
 import { mainEol, splitLines } from './ignore-lines.mts';
+import { errorCode, errorText } from './values.mts';
 
-export const reasonOf = (err: unknown): string => (err instanceof Error && 'code' in err && typeof err.code === 'string' && err.code) || (err instanceof Error ? err.message : String(err));
+export const reasonOf = (err: unknown): string => errorCode(err) || errorText(err);
 
 const isAbsent = (err: unknown): boolean => err instanceof Error && 'code' in err && err.code === ABSENT_CODE;
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { generatedLines, grantedTools, linesOf, registeredToolOf, rewrite } from './grants.mts';
 import { REGISTERED_SERVER } from './constants.mts';
 import type { DriftOptions, Generated, Intent, Pins } from './types.mts';
-import { AGENTS_DIR } from '../lint-skills/constants.mts';
+import { AGENTS_DIR } from '../core/repo-paths.mts';
 
 const ROOT = path.join(import.meta.dirname, '..', '..');
 export const INTENT_FILE = path.join(ROOT, 'meta', 'seat-tools.json');

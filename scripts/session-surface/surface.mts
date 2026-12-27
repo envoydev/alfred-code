@@ -2,13 +2,15 @@
 import os from 'node:os';
 import path from 'node:path';
 import { CAP_FILE, CAP_LINE, HOUSE } from './constants.mts';
-import { membersEntered, readSoft } from './effects.mts';
+import { membersEntered } from './effects.mts';
 import { collectHooks, hookRow, probeRuns, sharedEvents } from './hooks.mts';
 import { readInstall } from './install-effects.mts';
 import { probe } from './probe-effects.mts';
 import { agentListing, memoryRows, ruleRows, serverPart, skillListing, standingTexts } from './rows.mts';
 import { budgetFindings, isLoaderSent, overlapFlags, totalsOf, withLoaderRules } from './totals.mts';
 import type { Hook, Install, Surface, SurfaceOptions } from './types.mts';
+import { readTextOrNull } from '../core/disk-reads.mts';
+import { toPosix } from '../core/paths.mts';
 
 // No machine path leaves the map: the account dir, the project and the home dir print as names, so a report
 // pasted from it carries shapes, never a local path (the repo is public, and so is what is said about it).
@@ -16,7 +18,7 @@ import type { Hook, Install, Surface, SurfaceOptions } from './types.mts';
 function tidier({ account, projectRoot }: Install): (text: string) => string
 {
     const names: [string, string][] = [[account.dir, '~config'], [projectRoot, '<project>'], [os.homedir(), '~']];
-    return (text) => names.reduce((tidied, [from, to]) => tidied.split(from).join(to), text).split(path.sep).join('/');
+    return (text) => toPosix(names.reduce((tidied, [from, to]) => tidied.split(from).join(to), text));
 }
 
 function runHooks(install: Install, hooks: readonly Hook[], options: SurfaceOptions): ReturnType<typeof probe>
@@ -44,7 +46,7 @@ export function surface(projectRoot: string, options: SurfaceOptions = {}): Surf
     const rows = withLoaderRules([
         ...memoryRows(install), ...part.rows, ...ruleRows(install), ...skills.rows, ...agents.rows, ...probed.rows, ...hooks.filter((hook) => !probed.ran.has(hook)).map(hookRow),
     ]);
-    const cap = Number(CAP_LINE.exec(readSoft(CAP_FILE) ?? '')?.[1]) || null;
+    const cap = Number(CAP_LINE.exec(readTextOrNull(CAP_FILE) ?? '')?.[1]) || null;
     const totals = totalsOf(rows, { manualOnly: skills.manualOnly, denied: agents.denied }, options, cap);
     const budget = budgetFindings(totals, options);
     const flags = [

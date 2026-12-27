@@ -37,6 +37,13 @@ test('a registry row whose projectPath is not a string serves no project: the pl
     assert.strictEqual(run.stdout, 'hud: skipped - claude-hud is not installed for this project or this account\n');
 });
 
+test('a registry row that is a bare string counts as an install for the account', () =>
+{
+    const plan = planHud({ configDir: hudAccount(TMP, { rows: ['0.8.0'] }), platform: 'darwin', runtime: process.execPath });
+    assert.strictEqual(plan.install.ok, true);
+    assert.notStrictEqual(plan.item.state, 'skip');
+});
+
 test('a statusLine that is not an object is the user\'s own: labelled custom and kept as it was', () =>
 {
     for (const statusLine of ['~/bin/line.sh', ['claude-hud'], null])

@@ -1,5 +1,6 @@
-// THE DOCS LAYER - where a capture's documents live, and how they are versioned. This file is its door: every name another
-// part of the installer, a script or a test takes comes from here, and the work is in the docs-*.mts files beside it:
+// THE DOCS LAYER - where a capture's documents live, and how they are versioned. This file is its door: the names
+// a script, a test or the rest of the installer takes together. The work is in the docs-*.mts files beside it, and a file
+// that needs one name of one of them imports it there:
 //
 //   - docs-constants.mts, docs-types.mts and docs-text.mts: the names and tables, the shapes, the path and text readers;
 //   - docs-disk.mts, docs-old-homes.mts and docs-repoint.mts: the shared reads and moves, and the paths that follow a move;

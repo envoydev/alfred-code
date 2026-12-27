@@ -1,6 +1,7 @@
 // The installer's exclusive-create lock, shared by the workspace file and the variables file: a lock file created with `wx`,
 // retried every 50 ms for `retryMs`, taken over when its mtime is older than `staleMs` (a run that died holding it).
 import fs from 'node:fs';
+import { isLink } from '../core/disk-reads.mts';
 import { errorCode } from '../core/values.mts';
 
 interface LockOptions
@@ -12,8 +13,6 @@ interface LockOptions
 }
 
 export const STEP_MS = 50;
-
-const isLink = (p: string): boolean => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
 
 // true once this run holds the lock, false when another run held it past `retryMs`. A lock older than `staleMs`
 // (by its mtime) is a run that died holding it, and is taken over.

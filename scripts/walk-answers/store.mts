@@ -1,5 +1,5 @@
-// The one file of walk-answers that touches the outside world (scripts/walk-answers/): the record under the data root,
-// and the clock.
+// The record of walk-answers under the data root (scripts/walk-answers/), and the clock. command.mts reads the files a
+// call names.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

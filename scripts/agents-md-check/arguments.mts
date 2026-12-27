@@ -1,8 +1,8 @@
 // The command line of the check, read (scripts/agents-md-check/). Pure.
 import path from 'node:path';
 import { FLAG } from './constants.mts';
-import { posixPath } from './claims.mts';
 import type { Arguments } from './types.mts';
+import { relPosix } from '../core/paths.mts';
 
 // Null on a flag it does not know or one with no value. `--file` names a file from the final `--root`, whichever flag comes
 // first; `--list` wins over `--outline`.
@@ -22,5 +22,5 @@ export function parseArguments(argv: readonly string[], cwd: string): Arguments 
         else if (flag === FLAG.file) values.push(value);
         else return null;
     }
-    return { ...parsed, files: values.map((value) => posixPath(path.relative(parsed.root, path.resolve(parsed.root, value)))) };
+    return { ...parsed, files: values.map((value) => relPosix(parsed.root, path.resolve(parsed.root, value))) };
 }

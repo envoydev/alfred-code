@@ -17,6 +17,9 @@ export class Stop extends Error
     constructor(line: string, code: number) { super(line); this.code = code; }
 }
 
+/** The stop of a call whose words are wrong. */
+export const usage = (text: string): Stop => new Stop(`stack-select: ${text}`, EXIT.usage);
+
 /** Why a read failed, as the lines name it: the error's code, else its message. */
 const whyOf = (err: unknown): string => (err as NodeJS.ErrnoException).code || (err as Error).message;
 

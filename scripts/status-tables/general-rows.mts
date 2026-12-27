@@ -1,9 +1,10 @@
 // The general-info table of `/alfred-code:status` step 2: one function turns the values read into the eight rows and the
 // lines pasted under them. Pure - the reads are in general.mts.
-import { CHILD_ROLE, DATA_KEY, DATA_LEFTOVER, DATE_PREFIX, DEFAULT_SCOPE, DOCS_LEFTOVER, DOCS_ROOT, FLAT_LINE, FULL_COMMIT, LIST_NOTE, NOT_LISTED, NO_CLI, NO_ENGINE, NO_PLAN, NO_STAMP, PASTED_WORKSPACE, PENDING, SHORT_SHA } from './constants.mts';
+import { CHILD_ROLE, DATA_LEFTOVER, DATE_PREFIX, DOCS_LEFTOVER, DOCS_ROOT, FLAT_LINE, FULL_COMMIT, LIST_NOTE, NOT_LISTED, NO_CLI, NO_ENGINE, NO_PLAN, NO_STAMP, PASTED_WORKSPACE, PENDING, SHORT_SHA } from './constants.mts';
 import type { GeneralInput, PlansRead, PluginRead, WorkspaceRead } from './types.mts';
-import { DATA_ROOT } from '../core/file-names.mts';
+import { DATA_ROOT, DATA_ROOT_KEY } from '../core/file-names.mts';
 import { DOCS_KEY } from '../install/docs-constants.mts';
+import { DEFAULT_SCOPE } from '../install/stamp-constants.mts';
 
 const stampValue = (stamp: string | null, key: string): string | null => (stamp === null ? null : (new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(stamp)?.[1] ?? '').trim() || null);
 
@@ -60,7 +61,7 @@ function plansRow(plans: PlansRead): string
 export function generalRows(input: GeneralInput): string[][]
 {
     const values = [
-        versionRow(input.stamp), pluginRow(input.plugin), stampValue(input.stamp, 'scope') ?? DEFAULT_SCOPE, rootRow(input.env, DATA_KEY, DATA_ROOT, DATA_LEFTOVER),
+        versionRow(input.stamp), pluginRow(input.plugin), stampValue(input.stamp, 'scope') ?? DEFAULT_SCOPE, rootRow(input.env, DATA_ROOT_KEY, DATA_ROOT, DATA_LEFTOVER),
         rootRow(input.env, DOCS_KEY, DOCS_ROOT, DOCS_LEFTOVER), initialisedRow(input.stamp), workspaceRow(input.workspace), plansRow(input.plans),
     ];
     const items = ['stack version (stamp)', 'running plugin', 'scope', 'data root', 'docs root', 'initialised', 'workspace', 'plans'];

@@ -2,8 +2,9 @@
 import path from 'node:path';
 import { ENTRIES_FILE, FLAG, MANIFEST, REPO, USAGE } from './constants.mts';
 import { serialize } from './core-entry.mts';
-import { coreEntry, readGenerated, readJson, writeGenerated } from './effects.mts';
+import { coreEntry, readJson, writeGenerated } from './effects.mts';
 import type { BuildOptions } from './types.mts';
+import { readTextOrNull } from '../core/disk-reads.mts';
 
 /** @returns the exit code. @throws where a flag has no file after it, or an input cannot be read. */
 export function runCommand(argv: readonly string[]): number
@@ -30,7 +31,7 @@ export function runCommand(argv: readonly string[]): number
     const entriesFile = path.resolve(valueOf(FLAG.entries) ?? ENTRIES_FILE);
     if (argv.includes(FLAG.check))
     {
-        if (readGenerated(entriesFile) === serialize(entries)) { console.log(`plugin entries current: ${entries.length} entries`); return 0; }
+        if (readTextOrNull(entriesFile) === serialize(entries)) { console.log(`plugin entries current: ${entries.length} entries`); return 0; }
         console.error(`plugin entries are STALE: ${path.relative(REPO, entriesFile)} - run \`npm run plugin-manifest\``);
         return 1;
     }
@@ -38,7 +39,7 @@ export function runCommand(argv: readonly string[]): number
     {
         const file = path.resolve(valueOf(FLAG.manifestFile) ?? MANIFEST);
         const manifest = `${JSON.stringify(core, null, 2)}\n`;
-        if (readGenerated(file) === manifest) { console.log(`plugin manifest current: ${path.relative(REPO, file)}`); return 0; }
+        if (readTextOrNull(file) === manifest) { console.log(`plugin manifest current: ${path.relative(REPO, file)}`); return 0; }
         writeGenerated(file, manifest);
         console.log(`plugin manifest written -> ${path.relative(REPO, file)}`);
         return 0;

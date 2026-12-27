@@ -93,8 +93,8 @@ function addInherited(ctx: InstallerContext, back: selection.ReadBack): void
 // A joined child follows its parent: what the parent holds minus what this project ignores, plus its own picks.
 function followParent(ctx: InstallerContext, backView: settings.Settings, back: selection.ReadBack): void
 {
-    const parentLines = ctx.wsPrep.parentLines;
-    if (!parentLines) return;
+    const { parentLines, parent } = ctx.wsPrep;
+    if (!parentLines || !parent) return;
     if (back.blind) { log(ctx, "  !! workspace: this project's plugin listing could not be read - nothing inherited is added or dropped this run"); return; }
     if (!ctx.args.printPlan)
         ctx.wsPrep.ignores = workspace.recordWord({ projectRoot: ctx.projectRoot, dataRoot: ctx.wsPrep.fileRoot, parentLines, ignores: ctx.wsPrep.ignores, drops: ctx.userDrops, adds: ctx.userAdds, log: (m: string) => log(ctx, m) });
@@ -115,7 +115,7 @@ function followParent(ctx: InstallerContext, backView: settings.Settings, back: 
     });
     for (const l of d.add) if (!ctx.args.add.includes(l)) ctx.args.add.push(l);
     for (const l of d.drop) if (!ctx.args.drop.includes(l) && !ctx.userAdds.includes(l)) ctx.args.drop.push(l);
-    log(ctx, `  workspace: from ${ctx.wsPrep.parent!.rel} - ${d.add.length} added, ${d.drop.length} dropped`);
+    log(ctx, `  workspace: from ${parent.rel} - ${d.add.length} added, ${d.drop.length} dropped`);
 }
 
 // What a --drop did to the plugin set: the entries it took out (disabled later, dependents first),

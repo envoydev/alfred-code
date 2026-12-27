@@ -10,6 +10,7 @@ import type { Home, KindRun, LinkRow, Log, Member, Report, Runtime, Stats, Store
 import * as runtime from './runtime.mts';
 import { validItemName } from './stamp-command.mts';
 import { lstatOrNull } from '../core/disk-reads.mts';
+import { relPosix } from '../core/paths.mts';
 export { AGENT_JUNCTION_ON_WIN32, KINDS } from './links-constants.mts';
 
 export const fileOf = (kind: string, name: string) => (kind === 'rules' ? `${name}.md` : name);
@@ -131,7 +132,7 @@ function make({ projectRoot, kind, p, at, holder, platform, symlink, agentJuncti
     const junction = platform === 'win32';
     try { symlink(junction ? holder : path.relative((real(path.dirname(at)) as string), (real(holder) as string)), at, junction ? 'junction' : 'dir'); }
     catch (err) { if (kind === 'agents') return copy(); log(`  !! link not made: .claude/${p} - ${(err as NodeJS.ErrnoException).code || (err as Error).message}`); return null; }
-    log(`link: .claude/${p} -> ${path.relative(projectRoot, holder).split(path.sep).join('/')}`);
+    log(`link: .claude/${p} -> ${relPosix(projectRoot, holder)}`);
     return { path: p, kind: junction ? 'junction' : 'symlink', hash: '' };
 }
 // Why the kind has no store here, as the line that names it ends.

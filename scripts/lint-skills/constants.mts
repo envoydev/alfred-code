@@ -6,7 +6,6 @@ export const ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const SKILLS_DIR = path.join(ROOT, 'stack', 'skills');
 export const MANIFEST_JSON = path.join(ROOT, 'meta', 'stack-manifest.json');
 export const STACK_HTML = path.join(ROOT, 'docs', 'alfred-code.html');
-export const AGENTS_DIR = path.join(ROOT, 'stack', 'agents');
 export const AGENTS_TEMPLATE = path.join(ROOT, 'stack', 'AGENTS.template.md');
 export const CLAUDE_RULES_DIR = path.join(ROOT, 'stack', 'rules');
 export const PLUGIN_MARKETPLACE_URLS = new Set([

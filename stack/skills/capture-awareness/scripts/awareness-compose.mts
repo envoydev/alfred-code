@@ -25,7 +25,6 @@ export function composeDoc(template: string, facts: Facts): { text: string; left
     return { text: normalize(`${text}\n`), left: left ? left[0] : null };
 }
 
-
 // The stamped usage policy against the skill's own: its stamp, then its text with the docs root put back.
 function policyRows(text: string, reference: string | null, docs: string): VerifyRow[]
 {

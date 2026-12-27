@@ -133,6 +133,8 @@ export const RUN_AT_RE = /^at:[ \t]*(\S+)/m;
 export const ASK_CONTEXT_MIDDLE = '. If the result shows the call ran, the user approved it - do not redo it. If the user declined: ';
 export const ASK_SENTENCE_MAX = 400;
 export const BLOCK_LEAD_RE = /^(?:Blocked|Held once): /;
+// The three stops, in the order holdNames numbers its private-use characters.
+export const STOPS = '.!?';
 export const SENTENCE_END_RE = /^[\s\S]*?[.!?](?=\s|$)/;
 // A code span (`...`) is read whole first, so a `.` or `..` path word inside one (`cd ..`) is no sentence stop; text with an
 // unpaired backtick takes the plain read above.

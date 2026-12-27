@@ -114,7 +114,7 @@ const walkBody = () => fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'walk
 const STATUS_CALL = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas <the chosen area numbers, comma-separated, e.g. 1,2,3,4,5,6,7,8>';
 const STATE_READ = /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/install\/stamp\.js" state \./;
 // The layer-table gate's code: its thin entry, the -command.mts the entry loads, and the paste check it judges by.
-const layerTableGate = (): string => ['hooks/guard-layer-table.js', 'hooks/guard-layer-table-command.mts', '../scripts/layer-table/paste.mts']
+const layerTableGate = (): string => ['hooks/guard-layer-table.js', 'hooks/guard-layer-table-command.mts', '../scripts/layer-table/constants.mts', '../scripts/layer-table/paste.mts']
     .map((rel) => fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8')).join('\n');
 
 // The user's report of 2026-11-10: 'Stop suggesting gh during install or configure, user will select what to use on

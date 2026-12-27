@@ -6508,7 +6508,7 @@
       ]
     },
     "install-records": {
-      "_note": "What marks a folder as set up (review 2.1.6 re-verify 3 S3): hook-prelude's 'set up' gate and layout.js projectRootOf - the one project-root resolver the secret guard and the handoff bus read (memory.js held it until 2.10.1 retired it) - look for the same install records, inside the same bound (re-verify 4 T1): the folder up to its git top level and a linked worktree's main checkout, never an ancestor above that top level. layout.js is copied into .claude/hooks on every route without the prelude beside it, so it carries its own copy of the list; a record added to one is added to both.",
+      "_note": "What marks a folder as set up (review 2.1.6 re-verify 3 S3): hook-prelude's 'set up' gate and layout-roots.mts projectRootOf - the one project-root resolver the secret guard and the handoff bus read (memory.js held it until 2.10.1 retired it) - look for the same install records, inside the same bound (re-verify 4 T1): the folder up to its git top level and a linked worktree's main checkout, never an ancestor above that top level. layout-roots.mts is copied into .claude/hooks on every route without the prelude beside it, so it carries its own copy of the list; a record added to one is added to both.",
       "owner": {
         "file": "stack/hooks/hook-prelude-twin.mts",
         "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
@@ -8929,6 +8929,170 @@
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f));"
+        }
+      ]
+    },
+    "plugin-scopes": {
+      "_note": "The install scopes of a plugin, narrowest first, that decide which of its listing rows counts. Read by capture-preferences and capture-awareness: each skill ships apart, and a copied skill cannot import across skills.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-constants.mts",
+        "marker": "export const PLUGIN_SCOPES = ['local', 'project', 'user', 'managed'];"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-source-constants.mts",
+          "marker": "export const PLUGIN_SCOPES = ['local', 'project', 'user', 'managed'];"
+        }
+      ]
+    },
+    "plugin-scope-rank": {
+      "_note": "The rank of a plugin's listing row by its scope, a row that names no scope ranked by its projectPath. Two homes for the reason plugin-scopes gives.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-registrations.mts",
+        "marker": ": PLUGIN_SCOPES.indexOf(row.projectPath ? 'project' : 'user'));"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-listings.mts",
+          "marker": ": PLUGIN_SCOPES.indexOf(row.projectPath ? 'project' : 'user'));"
+        }
+      ]
+    },
+    "path-case-fold": {
+      "_note": "A path as Windows and macOS compare it, case folded. The config guard and the cross-project guard each read it. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-config-protection-helpers.mts",
+        "marker": "export const foldCase = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-cross-project-write-roots.mts",
+          "marker": "export const memFold = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));"
+        }
+      ]
+    },
+    "data-volume-alias": {
+      "_note": "macOS spells each path a second time through the data volume; both sides of the AllowWriteOutside rule read the plain spelling. The cross-project guard strips it with no layout engine loaded. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/layout-variables-constants.mts",
+        "marker": "export const DATA_VOLUME_ALIAS = '/System/Volumes/Data';"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-cross-project-write-helpers.mts",
+          "marker": "const DATA_ALIAS = '/System/Volumes/Data';"
+        }
+      ]
+    },
+    "data-volume-strip": {
+      "_note": "The strip of the data volume prefix (data-volume-alias). Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/layout-allow-outside.mts",
+        "marker": "const plain = (p: string): string => (process.platform === 'darwin' && (p === DATA_VOLUME_ALIAS || p.startsWith(`${DATA_VOLUME_ALIAS}/`)) ? p.slice(DATA_VOLUME_ALIAS.length) || '/' : p);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-cross-project-write-helpers.mts",
+          "marker": "export const withoutDataAlias = (p: string): string => (process.platform === 'darwin' && (p === DATA_ALIAS || p.startsWith(`${DATA_ALIAS}/`)) ? p.slice(DATA_ALIAS.length) || '/' : p);"
+        }
+      ]
+    },
+    "navigation-edit-tool-names": {
+      "_note": "A navigation server's two edit tools, by name under any registration. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/docs-session-pretool.mts",
+        "marker": "const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/preferences-session-consts.mts",
+          "marker": "export const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;"
+        },
+        {
+          "file": "stack/hooks/guard-stop-contract-work-constants.mts",
+          "marker": "export const NAV_EDIT_RE = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;"
+        }
+      ]
+    },
+    "seats-not-linked": {
+      "_note": "True where no seat of the stack is linked into .claude/agents: the plugin's session-start line and the rule loader say it of the same project. The two share no file both can load by a fixed path. When you change one copy, change the other and its marker too.",
+      "owner": {
+        "file": "stack/hooks/rules-session-command.mts",
+        "marker": "try { return !fs.readdirSync(dir).some((f) => fs.lstatSync(path.join(dir, f)).isSymbolicLink()); } catch { return true; }"
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/hooks/library-stamp.js",
+          "marker": "try { return !fs.readdirSync(dir).some((f) => fs.lstatSync(path.join(dir, f)).isSymbolicLink()); } catch { return true; }"
+        }
+      ]
+    },
+    "real-path-or-given": {
+      "_note": "A path by its real place, or as given where it resolves nowhere. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/rules-summary.mts",
+        "marker": "const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/shell-guards-seat.mts",
+          "marker": "const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };"
+        },
+        {
+          "file": "stack/hooks/guard-catastrophic-rm-effects.mts",
+          "marker": "export const realOf = (file: string): string => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };"
+        }
+      ]
+    },
+    "inside-folder-prefix": {
+      "_note": "Whether a real path is a folder or lies below it, on a folder boundary, so `/a/b` never covers `/a/bc`. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/run-made-rows.mts",
+        "marker": "export const within = (target: string, dir: string): boolean => target === dir || target.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/shell-guards-seat.mts",
+          "marker": "const isInside = (p: string, folder: string): boolean => p === folder || p.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);"
+        }
+      ]
+    },
+    "caught-error-fields": {
+      "_note": "The code and the message of a caught value, read with no cast. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-stop-contract-io.mts",
+        "marker": "export const codeOf = (err: unknown): unknown => (typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/plan-status-call.mts",
+          "marker": "export const codeOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined);"
+        }
+      ]
+    },
+    "caught-error-message": {
+      "_note": "The message of a caught value, read with no cast (caught-error-fields). Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-stop-contract-io.mts",
+        "marker": "export const messageOf = (err: unknown): unknown => (typeof err === 'object' && err !== null && 'message' in err ? err.message : undefined);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/plan-status-call.mts",
+          "marker": "export const messageOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'message' in e ? e.message : undefined);"
+        }
+      ]
+    },
+    "regexp-escape": {
+      "_note": "A text as the source of a regular expression that matches it letter for letter. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-read-whole-file-rules.mts",
+        "marker": "export const escapeRe = (v: unknown): string => String(v).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/discard-consent.mts",
+          "marker": "const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');"
         }
       ]
     },

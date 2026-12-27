@@ -23,6 +23,5 @@ export const HOOK_FILE_EXTENSION = /\.js$/;
 export const UNWIRE_MATCHER_SUFFIX = /::.*$/;
 
 export const DISABLED_REASON = 'installed but disabled for this project';
-export const CLAUDE_HUD = 'claude-hud';
 export const CLAUDE_HUD_ADVISORY = 'advisory: claude-hud is not active - an optional pick, kept off; /alfred-code:configure adds it';
 export const HEADER_CELLS = { number: '#', state: 'state', reason: 'reason' } as const;

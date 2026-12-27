@@ -48,9 +48,8 @@ function setWindow(data: Settings, id: string, value?: unknown) {
   else if (isPlainObject(ms[id]) && delete ms[id].autoCompactWindow && !Object.keys(ms[id]).length) delete ms[id];
   if (!Object.keys(ms).length) delete data.modelSettings;
 }
-// The tier triggers the windows are seeded from: the mode file's own folder's, when the file is another folder's (a session
-// started in a sub-folder or a worktree reads its start folder's variables, which hold none of them) - so the command typed
-// there writes the bytes the top's own write and the installer's refresh give (Task 10's matrix, M12).
+// The env the windows are seeded from: where the mode file is another folder's (a session started in a sub-folder or a worktree), that
+// folder's own tier triggers, so a command typed there writes what the top's own write gives.
 function tierEnv(root: string, file: string, env: Env): Env {
   const owner = path.dirname(path.dirname(file));
   if (wsReal(root) === wsReal(owner)) return env;
@@ -144,9 +143,7 @@ export function indexMisses(file: string): 1 | null {
 // '' unless the mode file's env holds ALFRED_CODE_AUTO_RUN '1'; then its trust - only 'own' is a standing auto-run.
 export const autoRunHeld = (root: string | null, file: string = layout.modeFile(root as string), data: unknown = readObj(file)): string =>
   (isPlainObject(data) && isPlainObject(data.env) && data.env[AUTO_RUN] === '1' ? localTrust(file, (f) => indexMisses(f) ?? localGitStatus(f)) : '');
-// D2 (mode inheritance): the standing auto-run a joined child reads from a workspace member's mode file. `held` is the
-// member file's trust ('own', 'tracked', 'unvouched' - the word writeModes uses for git's 'unknown') for a 1, else '0'; null
-// when the checkout's own file decided, the switch is off, an ignore line stopped it or no member holds it. One verdict a root a process.
+// The two words of InheritedVerdict.held that are no trust: no 1 in the member's file, and writeModes' word for git's 'unknown'.
 const HELD = Object.freeze({ off: '0', unknown: 'unvouched' });
 const inheritedAt: Map<string, InheritedVerdict | null> = new Map();
 function inheritedRecord(root: string, key: string, env: Env, applyVariables: typeof layout.applyVariables = layout.applyVariables)
@@ -157,6 +154,8 @@ function inheritedRecord(root: string, key: string, env: Env, applyVariables: ty
     applyVariables(root, copy);
     return layout.inheritedModes(copy);
 }
+// The standing auto-run a joined child reads from a workspace member's mode file, one verdict a root a process; null where the
+// checkout's own file decided, the switch is off, an ignore line stopped it or no member holds it.
 export function autoRunInherited(root: string, env: Env = process.env): InheritedVerdict | null
 {
     const checkout = layout.projectRootOf(root).checkout;   // a sub-folder reads the checkout it sits in

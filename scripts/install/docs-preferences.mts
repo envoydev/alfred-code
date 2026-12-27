@@ -109,7 +109,7 @@ function mismatchLines(projectRoot: string, dir: string, log: Log): string[]
 
 // code-style/watch.json asks whether a language's section still holds when its files change - the code style is kept
 // current from there. 'moved' (into an absent or `{}` preferences/watch.json), 'merged' (beside the entries that file
-// holds), 'kept' (one of the two is not valid JSON - named) or 'none'. The stack's own `{}` switch-on carries nothing.
+// holds), 'kept' (one of the two is not valid JSON, or a list in it is no list - named) or 'none'. The stack's own `{}` switch-on carries nothing.
 function carryStyleWatch(base: string, style: [string, Homes], log: Log): 'none' | 'kept' | 'merged' | 'moved'
 {
     const from = path.join(base, 'code-style', WATCH_FILE);

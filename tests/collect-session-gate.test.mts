@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { makeSession } from './collect-fixture.mts';
 import { gate } from '../scripts/collect-session/git-gate.mts';
 import { STORES } from '../scripts/collect-stores.mts';
+import { relUnder } from '../scripts/collect-stores/paths.mts';
 import { attempt, git, grepBundle, isEmptyOrGone, link, row, run } from './collect-session-fixture.mts';
 
 // Task 7 - the gate, withhold, swept, re-run and the top-level copies.
@@ -62,6 +63,13 @@ test('the gate: a failed check-ignore refuses, and --allow-tracked still writes'
     assert.deepStrictEqual(gate(process.cwd(), ['x'], { execFileSync: missing }), { ok: true, why: 'git not found' });
     // the real route: a git no PATH entry holds fails to start
     assert.deepStrictEqual(gate(process.cwd(), ['x'], { env: { PATH: path.join(process.cwd(), 'no-such-bin') } }), { ok: true, why: 'git not found' });
+});
+
+test('relUnder: a folder whose name starts with two dots lies under its root', () =>
+{
+    assert.strictEqual(relUnder('/p', '/p/..notes/a.md'), '..notes/a.md');
+    assert.strictEqual(relUnder('/p', '/p'), null);
+    assert.strictEqual(relUnder('/p/a', '/p/b'), null);
 });
 
 test('an ignore rule for *.jsonl alone refuses a bundle holding docs', (t) =>

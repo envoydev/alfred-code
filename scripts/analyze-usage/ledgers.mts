@@ -6,6 +6,7 @@ import { INSTRUMENT_NOTE, LEDGER_DATA_DIRS, RUN_DECISIONS, SHELL_PROBES } from '
 import { pad, rpad } from './format.mts';
 import { newCorrection, newRationalization, tallyRationalization } from './probes.mts';
 import type { BlockLedger, Dict, Evidence, EvidenceRow, HookBlockStat, LedgerKind, LedgerRef, LedgerRow, RunTally } from './types.mts';
+import { relPosix } from '../core/paths.mts';
 
 // THE COLLECTOR'S RECEIPT (scripts/collect-session.js): `collected.json` beside the transcript, one row per store the
 // collector looked for, its `count` the store's rows, else its files. A later row of the same id is a file that store
@@ -65,7 +66,7 @@ export function defaultLedger(transcript: string, kind: LedgerKind): LedgerRef |
 // `tool-usage: <file> (<from>); hook-blocks: ...` - a flag's value as typed, a default relative to the transcript.
 export function ledgersText(ledgers: Dict<LedgerRef | null>, dir: string): string {
   return Object.entries(ledgers).map(([kind, l]) => `${kind}: ${!l ? (kind === 'tool-usage' ? `none found (${INSTRUMENT_NOTE})` : 'none found')
-    : `${l.from === 'flag' ? l.file : path.relative(dir, l.file).split(path.sep).join('/')} (${l.from})`}`).join('; ');
+    : `${l.from === 'flag' ? l.file : relPosix(dir, l.file)} (${l.from})`}`).join('; ');
 }
 function tallyRun(out: BlockLedger, row: LedgerRow, sessionId: string | null | undefined): void {
   const run = row.run ? String(row.run) : `session:${sessionId || 'nosession'}`;

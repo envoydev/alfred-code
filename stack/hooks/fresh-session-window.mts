@@ -55,9 +55,10 @@ export function afterHoursOf(env: Env = process.env): number | null {
 // its row is the table's error, corrected in the table.
 // The id comes from two places, and the NEWER one wins:
 // - the model SessionStart and PostModelSwitch hand guard-fresh-session-start.js, saved per session in
-//   `<data root>/state/sessions/models.json` (recordSessionModel). Verified in the hooks reference
-//   (code.claude.com/docs/en/hooks, read 2026-10-21): SessionStart is the only event whose input carries `model` - it
-//   may be left out, after /clear for one - and PostModelSwitch carries `to_model`; no event carries a window size.
+//   `<data root>/state/sessions/models.json` (recordSessionModel). The hooks reference
+//   (code.claude.com/docs/en/hooks, read 2026-12-26): SessionStart can carry `model`, and PostModelSwitch carries
+//   `to_model`. From Claude Code 2.1.345 on PreToolUse, PostToolUse, PermissionRequest, Stop and SubagentStop carry `model`
+//   and `context_window.context_window_size` too; this file reads neither, since an older version sends none.
 //   It is the only id there is before the session's first reply.
 // - the main transcript's last `message.model` - subagents write their own files, so a Haiku helper cannot answer for
 //   the session - or the harness's `model` attachment row (`identity.modelId`, re-written after every compaction).
@@ -66,7 +67,7 @@ export function afterHoursOf(env: Env = process.env): number | null {
 //   (audit 2026-10-10 C08: 180,000 for a 1M session in 6 ledgers). The read widens once to 8MB.
 // The settings `model` key is never read: it holds what was typed, an alias like `sonnet` that names no capacity - the
 // user's report of 2026-10-21, where `sonnet` matched no row and a 1M session was judged on a 300k default window.
-// Measured: the PreToolUse payload carries no model and no window, and no env var names either.
+// No env var names a model or a window (measured).
 // Memoized per payload (audit 2026-10-20, the hooks track's minor list: a UserPromptExpansion read up to 8MB five or six
 // times for one answer); `use()` clears it.
 export function sessionModelId(): string | null {
@@ -105,7 +106,7 @@ function savedModelsFile(): string {
 function readSavedModels(): Record<string, SavedModel> {
   try {
     const rows = jsonIn(savedModelsFile());
-    return rows && typeof rows === 'object' && !Array.isArray(rows) ? rows : {};
+    return rows && typeof rows === 'object' && !Array.isArray(rows) ? rows as Record<string, SavedModel> : {};
   } catch { return {}; }
 }
 function savedModel(): { model: string, at: number } | null {
@@ -151,7 +152,7 @@ export function tableWindow(): number | null {
   const id = sessionModelId();
   if (!id) return null;
   let models: Record<string, unknown> = {};
-  try { models = jsonIn(path.join(import.meta.dirname, 'model-windows.json')).models || {}; } catch { return null; }
+  try { models = (jsonIn(path.join(import.meta.dirname, 'model-windows.json')) as { models?: Record<string, unknown> }).models || {}; } catch { return null; }
   const key = modelKey(id, Object.keys(models).filter((k) => Number(models[k]) >= COMPACT_WINDOW_MIN));
   return key ? Number(models[key]) : null;
 }
@@ -184,7 +185,7 @@ export function configuredCompactWindow(): CompactWindow | null {
     const files = [path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), path.join(account, 'settings.json')];
     for (const file of files) {
       let s: { modelSettings?: unknown, autoCompactWindow?: unknown } | null | undefined;
-      try { s = jsonIn(file); } catch { continue; }
+      try { s = jsonIn(file) as typeof s; } catch { continue; }
       if (!s || typeof s !== 'object') continue;
       const perModel = (s.modelSettings && typeof s.modelSettings === 'object' ? s.modelSettings : {}) as Record<string, unknown>;
       const key = modelKey(sessionModelId(), Object.keys(perModel));
@@ -223,7 +224,7 @@ export function compactPointsFile(write: boolean = false): string {
 }
 export function readCompactPoints(): Point[] {
   try {
-    const rows = jsonIn(compactPointsFile());
+    const rows: unknown = jsonIn(compactPointsFile());
     return Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object' && Number(r.tokens) >= COMPACT_POINT_TOKENS_MIN && typeof r.model === 'string') : [];
   } catch { return []; }
 }

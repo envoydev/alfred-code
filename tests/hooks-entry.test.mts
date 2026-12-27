@@ -22,7 +22,7 @@ type Hook = HookGroups[number]['hooks'][number];
 interface SettingsFile { hooks: Record<string, { matcher?: string; hooks: { command?: string; onFailure?: string; timeout?: number }[] }[]> }
 const wirings = parseHookWirings();
 const block = hooksBlock(wirings);
-// A hook's launch line - exec form's command and args (build-marketplace.mts launch) - and the script it names under stack/hooks/.
+// A hook's launch line - exec form's command and args (build-marketplace/hooks-block.mts launch) - and the script it names under stack/hooks/.
 const launchLine = (h: Hook): string => [h.command, ...(h.args || [])].join(' ');
 const scriptOf = (h: Hook): string => launchLine(h).replace(/^node \$\{CLAUDE_PLUGIN_ROOT\}\/stack\/hooks\//, '');
 

@@ -13,7 +13,7 @@ export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: 
 export type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
 export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[], untracks?: boolean };
 // `w`: the folded key of the watched path; `at`: the path itself, the one that is read; `from`: the source that lands on it, null when it is unknown; `text`: what an archive entry
-// lands, null when it cannot be read; `kind`: 'settings', 'variables', 'twin' or 'dropins'.
+// lands, null when it cannot be read; `kind`: 'settings', 'variables', 'twin' or 'dropins'; `deep`: the watched path lies under the place the source lands on; `src`: that source.
 export type Landing = { w: string, at: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
 export type LandingContext = { how?: string, carried?: (src: string) => State | null };
 export type ArchiveEntry = { type: string, read: () => string | null };

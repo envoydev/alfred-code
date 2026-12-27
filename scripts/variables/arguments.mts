@@ -1,7 +1,8 @@
 // The variables command's own arguments, read into one `Args`, or null for a call the usage answers.
 import path from 'node:path';
+import { INSTALL_SCOPES } from '../install/stamp-constants.mts';
 import { VIEWS } from '../variables-env/view-constants.mts';
-import { COMMANDS, PAIR_RE, SCOPES } from './constants.mts';
+import { COMMANDS, PAIR_RE } from './constants.mts';
 import type { Args, Command } from './types.mts';
 
 const takesScope = (cmd: Command): boolean => cmd === 'set' || cmd === 'recommend';
@@ -12,7 +13,7 @@ function readValue(out: Args, flag: string, value: string): boolean
     if (flag === '--root') { out.root = path.resolve(value); return true; }
     if (flag === '--scope')
     {
-        if (!takesScope(out.cmd) || !SCOPES.includes(value)) return false;
+        if (!takesScope(out.cmd) || !INSTALL_SCOPES.includes(value)) return false;
         out.scope = value;
         return true;
     }

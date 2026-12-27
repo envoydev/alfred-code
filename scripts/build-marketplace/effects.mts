@@ -21,13 +21,6 @@ export function readJson<T>(file: string, what: string): T
     catch (err) { throw new Error(`${what}: ${file} is not valid JSON - ${errorText(err)}`, { cause: err }); }
 }
 
-/** The file's text, or null where it cannot be read: a generated file that is absent is a stale one. */
-export function readGenerated(file: string): string | null
-{
-    try { return fs.readFileSync(file, 'utf8'); }
-    catch { return null; }
-}
-
 export function writeGenerated(file: string, text: string): void
 {
     fs.mkdirSync(path.dirname(file), { recursive: true });

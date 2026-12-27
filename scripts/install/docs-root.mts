@@ -9,7 +9,7 @@ import { VARIABLES_FILE, OLD_VARIABLES_FILE } from '../../stack/hooks/layout.mts
 import { ignoreVerdict, reincludesOld, trackedState } from './variables.mts';
 import type { Log, TrackDocsResult } from './docs-types.mts';
 import { DOCS_IGNORE, NESTED_IGNORES, TOP_GIT_MS } from './docs-constants.mts';
-import { relPosix } from '../core/paths.mts';
+import { relPosix, toPosix } from '../core/paths.mts';
 import { asLf, docsBaseOf, isStackDocsIgnore, normRoot, slashed } from './docs-text.mts';
 import { gitTracksAny } from './docs-disk.mts';
 
@@ -33,7 +33,7 @@ export function ensureDocsIgnore({ projectRoot, docsPath, mode, covered = false,
     const want = DOCS_IGNORE[(mode as 'local' | 'git')];
     let have = null;
     try { have = asLf(fs.readFileSync(file, 'utf8')); } catch { have = null; }
-    const shown = rel.split(path.sep).join('/');
+    const shown = toPosix(rel);
     const stacks = have !== null && isStackDocsIgnore(have);
     if (covered)
     {

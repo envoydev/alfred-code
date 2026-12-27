@@ -1,6 +1,5 @@
 // The pure part of the permission-mode script: the call's words, the mode a settings value holds, the line `show` prints and
 // the settings object `set` writes. No file, no process: effects.mts reads and writes.
-import path from 'node:path';
 import { LINE_SEPARATOR, MODE_ALIASES, MODES, ROOT_FLAG, SET, SHOW, UNSET } from './constants.mts';
 import type { Command, JsonObject, Mode } from './types.mts';
 import { isPlainObject } from '../core/values.mts';
@@ -34,11 +33,4 @@ export function withMode(settings: JsonObject, mode: Mode): JsonObject | null
     const permissions = settings.permissions;
     if (permissions !== undefined && !isPlainObject(permissions)) return null;
     return { ...settings, permissions: { ...permissions, defaultMode: mode } };
-}
-
-/** Whether `child` is `parent` or below it, both already real paths. */
-export function isInside(parent: string, child: string): boolean
-{
-    const relative = path.relative(parent, child);
-    return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }

@@ -10,8 +10,6 @@ export const USAGE_MS = 60_000;
 export const DEADLINE_MS = 100_000;
 export const AREAS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'environment', 'usage', 'generated docs & data'] as const;
 
-export const HOOKS_VIA_PLUGIN_KEY = 'ALFRED_CODE_HOOKS_VIA_PLUGIN';
-
 // The rules a run writes itself, shown as GENERATED.
 export const GENERATED_RULES = new Set(['alfred-awareness', 'alfred-architecture']);
 // An area with no row shows its banner and `none installed`, never silence.
@@ -24,13 +22,11 @@ export const NO_CLI = 'claude CLI unavailable';
 export const NOT_LISTED = 'alfred-code is not in the plugin list';
 export const NO_ENGINE = 'engine not installed - /alfred-code:update copies it';
 export const NO_PLAN = 'no plan';
-export const DEFAULT_SCOPE = 'project';
 export const PENDING = 'pending (run /alfred-code:init)';
 export const SHORT_SHA = 7;
 export const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 
 export const DOCS_ROOT = '.alfred/docs';
-export const DATA_KEY = 'ALFRED_CODE_DATA_PATH';
 export const DATA_LEFTOVER = '(leftover - /alfred-code:update moves it into .alfred and removes the key)';
 export const DOCS_LEFTOVER = '(leftover - /alfred-code:update moves the docs and removes it)';
 

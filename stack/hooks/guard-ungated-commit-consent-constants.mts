@@ -1,6 +1,5 @@
 // guard-ungated-commit-consent-constants.mts - the patterns and caps the consent reader matches the user's words with: the act verbs, the clause
 // and sentence cuts, the negations and deferrals, the paths a message leaves out. A part of guard-ungated-commit-command.mts.
-import path from 'node:path';
 
 // The RECEIPT CONTRACT. Every clause here was bought with a receipt that passed the gate and
 // recorded nothing: `authorized: "what time is it?"` exit 0, `authorized: ""` exit 0 - the only

@@ -2,13 +2,11 @@
 // the dependents. Each returns the lines it prints.
 import { planDoubt } from '../install/workspace.mts';
 import { categoryOf, computeClosure, findDependents, findOrphans } from './closure.mts';
-import { CATEGORY_LAYER, DEAL_MODES, EXIT } from './constants.mts';
-import { Stop, type Inputs } from './inputs.mts';
+import { CATEGORY_LAYER, DEAL_MODES } from './constants.mts';
+import { usage, type Inputs } from './inputs.mts';
 import { normalizeInventory } from './selection.mts';
 import { dealPick, dealSides, emitTable, tableRows } from './table.mts';
 import type { Closed, Graph, Layer, Selection, TableOptions } from './types.mts';
-
-const usage = (text: string): Stop => new Stop(`stack-select: ${text}`, EXIT.usage);
 
 /** The `required:` and `orphan:` lines; a table bakes both into its columns. */
 export function closureLines(graph: Graph, closed: Closed, inputs: Inputs): string[]

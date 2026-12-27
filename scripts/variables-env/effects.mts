@@ -1,9 +1,9 @@
 // `variables.js env` and the outside world: the files its rows are read from, and the child processes its two probes start.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
+import { accountDir } from '../core/account-dir.mts';
 import { parseJson } from '../install/json-file.mts';
 import { GUARD, PROBE_MS } from './constants.mts';
 import type { Env, EnvState, Runner } from './types.mts';
@@ -24,7 +24,7 @@ const asRecord = (value: unknown): Record<string, unknown> | null => (value !== 
 const settingsOf = (file: string): Record<string, unknown> | null => { try { return asRecord(readJson(file)); } catch { return null; } };
 
 /** The account's settings.json. */
-export const accountSettings = (env: Env): string => path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+export const accountSettings = (env: Env): string => path.join(accountDir(env), 'settings.json');
 // A settings file's `env` object as the loader reads it (layout-variables.mts settingsEnv): a missing, garbage or env-less file is empty, with no note.
 export const settingsEnv = (file: string): Record<string, unknown> => asRecord(settingsOf(file)?.env) ?? {};
 

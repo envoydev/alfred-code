@@ -18,7 +18,7 @@ export const STACKS: [string, RegExp][] = [
     ['backend', /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:api|endpoints?|controllers?|migrations?|database|dbcontext|ef core|sql|postgres\w*|sql server|sqlite|repository|asp\.net|backend)\b|\.cs\b/i],
     // By path as well as by word (review C2: a backend endpoint plus `src/app/order-detail.service.ts` read as one
     // stack): the web app's own folders, Angular's file roles, the view extensions; and the words a web change is
-    // told in. A `page` counts only outside paging talk (WEB_PAGE below).
+    // told in. A `page` counts only outside paging talk (WEB_PAGE above).
     ['web', /(?:^|[\s`'"(/])(?:src\/app|web|client|frontend|front-end|apps\/web|projects\/[\w-]+\/src\/app)\/[\w./-]+|\.(?:component|service|module|routes|store|page|directive|pipe|guard|resolver|interceptor|facade|effects|reducer)\.[jt]s\b|\.component\.\w+\b|\.(?:html|scss|css|tsx|jsx|vue|svelte)\b|\b(?:web|frontend|front-end|angular|react|vue|components?|templates?|browser|ui|buttons?|menu|router|routing|route guards?|routerlink|store|ngrx|signals? store)\b/i],
     ['desktop', /\b(?:wpf|winforms|windows forms|xaml|desktop app)\b/i],
     ['mobile', /\b(?:ionic|capacitor|ios|android|mobile app)\b/i],
@@ -45,7 +45,7 @@ export const NAMED_PATH = /(?:^|[\s`'"(\[])((?:[\w.@-]+[\\/])*[\w@-]+(?:\.[\w-]+
 export const NOT_A_FILE = /^(?:node|vue|next|nuxt|nest|express|ember|backbone|three|chart|moment|d3|alpine|svelte)\.js$/i;
 export const CONTRACT = /\b(?:contracts?|public api|schemas?|migrations?|dtos?|vendored|shared (?:types?|models?|library)|openapi|swagger|protobuf|wire format|breaking change)\b/i;
 export const INPUT_PARSING = /\b(?:pars(?:e|es|ed|ing|er)|validat\w*|sanitiz\w*|deserializ\w*|request body|query string)\b/i;
-// The file caps of the trivial and small rows: the size floor here and the size re-check below count against them.
+// The file caps of the trivial and small rows: the size floor and the size re-check count against them.
 export const TRIVIAL_FILE_CAP = 1;
 export const SMALL_FILE_CAP = 3;
 

@@ -55,8 +55,8 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
-import { errMessage } from './analyze-usage/format.mts';
 import { main } from './analyze-usage/run.mts';
+import { errorText } from './core/values.mts';
 
 export { classifyChecks } from './analyze-usage/classify-checks.mts';
 export { globToRe, parseFrontmatter } from './analyze-usage/text.mts';
@@ -74,5 +74,5 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 // line and exits 1 before a single assertion runs.
 if (IS_MAIN) {
   blockingStdio();
-  Promise.resolve().then(main).catch((e: unknown) => { console.error(errMessage(e)); process.exit(1); });
+  Promise.resolve().then(main).catch((e: unknown) => { console.error(errorText(e)); process.exit(1); });
 }

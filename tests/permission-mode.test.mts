@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { isInside } from '../scripts/permission-mode/mode.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'permission-mode.js');
 const PROJECT_FILE = path.join('.claude', 'settings.local.json');
@@ -376,17 +375,4 @@ test('set: a settings.local.json that is a hard link to the account file is refu
     assert.strictEqual(hashOf(w.projectFile), before, 'and so is the linked file');
     assert.match(got.err, /^permission-mode: .*hard link/);
     assert.strictEqual(got.err.trim().split('\n').length, 1, 'one line');
-});
-
-// The outside-the-root check of the folder that holds the file: only a junction or a mount can reach it on a real disk, so the test is the rule itself.
-test('isInside: the folder itself and what is under it are inside; a parent, a sibling and a sibling that shares a prefix are not', () =>
-{
-    const root = path.join(path.sep, 'work', 'project');
-    assert.strictEqual(isInside(root, root), true, 'the folder itself');
-    assert.strictEqual(isInside(root, path.join(root, '.claude')), true, 'one under');
-    assert.strictEqual(isInside(root, path.join(root, '.claude', 'deep')), true, 'two under');
-    assert.strictEqual(isInside(root, path.dirname(root)), false, 'one over');
-    assert.strictEqual(isInside(root, path.join(path.dirname(root), 'other')), false, 'a sibling');
-    assert.strictEqual(isInside(root, `${root}-x`), false, 'a sibling that shares the prefix');
-    assert.strictEqual(isInside(root, path.join(path.sep, 'elsewhere')), false, 'an unrelated path');
 });

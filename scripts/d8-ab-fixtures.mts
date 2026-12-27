@@ -11,7 +11,6 @@
 // test, which is red, then the reference green with the acceptance count passed, and the size trigger present. `build`
 // installs the stack from an export (profile-fixture), lays the task, installs dependencies through the shared caches
 // under <cache> (never the user's own npm or NuGet folders) and commits the result as the run's base.
-import crypto from 'node:crypto';
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { fixturesCommand } from './d8-ab-fixtures/command.mts';
 

@@ -225,11 +225,11 @@ The stores and what each holds, where the docs root and the data root live, and 
   user wants the assistant to work) at every SessionStart, compaction included, and hands the others over at an actor's
   first edit and first git write (the user's rulings of
   2026-10-21; `code-style/CODE-STYLE.md`, `CODE-PREFERENCES.md`, the generated `project-code-style.md` and the retired
-  `alfred-git.md` are moved, seeded or removed by `docs.migratePreferences` on update). The run book lives in
+  `alfred-git.md` are moved, seeded or removed by `docs-preferences.mts migratePreferences` on update). The run book lives in
   `<docs-path>/awareness/RUN-AND-DEBUG-AWARENESS.md` (`PROJECT-AWARENESS.md`, its legacy name, until 3.5.0 split it into
   project info, run and debug, resources and the user's own `USER-AWARENESS.md`; owned by `capture-awareness`, repo facts first, the user's answers for
   the gaps; `project-capabilities/PROJECT-CAPABILITIES.md` through 2.5.0, moved by `docs.migrateDocsDomains` with its
-  `watch.json`, then `docs.migrateAwareness` re-spells its section ids and moves its branch versions; the generated
+  `watch.json`, then `docs-architecture.mts migrateAwareness` re-spells its section ids and moves its branch versions; the generated
   `alfred-awareness.md` `@`-imports it so every session loads it at its start): a
   credential appears there only as WHERE it lives - an env var, a vault item, or a key in the
   project's `<data root>/.secrets` (the capture writes its keys empty only when the file is absent) - never

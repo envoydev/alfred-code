@@ -13,6 +13,7 @@ import { RULE_EXCLUDE, HOOK_EXCLUDE, LOCKED_HOOKS } from './selection-constants.
 import { nameOfPlugin, nameOfFile } from './selection-lines.mts';
 import { renameLines, renameDeny } from './selection-renames.mts';
 import { HOOKS_OFF_KEY } from '../../stack/hooks/layout-variables-constants.mts';
+import { isObjectOrArray } from '../core/values.mts';
 
 const listDir = (dir: string, test: (entry: Dirent) => boolean): string[] =>
 {
@@ -116,8 +117,6 @@ export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], cor
     return out;
 }
 
-// A settings block read from a person's file: any object, an array included, as the read-back took it before.
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 // THE --installed-only READ-BACK, whole. The disk first (the copy routes, the extras, the rules),
 // then the state each PLUGIN route writes - on those routes `.claude/` holds only the extras, and a
@@ -163,7 +162,7 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
     let closeFrom = [...lines];
     const names = ours.filter(rowOn).map((r) => r.name);
     const stored = renameDeny(settings && typeof settings === 'object' ? settings : {}, { ...renaming, sharedOnly: sharedOnlyDeny });
-    const env = offNow(isRecord(stored.env) ? stored.env : {});
+    const env = offNow(isObjectOrArray(stored.env) ? stored.env : {});
     // A copied hook the stored off-list names whole is switched off, not picked: the user added it by hand while its copy stayed
     // on disk, and the disk read above takes every copy for a pick. It leaves `lines` and `closeFrom`. On a copy route it is also
     // returned as `offCopies`: the caller applies those as `--drop 'hook <name>'` (copy and wiring go; every copy route keeps the

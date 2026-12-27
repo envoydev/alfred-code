@@ -15,7 +15,7 @@ import { removePath } from './remove-path.mts';
 import { OS_LITTER } from '../../stack/hooks/docs-session-constants.mts';
 
 type Render = (rel: string, text: string) => string;
-export type Report = { keep: (label: string, name: string) => void, update: (label: string, name: string) => void, add: (label: string, name: string) => void };
+type Report = { keep: (label: string, name: string) => void, update: (label: string, name: string) => void, add: (label: string, name: string) => void };
 type PlanItem = { kind: 'skills' | 'agents' | 'rules', label: string, name: string, src: string, dst: string, file?: string };
 type CopyLibraryOptions = {
     sourceDir: string;

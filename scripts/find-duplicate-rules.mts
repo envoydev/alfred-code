@@ -15,7 +15,6 @@
 // accidental one into one home.
 //
 //   node scripts/find-duplicate-rules.mts [--threshold 0.5] [--min-words 8] [--limit 50] [--root <repo>]
-import fs from 'node:fs';
 import { existsSync, realpathSync } from 'node:fs';
 import { scanCommand } from './find-duplicate-rules/command.mts';
 export { findDuplicates } from './find-duplicate-rules/clusters.mts';

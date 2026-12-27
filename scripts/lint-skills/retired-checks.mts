@@ -3,7 +3,7 @@
 import { LAYOUT_MOVES, type LayoutMove } from '../../stack/hooks/layout.mts';
 import { LEGACY_NAME, OLD_LOCATION_EXEMPT, RETIRED_AWARENESS_FILES, RETIRED_FILE_EXEMPT, RETIRED_QUALITY_EXEMPT, RETIRED_QUALITY_JSON, RETIRED_QUALITY_PATHS, RETIRED_QUALITY_WORDS, RETIRED_TERMS } from './constants-patterns.mts';
 import type { JsonFrame, JsonString, RetiredMap, TextFile, Umbrella } from './types.mts';
-import { escapeRe } from './values.mts';
+import { escapeRegExp } from '../core/values.mts';
 
 export function lintRetiredNames(files: TextFile[]): string[]
 {
@@ -88,7 +88,7 @@ function retiredQualityTokens({ renamedSkills, renamedTopics, umbrellaParts }: R
         .map(([old, to]): [RegExp, string] =>
         {
             const topic = (renamedTopics || {})[old];
-            return [new RegExp(`(?<![\\w-])${escapeRe(old)}(?![\\w-])`, 'g'),
+            return [new RegExp(`(?<![\\w-])${escapeRegExp(old)}(?![\\w-])`, 'g'),
                 `\`${to}${umbrellas.has(to) && topic ? ` ${topic}` : ''}\``];
         });
     return [...skills, ...RETIRED_QUALITY_PATHS, ...RETIRED_AWARENESS_FILES];

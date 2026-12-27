@@ -1,4 +1,5 @@
 // guard-fresh-session-start-types.mts - the types of guard-fresh-session-start-command.mts and its parts.
+/** The data-root layout module, absent on an older copy route. */
 export type Layout = typeof import('./layout.mts');
 export type Fresh = typeof import('./fresh-session.mts');
 export type WriteResult = import('./mode-settings.mts').WriteResult;
@@ -27,6 +28,7 @@ export type Payload = {
 export type Prelude = typeof import('./hook-prelude.mts');
 export type ModeFlags = ReturnType<Prelude['modeFlags']>;
 export type ApprovalStamp = NonNullable<ReturnType<Prelude['approvalStamp']>>;
+/** The newest question the user answered, and the usage of the reply that asked it. */
 export type AnsweredAsk = { id: string, at: number, usage: Usage | null, input: unknown };
 /** One block of a transcript row's message. */
 export type ContentBlock = { type?: string, name?: string, id?: string, input?: unknown, text?: unknown, tool_use_id?: string };

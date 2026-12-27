@@ -11,7 +11,6 @@ import { findParent, isCheckout, joinVerdict } from './workspace-tree.mts';
 import { pruneChained, keepOnLeave, copyIn } from './workspace-role-leave.mts';
 import { leaveParent, relistChild, unlistChild } from './workspace-account.mts';
 
-
 const codeFor = (why: string | undefined): number => (why === 'locked' ? ROLE_CODE.locked : ROLE_CODE.failed);
 
 // ------------------------------------------------------------------ the role (roles spec D1, D2)

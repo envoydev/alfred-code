@@ -8,7 +8,7 @@ import type { Block, Prelude } from './guard-stop-contract-types.mts';
 import { codeOf } from './guard-stop-contract-io.mts';
 import { ANSWER_RESULT_RE } from './guard-stop-contract-rows-constants.mts';
 import { resultText } from './guard-stop-contract-rows.mts';
-import { projectRoot, sessionName } from './guard-stop-contract-state.mts';
+import { loadPrelude, projectRoot, sessionName } from './guard-stop-contract-state.mts';
 const require = createRequire(import.meta.url);
 
 // C16: when this session's run began (the run marker's `at:` line, else its mtime); 0 with no marker - the session's start.
@@ -55,7 +55,7 @@ function hookAskedCall(ctx: StopContractContext, id: unknown) {
 // A hook's `ask` the user declined (limit H): Claude Code's rejection of a permission prompt on a call a hook asked about. A user's
 // own rejection of an AskUserQuestion carries the same text but no ask row, so it keeps its old reading.
 export function declinedHookAsk(ctx: StopContractContext, id: unknown, result: Parameters<Prelude['declinedByUser']>[0]) {
-  try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).declinedByUser(result) && hookAskedCall(ctx, id); } catch { return false; }
+  try { return loadPrelude().declinedByUser(result) && hookAskedCall(ctx, id); } catch { return false; }
 }
 
 // Did this tool result ANSWER an ask - a picked or typed answer, or the user's own rejection of the AskUserQuestion? The user's No on a

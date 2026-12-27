@@ -1,4 +1,4 @@
-// shell-guards-wait-constants.mts - the words of a poll loop and of a PowerShell wait, and the longest PowerShell command read for one.
+// shell-guards-wait-constants.mts - the words of a poll loop and of a PowerShell wait.
 // A part of the dispatcher shell-guards-command.mts: named values only. Each pattern with a `g` or a `y` is run from a `lastIndex` its reader sets.
 
 // ---- the poll loop of a shell ----

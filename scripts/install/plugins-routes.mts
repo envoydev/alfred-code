@@ -9,6 +9,7 @@ import { valueHash, readLedger } from './stamp-command.mts';
 import { envOf } from '../../stack/hooks/hook-prelude.mts';
 import { HOOKS_ROUTE_KEY, HOOKS_ROUTE_SUFFIX, MANAGED, SCOPES, SEATS_SWITCH, SETTINGS_SCOPES, SKILLS_FROM, SKILLS_ROUTE_KEY, SKILLS_ROUTE_SUFFIX, USER_OFF_WINS } from './plugins-constants.mts';
 import type { Cli, EnvMap, IsOn, LedgerEnv, ListedRow, Logger, PluginRow, Release, RouteFlags, ScopedRow } from './plugins-types.mts';
+import { toPosix } from '../core/paths.mts';
 
 export const offByUser = (spec: string, listing: PluginRow[] | null | undefined): boolean => USER_OFF_WINS.includes(bareName(spec)) && fieldOf(listing, spec, 'enabled') === false;
 
@@ -138,7 +139,7 @@ export function projectKey(p: unknown, platform: string = process.platform): str
     const s = String(p);
     const real = (native: boolean): string | null => { try { return native ? fs.realpathSync.native(s) : fs.realpathSync(s); } catch { return null; } };
     if (/^[A-Za-z]:[\\/]/.test(s)) return path.win32.resolve(platform === 'win32' ? real(true) || real(false) || s : s).replace(/\\/g, '/').toLowerCase();
-    return (real(false) || path.resolve(s)).split(path.sep).join('/');
+    return toPosix(real(false) || path.resolve(s));
 }
 
 export const isManaged = (scope: unknown): boolean => scope === MANAGED;

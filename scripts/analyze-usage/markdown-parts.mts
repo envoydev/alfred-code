@@ -3,7 +3,8 @@
 import path from 'node:path';
 import * as conformanceLib from '../conformance.mts';
 import * as skillComplyLib from '../skill-comply.mts';
-import { cell, errMessage } from './format.mts';
+import { errorText } from '../core/values.mts';
+import { cell } from './format.mts';
 import { installedDuring } from './inventory-disk.mts';
 import { installedCell, inventoryLayers, type InventoryUse, onDiskNote, usedCell } from './inventory-use.mts';
 import type { Conformance, HookLog, Stats, TimeWindow } from './types.mts';
@@ -103,7 +104,7 @@ export function conformanceOf(transcript: string, { dataRoot, hookBlocks, window
     }
     return { rows, steps, dataRoot: bundle.dataRoot, hookBlocks: hookBlocks ? path.resolve(hookBlocks) : null, ...(window ? { window: { from: window.fromStr || null, to: window.toStr || null } } : {}), ms: Date.now() - started };
   } catch (err) {
-    return { error: errMessage(err), ms: Date.now() - started };
+    return { error: errorText(err), ms: Date.now() - started };
   }
 }
 export function conformanceSection(c: Conformance): string[] {

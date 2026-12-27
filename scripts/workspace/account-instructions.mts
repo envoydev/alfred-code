@@ -1,9 +1,10 @@
 // `workspace.js account-instructions`: D5's account key - check, apply, decline or remove - recorded in each named project's stamp.
 import * as stamp from '../install/stamp-command.mts';
+import { SHA256_HEX } from '../install/stamp-constants.mts';
 import * as ws from '../install/workspace.mts';
 import { ERROR_PREFIX, EXIT } from '../workspace-include/constants.mts';
 import { Exit, arg, args, bad, has } from './arguments.mts';
-import { ACCOUNT_MODES, SHA256_RE } from './constants.mts';
+import { ACCOUNT_MODES } from './constants.mts';
 import { env, exists } from './effects.mts';
 import type { Out } from './types.mts';
 import { nativeRealPath } from '../core/disk-reads.mts';
@@ -55,7 +56,7 @@ export function accountInstructions(out: Out): void
     }
     // --hash: the key's hash where no stamp records it any more (a finished uninstall prints it).
     const given = arg('--hash');
-    if (given !== undefined && !SHA256_RE.test(given)) throw bad('--hash takes the 64-character sha256 the uninstall printed');
+    if (given !== undefined && !SHA256_HEX.test(given)) throw bad('--hash takes the 64-character sha256 the uninstall printed');
     const held = given || stamps.map((s) => ((((s.file && stamp.readLedger(s.file)) || {}).account || {})['settings.json'] || {})[ws.INSTRUCTION_KEY]).find(Boolean);
     if (!held)
     {

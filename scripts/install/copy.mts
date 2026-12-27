@@ -11,6 +11,7 @@ import { envOf } from '../../stack/hooks/hook-prelude.mts';
 import { RANK } from './versioning/constants.mts';
 import { removePath } from './remove-path.mts';
 import { COMMONJS_MARKER, DOCS_ROOT_MARK, DOCS_ROOT_RULE, DROP_PATH, OLD_DOCS_ROOT_RULE, RENDER_EXT } from './copy-constants.mts';
+import { toPosix } from '../core/paths.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -101,7 +102,7 @@ export function syncTree({ src, dest, render = null }: { src: string, dest: stri
             if (have && have.isDirectory()) fs.rmSync(d, { recursive: true, force: true });
             if (!entry.isFile()) { fs.cpSync(s, d, { recursive: true }); changed += 1; continue; }
             const mode = fs.statSync(s).mode & 0o777;
-            const body = rendered(s, render, r.split(path.sep).join('/')) || fs.readFileSync(s);
+            const body = rendered(s, render, toPosix(r)) || fs.readFileSync(s);
             if (sameBytes(body, d)) { if (have && (have.mode & 0o777) !== mode) fs.chmodSync(d, mode); continue; }
             fs.mkdirSync(to, { recursive: true });
             fs.writeFileSync(d, body);

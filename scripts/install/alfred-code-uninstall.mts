@@ -28,6 +28,7 @@ import * as layout from '../../stack/hooks/layout.mts';
 import type { Kind, Log, UninstallOptions } from './alfred-code-types.mts';
 import { CORE_DEP_PLUGINS, SHIPPED_DENY } from './alfred-code-lists.mts';
 import { listingRead, liftMemorySwitchOff } from './alfred-code-mcps.mts';
+import { relPosix } from '../core/paths.mts';
 
 const SOURCE_DIR = path.join(import.meta.dirname, '..', '..');
 
@@ -112,7 +113,7 @@ function lostRegistrations({ stamp: { file, ledger }, projectRoot, accountFile, 
 // Whether a file of the project holds the run back before any change, said on stderr.
 function filesRefusal({ stamp: { ledger }, dataInfo, projectRoot, claudeDir, env, err }: UninstallOptions): boolean
 {
-    // workspace.json: a record the release below would write that reads garbage holds uninstall back before any change -
+    // workspace.json: a record the release of the children would write that reads garbage holds uninstall back before any change -
     // run past it, a garbage child would be filed as stale and a garbage parent fail after the files were removed.
     const garbled = workspace.garbageOnLeave({ projectRoot, env, dataRoot: dataInfo.root });
     if (garbled.length)
@@ -196,7 +197,7 @@ function sayKept({ dataInfo, projectRoot, claudeDir, log }: UninstallOptions, do
     const stillOff = ['settings.json', 'settings.local.json'].filter((n) => (readJson(path.join(claudeDir, n)) || {}).autoMemoryEnabled === false);
     // Docs memory: the folder is the user's lessons, kept whole; with the row gone Claude Code reads its default place.
     const memoryAt = path.resolve(projectRoot, docsPath, 'memory');
-    const memoryKept = layout.memoryFiles(memoryAt).length ? `, the docs memory ${path.relative(projectRoot, memoryAt).split(path.sep).join('/')}/ (Claude Code reads its default place again)` : '';
+    const memoryKept = layout.memoryFiles(memoryAt).length ? `, the docs memory ${relPosix(projectRoot, memoryAt)}/ (Claude Code reads its default place again)` : '';
     // A variables.json still holding the user's own values after the stack's rows went is named.
     const heldVars = variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot });
     const varsLeft = Object.keys((layout.readVariables(heldVars) || {}).values || {}).length;

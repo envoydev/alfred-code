@@ -7,6 +7,7 @@ import { INSTRUCTION_FILES } from './seeds-constants.mts';
 import type { Keys } from './docs.mts';
 import { AWARENESS_DOCS, AWARENESS_SUCCEEDS, DESKTOP_CALLS, GENERATED_FILES, GENERATED_RULES, LEGACY_GENERATED } from './selection-constants.mts';
 import type { Renamed, PlanRow } from './selection-types.mts';
+import { relPosix } from '../core/paths.mts';
 import { escapeRegExp } from '../core/values.mts';
 import { AGENTS_DOC } from './docs-constants.mts';
 
@@ -137,7 +138,7 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
     {
         let text: string;
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
-        const rel = path.relative(projectRoot, file).split(path.sep).join('/');
+        const rel = relPosix(projectRoot, file);
         const lines = text.split('\n');
         lines.forEach((before, i) =>
         {
@@ -188,7 +189,7 @@ export function respellRenamed({ projectRoot, renamed, docsPath = '', owned = ()
     const patterns = respellPatterns(renamed);
     if (!patterns) return 0;
     const { re, nameRe, swap } = patterns;
-    const rel = (file: string): string => path.relative(projectRoot, file).split(path.sep).join('/');
+    const rel = (file: string): string => relPosix(projectRoot, file);
     const instructions = instructionFiles(projectRoot);
     let total = 0;
     // removed as a superseded rule, never re-spelled (spec 2026-10-29 5 step 7)
@@ -225,7 +226,7 @@ export function respellRosterSeats({ projectRoot, core, docsPath = '', log = () 
 {
     // The inventory doc since 2026-10-16; the rule it replaced while an update has not moved it yet.
     const file = awarenessDocs(projectRoot, docsPath, { agentsOnly: true })[0] || path.join(projectRoot, '.claude', 'rules', `${GENERATED_RULES['agent-capabilities']}.md`);
-    const shown = path.relative(projectRoot, file).split(path.sep).join('/');
+    const shown = relPosix(projectRoot, file);
     let text: string;
     try { text = fs.readFileSync(file, 'utf8'); } catch { return 0; }
     const lines = text.split('\n');
@@ -282,7 +283,7 @@ export function respellDesktopRows({ projectRoot, docsPath = '', log = () => {},
 {
     const file = awarenessDocs(projectRoot, docsPath, { agentsOnly: true })[0];
     if (!file) return 0;
-    const shown = path.relative(projectRoot, file).split(path.sep).join('/');
+    const shown = relPosix(projectRoot, file);
     let changed = 0;
     let inRouting = false;
     let fence = '';

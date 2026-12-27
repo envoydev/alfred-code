@@ -31,7 +31,7 @@ export function switchOn(suffix: string, env?: Env): boolean
 // flags, the stop contract for the backstop and the seal, so both judge one state from one reader.
 //
 // Prose only: code blocks, tables, quotes, inline spans and link targets are dropped, so a name the user quotes is talk,
-// never a request. communication-reminder.js keeps its own copy, since it runs without this file (prose-of in
+// never a request. communication-reminder-turns.mts keeps its own copy, since it runs without this file (prose-of in
 // meta/shared-rules.json holds the two bodies equal).
 export function proseOf(text: string): string
 {

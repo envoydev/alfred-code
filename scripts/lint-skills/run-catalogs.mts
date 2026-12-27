@@ -11,20 +11,20 @@ import { lintPluginComponents } from './plugin-checks.mts';
 import { lintCapabilityClaims, lintOrchestrationRoster } from './prose-checks.mts';
 import { lintAgentTools } from './seat-checks.mts';
 import type { EnvCatalog, EnvMigrations, EvidenceCatalog, JudgmentCatalog, LintContext, PluginSettingsCatalog } from './types.mts';
-import { errorMessage } from './values.mts';
+import { errorText } from '../core/values.mts';
 
 /** Flags what `check` finds, or `<failed>: <why>` where one of its inputs cannot be read. */
 function flagOr(failed: string, check: () => string[]): void
 {
     try { flagAll(check()); }
-    catch (err) { flag(`${failed}: ${errorMessage(err)}`); }
+    catch (err) { flag(`${failed}: ${errorText(err)}`); }
 }
 
 /** A catalog in meta/, or null with the finding that it cannot be read. */
 function catalogOrFlag<T>(rel: string): T | null
 {
     try { return repoJson<T>(rel); }
-    catch (err) { flag(`${rel} is unreadable: ${errorMessage(err)}`); return null; }
+    catch (err) { flag(`${rel} is unreadable: ${errorText(err)}`); return null; }
 }
 
 /** Checks 13 to 16, 18, 19, 40 and 43: what the seats cite, claim, hold and declare, the provenance label and every description. */

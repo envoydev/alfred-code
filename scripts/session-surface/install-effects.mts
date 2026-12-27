@@ -6,12 +6,12 @@ import { rulesFor } from '../../stack/hooks/rules-session-command.mts';
 import { injectedRuleText } from '../always-on-surface.mts';
 import { frontmatterOf, frontmatterValue } from '../core/frontmatter.mts';
 import { GENERATED, HOUSE, PROJECT, USER } from './constants.mts';
-import { accountPaths, listAgents, memoryFiles, readJson, readSoft, settingsLayers, stackInventory } from './effects.mts';
+import { accountPaths, listAgents, memoryFiles, readJson, settingsLayers, stackInventory } from './effects.mts';
 import { enabledPlugins, pluginComponents } from './plugin-effects.mts';
 import { settingsOf } from './settings.mts';
 import { bodyOf, ownerOfPlugin } from './texts.mts';
 import type { Account, AgentEntry, HookSource, Install, Inventory, Json, Layer, Part, PluginFound, RuleFile, RuleText, Server, Settings, SkillEntry, SurfaceOptions } from './types.mts';
-import { namesIn, realPathOrResolved } from '../core/disk-reads.mts';
+import { namesIn, readTextOrNull, realPathOrResolved } from '../core/disk-reads.mts';
 
 type SkillHome = Pick<PluginFound, 'name' | 'root' | 'commandNames'>;
 // What the enabled plugins and the project's own folders add up to while they are read.
@@ -31,7 +31,7 @@ function shownAs({ projectRoot, account }: Reading, file: string, plugin: SkillH
 
 function addSkill(reading: Reading, file: string, owner: string, plugin: SkillHome | null = null, isCommand = false): void
 {
-    const text = readSoft(file);
+    const text = readTextOrNull(file);
     if (text === null) return;
     const fm = frontmatterOf(text);
     const name = frontmatterValue(fm, 'name') || (isCommand ? plugin?.commandNames[file] || path.basename(file, '.md') : path.basename(path.dirname(file)));
@@ -40,7 +40,7 @@ function addSkill(reading: Reading, file: string, owner: string, plugin: SkillHo
 
 function addAgent(reading: Reading, file: string, owner: string, prefix: string): void
 {
-    const text = readSoft(file);
+    const text = readTextOrNull(file);
     if (text === null) return;
     const fm = frontmatterOf(text);
     if (!fm.trim()) return;   // a file with no frontmatter is no seat
@@ -79,7 +79,7 @@ function readRules({ projectRoot, account }: Reading, inventory: Inventory, with
     const ownerOf = (name: string): string => (inventory.rules.has(name) ? HOUSE : inventory.generated.has(name) ? GENERATED : PROJECT);
     const files = [...rulesBelow(path.join(projectRoot, '.claude', 'rules'), ownerOf), ...loaderRules(projectRoot, ownerOf), ...(withUser ? rulesBelow(path.join(account.dir, 'rules'), () => USER) : [])];
     return files.map(({ file, owner, loader }) => ({
-        owner, source: owner === USER ? `~config/${path.relative(account.dir, file)}` : nameFrom(projectRoot, file), text: readSoft(file) || '', loader: Boolean(loader),
+        owner, source: owner === USER ? `~config/${path.relative(account.dir, file)}` : nameFrom(projectRoot, file), text: readTextOrNull(file) || '', loader: Boolean(loader),
     }));
 }
 
@@ -165,7 +165,7 @@ export function readInstall(root: string, options: SurfaceOptions): Install
     const settings = settingsOf(layers);
     const rules = readRules(reading, inventory, withUser);
     readOwnItems(reading, inventory, withUser);
-    const userMemory = withUser ? readSoft(path.join(account.dir, 'CLAUDE.md')) : null;
+    const userMemory = withUser ? readTextOrNull(path.join(account.dir, 'CLAUDE.md')) : null;
     if (userMemory !== null) reading.part.rows.push({ loadPoint: 'session-start', owner: USER, source: '~config/CLAUDE.md', chars: injectedRuleText(userMemory).length, note: 'user memory file' });
     for (const layer of layers.filter((l) => l.value?.hooks && (l.scope !== USER || withUser)))
         reading.hookSources.push({ owner: layer.scope === USER ? USER : PROJECT, label: `${layer.scope} settings`, map: layer.value.hooks });

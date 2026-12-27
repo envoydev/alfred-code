@@ -84,7 +84,7 @@ export function trivialConsent(scan: Scan, takesExcluded: (excluded: string[]) =
 // yes back. The newest answer a person gave counts too: a hook's later pick never lifts a person's no.
 export function takenBack(answers: Answer[], question: string, yes: (question: string, label: string) => boolean): boolean {
   const on = answers.filter((a) => a.picks?.some(([q]) => q === question));
-  return [on.at(-1), on.findLast((a) => a.user)].some((a) => !!a && !a.picks!.some(([q, label]) => q === question && yes(q, label)));
+  return [on.at(-1), on.findLast((a) => a.user)].some((a) => !!a && !a.picks?.some(([q, label]) => q === question && yes(q, label)));
 }
 // The receipt route of a small change reads refusals more widely than the typed consent does, since here the receipt's quote
 // is an OLDER message: a stopped noun ('hold off on the commit'), a change to be left uncommitted, and a sentence the gate

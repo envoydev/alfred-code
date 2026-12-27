@@ -330,7 +330,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `^mcp__.*` row (`guard-ungated-commit.js`, the user's pick of 2026-12-09, in `BLOCK_ON_FAILURE`). So do the
   `^mcp__.*` file-tool rows of `guard-cross-project-write.js` and `guard-config-protection.js`, at 30 s each. The plugin entry sets it
   also on the two Bash PreToolUse rows of the setup gates, `run-dir-gate.js` and `guard-layer-table.js`
-  (`build-marketplace.mts`; they are no copy-route hooks, so `BLOCK_ON_FAILURE` does not list them); the layer-table's
+  (`build-marketplace/core-entry.mts`; they are no copy-route hooks, so `BLOCK_ON_FAILURE` does not list them); the layer-table's
   `AskUserQuestion` rows keep the default, since a slow hook there would stop the user's own answers. Every other hook
   keeps the default `continue`.
   THE REMAINING PRICE of `node` as the one hook launcher (audit R10, the user's pick 'Keep node, warn early', 2026-11-27: a
@@ -1882,7 +1882,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     THE READ HALF (plan outside-workspace-reads, 2026-11-26):
     a Read, Grep or Glob, or a shell command, whose target is past the boundary (`workspaceTop() || ROOT`) and in THE ZONE asks the
     user through the same `blockCall` as a write. THE ZONE is the home folder's project area: a folder under HOME that is not a
-    dot-folder, not `Library` / `AppData` and not a toolchain folder (`TOOLCHAIN_SEGMENTS` in `cross-read.mts`: `go/pkg` but not
+    dot-folder, not `Library` / `AppData` and not a toolchain folder (`TOOLCHAIN_SEGMENTS` in `cross-read-constants.mts`: `go/pkg` but not
     `go/src`, `miniconda3`, `anaconda3`, `miniforge3`, `snap`, `Android`, `flutter`, `sdk`, `development/flutter`), plus another
     project's Claude Code memory folder under the account dir's `projects/`. Open past the boundary: the OS temp dir and session
     scratch, a tree of the user's list (`ALFRED_CODE_ALLOW_WRITE_OUTSIDE` or the `AllowWriteOutside` key, both halves), the project's own and its workspace members' memory (the keys

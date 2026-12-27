@@ -12,6 +12,7 @@ import { TRACKED_LOCAL } from './settings-targets-constants.mts';
 import { SettingsError, readSettings } from './settings-files.mts';
 import { readAgents, teamAgents, unreadAgents } from './agents-read.mts';
 import { AGENTS_DEFAULT_SOURCE, AGENTS_FLAG_SOURCE } from './cursor-rules/constants.mts';
+import { GIT_TIMEOUT_MS } from './variables-constants.mts';
 import { spawnCommand } from './runtime.mts';
 import { accountDir } from './stamp-install.mts';
 import type { AgentsChoice } from './agents-step.mts';
@@ -49,7 +50,7 @@ function gitExit(projectRoot: string, args: readonly string[], env: NodeJS.Proce
     try
     {
         return run('git', ['-c', 'core.fsmonitor=false', ...args],
-            { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env } }).status;
+            { cwd: projectRoot, stdio: 'ignore', windowsHide: true, timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env } }).status;
     }
     catch { return null; }
 }

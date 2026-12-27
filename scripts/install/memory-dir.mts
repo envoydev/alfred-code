@@ -31,13 +31,8 @@ const priorRow = (ctx: MemoryCtx): string | undefined => ((((ctx.ledger || {}).s
 const oursIn = (ctx: MemoryCtx) => (value: unknown): boolean => priorRow(ctx) !== undefined && layout.memoryRowMatches(value, priorRow(ctx));
 const modeOf = (ctx: RowCtx): string => layout.variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir } }).values.ALFRED_CODE_MEMORY || 'default';
 
-// An `autoMemoryDirectory` value as Claude Code reads it: absolute, or `~/` under home; anything else is no folder.
-function valueDir(value: unknown, home = os.homedir()): string | null
-{
-    if (typeof value !== 'string' || !value.trim()) return null;
-    const v = value.trim();
-    return /^~[\\/]/.test(v) ? path.join(home, v.slice(2)) : path.isAbsolute(v) ? path.resolve(v) : null;
-}
+// The folder an `autoMemoryDirectory` value of any type names (layout.mts memoryDirNamed), or null.
+const valueDir = (value: unknown, home = os.homedir()): string | null => (typeof value === 'string' ? layout.memoryDirNamed(value, home) : null);
 const showValue = (value: unknown, root: string): string => { const dir = valueDir(value); return dir ? shown(dir, root) : String(value); };
 
 // The local file: { state: 'absent' | 'ok' | 'garbage', data }. An empty one is {} (settings.mts readSettings, the

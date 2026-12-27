@@ -1,4 +1,4 @@
-// The variables command's one look at the disk of its own, and its printers.
+// The variables command's printers.
 import { EXIT } from './constants.mts';
 
 /** Prints each line and answers the exit code of a call that did its work. */

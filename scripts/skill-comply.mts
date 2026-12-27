@@ -96,10 +96,9 @@ import { run } from './skill-comply/cli.mts';
 
 export { compareArms, compareReps } from './skill-comply/compare.mts';
 export { EVAL_TYPES, EXPECT_DIR, SKIP_TYPES, X_TYPES } from './skill-comply/constants.mts';
-export { checkExpectation, listSkills, loadExpectation, runLive, stackEnvKeys } from './skill-comply/effects.mts';
+export { checkExpectation, listSkills, loadExpectation, replayPlan, runLive, stackEnvKeys } from './skill-comply/effects.mts';
 export { grade, gradeRun } from './skill-comply/graders.mts';
 export { matches } from './skill-comply/matchers.mts';
-export { replayPlan } from './skill-comply/replay-plan.mts';
 export { parseTranscript } from './skill-comply/transcript.mts';
 export { canonical } from './skill-comply/values.mts';
 export type { Command, Comparison, Expectation, GradeResult, Grader, Mark, StepResult, TraceEvent } from './skill-comply/types.mts';

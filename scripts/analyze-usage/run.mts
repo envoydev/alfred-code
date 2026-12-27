@@ -2,6 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { accountDir } from '../core/account-dir.mts';
 import { SESSION_ENV } from '../install/run-session-constants.mts';
 import { sessionsDirOf, usageScope, type UsageScope } from '../usage-scope.mts';
 import { computeAggregates } from './aggregates.mts';
@@ -22,7 +23,7 @@ import { USAGE_LINES, VALUE_FLAGS } from './run-constants.mts';
 import { analyzeHookLog } from './transcript-io.mts';
 import { analyzeSubagents, reconcileUntranscribed } from './transcript-seats.mts';
 import { analyzeTranscript } from './transcript.mts';
-import { accountDir, turnCheckAdvice } from './turn-check.mts';
+import { turnCheckAdvice } from './turn-check.mts';
 import type { Dict, LedgerRef, ReportSources } from './types.mts';
 
 // `--out <file>` instead of a shell redirect: the harness's auto-mode classifier denies
@@ -111,7 +112,7 @@ async function runAnalysis(): Promise<void> {
   // else the start project's own (sessionsDirOf), which a read then fails on as before. A named path sets no scope.
   const scope = named ? null : usageScope(process.cwd(), { env: process.env });
   const target = named || scope?.projects.flatMap((p) => p.dirs)[0]
-    || sessionsDirOf(scope?.projects[0]?.root, accountDir());
+    || sessionsDirOf(scope?.projects[0]?.root, accountDir(process.env));
   const asJson = args.includes('--json');
   const asMd = args.includes('--report-md');
   const hookFile = flagVal('--hook-log');

@@ -1,6 +1,6 @@
 // mcp-client.mts - one MCP exchange per server - initialize, then tools/list - over stdio or streamable HTTP, for the tools
 // capture's inventory and its refresh on update (tools.js) and for the repo's pin refresh, which imports this file
-// (scripts/refresh-mcp-pins.mts). Each tool comes back with its read-only and destructive hints and its target - the first
+// (scripts/refresh-mcp-pins/effects.mts). Each tool comes back with its read-only and destructive hints and its target - the first
 // required string argument of its input schema - so the inventory records what a later phase needs without a second
 // start. A server is never left running: the child is killed on the answer, on its exit, and at the timeout. Nothing
 // here prints, so a registration's env and header values never leave the process that starts the server.
@@ -25,6 +25,8 @@ export function resolveWin(cmd: string, env: Env = process.env, isFile: (p: stri
     const listed = (read('PATHEXT') || DEFAULT_PATHEXT).split(';').map((e) => e.trim().toLowerCase()).filter((e) => STARTABLE.includes(e));
     const own = path.win32.extname(cmd).toLowerCase();
     const names = STARTABLE.includes(own) ? [cmd] : listed.map((e) => cmd + e);
+    // A full path is that file, never a name to look up on PATH.
+    if (/^([A-Za-z]:\\|\\\\)/.test(cmd)) return names.find((name) => isFile(name)) || '';
     for (const dir of dirs)
         for (const name of names)
         {

@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { isInside, relPosix } from '../core/paths.mts';
 import { readCapped } from '../core/text-files.mts';
-import { CSPROJ_SUFFIX, CS_SUFFIX, EF_CORE, KIND, PACKAGE_JSON, SERVICE_BASE, SERVICE_SCAN_KINDS, TEXT_MANIFESTS, WINDOWS_SERVICES } from './constants.mts';
+import { PACKAGE_FILE } from '../core/file-names.mts';
+import { CSPROJ_SUFFIX, CS_SUFFIX, EF_CORE, KIND, SERVICE_BASE, SERVICE_SCAN_KINDS, TEXT_MANIFESTS, WINDOWS_SERVICES } from './constants.mts';
 import { linkedSources } from './csproj.mts';
 import { dirOf, isUnder } from './folders.mts';
 import type { DotnetProject, DotnetRow, StackFacts, TextFile } from './types.mts';
@@ -55,6 +56,6 @@ export function readStackFacts(root: string, files: readonly string[], dotnet: r
         files: files.map((file) => relPosix(root, file)),
         dotnet: dotnet.filter((row) => row.rel.endsWith(CSPROJ_SUFFIX)).map((row, _at, rows) => dotnetFacts(root, row, rows, files)),
         manifests: textOf(root, files, (file) => TEXT_MANIFESTS.includes(path.basename(file))),
-        packageJsons: textOf(root, files, (file) => path.basename(file) === PACKAGE_JSON),
+        packageJsons: textOf(root, files, (file) => path.basename(file) === PACKAGE_FILE),
     };
 }

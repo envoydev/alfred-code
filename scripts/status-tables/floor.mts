@@ -2,10 +2,11 @@
 // what the enabled plugins add - the stack's own share counted by `derive-state.js --floor`, every other enabled plugin by its
 // skill, command and agent descriptions plus the literal text its SessionStart and SubagentStart hooks inject.
 import path from 'node:path';
-import { accountDir, exists, read, sizeOf } from './effects.mts';
+import { exists, read, sizeOf } from './effects.mts';
 import { frontmatter } from './markdown.mts';
 import { failure } from './text.mts';
 import type { Ctx, HookTable, PluginRow } from './types.mts';
+import { accountDir } from '../core/account-dir.mts';
 import { isDirectory, sortedNamesIn } from '../core/disk-reads.mts';
 
 const tokens = (chars: number): string => (chars / 4000).toFixed(1);

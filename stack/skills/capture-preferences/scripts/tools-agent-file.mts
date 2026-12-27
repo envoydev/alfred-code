@@ -2,12 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pluginsRoot } from './plugins-root.mts';
-import type { Env, InstallRecord } from './tools-types.mts';
+import type { Env, InstalledPlugin } from './tools-types.mts';
 import { SAFE_NAME } from './tools-validate-constants.mts';
 import { readJsonFile, realOf } from './preferences-io.mts';
 import { scopeRank } from './tools-registrations.mts';
 
-const isInstalled = (record: { installPath?: unknown } | null): record is InstallRecord => typeof record?.installPath === 'string' && record.installPath !== '';
+const isInstalled = (record: { installPath?: unknown } | null): record is InstalledPlugin => typeof record?.installPath === 'string' && record.installPath !== '';
 const isFile = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 
 // Another plugin's seat `<plugin>:<seat>`: its definition under the plugin's install folder, from the install record that
@@ -17,7 +17,7 @@ export function pluginAgentFile(projectRoot: string, plugin: string, seat: strin
     if (!SAFE_NAME.test(String(plugin)) || !SAFE_NAME.test(String(seat)) || seat === '.' || seat === '..') return null;
     const registry = readJsonFile<{ plugins?: Record<string, unknown> | null }>(path.join(pluginsRoot(env), 'installed_plugins.json'));
     const here = realOf(projectRoot);
-    const reaches = (record: InstallRecord): boolean => !record.projectPath || realOf(String(record.projectPath)) === here;
+    const reaches = (record: InstalledPlugin): boolean => !record.projectPath || realOf(String(record.projectPath)) === here;
     return Object.entries((registry && typeof registry.plugins === 'object' && registry.plugins) || {})
         .flatMap(([key, list]) => (key.split('@')[0] === plugin && Array.isArray(list) ? list : []))
         .filter(isInstalled).filter(reaches)

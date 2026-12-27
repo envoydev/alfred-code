@@ -5,12 +5,13 @@ import path from 'node:path';
 import { BACKUP_FOLDER } from './move-aside-constants.mts';
 import { backupLeaf, dayOf } from './move-aside-names.mts';
 import type { AsideKind } from './move-aside-types.mts';
+import { relPosix } from '../core/paths.mts';
 
 /** The project and the data root the backup folder sits under. */
 type BackupAt = { projectRoot: string; dataInfo: { root: string } };
 
 /** A path as the project reads it, with forward slashes. */
-export const asRel = (ctx: Pick<BackupAt, 'projectRoot'>, at: string): string => path.relative(ctx.projectRoot, at).split(path.sep).join('/');
+export const asRel = (ctx: Pick<BackupAt, 'projectRoot'>, at: string): string => relPosix(ctx.projectRoot, at);
 
 /** Today's backup folder. */
 export const backupDay = (ctx: BackupAt): string => path.join(ctx.projectRoot, ...ctx.dataInfo.root.split('/'), BACKUP_FOLDER, dayOf(new Date()));

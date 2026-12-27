@@ -6,7 +6,7 @@ import { placement } from '../plugin-placement.mts';
 import { MANUAL_KEY } from './constants.mts';
 import { rowFor } from './preloads.mts';
 import type { PreloadRow, ScopedOptions } from './types.mts';
-import { AGENTS_DIR } from '../lint-skills/constants.mts';
+import { AGENTS_DIR } from '../core/repo-paths.mts';
 import { SEAT_SUFFIX } from '../core/file-names.mts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');

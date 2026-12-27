@@ -4,7 +4,6 @@ import { PEM_PRIVATE_G, SECRET_SHAPE_G } from './constants.mts';
 import type { Block, Dict, ToolUseBlock } from './types.mts';
 
 export const errCode = (e: unknown): unknown => (e instanceof Error && 'code' in e ? e.code : undefined);
-export const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 export const isToolUse = (c: Block): c is ToolUseBlock => c.type === 'tool_use';
 
 export const fmt = (n: number | null | undefined): string => {
