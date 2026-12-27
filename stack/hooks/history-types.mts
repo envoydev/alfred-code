@@ -3,6 +3,9 @@
 
 export interface Ruling { ts: string; question: string; answer: string }
 export interface Stamp { name: string; ageMin: number }
+// One turn of a chat: the words the person typed and the turn's last reply, masked and cut (history-turns.mts).
+// `queued`: the prompt was typed while a turn ran, so it is a part of that turn.
+export interface Turn { ts: string; asked: string; said: string; queued?: boolean }
 // A session's record as upsert writes it; a record an older release wrote, or a test wrote by hand, holds fewer fields.
 export interface HistoryEntry
 {
@@ -13,6 +16,9 @@ export interface HistoryEntry
   headSha?: string;
   offset?: number;
   rulings?: Ruling[];
+  turns?: Turn[];
+  // The transcript the turns came from, for `find` to tell the turn under way.
+  transcript?: string;
   plan?: string | null;
   commits?: string[];
   dirty?: { count: number; files: string[] };
@@ -23,7 +29,7 @@ export interface HistoryEntry
 export type Tracked = HistoryEntry & { rulings: Ruling[] };
 // The members of a transcript row the engine reads.
 export interface ToolBlock { type?: string; name?: string; input?: { file_path?: unknown; command?: unknown } }
-export interface TranscriptRow { timestamp?: string; cwd?: string; toolUseResult?: { answers?: unknown }; message?: { content?: unknown } }
+export interface TranscriptRow { timestamp?: string; cwd?: string; isSidechain?: unknown; toolUseResult?: { answers?: unknown }; message?: { content?: unknown } }
 export interface StopPayload { session_id?: unknown; transcript_path?: unknown; cwd?: unknown }
 export interface StartItem { text: string; states?: string[]; level?: number; entry?: number; rank?: number | undefined }
 // The bytes a pass read: their rows, and where the next pass starts.

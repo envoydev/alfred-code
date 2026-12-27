@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { docsRootEnv, layout } from './history-base.mts';
-import { BLOCK_LEDGER_MAX, GIT_MS, GIT_OUTPUT_MAX, MAX_PASS_BYTES, RECEIPT_NAME } from './history-constants.mts';
+import { BLOCK_LEDGER_MAX, GIT_MS, GIT_OUTPUT_MAX, GIT_REPOSITORY_ENV,MAX_PASS_BYTES, RECEIPT_NAME } from './history-constants.mts';
 import type { NewRows, Stamp, TranscriptRow } from './history-types.mts';
 
 // GIT_OPTIONAL_LOCKS=0 keeps the Stop's `status` from taking .git/index.lock beside a git command the session is running
@@ -14,6 +14,32 @@ export const git = (root: string, args: string[]): string => {
   try { return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: root, timeout: GIT_MS, maxBuffer: GIT_OUTPUT_MAX, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).toString().trimEnd(); } // trimEnd, never trim: the first porcelain row starts with a space that is part of its status column
   catch { return ''; }
 };
+// A `.git` in `dir` or above it, up to the filesystem root: a repository at the home can commit too.
+function inRepository(dir: string): boolean {
+  for (let at = dir; ; at = path.dirname(at)) {
+    try { if (fs.lstatSync(path.join(at, '.git'), { throwIfNoEntry: false })) return true; }
+    catch { return true; }   // a folder that cannot be asked counts as one
+    if (path.dirname(at) === at) return false;
+  }
+}
+
+// Which of one folder's records git could commit, and so may hold no chat words: none where git ignores them or no repository
+// is there, and null where git cannot say (no git, a broken repository, a timeout). The environment's own GIT_DIR and the
+// like are dropped: the question is about the repository that holds the folder.
+export function committable(dir: string, names: string[]): Set<string> | null {
+  try {
+    const at = fs.realpathSync.native(dir);
+    if (!names.length || !inRepository(at)) return new Set();
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+    for (const key of GIT_REPOSITORY_ENV) delete env[key];
+    let ignored = '';
+    try {
+      ignored = execFileSync('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-z', '--stdin'], { cwd: at, input: names.join('\0'), encoding: 'utf8', timeout: GIT_MS, maxBuffer: GIT_OUTPUT_MAX, stdio: ['pipe', 'pipe', 'ignore'], env, windowsHide: true });
+    } catch (error) { if ((error as { status?: unknown }).status !== 1) return null; }   // 1: none is ignored
+    const kept = new Set(ignored.split('\0'));
+    return new Set(names.filter((name) => !kept.has(name)));
+  } catch { return null; }
+}
 // Only the bytes after `offset`, only whole lines; a half-written last line waits for the next pass.
 export function readNewRows(transcriptPath: string, offset: number): NewRows {
   let size = 0;

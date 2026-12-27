@@ -87,7 +87,8 @@ test('RU-20: alfred-interaction drops the two style lines no answer can be check
     const rule = read('stack', 'rules', 'alfred-interaction.md');
     assert.doesNotMatch(rule, /casual but professional/);
     assert.doesNotMatch(rule, /Analogies only/);
-    assert.match(rule, /^- Direct, no filler openers; assume strong stack knowledge\. Push back when wrong\.$/m);
+    assert.match(rule, /^- Direct, no filler openers; assume strong stack knowledge\.$/m);
+    assert.match(rule, /^- Before you propose .*Never agree without the check\./m);   // pushing back, with its proof
     assert.match(rule, /^- Silently use the correct phrasing for the user's language mistakes\.$/m);
 });
 

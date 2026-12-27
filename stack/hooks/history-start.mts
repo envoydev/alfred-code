@@ -2,9 +2,9 @@
 // session's entry; history-block.mts renders it. Part of the history engine, copied beside history-command.mts (HOOK_ENGINES).
 import fs from 'node:fs';
 import path from 'node:path';
-import { folderPlanOf, folderStatus, historyDir, legacyHistoryDir, planFile, planStatus, recordFile, scrub } from './history-base.mts';
+import { docsRootEnv, folderPlanOf, folderStatus, historyDir, legacyHistoryDir, planFile, planStatus, recordFile, scrub, scrubRuling } from './history-base.mts';
 import { cutResume, flatPlanForms, planForms, renderBlock } from './history-block.mts';
-import { COMPLETED_FORM, PLAN_READ_MAX, RESUME_LINE } from './history-constants.mts';
+import { COMPLETED_FORM, COPIED_FIND,DOCS_SCAN_MAX, PLAN_READ_MAX, RESUME_LINE, SEARCH_LINE } from './history-constants.mts';
 import type { HistoryEntry } from './history-types.mts';
 
 // An entry with nothing to tell - its transcript never yielded a row, and no commit, ruling or plan - is skipped: a
@@ -25,7 +25,9 @@ export function lastForBranch(root: string, branch: string | undefined, n: numbe
       out.push(e);
       if (out.length >= n) break;
     }
-    if (out.length) return out;
+    // Rulings and commit subjects are printed by the start block, `last` and `rulings`: an older record holds them raw.
+    // One of another kind is read as none, so it never costs the block.
+    if (out.length) return out.map((e) => ({ ...e, ...(e.rulings && { rulings: Array.isArray(e.rulings) ? e.rulings.filter(Boolean).map(scrubRuling) : [] }), ...(e.commits && { commits: Array.isArray(e.commits) ? e.commits.map(scrub) : [] }) }));
   }
   return [];
 }
@@ -114,4 +116,37 @@ export function entryFor(root: string, sessionId: unknown): HistoryEntry | null 
 }
 export function renderStartBlock(entries: HistoryEntry[], cap = 600, root: string | null = null): string {
   return renderBlock(entries, cap, (plan) => (planOnDisk(plan, root) ? { shown: true, states: planStates(plan, root) } : { shown: false, states: [] }));
+}
+// Whether the docs root holds a Markdown file, looking at no more than DOCS_SCAN_MAX entries.
+function docsHeld(root: string): boolean {
+  const queue = [path.resolve(root, docsRootEnv())];
+  for (let seen = 0; queue.length && seen < DOCS_SCAN_MAX;) {
+    const dir = queue.shift() as string;
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      seen++;
+      if (entry.isDirectory()) queue.push(path.join(dir, entry.name));
+      else if (/\.md$/i.test(entry.name)) return true;
+    }
+  }
+  return false;
+}
+// Whether another session left a record that tells something, on any branch.
+function recordsHeld(root: string, session: string): boolean {
+  for (const dir of new Set([historyDir(root), legacyHistoryDir(root)])) {
+    let files: string[] = [];
+    try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json') && f !== `${session}.json`); } catch { continue; }
+    for (const f of files) {
+      try { const e: HistoryEntry | null = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (e && !emptyEntry(e)) return true; } catch { /* a record that cannot be read tells nothing */ }
+    }
+  }
+  return false;
+}
+// The start block with its search line, where there is something to search - the block itself, a doc or another record - and
+// the project's copy of the engine, which the line runs, knows the verb. An update of the plugin alone leaves the copy old.
+export function withSearchLine(root: string, block: string, session: string): string {
+  if (!fs.existsSync(path.join(root, ...COPIED_FIND))) return block;
+  if (!block && !docsHeld(root) && !recordsHeld(root, session)) return '';
+  return [block, SEARCH_LINE].filter(Boolean).join('\n');
 }

@@ -2,17 +2,19 @@
 // pattern). One file per session under <data root>/state/history/, upserted at every Stop from the transcript
 // bytes added since the last pass plus three git facts. What was DONE and what the user RULED - docs
 // hold what is true, memory what was learned, git only what was committed. No model call, fail-open.
+// Verbs: last, show, rulings, and find <words> - what the project already holds on those words (history-find.mts).
 // Its parts are copied with it as engines: history-base.mts (the root readers, the layout binding, the record paths, the scrub),
-// history-reads.mts (what a pass reads), history-start.mts and history-block.mts (the start block), history-types.mts, history-constants.mts.
+// history-reads.mts (what a pass reads), history-turns.mts (what the chat said), history-start.mts and history-block.mts (the start block), history-types.mts, history-constants.mts.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { folderPlanOf, layout, planStatus, recordFile, scrub } from './history-base.mts';
+import { cleaned, folderPlanOf, historyDir, layout, legacyHistoryDir, planStatus, recordFile, scrub, scrubRuling } from './history-base.mts';
 import { BLOCK_FRAME, BLOCK_PER_SESSION, COMMITS_KEPT, DAY_MS, DIRTY_KEPT, EDIT_TOOL, HISTORY_MAX, HISTORY_SEED, RECORDS_KEPT, RECORD_DAYS, RULINGS_KEPT, RULINGS_READ, SHELL_TOOL } from './history-constants.mts';
-import { blocks, git, readNewRows, stamps } from './history-reads.mts';
+import { blocks, committable, git, readNewRows, stamps } from './history-reads.mts';
 import type { StopPayload, ToolBlock, Tracked, TranscriptRow } from './history-types.mts';
 import { lastForBranch } from './history-start.mts';
+import { fitted, turnsAfter } from './history-turns.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./history.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
@@ -43,7 +45,7 @@ function digest(rows: (TranscriptRow | null)[], entry: Tracked, root: string): v
   for (const r of rows) {
     const answers = r && r.toolUseResult && r.toolUseResult.answers;
     if (answers && typeof answers === 'object') {
-      for (const [q, a] of Object.entries(answers)) entry.rulings.push({ ts: (r && r.timestamp) || '', question: scrub(q), answer: scrub(a) });
+      for (const [q, a] of Object.entries(answers)) entry.rulings.push(scrubRuling({ ts: (r && r.timestamp) || '', question: q, answer: String(a) }));
     }
     const content: unknown = r && r.message && r.message.content;
     if (!Array.isArray(content)) continue;
@@ -83,6 +85,14 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     }
     const { rows, next } = readNewRows(String(payload.transcript_path || ''), Number(entry.offset) || 0);
     digest(rows, entry, root);
+    // Chat words stay out of git: a record git could commit holds none, one saved earlier included.
+    const open = committable(path.dirname(file), [path.basename(file)]);
+    // Git cannot say: a record that holds turns stays as it is and the next Stop asks again; no new one is saved.
+    if (open === null && (entry.turns || entry.transcript)) return entry;
+    if (open && !open.size) {
+      entry.turns = turnsAfter(entry.turns || [], rows);
+      if (payload.transcript_path) entry.transcript = String(payload.transcript_path);
+    } else { delete entry.turns; delete entry.transcript; }
     entry.offset = next;
     entry.branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']) || entry.branch;
     entry.headSha = git(root, ['rev-parse', 'HEAD']);
@@ -93,11 +103,42 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     entry.stamps = stamps(root);
     entry.blocks = blocks(root, session);
     entry.updatedAt = new Date().toISOString();
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(entry, null, 1));
-    fs.renameSync(tmp, file);
+    // Kept turns and rulings are masked on every save, so a record an earlier version wrote is clean after this one.
+    entry = fitted(cleaned(entry), Buffer.byteLength);
+    writeRecord(file, entry);
     return entry;
   } catch { return null; }
+}
+// A record is written whole or not at all, and is the owner's alone to read; `times` keeps an older record's age.
+function writeRecord(file: string, entry: Tracked, times?: fs.Stats): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(entry, null, 1), { mode: 0o600 });
+    if (times) fs.utimesSync(tmp, times.atime, times.mtime);
+    fs.renameSync(tmp, file);
+  } catch (error) { fs.rmSync(tmp, { force: true }); throw error; }
+}
+// Where a record folder is no longer kept out of git, the chat words leave every record in it, older ones included.
+export function dropWords(root: string): void {
+  for (const dir of new Set([historyDir(root), legacyHistoryDir(root)])) {
+    let holding: { file: string, entry: Tracked }[] = [];
+    try {
+      holding = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).flatMap((f) => {
+        const file = path.join(dir, f);
+        try {
+          const entry = JSON.parse(fs.readFileSync(file, 'utf8')) as Tracked | null;
+          return entry && (entry.turns || entry.transcript) ? [{ file, entry }] : [];
+        } catch { return []; }
+      });
+    } catch { continue; }
+    const open = committable(dir, holding.map(({ file }) => path.basename(file)));
+    for (const { file, entry } of holding) {
+      if (!open?.has(path.basename(file))) continue;
+      delete entry.turns;
+      delete entry.transcript;
+      try { writeRecord(file, entry, fs.statSync(file)); } catch { /* the next start asks again */ }
+    }
+  }
 }
 export function prune(dir: string, keep = RECORDS_KEPT, maxAgeDays = RECORD_DAYS): void {
   try {
@@ -108,11 +149,25 @@ export function prune(dir: string, keep = RECORDS_KEPT, maxAgeDays = RECORD_DAYS
 if (IS_MAIN) {
   const [, , cmd, ...args] = process.argv;
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  const branchArg = args.indexOf('--branch') >= 0 ? args[args.indexOf('--branch') + 1] : git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  if (cmd === 'last') console.log(JSON.stringify(lastForBranch(root, branchArg, Number(args[0]) || 3, ''), null, 1));
-  else if (cmd === 'show') { try { console.log(fs.readFileSync(recordFile(root, String(args[0] || '')), 'utf8')); } catch { console.log('no such session'); } }
+  // `find` reads no branch, and its one git call is its own.
+  const branchArg = cmd === 'find' ? '' : args.indexOf('--branch') >= 0 ? args[args.indexOf('--branch') + 1] : git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  // What was said is for `show` and `find`; `last` prints the work.
+  if (cmd === 'last') console.log(JSON.stringify(lastForBranch(root, branchArg, Number(args[0]) || 3, '').map(({ turns: _turns, transcript: _transcript, ...work }) => work), null, 1));
+  else if (cmd === 'show') {
+    try {
+      const text = fs.readFileSync(recordFile(root, String(args[0] || '')), 'utf8');
+      try { console.log(JSON.stringify(cleaned(JSON.parse(text) as Tracked), null, 1)); }
+      catch { console.log('the record cannot be read'); }
+    } catch { console.log('no such session'); }
+  }
   else if (cmd === 'rulings') for (const e of lastForBranch(root, branchArg, RULINGS_READ, '').reverse()) for (const r of e.rulings || []) console.log(`${r.ts.slice(0, 16)}  ${r.question} -> ${r.answer}`);
-  else console.log('usage: history.js last [n] | show <session> | rulings [--branch <name>]');
+  else if (cmd === 'find' && args.length) {
+    // Loaded here alone: no hook start pays for the search. Run from a subfolder, it still searches the project.
+    const project = process.env.CLAUDE_PROJECT_DIR || (layout ? layout.projectRootOf(root).checkout : root);
+    import('./history-find.mts').then((F) => F.find(project, args)).then((lines) => console.log(lines.join('\n')))
+      .catch((error: unknown) => { console.log(`find failed: ${scrub(error instanceof Error ? error.message : error)}`); process.exitCode = 1; });
+  }
+  else console.log('usage: history.js last [n] | show <session> | rulings [--branch <name>] | find <words...>');
 }
 export const historyCap = (count: number): number => BLOCK_FRAME + BLOCK_PER_SESSION * count;
 export function historyCount(value: unknown): number {
@@ -124,4 +179,4 @@ export function historyCount(value: unknown): number {
 // Handed on for the hook, the status file and the tests, which read the engine through this file.
 export { historyDir } from './history-base.mts';
 export type { HistoryEntry, Ruling } from './history-types.mts';
-export { entryFor, lastForBranch, openPlan, renderStartBlock } from './history-start.mts';
+export { entryFor, lastForBranch, openPlan, renderStartBlock, withSearchLine } from './history-start.mts';
