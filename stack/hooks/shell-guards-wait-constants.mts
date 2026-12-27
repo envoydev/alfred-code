@@ -11,12 +11,23 @@ export const DONE_WORD = /\bdone\b/g;
 // ---- a job the command puts in the background ----
 // A lone `&`: no half of `&&`, `>&`, `<&`, `&>` or `|&`, and not escaped.
 export const BACKGROUND_AMP = /(?<![&<>|\\])&(?![&>])/g;
-export const TRAILING_REDIRECT = /(?:\d*(?:>>?|<)&?|&>>?)[ \t]*[^\s;&|<>(){}]*[ \t]*$/;
+// A redirect before the `&` is read backwards: its target, then its operator within OPERATOR_MAX characters.
+export const BLANK = /\s/;
+export const TARGET_CHAR = /[^\s;&|<>(){}]/;
+export const REDIRECT_OPERATOR = /(?:\d*(?:>>?|<)&?|&>>?)$/;
+export const OPERATOR_MAX = 8;
+// How far behind a group a pipe is looked for.
+export const PIPE_REACH = 1024;
 // The commands that are a wait, or hand one to a shell, written alone before the `&`.
-export const BACKGROUND_SIMPLE = /(?:^|[;\n&|({])([ \t]*(?:nohup|(?:ba|z|da|k)?sh|tail)[ \t][^;\n&|(){}]*)$/;
+export const BACKGROUND_SIMPLE = /^[ \t]*(?:nohup|(?:ba|z|da|k)?sh|tail)[ \t]/;
+// What ends one command before the next.
+export const COMMAND_EDGE = ';\n&|(){}';
+export const BRACKET = /[(){}]/g;
+export const PIPE_AFTER = /^(?:[ \t]*(?:\d*(?:>>?|<)&?|&>>?)[ \t]*[^\s;&|<>(){}]*)*[ \t]*\|(?!\|)/;
 export const LOOP_TOKEN = /(?<![\w$./-])(?:do|done|while|until|for|select)(?![\w./=-])/g;
-// What takes a background job back into the foreground.
-export const REJOIN_WORD = /(?<![\w$./-])(?:wait|fg)(?![\w./=-])/;
+// What takes a background job back into the foreground, the quoted word as a command of its own.
+export const REJOIN_WORD = /(?<![\w$./-])(?:wait|fg)(?![\w./=-])/g;
+export const QUOTED_REJOIN = /(?<=(?:^|[;\n&|({])[ \t]*)(["'])(?:wait|fg)\1(?![\w./=-])/g;
 
 // ---- the PowerShell wait ----
 export const PS_TOKEN = /[(){};|]|[^\s(){};|]+/g;

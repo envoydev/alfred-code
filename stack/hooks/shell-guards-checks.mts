@@ -143,7 +143,7 @@ function waits({ command, sw }: OwnCall, read: ReadCommand): boolean
 {
     let code = blanked(read.masked, read.spans);
     let { words } = read;
-    const jobs = read.masked.length === command.length ? backgroundJobs(code) : [];
+    const jobs = read.masked.length === command.length ? backgroundJobs(code, command) : [];
     if (jobs.length)
     {
         code = blanked(code, jobs);

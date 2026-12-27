@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
-import { powershellWait } from '../stack/hooks/shell-guards-wait.mts';
+import { backgroundJobs, powershellWait } from '../stack/hooks/shell-guards-wait.mts';
 import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, own, ZSH, DECLINED, type HookSpecific, type LedgerRow } from './shell-guards-fixture.mts';
 
 const rowsIn = (dir: string): LedgerRow[] => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'own.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
@@ -179,6 +179,40 @@ test('a loop the command itself puts in the background is no foreground wait', (
     'until test -f f; do sleep 2; done 2>&1',
     'echo "x ) &"; until test -f f; do sleep 2; done',
   ]) assert.equal(own(dir, command).verdict, 'ask', command);
+});
+test('a wait behind a `&` that something still waits for is a foreground wait', () => {
+  const dir = project('poll-held-');
+  for (const command of [
+    'x=$(while true; do sleep 2; done &)',
+    'x="y"; echo "$x" $( (while true; do sleep 2; done) & )',
+    '{ while true; do sleep 2; done & } | cat',
+    '(while true; do sleep 2; done &) 2>&1 | tee w.log',
+    'while true; do sleep 2; done; echo done &',
+    '{ while true; do sleep 2; done; } & "wait"',
+    "(while true; do sleep 2; done) & 'fg'",
+  ]) assert.equal(own(dir, command).verdict, 'ask', command);
+  for (const command of [
+    'echo "$(date)"; while true; do sleep 2; done &',
+    '(while true; do sleep 2; done) & echo "wait"',
+    '{ while true; do sleep 2; done & } || true',
+    'for f in a b; do while true; do sleep 2; done; done &',
+  ]) assert.equal(own(dir, command).verdict, 0, command);
+});
+test('the background job reader takes time in step with the command', () => {
+  const shapes = {
+    digits: (n: number) => `a ${'1'.repeat(n)} &`,
+    redirects: (n: number) => `a ${'>f '.repeat(n / 3)}&`,
+    'redirect jobs': (n: number) => 'a>b & '.repeat(n / 6),
+    'sleep jobs': (n: number) => 'sleep 1 & '.repeat(n / 10),
+    closers: (n: number) => ') & '.repeat(n / 4),
+    dones: (n: number) => 'done & '.repeat(n / 7),
+  };
+  for (const [name, make] of Object.entries(shapes)) {
+    const took = (text: string) => Math.min(...[1, 2, 3].map(() => { const from = process.hrtime.bigint(); backgroundJobs(text, text); return Number(process.hrtime.bigint() - from) / 1e6; }));
+    const small = Math.max(took(make(15_000)), 5);
+    const large = took(make(45_000));
+    assert.ok(large <= 4 * small, `${name}: ${large.toFixed(0)}ms against ${small.toFixed(0)}ms`);
+  }
 });
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');

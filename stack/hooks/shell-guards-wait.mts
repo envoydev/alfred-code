@@ -1,6 +1,6 @@
 // shell-guards-wait.mts - the foreground waits the dispatcher blocks: the poll loop of a shell and the PowerShell sleep and follow loops.
 // A part of the dispatcher shell-guards-command.mts: it keeps no state and does no work at load.
-import { BACKGROUND_AMP, BACKGROUND_SIMPLE, DO_WORD, DONE_WORD, LOOP_KEYWORD, LOOP_TOKEN, PS_COMMENT_AT, PS_FOLLOW, PS_TOKEN, READ_LOOP, REJOIN_WORD, SLEEP_WORD, TRAILING_REDIRECT } from './shell-guards-wait-constants.mts';
+import { BACKGROUND_AMP, BACKGROUND_SIMPLE, BLANK, BRACKET, COMMAND_EDGE, DO_WORD, DONE_WORD, LOOP_KEYWORD, LOOP_TOKEN, OPERATOR_MAX, PIPE_AFTER, PIPE_REACH, PS_COMMENT_AT, PS_FOLLOW, PS_TOKEN, QUOTED_REJOIN, READ_LOOP, REDIRECT_OPERATOR, REJOIN_WORD, SLEEP_WORD, TARGET_CHAR } from './shell-guards-wait-constants.mts';
 import { LOOP_MAX_CHARS } from './shell-guards-constants.mts';
 
 // ---- the poll loop ------------------------------------------------------------------------------
@@ -32,49 +32,89 @@ export function pollLoopIn(text: string): boolean
 }
 
 // ---- a job the command puts in the background --------------------------------------------------
-// Where the bracket closing at `end` opens; -1 for none.
-function openerOf(code: string, end: number): number
+// Every part below is read once over the whole command, or over a bounded tail: read again at each `&` it took 45 s.
+// Whether only blanks stand between the start of a command and `at`.
+function isCommandWord(code: string, at: number): boolean
 {
-    const [open, close] = code[end] === ')' ? ['(', ')'] : ['{', '}'];
-    for (let i = end, depth = 0; i >= 0; i--)
-    {
-        if (code[i] === close) depth++;
-        else if (code[i] === open && --depth === 0) return i;
-    }
-    return -1;
+    let i = at;
+    while (i > 0 && (code[i - 1] === ' ' || code[i - 1] === '\t')) i--;
+    return i === 0 || COMMAND_EDGE.includes(code[i - 1] as string);
 }
-// Where the loop whose `done` closes `text` begins; -1 for none.
-function loopStart(text: string): number
+// Where each bracket pair opens, by where it closes, and the spans whose jobs are still waited for: a `$( )`, whose
+// output is read to its end, and a group a pipe follows.
+function brackets(code: string): { openers: Map<number, number>; held: Array<[number, number]> }
 {
-    const tokens = [...text.matchAll(LOOP_TOKEN)].reverse();
-    let depth = 0;
-    let isAtDo = false;
-    for (const token of tokens)
+    const openers = new Map<number, number>();
+    const held: Array<[number, number]> = [];
+    const open: Record<string, number[]> = { ')': [], '}': [] };
+    for (const { 0: mark, index } of code.matchAll(BRACKET))
     {
-        if (isAtDo) { if (token[0] !== 'do' && token[0] !== 'done') return token.index; }
-        else if (token[0] === 'done') depth++;
-        else if (token[0] === 'do' && --depth === 0) isAtDo = true;
+        if (mark === '(' || mark === '{') { open[mark === '(' ? ')' : '}']?.push(index); continue; }
+        const at = open[mark]?.pop();
+        if (at === undefined) continue;
+        openers.set(index, at);
+        if ((mark === ')' && code[at - 1] === '$') || PIPE_AFTER.test(code.slice(index + 1, index + 1 + PIPE_REACH))) held.push([at, index]);
     }
-    return -1;
+    for (const at of open[')'] ?? []) if (code[at - 1] === '$') held.push([at, code.length]);
+    return { openers, held: held.sort((a, b) => a[0] - b[0]) };
 }
+// Where the loop closed by each `done` begins, by where that `done` stands.
+function loopStarts(code: string): Map<number, number>
+{
+    const starts = new Map<number, number>();
+    const open: number[] = [];
+    let keyword = -1;
+    for (const { 0: word, index } of code.matchAll(LOOP_TOKEN))
+    {
+        if (word === 'do') open.push(keyword);
+        else if (word !== 'done') keyword = index;
+        else if (isCommandWord(code, index)) starts.set(index, open.pop() ?? -1);
+    }
+    return starts;
+}
+// Where the command before `end` stops, its trailing blanks and redirects aside.
+function commandEnd(code: string, end: number): number
+{
+    let at = end;
+    for (;;)
+    {
+        while (at > 0 && BLANK.test(code[at - 1] as string)) at--;
+        let target = at;
+        while (target > 0 && TARGET_CHAR.test(code[target - 1] as string)) target--;
+        while (target > 0 && BLANK.test(code[target - 1] as string)) target--;
+        const from = Math.max(0, target - OPERATOR_MAX);
+        const operator = REDIRECT_OPERATOR.exec(code.slice(from, target));
+        if (!operator) return at;
+        at = from + operator.index;
+    }
+}
+const lastAt = (re: RegExp, text: string): number => [...text.matchAll(re)].at(-1)?.index ?? -1;
 // The spans of `code` (quotes blanked) that run behind a `&` and are never waited for again: a group, a loop, or a
-// lone nohup, shell or tail. What stands before them, an `&&` list included, keeps its own reading.
-export function backgroundJobs(code: string): Array<[number, number]>
+// lone nohup, shell or tail. What stands before them, an `&&` list included, keeps its own reading. `command` is the
+// same text with its quotes, for a quoted `wait`.
+export function backgroundJobs(code: string, command: string): Array<[number, number]>
 {
     const jobs: Array<[number, number]> = [];
+    if (code.length > LOOP_MAX_CHARS) return jobs;
+    const rejoin = Math.max(lastAt(REJOIN_WORD, code), lastAt(QUOTED_REJOIN, command));
+    const { openers, held } = brackets(code);
+    const loops = loopStarts(code);
+    let heldTo = -1;
+    let next = 0;
     for (const amp of code.matchAll(BACKGROUND_AMP))
     {
-        if (REJOIN_WORD.test(code.slice(amp.index + 1))) continue;
-        let text = code.slice(0, amp.index).trimEnd();
-        while (TRAILING_REDIRECT.test(text)) text = text.replace(TRAILING_REDIRECT, '').trimEnd();
-        const end = text.length - 1;
+        while (next < held.length && (held[next] as [number, number])[0] < amp.index) heldTo = Math.max(heldTo, (held[next++] as [number, number])[1]);
+        if (rejoin > amp.index || heldTo > amp.index) continue;
+        const end = commandEnd(code, amp.index);
+        const last = code[end - 1];
         let start = -1;
-        if (text.endsWith(')') || /[;\n&][ \t]*\}$/.test(text)) start = openerOf(text, end);
-        else if (/(?<![\w-])done$/.test(text)) start = loopStart(text);
+        if (last === ')' || (last === '}' && isCommandWord(code, end - 1))) start = openers.get(end - 1) ?? -1;
+        else if (loops.has(end - 4)) start = loops.get(end - 4) ?? -1;
         else
         {
-            const simple = BACKGROUND_SIMPLE.exec(text);
-            if (simple) start = text.length - (simple[1] ?? '').length;
+            let from = end;
+            while (from > 0 && !COMMAND_EDGE.includes(code[from - 1] as string)) from--;
+            if (BACKGROUND_SIMPLE.test(code.slice(from, end))) start = from;
         }
         if (start >= 0) jobs.push([start, amp.index]);
     }
