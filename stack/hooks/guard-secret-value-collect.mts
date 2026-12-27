@@ -232,12 +232,17 @@ export function valuesOf(file: string, { every = false }: { every?: boolean } = 
   const json = jsonDoc(text, file);
   const open = every && (JSON_CONFIG.test(String(file)) || realOf(file) === realOf(pathMod.join(accountDir(), 'settings.json')));
   const labels = TRANSLATION_PATH.test(String(file));
-  const walk = (node: unknown, key: string, parent: string, all: boolean): void => {
-    if (typeof node === 'string') {
-      if (all ? isLive(node) : (!labels && (maskable(key, node) || hostCredential(parent, key, node))) || SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node)) put(key, node);
-      else maskEmbedded(node, (x) => put(key, x));
-    } else if (Array.isArray(node)) node.forEach((x) => walk(x, all ? key : '', parent, all));
-    else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) walk(v, k, key, all || (open && /^(?:env|headers)$/.test(k)));
+  // a list of what is left, never a call per level, so the depth of a document does not matter
+  const walk = (from: unknown, name: string, under: string, whole: boolean): void => {
+    const left: Array<[unknown, string, string, boolean]> = [[from, name, under, whole]];
+    for (let next = left.pop(); next; next = left.pop()) {
+      const [node, key, parent, all] = next;
+      if (typeof node === 'string') {
+        if (all ? isLive(node) : (!labels && (maskable(key, node) || hostCredential(parent, key, node))) || SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node)) put(key, node);
+        else maskEmbedded(node, (x) => put(key, x));
+      } else if (Array.isArray(node)) for (let i = node.length - 1; i >= 0; i--) left.push([node[i], all ? key : '', parent, all]);
+      else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node).reverse()) left.push([v, k, key, all || (open && /^(?:env|headers)$/.test(k))]);
+    }
   };
   if (json === undefined) {
     // SG1-F2: a `.json` / `.jsonc` no lenient read parses (a truncated file) - each `"key": "value"` pair is judged as the

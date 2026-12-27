@@ -3,6 +3,7 @@
 // it: `writesOf` (shell-writes-rules.mts) calls `findTargets` after its own rules and hands itself in, so the two files
 // import each other in one direction.
 import path from 'node:path';
+import { DOTENV_NAME, PROTECTED_DIRS, PROTECTED_FILES, SETTINGS_FILE } from './permission-park-constants.mts';
 import { type Cmd, FOLLOWS_AND_WRITES, MAX_ALL_TARGETS, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
 import { SHELLS } from './shell-writes-carried.mts';
 import { dequote, shellWords } from './shell-writes-quote.mts';
@@ -68,6 +69,61 @@ export function underStarts(raw: string, flavour: typeof path.posix = path): str
   if (!raw || /^[$`{]/.test(raw) || ownPath(raw, flavour)) return [raw];
   return [raw, `${MATCH}/${raw}`];
 }
+
+// A backup name beside a match: `{}.bak`, `{}.orig`, `{}~`. No separator, variable or substitution can stand in it, and
+// none of these endings makes a match's name into a file a guard protects.
+const BACKUP_BESIDE = /^\{\}(?:~|[._-](?:bak|orig|old|backup|save|tmp)(?:\.\d+)?~?)$/i;
+const COPY_FLAGS = /^-[finvpaRr]+$/;
+// The protected things a name test can name: Claude Code's own (the park hook's lists), and the stack's and the agents'
+// (those inside the run-made patterns are compared with them by a test).
+const HELD_NAMES: ReadonlySet<string> = new Set([...PROTECTED_DIRS, ...PROTECTED_FILES, '.alfred', '.cursor', '.github', '.githooks', '.cursorrules',
+  '.windsurfrules', '.codex', '.gemini', '.circleci', '.env', '.stamp', 'alfred-code.stamp', 'variables.json', 'settings.json', 'settings.local.json',
+  'agents.md', 'claude.md', 'claude.local.md'].map((name) => name.toLowerCase()));
+// Whether a name test names a protected thing itself: the name written out, or `*` in front of a whole protected dot name
+// (`*.gitignore` matches `.gitignore`). A plain extension a protected file happens to carry (`*.json`, `*.md`) does not.
+function namesHeld(value: string): boolean {
+  const glob = value.toLowerCase();
+  if (glob.startsWith('*.')) return HELD_NAMES.has(glob.slice(1));
+  return !/[*?]/.test(glob) && (HELD_NAMES.has(glob) || DOTENV_NAME.test(glob) || SETTINGS_FILE.test(glob));
+}
+
+// Whether a command only renames or copies the match to a backup name beside it: `mv {} {}.bak`, `cp -p {} {}.orig`.
+function backsUp(c: Cand): boolean {
+  if (c.name !== 'mv' && c.name !== 'cp') return false;
+  const words = c.argv.filter((a) => a !== ';' && a !== '+' && !COPY_FLAGS.test(a));
+  return words.length === 2 && words[0] === MATCH && BACKUP_BESIDE.test(words[1] as string);
+}
+// Whether a start point is the project root written out. Only there is the neighbour of the start point outside the project.
+function isProjectRoot(start: string): boolean {
+  const root = process.env.CLAUDE_PROJECT_DIR;
+  return !!root && path.isAbsolute(start) && !CLIMBS.test(start) && path.relative(root, start) === '';
+}
+// The tests a `find` puts in front of its first action, each with its value.
+function testsBeforeAction(argv: string[]): { test: string; value: string }[] {
+  const out: { test: string; value: string }[] = [];
+  for (let i = 0; i < argv.length && !ACTION.test(argv[i] as string); i++) if (TAKES_WORD.test(argv[i] as string)) out.push({ test: argv[i] as string, value: argv[++i] ?? '' });
+  return out;
+}
+const NAME_TEST = /^-i?name$/;
+// Whether the tests a `find` puts in front of its first action can never match the start point, a folder, itself: `-type f`,
+// or a name pattern its own name does not match. A test that is not read (`-o`, `!`, a bracket, a variable) proves nothing.
+function skipsStart(owner: Cand, start: string): boolean {
+  if (expression(owner.argv).some((w) => /^(?:-o|-or|-not|!|\(|\)|,)$/.test(w))) return false;
+  const own = path.basename(start);
+  const tests = testsBeforeAction(owner.argv);
+  if (tests.some(({ test, value }) => NAME_TEST.test(test) && /[$`]/.test(value))) {
+    // a name from a variable says nothing about what is picked, so `-type f` beside it is no proof either
+    return tests.some(({ test, value }) => NAME_TEST.test(test) && missesName(value, own));
+  }
+  return tests.some(({ test, value }) => (test === '-type' && value === 'f') || (NAME_TEST.test(test) && missesName(value, own)));
+}
+function missesName(value: string, own: string): boolean {
+  if (!value || /[[\]\\$`]/.test(value)) return false;
+  const glob = value.replace(/[.+^${}()|]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  return !new RegExp(`^${glob}$`, 'is').test(own);
+}
+// The protected name a move's tests pick by, where one does.
+const heldName = (owner: Cand): string | undefined => testsBeforeAction(owner.argv).find(({ test, value }) => NAME_TEST.test(test) && namesHeld(value))?.value;
 
 const startsOf = new WeakMap<Cand, { starts: string[]; follows: boolean }>();
 const pushed = new WeakMap<Cmd, Set<string>>();
@@ -273,7 +329,7 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
       if (inner.chain.includes('xargs') && (FED_WRITES.has(inner.name) || (inner.name === 'sed' && argv.some((a) => a.startsWith('-i'))))) found.push(fed);
       writes(cmd, inner, found, { finds: true, nest: nest + 1 });
       const nested = inner.via === 'find' ? undefined : scriptOf(inner);
-      if (nested) found.push(...scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1, inMatch));
+      if (nested) for (const t of scriptTargets({ script: nested.script, params: nested.params.map((p) => standsFor(p, s)) }, writes, index, nest + 1, inMatch)) found.push(t);
     }
     for (const t of found) {
       if (t.unread) { out.push({ ...t, index }); continue; }
@@ -341,9 +397,18 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
     if (seenIn(cmd, `template\0${owner.at}\0${keyOf(target)}`)) continue;
     if (follows) pushOnce(cmd, out, unreadMark(index, FOLLOWS_AND_WRITES));
     if (unknown) pushOnce(cmd, out, target);
+    // the plain command alone: behind a wrapper (`sudo mv`) it keeps its ask
+    const beside = !inFolder && run === c && BACKUP_BESIDE.test(target.raw) && backsUp(run);
     for (const start of starts) {
       if (full(out, index)) return;
-      pushOnce(cmd, out, { ...target, raw: target.raw.split(MATCH).join(start) });
+      // the root is never a match here, so the name beside each match is a name under the root
+      let under = beside && isProjectRoot(start) && skipsStart(owner, start);
+      // A move of a protected thing still asks. Only a target outside the project asks, so it keeps the root's neighbour
+      // and names the protected thing in the words this file writes.
+      const held = under && run.name === 'mv' ? heldName(owner) : undefined;
+      if (held !== undefined) under = false;
+      const what = held === undefined ? target.what : `a rename of the protected name '${held}', asked about as a write that`;
+      pushOnce(cmd, out, { ...target, what, raw: under ? `${start}/${NAME}${target.raw.slice(MATCH.length)}` : target.raw.split(MATCH).join(start) });
     }
   }
 }

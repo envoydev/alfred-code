@@ -7,7 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { HOOK, TMP, live, project, q, reason, rowsOf, send, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { autoStamp, marker, openRun, transcript as fixtureTranscript } from './auto-run-fixture.mts';
 
-const WHOLE = 'Send your whole last answer again with this fixed: the user sees only the new message.';
+const WHOLE = 'Send your whole last answer again with this fixed, as the last text of this turn: the user sees only the new message.';
+const ANSWER_AGAIN = 'The last message of this turn holds that whole answer again';
 const ADVICE = 'needs your OK: reply "<exact words>"';
 const NOT_CLOSED = 'its run is not closed';
 const WHY = 'So why does the export fail?';
@@ -131,7 +132,7 @@ for (const [name, reply] of ANSWERS)
     {
         const x = stop(reply, { t: asked(WHY, READ), open: true });
         held(x, NOT_CLOSED);
-        assert.ok(x.r.stderr.includes('Your answer to the user\'s question stands - do not repeat it.') && !x.r.stderr.includes(WHOLE), x.r.stderr);
+        assert.ok(x.r.stderr.includes('Your answer to the user\'s question stands.') && x.r.stderr.includes(ANSWER_AGAIN) && !x.r.stderr.includes('do not repeat it'), x.r.stderr);
         assert.ok(stands(x), 'the marker stands');
     });
 }

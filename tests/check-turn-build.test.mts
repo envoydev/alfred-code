@@ -85,6 +85,7 @@ test('turn-build: history-session\'s Stop runs the check with its own gates; eit
     assert.match(first.stderr, /^This turn changed source files and the build check for them fails - tsc --noEmit -p tsconfig\.json \(in \.\)\.\nThe first 3 error line\(s\):/);
     assert.match(first.stderr, /"TurnCheck": "0" in the data root's variables\.json switches it off\./, 'the switch lives in variables.json, under its PascalCase name, not the settings env');
     assert.doesNotMatch(first.stderr, /\.variables/);
+    assert.match(first.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/);
     // An unconverted project holds .variables: the hint names that file and its env spelling, never variables.json.
     const old = project();
     old.file('tsconfig.json', '{}');

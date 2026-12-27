@@ -53,6 +53,7 @@ test('the scoring backstop holds with exit 2 in-process as it does spawned', asy
   const inproc = await inProcess(HOOK, stop('hold-inprocess'), { env: envWith(scoring), cwd: ROOT });
   assert.strictEqual(inproc.status, 2);
   assert.match(inproc.stderr, /^Stop: this request owes a grade/);
+  assert.match(inproc.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/, 'the grade line must not stand alone as the answer');
 });
 
 // W2.6: a Stop that owes a grade under a live auto-run run held twice, once for the grade and once for the open run. One Stop
@@ -90,6 +91,7 @@ test("W2.6: one Stop's reason names the scoring hold and the run-not-closed ask"
   assert.match(held.stderr, OWES);
   assert.match(held.stderr, OPEN);
   assert.ok(held.stderr.indexOf('owes a grade') < held.stderr.indexOf('run is not closed'), 'the grade comes first');
+  assert.equal(held.stderr.split('Send your whole last answer again with this fixed').length - 1, 1, 'two asks, one request for the answer');
   // each hold of its own is unchanged: no live run marker, the grade alone; no live stamp, the grade alone
   const bare = owedRun('joint-1b');
   fs.rmSync(marker(bare.proj, 'joint-1b'));

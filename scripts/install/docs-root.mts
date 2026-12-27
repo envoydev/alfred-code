@@ -9,7 +9,7 @@ import { VARIABLES_FILE, OLD_VARIABLES_FILE } from '../../stack/hooks/layout.mts
 import { ignoreVerdict, reincludesOld, trackedState } from './variables.mts';
 import type { Log, TrackDocsResult } from './docs-types.mts';
 import { DOCS_IGNORE, NESTED_IGNORES, TOP_GIT_MS } from './docs-constants.mts';
-import { relPosix, toPosix } from '../core/paths.mts';
+import { isInside, relPosix, toPosix } from '../core/paths.mts';
 import { asLf, docsBaseOf, isStackDocsIgnore, normRoot, slashed } from './docs-text.mts';
 import { gitTracksAny } from './docs-disk.mts';
 
@@ -25,7 +25,7 @@ export function ensureDocsIgnore({ projectRoot, docsPath, mode, covered = false,
     const root = path.resolve(projectRoot);
     const base = docsBaseOf(root, docsPath);
     const rel = path.relative(root, base);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return 'outside';
+    if (!rel || !isInside(root, base)) return 'outside';
     // A root inside `.claude/` - the old default, kept or waiting on its move - never had a file of its
     // own: the project's `.claude/*` line is what governs it, and a move offered must find nothing new there.
     if (rel.split(path.sep)[0] === '.claude') return 'skipped';
@@ -182,11 +182,12 @@ function projectRuleEdit({ projectRoot, dataRoot, docsRoot, source, line }: { pr
     if (!top) return null;
     const real = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
     const file = path.resolve(top, source);
-    if (path.basename(file) !== '.gitignore' || path.relative(real(top), real(path.dirname(file))).startsWith('..')) return null;
+    if (path.basename(file) !== '.gitignore' || !isInside(real(top), real(path.dirname(file)))) return null;
     const inside = docsInsideRoot({ root: dataRoot, docsPath: docsRoot });
     if (!inside) return null;
-    const held = relPosix(real(path.dirname(file)), real(path.join(projectRoot, ...normRoot(dataRoot).split('/'))));
-    if (!held || held.startsWith('..')) return null;
+    const [own, data] = [real(path.dirname(file)), real(path.join(projectRoot, ...normRoot(dataRoot).split('/')))];
+    const held = relPosix(own, data);
+    if (!held || !isInside(own, data)) return null;
     let text: string;
     try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
     const lines = text.split('\n');

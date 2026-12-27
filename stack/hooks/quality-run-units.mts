@@ -66,7 +66,7 @@ function targetIn(base: string, word: string, apart: readonly string[]): ReturnT
     const rel = path.relative(base, path.resolve(base, word));
     const opened = openedBy(base, word);
     if (fs.existsSync(opened)) return judge([layout.realpathOrSelf(opened)]);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) return 'outside';
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return 'outside';
     const { lit, rest } = splitGlob(word);
     if (!rest) return 'absent';
     const from = openedBy(base, lit);

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { foreignWords } from '../scripts/hook-test-env.mts';
+import { approvalOverNothingShown } from '../stack/hooks/guard-stop-contract-blind.mts';
 import { HOOKS, asResult, transcript, assistantRow, logEnv, close, fgBash, closeOver, reviewAgent, askIn, oneQ, type Row, type Env, type Result } from './guard-stop-fresh-fixture.mts';
 
 // Card item 10 (A10, a field session): an approval ask was denied as 'not shown since the user's last message' while the SAME
@@ -66,6 +67,24 @@ test('W2.4: no text row is still denied', async () => {
   assert.equal(none.status, 'ask', 'no row at all');
   assert.ok(none.ms < 5000, `${none.ms} ms`);
 });
+// The count the wait compares with is taken before the read that judges: a row that lands between the two is judged, never
+// only counted. The row lands as the first read of the transcript closes.
+test('W2.4: a row that lands right after the first read is still judged', () => {
+  const typed = { type: 'user', message: { role: 'user', content: 'upgrade the framework' } };
+  const tp = transcript('between-reads', [typed, w24Ask]);
+  const close = fs.closeSync;
+  let landed = false;
+  fs.closeSync = (fd: number) => {
+    close(fd);
+    if (!landed) { landed = true; fs.appendFileSync(tp, `${JSON.stringify(w24Text)}\n`); }
+  };
+  try {
+    const ctx = { payload: { transcript_path: tp, tool_use_id: 'tu-w24' }, POINTER_ABOVE_RE: /\babove\b/i } as unknown as Parameters<typeof approvalOverNothingShown>[0];
+    const verdict = approvalOverNothingShown(ctx, [{ question: 'The staged plan is ready: 6 implementation stages. Execute it stage by stage?', options: [] }]);
+    assert.ok(landed, 'the transcript was read');
+    assert.equal(verdict, null, 'the text of the ask\'s own message is shown');
+  } finally { fs.closeSync = close; }
+});
 // Audit 2026-10-11, session 5e550009: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the
 // prompt, and 'Post this simplified comment ... as shown' after the user's edit request - both approved unseen.
 test('guard-stop-contract: an approval ask over nothing the chat showed since the typed turn is sent back once', () => {
@@ -76,7 +95,7 @@ test('guard-stop-contract: an approval ask over nothing the chat showed since th
   const env = logEnv();
   const r = askIn(tp, plan, env);
   assert.equal(r.status, 'ask', 'the measured case: no text since the prompt');
-  assert.match(r.stderr, /an approval of the plan the chat has not shown since the user's last message/);
+  assert.match(r.stderr, /an approval of the plan, and the transcript this hook read holds no reply text showing it since the user's last message/);
   assert.match(r.stderr, /put the plan in your reply text first/);
   assert.equal(askIn(tp, plan, env).status, 'ask', 'D5.6: the re-send is judged once more');
   assert.equal(askIn(tp, plan, env).status, 0, 'a third send passes - never a loop');
@@ -103,7 +122,7 @@ test('D5.6: a re-sent blind ask is denied once more when nothing was shown', () 
   const two = askIn(tp, diffAsk, env);
   assert.equal(one.status, 'ask', 'first send denied');
   assert.equal(two.status, 'ask', 'second send denied once more');
-  for (const r of [one, two]) assert.match(r.stderr, /the chat has not shown since the user's last message/, 'the blind route, each time');
+  for (const r of [one, two]) assert.match(r.stderr, /the transcript this hook read holds no reply text showing it since the user's last message/, 'the blind route, each time');
   assert.doesNotMatch(two.stderr, /without exactly one option marked|dashes/, 'the blind reason alone');
   assert.match(two.stderr, /can lag the message in flight/, 'the in-flight note stays');
   assert.equal(askIn(tp, diffAsk, env).status, 0, 'a third identical send passes');
@@ -157,7 +176,7 @@ test('guard-stop-contract (C45): a referent approval is judged on what was shown
   for (const ask of ['Apply the diff above?', 'Apply the AGENTS.md fixes shown above?']) {
     const r = askIn(transcript(`c45-blind-${ask.length}`, [typed('update the install'), toolRow('b1')]), q(ask));
     assert.equal(r.status, 'ask', `nothing shown: ${ask}`);
-    assert.match(r.stderr, /the chat has not shown since the user's last message/);
+    assert.match(r.stderr, /the transcript this hook read holds no reply text showing it since the user's last message/);
   }
   const diff = 'The diff, 7 lines:\n\n```diff\n- old line one of the rule file\n+ new line one of the rule file\n- old line two\n+ new line two\n```\n' + 'Each line keeps its section. '.repeat(6);
   for (const ask of ['Apply the diff above?', 'Apply the AGENTS.md fixes shown above?'])
@@ -197,7 +216,7 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
   assert.equal(over('side-shown', [toolRow('a1'), assistantRow('a2', drafts)], side).status, 0, 'the drafts are shown - the side clause noun is not the subject');
   const sideBlind = over('side-blind', [toolRow('a3'), assistantRow('a4', status)], side);
   assert.equal(sideBlind.status, 'ask', 'a status line shows no draft');
-  assert.match(sideBlind.stderr, /an approval of the drafts the chat has not shown since the user's last message/);
+  assert.match(sideBlind.stderr, /an approval of the drafts, and the transcript this hook read holds no reply text showing it since the user's last message/);
   assert.match(sideBlind.stderr, /re-send this same ask unchanged/, 'the denial says the fix is a re-send of the same ask');
 
   // shape 2: 'shown above' over the shown drafts
@@ -235,7 +254,7 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
   const groups = ask('Commit the five groups above locally in ticket order, or hold while you read the diffs? Nothing leaves this machine either way.', ['Hold - I read them first (Recommended)', 'Commit now']);
   const pointer = over('groups-blind', [toolRow('f1'), assistantRow('f2', status)], groups);
   assert.equal(pointer.status, 'ask', 'a pointer at groups nobody was shown');
-  assert.match(pointer.stderr, /a pointer at the groups above that the chat has not shown since the user's last message/);
+  assert.match(pointer.stderr, /a pointer at the groups above, and the transcript this hook read holds no reply text showing it since the user's last message/);
   const listed = 'Group 1 - the parser upgrade, three files.\nGroup 2 - the role filter, two files.\nGroup 3 - the retry policy, one file.\nGroup 4 - the page copy, four files.\nGroup 5 - the test fixtures, six files, all under the shared folder.\n';
   assert.ok(listed.length >= 200);
   assert.equal(over('groups-shown', [toolRow('f3'), assistantRow('f4', listed)], groups).status, 0, 'the groups are listed in the chat');
@@ -248,7 +267,7 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
   const values = ask('Use the values above for the next run, or change them first?', ['Use them (Recommended)', 'Change them']);
   const short = over('values-short', [toolRow('g2'), assistantRow('g3', status)], values);
   assert.equal(short.status, 'ask', 'under SHOWN_MIN nothing is shown');
-  assert.match(short.stderr, /a pointer at something above that the chat has not shown/);
+  assert.match(short.stderr, /a pointer at something above, and the transcript this hook read holds no reply text showing it/);
   assert.equal(over('values-long', [toolRow('g4'), assistantRow('g5', listed)], values).status, 0, 'over SHOWN_MIN the pointer has text to point at');
 
   // the review of 2026-11-03: a quote shows the subject only as the approval's own object - in its clause, or a sentence

@@ -38,8 +38,8 @@ export function acwIgnoredNote() {
     const home = os.homedir();
     const fromHome = home ? nodePath.relative(home, ig.source) : '';
     const where = /^CLAUDE_CODE_/.test(ig.source) ? ig.source
-      : rel && !rel.startsWith('..') && !nodePath.isAbsolute(rel) ? rel.split(nodePath.sep).join('/')
-        : fromHome && !fromHome.startsWith('..') && !nodePath.isAbsolute(fromHome) ? `~/${fromHome.split(nodePath.sep).join('/')}`
+      : rel && rel !== '..' && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel) ? rel.split(nodePath.sep).join('/')
+        : fromHome && fromHome !== '..' && !fromHome.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(fromHome) ? `~/${fromHome.split(nodePath.sep).join('/')}`
           : String(ig.source).split(nodePath.sep).join('/');
     return `The ${tokens(ig.configured)} autoCompactWindow in ${where} was not honoured: this project compacted at ~${tokens(ig.seen)} `
       + 'after it was set, so it is not quoted as the window. `/autocompact <value>` saves a window for this model in the user settings '

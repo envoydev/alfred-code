@@ -32,7 +32,7 @@ export const docsPrefix = (ctx: UngatedCommitContext): string | null => {
   // tree has nothing to exclude.
   if (path.isAbsolute(d)) {
     const rel = path.relative(ctx.root, d).replace(/\\/g, '/');
-    if (!rel || rel.startsWith('..')) return null;
+    if (!isBelow(rel)) return null;
     d = rel;
   }
   return `${d}/`;
