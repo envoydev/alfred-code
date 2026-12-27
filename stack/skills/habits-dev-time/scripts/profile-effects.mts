@@ -127,6 +127,7 @@ const textNow = (file: string): string | null =>
 /**
  * Writes `data` through a temporary file in the shape `text` was read in, keeping the file's permission bits. An equal text writes nothing,
  * and a file that no longer holds `text` right before the rename is left alone (`stale`).
+ * A limit, taken without a lock: two saves in the same instant can both pass that check, and one key is then lost.
  */
 export function writeSettings(file: string, data: Settings, text: string | null): { why: string; stale?: true } | { changed: boolean }
 {

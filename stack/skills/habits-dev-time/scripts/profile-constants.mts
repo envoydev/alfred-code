@@ -31,7 +31,7 @@ export const GIT_MS = 3000;
 export const TRACKED_CALL = ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', ':(icase).claude/settings.local.json'] as const;
 export const IGNORED_CALL = ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'] as const;
 export const UNIGNORED_NOTE = 'note: git does not ignore this file here';
-export const HISTORY_NOTE = 'note: git tracks this file, so the old text can still be in its history';
+export const HISTORY_NOTE = 'note: git tracks this file, so the old text can still be in its history, and the file was laid out again';
 export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2 });
 export const NO_ENGINE = 'note: the hook engine was not found - no parent folder was looked at';
 export const USAGE = [

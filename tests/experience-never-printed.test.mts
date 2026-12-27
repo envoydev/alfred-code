@@ -16,7 +16,21 @@ const MARK = 'EXPMARK';
 const REPO = path.join(import.meta.dirname, '..');
 const script = (name: string): string => path.join(REPO, 'scripts', name);
 
-// Each report, run in the project the installer left: its whole output, and every file it wrote beside it.
+// The homes of the two values, and the answers file the `set` call below is handed: the text belongs there.
+const HOMES = /^(variables\.json|settings\.json|settings\.local\.json|answers\.json)$/;
+// Every other file under `dir`, with its text.
+function filesOf(dir: string, out: Map<string, string> = new Map()): Map<string, string>
+{
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }))
+    {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) { if (entry.name !== '.git') filesOf(file, out); }
+        else if (entry.isFile() && !HOMES.test(entry.name)) out.set(file, fs.readFileSync(file, 'utf8'));
+    }
+    return out;
+}
+
+// Each report, run in the project the installer left: its whole output, and every file it wrote or changed, the homes apart.
 function reports(work: string): Record<string, string>
 {
     const root = at(work, '.');
@@ -37,8 +51,10 @@ function reports(work: string): Record<string, string>
     fs.writeFileSync(path.join(work, 'answers.json'), JSON.stringify({ [DEV]: `${MARK}-set-developer`, [PROJECT]: `${MARK}-set-project` }));
     return Object.fromEntries(Object.entries(calls).map(([name, args]) =>
     {
+        const before = filesOf(work);
         const r = spawnSync(process.execPath, args, { cwd: root, env, encoding: 'utf8' });
-        return [name, `${r.stdout}${r.stderr}`];
+        const wrote = [...filesOf(work)].filter(([file, text]) => before.get(file) !== text).map(([file, text]) => `\n--- wrote ${file}\n${text}`);
+        return [name, `${r.stdout}${r.stderr}${wrote.join('')}`];
     }));
 }
 

@@ -100,7 +100,13 @@ export function save(place: Place, pairs: [string, string][]): Report
     {
         let [at, note] = [target, turned];
         let done = put(at, key, value);
-        if ('why' in done && at !== own) { note = `${shown(place, at)} was not written (${done.why})`; at = own; done = put(at, key, value); }
+        if ('why' in done && at !== own)
+        {
+            [note, at] = [`${shown(place, at)} was not written (${done.why})`, own];
+            // No plan judged this file: it is the second choice, taken only now.
+            const why = writeProblem(own);
+            done = why === null ? put(own, key, value) : { why };
+        }
         if ('why' in done) { lines.push(`${NAMES[key]}: refused - ${shown(place, at)}: ${done.why}`); exitCode = EXIT.refused; continue; }
         lines.push(`${NAMES[key]}: ${done.changed ? 'saved in' : 'already so in'} ${shown(place, at)}${note === '' ? '' : ` - ${note}`}`);
         if (done.changed) written.add(at);

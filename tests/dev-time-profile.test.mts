@@ -182,7 +182,7 @@ test('remove takes the values out of a file git tracks, and says the history kee
     const done = remove(p);
     assert.strictEqual(done.status, 0, done.text);
     assert.match(done.text, /development: removed from \.claude\/settings\.local\.json/);
-    assert.match(done.text, /note: git tracks this file, so the old text can still be in its history/);
+    assert.match(done.text, /note: git tracks this file, so the old text can still be in its history, and the file was laid out again/);
     assert.deepStrictEqual(envOf(p), { KEEP: '1' });
 });
 
@@ -226,6 +226,36 @@ test('a file another writer changed under a save is read again once, then left a
     assert.match(done.text, /the file changed while it was being written/);
     assert.deepStrictEqual(Object.keys(envOf(twice)).filter((key) => key === DEV), []);
     assert.deepStrictEqual(fs.readdirSync(path.join(twice, '.claude')).filter((name) => name.endsWith('.tmp')), []);
+});
+
+// A parent's file is the target; where it takes no write, the child's own file is judged like any target.
+function turnedToTracked(): { root: string; api: string }
+{
+    const { root, api } = workspace();
+    writeLocal(root, { [DEV]: 'old' });
+    writeLocal(api, { KEEP: '1' });
+    git(api, 'add', '-f', '.claude/settings.local.json');
+    return { root, api };
+}
+const refusedByOwn = (api: string, done: Run): void =>
+{
+    assert.strictEqual(done.status, 1, done.text);
+    assert.match(done.text, /development: refused - \.claude\/settings\.local\.json: git tracks the file/);
+    assert.deepStrictEqual(envOf(api), { KEEP: '1' });
+};
+
+test('a parent file that changes twice under a save does not send the text into a tracked file', () =>
+{
+    const { api } = turnedToTracked();
+    refusedByOwn(api, save(api, { [DEV]: 'a developer' }, writerBeside(2)));
+});
+
+test('a parent folder that takes no write does not send the text into a tracked file', POSIX, () =>
+{
+    const { root, api } = turnedToTracked();
+    fs.chmodSync(path.join(root, '.claude'), 0o555);
+    try { refusedByOwn(api, save(api, { [DEV]: 'a developer' })); }
+    finally { fs.chmodSync(path.join(root, '.claude'), 0o755); }
 });
 
 test('a C1 control character and a bidirectional control are refused', () =>
