@@ -3,7 +3,7 @@ import * as shellGuards from '../../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../../stack/hooks/file-guards-command.mts';
 import { HOOKS_DIR_MARK } from './settings-write-constants.mts';
 import type { HookCommandText, Settings, HookWire, HookGroup } from './settings-types.mts';
-import { timeoutFor, asyncFor, onFailureFor, hookEntry } from './settings-hook-rows.mts';
+import { timeoutFor, asyncFor, onFailureFor, statusFor, hookEntry } from './settings-hook-rows.mts';
 
 // A hook spec is `file::matcher::args`. A matcher starting with '@' wires a non-PreToolUse
 // lifecycle event (`@Stop`), optionally with its own matcher key (`@SessionStart:compact`) - some
@@ -56,6 +56,8 @@ export function wireHooks(data: Settings, specs: HookWire[], retiredHooks: Itera
                 // ours the table no longer names, so dropping a row is a rollback on this route too (HK-21).
                 if (onFailureFor(fileOf(command), event) && h.onFailure !== onFailureFor(fileOf(command), event)) { h.onFailure = onFailureFor(fileOf(command), event); changed = true; }
                 else if (!onFailureFor(fileOf(command), event) && h.onFailure === 'block') { delete h.onFailure; changed = true; }
+                // ...and the spinner's line, where the entry has none of its own.
+                if (statusFor(fileOf(command), event) && h.statusMessage === undefined) { h.statusMessage = statusFor(fileOf(command), event); changed = true; }
             }
 
     // Prune OUR hook file from a PreToolUse matcher this version no longer wires. Keyed on the

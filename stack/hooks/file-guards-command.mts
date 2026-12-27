@@ -69,9 +69,9 @@ export const GUARDS: [string, string[]][] = [
     ['rules-session', ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']],
 ];
 export const NAMES = GUARDS.map(([g]) => g);
-// Half of the row's own limit (30s per guard, scripts/install/settings-hook-table.mts): past it, counted from the process
+// Half of the row's own limit (20s per guard, scripts/install/settings-hook-table.mts): past it, counted from the process
 // start, no further guard runs and the call is refused (shell-guards-merge.mts lateRefusal).
-export const DEADLINE_MS = 15000 * GUARDS.length;
+export const DEADLINE_MS = 10000 * GUARDS.length;
 export const TOOLS = new Map(GUARDS);
 export const SELF = 'file-guards';
 // Every file tool, in one order, so a matcher built from any set of guards reads the same way.

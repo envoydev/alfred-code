@@ -87,12 +87,13 @@ function anyScope(sources: Array<SettingsSource | Record<string, unknown> | null
 
 // A hook object is the stack's own when its type is 'command', its keys are among the ones the installer writes (no `args`, no
 // `shell`, no other), its `command` equals a string the installer writes (whole command, arguments included), and its `timeout`,
-// `async` and `onFailure` hold the values' own types.
+// `async`, `onFailure` and `statusMessage` hold the values' own types.
 function stackHook(h: unknown): boolean
 {
     if (!isObject(h) || h.type !== 'command' || typeof h.command !== 'string' || !STACK_PRETOOL_COMMANDS.includes(h.command)) return false;
     if (!Object.keys(h).every((k) => STACK_HOOK_KEYS.includes(k))) return false;
-    return (h.timeout === undefined || typeof h.timeout === 'number') && (h.async === undefined || h.async === true) && (h.onFailure === undefined || h.onFailure === 'block');
+    return (h.timeout === undefined || typeof h.timeout === 'number') && (h.async === undefined || h.async === true) && (h.onFailure === undefined || h.onFailure === 'block')
+        && (h.statusMessage === undefined || typeof h.statusMessage === 'string');
 }
 
 // An entry is the stack's own when it has only the keys the installer writes, lists at least one hook and every one is the stack's own

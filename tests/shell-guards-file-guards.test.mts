@@ -48,8 +48,8 @@ test('file-guards: the core entry launches ONE process per file-tool call, with 
     assert.deepStrictEqual(onFile(tool), ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/file-guards.js', 'node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/instrument-tool-usage.js'], `${tool}: the dispatcher and instrumentation only`);
   assert.deepStrictEqual(onFile('Glob'), ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/file-guards.js', 'node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/instrument-tool-usage.js'], 'a Glob starts the dispatcher, which runs one guard on it');
   const group = preToolUse.find((g) => g.matcher === fg.MATCHER);
-  assert.strictEqual(group?.hooks[0]?.timeout, 30 * fg.GUARDS.length, 'every guard has 30s before the hook is cut off');
-  assert.strictEqual(settings.timeoutFor('file-guards.js', 'PreToolUse'), 30 * fg.GUARDS.length);
+  assert.strictEqual(group?.hooks[0]?.timeout, 20 * fg.GUARDS.length, 'every guard has 20s before the hook is cut off');
+  assert.strictEqual(settings.timeoutFor('file-guards.js', 'PreToolUse'), 20 * fg.GUARDS.length);
 });
 test('the file dispatcher runs only guard-cross-project-write on a Glob', () => {
   assert.deepStrictEqual(fg.GUARDS.filter(([, tools]: [string, string[]]) => tools.includes('Glob')).map(([g]: [string, string[]]) => g), ['guard-cross-project-write'], 'the table: Glob appears in that row alone');
@@ -196,8 +196,8 @@ test('file-guards copy route: the dispatcher replaces the per-guard file rows an
   const wired = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e: WiredGroup) => e.hooks.map((h) => `${e.matcher}  ${h.command}  ${h.timeout}`));
   assert.deepStrictEqual(wired.sort(), [
     `Read  node ./my-own-read-hook.js  5`,
-    `Bash|PowerShell|Monitor  ${cmd('shell-guards.js')} guard-config-protection  ${30 * shell.GUARDS.length}`,
-    `Read|Edit|Write|MultiEdit|NotebookEdit  ${cmd('file-guards.js')} guard-read-whole-file guard-config-protection  ${30 * fg.GUARDS.length}`,
+    `Bash|PowerShell|Monitor  ${cmd('shell-guards.js')} guard-config-protection  ${20 * shell.GUARDS.length}`,
+    `Read|Edit|Write|MultiEdit|NotebookEdit  ${cmd('file-guards.js')} guard-read-whole-file guard-config-protection  ${20 * fg.GUARDS.length}`,
   ].sort());
   const before = fs.readFileSync(file, 'utf8');
   assert.strictEqual(settings.writeSettings({ file, hookSpecs: specs, log: () => {}, note: () => {} }).written, false, 'the re-run writes nothing');

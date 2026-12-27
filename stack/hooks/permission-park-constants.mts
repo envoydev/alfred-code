@@ -183,5 +183,5 @@ const STACK_PRETOOL_FILES: readonly string[] = [
 export const STACK_PRETOOL_COMMANDS: readonly string[] = STACK_PRETOOL_FILES.map((file) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"`);
 // The keys of a hook object the installer writes (hookEntry), and the keys of an entry around it. `type` and `command` are required, and
 // `type` must be 'command'; no `args`, `shell` or other key is on either list.
-export const STACK_HOOK_KEYS: readonly string[] = ['type', 'command', 'timeout', 'async', 'onFailure'];
+export const STACK_HOOK_KEYS: readonly string[] = ['type', 'command', 'timeout', 'async', 'onFailure', 'statusMessage'];
 export const STACK_ENTRY_KEYS: readonly string[] = ['matcher', 'hooks'];

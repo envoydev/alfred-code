@@ -3,7 +3,7 @@ import { HOOK_PROFILES } from '../../stack/hooks/hook-prelude.mts';
 import { BRAND } from '../install/brand.mts';
 import { timeoutFor } from '../install/settings.mts';
 import { CORE } from '../plugin-placement.mts';
-import { KEYWORDS, LAYER_TABLE_HOOK, LAYER_TABLE_TIMEOUT_S, LIBRARY_STAMP_HOOK, LICENSE, ROUTER_SKILL, RUN_DIR_HOOK, TABLE_SCRIPTS } from './constants.mts';
+import { KEYWORDS, LAYER_TABLE_HOOK, LAYER_TABLE_TIMEOUT_S, LIBRARY_STAMP_HOOK, LICENSE, ROUTER_SKILL, RUN_DIR_HOOK, SETUP_GATE_TIMEOUT_S, TABLE_SCRIPTS } from './constants.mts';
 import { launch, mergeHooks } from './hooks-block.mts';
 import type { CoreEntry, CoreParts, HookCommand, HooksBlock } from './types.mts';
 
@@ -15,9 +15,9 @@ const LAYER_TABLE: HookCommand = { type: 'command', ...launch(LAYER_TABLE_HOOK),
 function ownHooks(): HooksBlock
 {
     // Both Bash gates fail closed: a crashed or stalled hook blocks the call, as settings-hook-table.mts BLOCK_ON_FAILURE says of the dispatchers. Their
-    // bound is the shell dispatcher's, which runs beside them on every Bash call: under a shorter one a cold Windows start cancels them, and each
-    // cancel would refuse a call the dispatcher lets through. The AskUserQuestion rows keep the default: a block there would stop the user's own answers.
-    const bashGate = { timeout: timeoutFor('shell-guards.js', 'PreToolUse'), onFailure: 'block' };
+    // bound holds a cold Windows start: under a short one each cancel would refuse a call the dispatcher lets through. The AskUserQuestion rows keep
+    // the default: a block there would stop the user's own answers.
+    const bashGate = { timeout: SETUP_GATE_TIMEOUT_S, onFailure: 'block' };
     return {
         PreToolUse: [
             { matcher: 'AskUserQuestion', hooks: [LAYER_TABLE] },

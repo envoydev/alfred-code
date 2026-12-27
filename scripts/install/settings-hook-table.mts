@@ -17,8 +17,8 @@ export const EVENT_TIMEOUTS: Readonly<Record<string, number>> = { SessionStart: 
 // seconds of real work, not a 25ms spawn - and it keeps its checks inside 50s of this. Keyed by EVENT:
 // the same file's PostToolUse half only appends a path, and a stall there must die at 10s like any
 // other hook. The plugin entry's generator reads the same table (build-marketplace.mts).
-// A dispatcher runs its guards in one process, so its budget is theirs summed, at the 30s of the other rows that fail
-// closed: at 10s a guard a starved machine had 32 calls refused by the row running out (its own clock stands at half).
+// A dispatcher runs its guards in one process, so its budget is theirs summed, at 20s each: at 10s a starved machine had
+// 32 calls refused by the row running out (its own clock stands at half).
 // history-session's Stop carries the turn check (history-session-command.mts wiringRows), so it takes the check's 60s.
 // guard-stop-contract.js's PreToolUse rows (AskUserQuestion, SubagentHandback) take 20 s: a would-be blind-approval denial waits up to 4 s
 // (ASK_ROW_WAIT_MS) for the ask's message to reach the transcript, and a load that makes a start take 20-27 s would time out the 10 s row. Its Stop row stays on the event's 30 s.
@@ -26,8 +26,11 @@ export const EVENT_TIMEOUTS: Readonly<Record<string, number>> = { SessionStart: 
 // the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged. The write guard's and the config
 // guard's `^mcp__.*` rows fail closed too, and take the same 30 s for the same reason.
 export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-stop-contract.js': { PreToolUse: 20 }, 'guard-ungated-commit.js': { PreToolUse: 30 },
-    'guard-cross-project-write.js': { PreToolUse: 30 }, 'guard-config-protection.js': { PreToolUse: 30 }, 'guard-data-class.js': { PreToolUse: 30 }, 'guard-unapproved-dispatch.js': { PreToolUse: 30 }, 
-[`${shellGuards.SELF}.js`]: { PreToolUse: 30 * shellGuards.GUARDS.length }, [`${fileGuards.SELF}.js`]: { PreToolUse: 30 * fileGuards.GUARDS.length } };
+    'guard-cross-project-write.js': { PreToolUse: 30 }, 'guard-config-protection.js': { PreToolUse: 30 }, 'guard-data-class.js': { PreToolUse: 30 }, 'guard-unapproved-dispatch.js': { PreToolUse: 30 },
+    [`${shellGuards.SELF}.js`]: { PreToolUse: 20 * shellGuards.GUARDS.length }, [`${fileGuards.SELF}.js`]: { PreToolUse: 20 * fileGuards.GUARDS.length } };
+// The line the spinner shows while a hook runs (`statusMessage`, code.claude.com/docs/en/hooks). Keyed by file and EVENT.
+export const STATUS_MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = { [`${shellGuards.SELF}.js`]: { PreToolUse: 'Checking the command' },
+    [`${fileGuards.SELF}.js`]: { PreToolUse: 'Checking the file call' } };
 // A hook whose only work is a side effect runs with `async: true`: the call never waits on its node spawn, and an async
 // hook can neither block nor decide ('Async hooks can't block or control Claude's behavior', code.claude.com/docs/en/hooks,
 // 'Run hooks in the background'). Keyed by file and EVENT, `*` for every event: the tool-usage log (23.9ms on every tool

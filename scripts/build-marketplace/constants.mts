@@ -23,6 +23,8 @@ export const LAYER_TABLE_HOOK = 'setup-plugin/hooks/guard-layer-table.js';
 export const RUN_DIR_HOOK = 'setup-plugin/hooks/run-dir-gate.js';
 export const LIBRARY_STAMP_HOOK = 'setup-plugin/hooks/library-stamp.js';
 export const LAYER_TABLE_TIMEOUT_S = 10;
+// The limit of the two setup gates on Bash, which fail closed.
+export const SETUP_GATE_TIMEOUT_S = 110;
 /** The scripts that make a decision table: the set of the layer-table hook's own TABLE_SCRIPT line (build-marketplace.test.mts holds the two equal). */
 export const TABLE_SCRIPTS = ['stack-select', 'workspace', 'plugin-settings', 'audit-install', 'update-preflight'];
 

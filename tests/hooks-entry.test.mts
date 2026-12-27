@@ -92,13 +92,13 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (30 fo
                 assert.strictEqual(h.type, 'command');
                 // check-turn-build.js runs a real build at Stop - the one wiring allowed past 10s - and since 2026-10-16
                 // it rides history-session's Stop process, which takes its 60 (history-session-command.mts wiringRows).
-                // Each dispatcher runs its guards in one process: 30s for each, summed.
+                // Each dispatcher runs its guards in one process: 20s for each, summed.
                 const script = scriptOf(h).split(' ')[0] ?? '';
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
                     : event === 'PreToolUse' && /^guard-(ungated-commit|cross-project-write|config-protection|data-class|unapproved-dispatch)\.js$/.test(script) ? 30   // the fail-closed rows
                     : event === 'PreToolUse' && script === 'guard-stop-contract.js' ? 20   // room for the 4 s blind-approval wait (ASK_ROW_WAIT_MS)
-                    : script === 'shell-guards.js' ? 30 * dispatcher.GUARDS.length
-                    : script === 'file-guards.js' ? 30 * fileDispatcher.GUARDS.length
+                    : script === 'shell-guards.js' ? 20 * dispatcher.GUARDS.length
+                    : script === 'file-guards.js' ? 20 * fileDispatcher.GUARDS.length
                     : ['SessionStart', 'SubagentStart', 'UserPromptSubmit', 'Stop'].includes(event) ? 30 : 10;   // W1.1: a loaded machine killed the start hooks at 10
                 assert.strictEqual(h.timeout, expected, `${event} wiring must carry timeout ${expected}: ${launchLine(h)}`);
                 // Exec form (2026-11-05, reversing 2.1.6 M3): no shell starts the hook, so Windows runs node alone, not Git
@@ -344,13 +344,12 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit, wr
         `PreToolUse ${webScreen?.matcher} guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} guard-web-command.js`, ...fellOpen].sort());
     const askRows = (entry?.hooks.PreToolUse ?? []).filter((g) => g.matcher === 'AskUserQuestion').flatMap((g) => g.hooks);
     assert.ok(askRows.length > 0 && askRows.every((h) => h.onFailure === undefined), 'the layer-table AskUserQuestion rows keep the default');
-    // A fail-closed row's bound is its host's: the setup gates' Bash rows take the shell dispatcher's (they run beside it on every Bash call) and the
+    // A fail-closed row's bound is its own: the setup gates' Bash rows keep 110 s and the
     // MCP rows of the commit gate, the write guard and the config guard 30 s, so a slow cold start refuses no call the dispatcher would have let through.
     const timeouts = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
         .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')} ${h.timeout}`)));
-    const shellBound = (require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts')).timeoutFor('shell-guards.js', 'PreToolUse');
-    assert.ok(timeouts.includes(`PreToolUse Bash run-dir-gate.js ${shellBound}`), `run-dir-gate takes the dispatcher's ${shellBound} s: ${timeouts.join(' | ')}`);
-    assert.ok(timeouts.includes(`PreToolUse Bash guard-layer-table.js ${shellBound}`), `guard-layer-table's Bash row takes the dispatcher's ${shellBound} s: ${timeouts.join(' | ')}`);
+    for (const gate of ['run-dir-gate.js', 'guard-layer-table.js'])
+        assert.ok(timeouts.includes(`PreToolUse Bash ${gate} 110`), `${gate} keeps 110 s: ${timeouts.join(' | ')}`);
     assert.ok(timeouts.includes('PreToolUse ^mcp__.* guard-ungated-commit.js 30'), `the MCP commit gate takes 30 s: ${timeouts.join(' | ')}`);
     for (const row of [`${crossWrite?.matcher} guard-cross-project-write.js`, `${configGate?.matcher} guard-config-protection.js`])
         assert.ok(timeouts.includes(`PreToolUse ${row} 30`), `${row} takes 30 s: ${timeouts.join(' | ')}`);

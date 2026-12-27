@@ -26,7 +26,7 @@
 // because the user is looking at the question as it is asked.
 
 export { HOOK_TIMEOUT, HOOK_TIMEOUTS } from './settings-hook-table.mts';
-export { timeoutFor, asyncFor, onFailureFor } from './settings-hook-rows.mts';
+export { timeoutFor, asyncFor, onFailureFor, statusFor } from './settings-hook-rows.mts';
 export { KEY_PATH, MEMBER_PATH } from './settings-keys-constants.mts';
 export { settingAt, memberRow } from './settings-shape.mts';
 export { beginRun, syncMembers, carryMemberRows, readSettings } from './settings-files.mts';

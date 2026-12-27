@@ -6,7 +6,7 @@ type Placement = ReturnType<typeof placement>;
 interface Author { name: string; url: string }
 /** What setup-plugin/.claude-plugin/plugin.json holds of the core. */
 export interface SetupManifest { version?: string; commands?: unknown[]; description?: string }
-export interface HookCommand { type?: string; if?: string; command: string; args?: string[]; timeout?: number; async?: boolean; onFailure?: string | undefined }
+export interface HookCommand { type?: string; if?: string; command: string; args?: string[]; timeout?: number; async?: boolean; onFailure?: string | undefined; statusMessage?: string | undefined }
 export interface HookGroup { matcher?: string; hooks: HookCommand[] }
 export type HooksBlock = Record<string, HookGroup[]>;
 /** One row of the manifest's wiring table, read: the hook file, its event and what narrows it. */
