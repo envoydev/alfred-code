@@ -461,10 +461,12 @@ const whoStop = (word: string, minutes: number, close: string, rows: unknown[] =
 {
     const root = fs.mkdtempSync(path.join(TMP, 'who-stop-'));
     saveWho(root, word);
-    const typedRow = { type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - minutes * 60000).toISOString(), message: { role: 'user', content: 'go on' } };
+    // every row is dated, so the newest typed one says how old the clock finds the user
+    const timestamp = new Date(Date.now() - minutes * 60000).toISOString();
+    const dated = (rows.length ? rows : convo('cli', close)).map((row) => ({ ...(row as object), timestamp }));
     const session = `who-${++n}`;
-    const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: session, cwd: root, last_assistant_message: close,
-        transcript_path: file([typedRow, ...(rows.length ? rows : convo('cli', close))]) }, { CLAUDE_PROJECT_DIR: root });
+    const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: session, cwd: root, last_assistant_message: close, transcript_path: file(dated) },
+        { CLAUDE_PROJECT_DIR: root });
     const ledgerFile = path.join(root, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`);
     return { ...r, ledger: fs.existsSync(ledgerFile) ? fs.readFileSync(ledgerFile, 'utf8') : '' };
 };
