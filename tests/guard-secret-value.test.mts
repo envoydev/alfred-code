@@ -3271,7 +3271,9 @@ test('an empty command file, or one with no entry function, is answered as a mis
   const post = { ...base, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: `DB_PASSWORD=${v}\n`, stderr: '', interrupted: false, isImage: false } };
   const call = (dir: string, entry: string, payload: object) => spawnSync(process.execPath, [path.join(dir, `${entry}.js`)], { cwd: ROOT, input: JSON.stringify(payload), encoding: 'utf8' });
   const asked = (r: ReturnType<typeof call>) => r.status === 2 || /"permissionDecision":"(?:ask|deny)"/.test(r.stdout);
-  const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['blank lines and a comment', '\n// cut\n'], ['no export', 'const half = 1;\n'], ['another export', 'export const half = 1;\n']];
+  const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['blank lines and a comment', '\n// cut\n'], ['no export', 'const half = 1;\n'], ['another export', 'export const half = 1;\n'],
+    // a command file cut near its end still parses, and its `ran` is then what stands left of the condition: a boolean
+    ['ran cut to true', 'export const ran = true;\n'], ['ran cut to false', 'export const ran = false;\n']];
   const passed: string[] = [];
   for (const [how, text] of shapes) {
     const dir = fs.mkdtempSync(path.join(TMP, 'empty-'));
@@ -3298,4 +3300,22 @@ test('an empty command file, or one with no entry function, is answered as a mis
     assert.ok(r.status === 0 && !asked(r), `${entry}: ${r.status} ${r.stdout} ${r.stderr}`);
   }
   assert.match(call(whole, 'guard-secret-value', post).stdout, /DB_PASSWORD=<set \(\d+ chars\)>/);
+});
+
+// A command-line mode that prints nothing and exits 0 reads as 'nothing there', so a broken install says so and fails.
+test('a command-line mode over a command file that did not load says so and exits 1', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'mode-broken-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  const target = path.join(dir, 'guard-secret-value-command.mts');
+  const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['does not parse', 'const (\n'], ['ran cut to false', 'export const ran = false;\n']];
+  const wrong: string[] = [];
+  for (const [how, text] of shapes) {
+    if (text === null) fs.rmSync(target); else fs.writeFileSync(target, text);
+    for (const mode of ['--redacted', '--presence']) {
+      // stdin stays open: the answer comes before any read of it
+      const r = spawnSync(process.execPath, [path.join(dir, path.basename(HOOK)), mode, 'notes.md'], { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 30000 });
+      if (r.status !== 1 || r.stdout !== '' || !/^alfred-code guard-secret-value: [^\n]*did not load[^\n]*\n$/.test(r.stderr)) wrong.push(`${how} ${mode}: exit ${r.status}, ${JSON.stringify(r.stderr.slice(0, 120))}`);
+    }
+  }
+  assert.deepStrictEqual(wrong, []);
 });
