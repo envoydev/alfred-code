@@ -317,3 +317,16 @@ test('SKS11: the mobile floors are Capacitor 8 / Ionic 8, an older project upgra
     for (const rel of ['stack/skills/capacitor-release/SKILL.md', 'stack/skills/ionic/references/versions.md', 'stack/skills/ionic-security/SKILL.md'])
         assert.doesNotMatch(read(rel), /Capacitor 6\+|Floor(ed)?:? (at )?Capacitor 6|Floor: Ionic 7/, rel);
 });
+
+// a log read off a repository holds the user's own work: the survey prints each commit's author, and no diff of the whole branch counts a teammate's commit
+test('dev-log: the survey of a repository prints the author of each commit, and only the user\'s work counts', () =>
+{
+    const repoPart = section(read('stack/skills/dev-log-convert/SKILL.md'), 'When the raw material is a repo, not notes');
+    assert.doesNotMatch(repoPart, /git diff <base>\.\.\.HEAD --stat/);
+    assert.match(repoPart, /git config user\.name/);
+    assert.match(repoPart, /git log <base>\.\.HEAD [^\n]*\[%an <%ae>\] \[%aN <%aE>\]/);
+    const text = squash(repoPart);
+    for (const said of [/only the user's commits count/, /same name and another address counts, and is named/, /The author decides, never the committer/,
+        /A merge commit .* counts only for the conflicts/, /`Co-authored-by` line that names the user/, /Never print an address/])
+        assert.match(text, said);
+});
