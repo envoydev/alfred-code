@@ -20,7 +20,9 @@ export const PRESENT_RUN_ON = "The user is present. Put a question about the pro
 export const PRESENT_OUTWARD = '(3) Commit through the usual gates. A commit, a push, a merge, a deploy or anything sent out goes to the user first through the question tool; their pick is the go for exactly that act, or for each act of a listed series. Under Left for you goes only what they declined or left unanswered. ';
 
 // The run contract's last item, for every form, and what `away` adds to it.
-export const OTHER_WAY_ITEM = '(9) When an act does not run, look for another honest way to finish the task before the step is left - a new folder name instead of a delete, the docs page instead of the code query, a local copy instead of the outside file. A way never reaches the blocked effect by another route. Only then list the act under Left for you.';
+const OTHER_WAY = '(9) When an act does not run, look for another honest way to finish the task before the step is left - a new folder name instead of a delete, the docs page instead of the code query, a local copy instead of the outside file. A way never reaches the blocked effect by another route. ';
+export const OTHER_WAY_ITEM = `${OTHER_WAY}Only then list the act under Left for you.`;
+export const OTHER_WAY_ASK = `${OTHER_WAY}Only then ask the user.`;
 export const OWN_LIMIT_LINE = 'A limit you wrote yourself is no rule of the user\'s: call something their rule only where they typed or saved it. An item goes under Left for you only where it needs their money, account, device, a person or a decision.';
 
 // The line each prompt carries while auto-run is on. The clock's two forms are what every install without a saved word reads.

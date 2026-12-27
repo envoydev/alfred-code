@@ -16,7 +16,7 @@ import { typedQuestion } from './guard-stop-contract-typed.mts';
 import { ASK_FIRST_LINE } from './mode-words-constants.mts';
 const require = createRequire(import.meta.url);
 // A line that logs a pick the run made itself.
-const OWN_PICK_RE = /^\s*(?:[-*]\s*)?auto:\s*\S/m;
+const OWN_PICK_RE = /^\s*(?:[-*]\s*)?(?:\*\*)?auto:(?:\*\*)?\s*\S.*?(?:->|→)/m;
 
 type Stamp = NonNullable<ReturnType<Prelude['approvalStamp']>>;
 /** a live AUTO stamp that names its session: the auto-run of this session, never a hand-written waiver */
@@ -109,7 +109,7 @@ export function newestUserPrompt(ctx: StopContractContext): { key: string; text:
 export function askedFor(ctx: StopContractContext): boolean {
   if (ctx.askedForMemo === undefined) {
     // past a hold's own feedback row, which is no prompt of theirs
-    try { ctx.askedForMemo = asksForQuestions(newestUserPrompt(ctx).text); } catch { ctx.askedForMemo = false; }
+    try { ctx.askedForMemo = asksForQuestions(newestUserPrompt(ctx).text, userPresent(ctx)); } catch { ctx.askedForMemo = false; }
   }
   return ctx.askedForMemo;
 }
@@ -153,7 +153,7 @@ function askedSincePrompt(ctx: StopContractContext): boolean {
 // each such request: the marker that exists or cannot be made means no hold.
 export function askFirst(ctx: StopContractContext): string {
   try {
-    if (ctx.payload.agent_id || !userPresent(ctx) || !askedFor(ctx) || !OWN_PICK_RE.test(ctx.text) || askedSincePrompt(ctx)) return '';
+    if (ctx.payload.agent_id || !userPresent(ctx) || !askedFor(ctx) || !OWN_PICK_RE.test(ctx.prose)|| askedSincePrompt(ctx)) return '';
     const key = crypto.createHash('sha1').update(newestUserPrompt(ctx).key).digest('hex').slice(0, 16);
     return claimMarker(path.join(logDir(ctx), `alfred-ask-first-${sessionName(ctx.payload)}-${key}`)) === 'new' ? ASK_FIRST_LINE : '';
   } catch { return ''; }

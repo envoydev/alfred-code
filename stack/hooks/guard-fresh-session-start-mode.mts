@@ -124,7 +124,7 @@ export function whoIsThere(): Presence {
 }
 // The typed prompt asks to be asked before a choice (the stop contract's own reading of it).
 function wantsAsking(prompt: string): boolean {
-  try { return (require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts')).asksForQuestions(prompt); }
+  try { return (require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts')).asksForQuestions(prompt, true); }
   catch { return false; }
 }
 export function modePrompt() {

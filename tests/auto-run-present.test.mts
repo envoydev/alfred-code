@@ -7,10 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { autoStamp, marker, openRun, transcript as oldTranscript } from './auto-run-fixture.mts';
-import { TMP, answers, decision, kinds, live, q, reason, send, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
+import { TMP, answers, decision, kinds, live, project, q,reason, send, toolResult, toolUse, typedAgo, typedRow, type Project, type Row } from './auto-run-asks-fixture.mts';
 import { answerRows, appendRows } from './presence-rows-fixture.mts';
 import { ASK_FIRST_LINE, PRESENT_ASKS, PRESENT_OUTWARD, PRESENT_RUN_ON, autoLineFor } from '../stack/hooks/mode-words-constants.mts';
 import { permissionModeLine } from '../stack/hooks/guard-fresh-session-start-permissions.mts';
+import { asksForQuestions } from '../stack/hooks/guard-stop-contract-credentials.mts';
+import { AUTO_LINE_FACT } from '../stack/hooks/guard-stop-contract-closes-constants.mts';
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 // What no hook may tell a session whose user typed `present`.
@@ -192,7 +194,7 @@ test('the run contract and the banner take their opening by who is there', () =>
     assert.ok(here.includes(PRESENT_OUTWARD), here);
     assert.ok(here.includes(SERIES), here);
     assert.match(here, /A finding the run raises, a MINOR included, is fixed in the run when the fix stays inside the change; one that needs the user's decision or an outward act is put to them\./);
-    assert.ok(here.includes(ASK_NINE), here);
+    assert.ok(here.includes(ASK_NINE.replace('Only then list the act under Left for you.', 'Only then ask the user.')), here);
     assert.ok(!here.includes(OWN_LIMIT), here);
     assert.ok(here.includes('**Auto-run: ON, you are present**'), here);
     calm('the contract under present', here);
@@ -285,4 +287,52 @@ test('a turn that logs a pick after such a request, with no question put, is sen
 
     for (const [sid, word] of [['h4', 'away'], ['h5', '']] as const)
         assert.ok(!stop(held(sid, word), sid, typedAgo([typedRow(WISH)]), PICKED).stderr.includes(ASK_FIRST_LINE), word || 'on');
+});
+
+// ---- the request to be asked moves `present` alone ------------------------------------------------------------------------
+const LATER_WISH = 'Build the list view. Ask me before you start the migration.';
+test('the new wish phrase is read under present alone: off, a bare on and away judge as before', () =>
+{
+    const design = q('Which order should the list open in?', ['By name (Recommended)', 'By date']);
+    for (const [sid, word] of [['i1', ''], ['i2', 'away']] as const)
+    {
+        const p = held(`${sid}a`, word);
+        assert.deepStrictEqual(answers(send(p, `${sid}a`, [design], oldTranscript(TMP, [typedRow(LATER_WISH)]))), { [design.question]: 'By name (Recommended)' }, word || 'on');
+        const r = runStop(`${sid}s`, word, PROSE, [typedRow(LATER_WISH)]);
+        assert.strictEqual(r.status, 2, `${word || 'on'}: ${r.stderr}`);
+        assert.match(r.stderr, OPEN, word || 'on');
+    }
+    const off = project(); // no run stamp: the mode is off
+    assert.strictEqual(answers(send(off, 'i3', [design], oldTranscript(TMP, [typedRow(LATER_WISH)]))), null, 'off');
+    assert.strictEqual(asksForQuestions(LATER_WISH), false, 'off, a bare on and away');
+    assert.strictEqual(asksForQuestions(LATER_WISH, true), true, 'present');
+    for (const present of [false, true]) assert.strictEqual(asksForQuestions('Decide it yourself rather than ask me before you choose.', present), false, `rather than, ${present}`);
+    assert.strictEqual(asksForQuestions('Ask me questions first.'), true, 'an old phrase');
+});
+
+// ---- the `auto:` note -------------------------------------------------------------------------------------------------------
+test('a logged pick is no unrecorded answer under present, and still is under a bare on and away', () =>
+{
+    const close = 'Done: the list view is built.\nauto: order -> A first\nLeft for you: nothing.';
+    for (const [sid, word, noted] of [['l1', 'present', false], ['l2', '', true], ['l3', 'away', true]] as const)
+    {
+        const r = runStop(sid, word, close);
+        assert.strictEqual(`${r.stdout}${r.stderr}`.includes(AUTO_LINE_FACT) || r.stdout.includes('send your whole last answer again'), noted, `${word || 'on'}: ${r.stdout}${r.stderr}`);
+    }
+});
+
+// ---- what counts as a logged pick -------------------------------------------------------------------------------------------
+test('the send-back reads a pick line with an arrow, outside a fence, bold or plain', () =>
+{
+    const rows: ReadonlyArray<readonly [string, string, boolean]> = [
+        ['k1', 'A sample:\n```\nauto: order -> A first\n```\nNothing was picked.', false],
+        ['k2', 'The scanner reports:\nauto: the scan has finished', false],
+        ['k3', 'Split in two.\n**auto:** order -> A first', true],
+        ['k4', 'Split in two.\n- auto: order → A first', true],
+    ];
+    for (const [sid, message, sent] of rows)
+    {
+        const r = stop(held(sid, 'present'), sid, typedAgo([typedRow(WISH)]), message);
+        assert.strictEqual(r.stderr.includes(ASK_FIRST_LINE), sent, `${sid}: ${r.stderr}`);
+    }
 });

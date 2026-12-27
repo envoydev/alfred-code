@@ -126,6 +126,8 @@ export const PARK_NO_PROMPT = "Auto-run goes on: do the work that does not need 
 export const PRESENT_NO_PROMPT = "The user is present, but this permission mode shows no prompt, so nobody was asked and nothing is parked. Put it to them now through the question tool: name this act and offer 'Leave it out' and 'I switch the mode' (Shift+Tab). After the switch run the same act again: the guard then asks them.";
 export const PRESENT_PROMPTS_OFF = 'The user is present, but guard prompts are switched off (ALFRED_CODE_GUARD_ASK=0), so nobody was asked and nothing is parked. Leave the act out, and say so in the close.';
 export const PRESENT_SEAT = "The main session asks the user: hand this act back in your report as 'Ask the user: <the act>' and go on with the rest. The main session then runs it, and the guard asks there.";
+// `dontAsk` refuses the question tool too and is no stop of Shift+Tab, so nothing is left to put to the user in this session.
+export const PRESENT_DONT_ASK = "The user is present, but the dontAsk mode refuses every prompt and the question tool, so nobody was asked and nothing is parked. Leave the act out, list it under 'Left for you', and say that it needs a session in a mode that prompts.";
 // The env value a dispatcher sets for a guard it runs inside its own block (the --with-sensitive runner's line): that guard
 // reports its class and route, and the dispatcher parks once.
 export const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';

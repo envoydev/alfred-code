@@ -46,8 +46,9 @@ function verdict(fx: Fixture, payload: Record<string, unknown>, opts: Record<str
 test('under present a prompt that cannot show is a deny with the way to ask, and nothing is parked', () =>
 {
     const rows: ReadonlyArray<readonly [string, Row, Record<string, string>, RegExp]> = [
-        ['dontAsk', { permission_mode: 'dontAsk' }, {}, /\nThe user is present, but this permission mode shows no prompt.*I switch the mode/],
-        ['bypassPermissions', { permission_mode: 'bypassPermissions' }, {}, /\nThe user is present, but this permission mode shows no prompt/],
+        // Claude Code refuses the question tool in dontAsk and Shift+Tab does not reach that mode: the line sends nobody there
+        ['dontAsk', { permission_mode: 'dontAsk' }, {}, /\nThe user is present, but the dontAsk mode refuses every prompt and the question tool.*Left for you.*a mode that prompts\.$/],
+        ['bypassPermissions', { permission_mode: 'bypassPermissions' }, {}, /\nThe user is present, but this permission mode shows no prompt.*I switch the mode/],
         ['a seat', { agent_id: 'a1' }, {}, /\nThe main session asks the user: hand this act back in your report as 'Ask the user: <the act>'/],
         ['a seat in dontAsk', { agent_id: 'a1', permission_mode: 'dontAsk' }, {}, /\nThe main session asks the user/],
         ['prompts switched off', {}, { ALFRED_CODE_GUARD_ASK: '0' }, /\nThe user is present, but guard prompts are switched off \(ALFRED_CODE_GUARD_ASK=0\)/],
@@ -179,4 +180,22 @@ test('permission-park: present leaves the prompt, away answers it, and a user wh
         append(back.s, word);
         assert.strictEqual(answer(back.fx, back.s), want, name);
     }
+});
+
+// ---- a real guard, the routine class --------------------------------------------------------------------------------------
+test('the write guard parks an outside read under away, and asks once the user has typed again', () =>
+{
+    const { fx, s } = run('away');
+    fx.put('work/a.txt');
+    const read = (): string =>
+    {
+        const out = spawnSync(process.execPath, [path.join(HOOKS, 'guard-cross-project-write.js')], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx),
+            input: JSON.stringify(says(fx, s, { tool_name: 'Read', tool_input: { file_path: fx.at('work', 'a.txt') } })) });
+        return (JSON.parse(out.stdout) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision;
+    };
+    assert.strictEqual(read(), 'deny', 'parked');
+    assert.ok(fs.existsSync(parkedList(fx, s)));
+    age(fx, s, 5);
+    append(s, 'go on with it');
+    assert.strictEqual(read(), 'ask', 'the user is back');
 });

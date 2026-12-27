@@ -52,7 +52,7 @@ import { compactStart, idleVerdict, recordCompaction, writeCompactState } from '
 import { skillHeads, autoModeStart, gatedStepHold } from './guard-fresh-session-start-flow.mts';
 import { compactHoldFile, armAskGap, compactHold, armTick, idleGapOffer } from './guard-fresh-session-start-hold.mts';
 import { modePrompt, standingHere, standingFile, lasts, whoIsThere } from './guard-fresh-session-start-mode.mts';
-import { OTHER_WAY_ITEM, OWN_LIMIT_LINE, PRESENT_ASKS, PRESENT_OUTWARD } from './mode-words-constants.mts';
+import { OTHER_WAY_ASK, OTHER_WAY_ITEM,OWN_LIMIT_LINE, PRESENT_ASKS, PRESENT_OUTWARD } from './mode-words-constants.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planCall, planStatusEngine, askGapArm, tickCall, humanTurn, paysAt } from './guard-fresh-session-start-ticks.mts';
 import type { Payload, Prelude, Fresh } from './guard-fresh-session-start-types.mts';
@@ -402,7 +402,7 @@ if (auto) {
     + (m ? `(7) When the whole run is finished, print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the Stop hook removes ${m}, which ends this run; never delete it yourself and never ask the user to; ` : '(7) When the whole run is finished, print its close - that ends this run; ')
     + `${lasts()} /alfred-code:mode:auto-run off. `
     + `(8) A message the user types mid-run is input to the run: take it in and carry on; if it asks to stop the run, print its close as (7) says. `
-    + OTHER_WAY_ITEM
+    + (present ? OTHER_WAY_ASK : OTHER_WAY_ITEM)
     + (who === 'away' ? ` ${OWN_LIMIT_LINE}` : '')
     + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(guardFreshSessionStartState.payload.permission_mode, who)}` : '')
     + (AUTO_SELF_RE.test(auto.run) ? ` ${solveFlowLine(who)}` : '');

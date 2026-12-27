@@ -1,7 +1,7 @@
 // Whether a person can answer a guard's prompt, and what a guard's block does: ask, deny or park.
 // A part of hook-prelude.mts.
 
-import { PRESENT_NO_PROMPT, PRESENT_PROMPTS_OFF, PRESENT_SEAT, isPlainObject } from './hook-prelude-constants.mts';
+import { PRESENT_DONT_ASK, PRESENT_NO_PROMPT,PRESENT_PROMPTS_OFF, PRESENT_SEAT, isPlainObject } from './hook-prelude-constants.mts';
 import type { Env, Payload } from './hook-prelude-types.mts';
 import { envOf } from './hook-prelude-gates.mts';
 import { classOf, cursorHost, guardLevel, printMode } from './hook-prelude-host.mts';
@@ -41,6 +41,7 @@ export function presentDeny(input: Payload, env: Env = process.env, cls?: unknow
         if (!autoRunFor(input, env) || pluginWalkNow(input) || presenceOf(input, env) !== 'present') return '';
         if (input.agent_id) return PRESENT_SEAT;
         if (String(envOf(env || process.env, 'GUARD_ASK') ?? '').trim() === '0') return PRESENT_PROMPTS_OFF;
+        if (input.permission_mode === 'dontAsk') return PRESENT_DONT_ASK;
         return NO_ANSWER_MODES.has(input.permission_mode) ? PRESENT_NO_PROMPT : '';
     }
     catch { return ''; }

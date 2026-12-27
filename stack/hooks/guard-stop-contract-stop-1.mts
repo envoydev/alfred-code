@@ -244,7 +244,8 @@ export function readClose(ctx: StopContractContext): void {
   // `decision: block` of its own; a Stop held for another reason (exit 2) carries it after the block reason. The note continues the turn once, like a hold, but is not shown as an error; its own continuation
   // (`stop_hook_active`) and a seat's Stop (a seat's reply goes to its dispatcher) get none. It is written in the exit handler,
   // since this Stop path has many exits and no other stdout write.
-  if (!ctx.payload.agent_id && !ctx.payload.stop_hook_active) {
+  // Under the typed `present` no ask is answered by the hook, so a logged pick is the model's own by design and no note says otherwise.
+  if (!ctx.payload.agent_id && !ctx.payload.stop_hook_active && !userPresent(ctx)) {
     try {
       if (unrecordedAutoLines(ctx.text, autoAnswerRowsSince(ctx, runStartMs(ctx)))) {
         process.on('exit', (code) => {
