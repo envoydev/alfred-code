@@ -447,6 +447,16 @@ test('no section to hand over: the same change is held once, two other targets h
   } finally { r.rm(); }
 });
 
+test('a held command naming more targets than the record keeps still passes on its retry', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': section('zeta', 'docs/**', 'Unrelated words here.') } });
+  try {
+    const s = sid();
+    const command = `touch ${Array.from({ length: 60 }, (_, i) => `src/many/f${i}.ts`).join(' ')}`;
+    assert.match(r.hook(pre('Bash', { command }, s)).stdout, /does not repeat/);
+    assert.ok(!blocked(r.hook(pre('Bash', { command }, s))), 'the retry the hold asked for goes through');
+  } finally { r.rm(); }
+});
+
 test('a script that only names src/ in its text is held once, and its retry goes through', () => {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': section('zeta', 'docs/**', 'Unrelated words here.') } });
   try {
@@ -727,7 +737,7 @@ test('the Stop ask puts the answer last: the docs line, then the whole last answ
     r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
     const { reason } = JSON.parse(r.hook(stopEv(s)).stdout);
     assert.match(reason, /  Yes -> reply: docs ok\n/);
-    assert.match(reason, /\n\nThe user sees only your next message: the docs line first \(docs ok, or the section you rewrote\), then\nyour whole last answer again, as the last text of this turn, with nothing cut from it\.$/);
+    assert.match(reason, /\n\nThe user sees only the message that ends this turn: the docs line first \(docs ok, or the section you rewrote\), then\nyour whole last answer again, as the last text of this turn\.$/);
   } finally { r.rm(); }
 });
 
@@ -2485,50 +2495,50 @@ test('audit 2026-10-20 C25: a file moved by git stash is not charged to the sess
   } finally { r.rm(); }
 });
 
-test('a file a branch switch or rebase moved is not charged to the session that ran it, nor to a sibling', () => {
-  const r = watched();
-  const ask = (s: string) => { const out = r.hook(stopEv(s), GIT).stdout; return out ? JSON.parse(out).reason : ''; };
-  const bash = (s: string, command: string) => r.hook(pre('Bash', { command }, s), { ...GIT, ...ALLOW });
+// Commits made with a date in the past: older than any session this run starts.
+const inThePast = <T,>(run: () => T): T => {
+  const kept = [process.env.GIT_AUTHOR_DATE, process.env.GIT_COMMITTER_DATE];
+  process.env.GIT_AUTHOR_DATE = process.env.GIT_COMMITTER_DATE = '2020-01-01T00:00:00Z';
+  try { return run(); } finally {
+    for (const [i, name] of ['GIT_AUTHOR_DATE', 'GIT_COMMITTER_DATE'].entries()) { if (kept[i] === undefined) delete process.env[name]; else process.env[name] = kept[i]; }
+  }
+};
+
+test('a plain checkout of a branch with older commits draws no ask', () => {
+  const r = inThePast(() => {
+    const made = watched();
+    made.git('checkout', '-q', '-b', 'other');
+    made.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+    made.git('commit', '-qam', 'other');
+    made.git('checkout', '-q', 'develop');
+    return made;
+  });
   try {
-    const base = r.git('rev-parse', '--abbrev-ref', 'HEAD');
-    const start0 = r.git('rev-parse', 'HEAD');
-    r.git('checkout', '-q', '-b', 'other');
-    r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
-    r.git('commit', '-qam', 'other');
-    r.git('checkout', '-q', base);
-    const moveCases: Array<[string, string[]]> = [['git checkout other', ['checkout', '-q', 'other']], ['git switch other', ['switch', '-q', 'other']], ['git rebase other', ['rebase', '-q', 'other']],
-      ['git checkout -b mine other', ['checkout', '-q', '-b', 'mine', 'other']]];
-    for (const [command, run] of moveCases) {
-      const mine = sid(); const theirs = sid();
-      start(r, mine, GIT); start(r, theirs, GIT);
-      bash(theirs, command);
-      r.git(...run);
-      assert.strictEqual(ask(mine), '', `${command}: not charged to the sibling`);
-      assert.strictEqual(ask(theirs), '', `${command}: moved, never authored`);
-      r.git('checkout', '-q', base);
-      r.git('reset', '-q', '--hard', start0);
-      try { r.git('branch', '-q', '-D', 'mine'); } catch { /* not made by this case */ }
-    }
+    const s = sid();
+    start(r, s, GIT);
+    r.hook(pre('Bash', { command: 'git checkout other' }, s), { ...GIT, ...ALLOW });
+    r.git('checkout', '-q', 'other');
+    assert.strictEqual(r.hook(stopEv(s), GIT).stdout, '');
   } finally { r.rm(); }
 });
 
-test('a merge or a checkout of one file is still asked about: the branch move is no cover for a write', () => {
-  for (const [command, run] of [['git merge other', ['merge', '-q', 'other']], ['git checkout other src/Api/Program.cs', ['checkout', '-q', 'other', 'src/Api/Program.cs']],
-    ['git checkout other -- src/Api/Program.cs', ['checkout', '-q', 'other', '--', 'src/Api/Program.cs']]] as Array<[string, string[]]>) {
-    const r = watched();
-    try {
-      const base = r.git('rev-parse', '--abbrev-ref', 'HEAD');
-      r.git('checkout', '-q', '-b', 'other');
-      r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
-      r.git('commit', '-qam', 'other');
-      r.git('checkout', '-q', base);
-      const s = sid();
-      start(r, s, GIT);
-      r.hook(pre('Bash', { command }, s), { ...GIT, ...ALLOW });
-      r.git(...run);
-      assert.match(JSON.parse(r.hook(stopEv(s), GIT).stdout || '{"reason":""}').reason, /you changed src\/Api\/Program\.cs/, command);
-    } finally { r.rm(); }
-  }
+test('generate, commit, rebase: the session\'s own change is still asked about', () => {
+  const r = watched();
+  try {
+    r.git('checkout', '-q', '-b', 'base');
+    r.write('notes.txt', 'n\n');
+    r.git('add', '-A');
+    r.git('commit', '-qm', 'base moved on');
+    r.git('checkout', '-q', 'develop');
+    const s = sid();
+    start(r, s, GIT);
+    r.hook(pre('Bash', { command: 'npm run generate' }, s), { ...GIT, ...ALLOW });
+    r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
+    r.git('commit', '-qam', 'generated');
+    r.hook(pre('Bash', { command: 'git rebase base' }, s), { ...GIT, ...ALLOW });
+    r.git('rebase', '-q', 'base');
+    assert.match(JSON.parse(r.hook(stopEv(s), GIT).stdout || '{"reason":""}').reason, /you changed src\/Api\/Program\.cs/);
+  } finally { r.rm(); }
 });
 
 // ---- audit 2026-10-20 C43: an architecture write waits for the analyzer seats this session dispatched ----

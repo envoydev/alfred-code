@@ -8,7 +8,7 @@ import type { HookInput, PreferencesSession, Docs, State, ToolInput, Owner, AskR
 import { createRequire } from 'node:module';
 import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } from './docs-session-constants.mts';
 import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
-import { branchMoves, claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
+import { claimed, log,planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
 import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-domains.mts';
 import { blockRow, blockWrite, unattendedRow } from './docs-session-block.mts';
 import { anchoredTargets, coveringTargets, interpreterPathWords, isUnknown, pluginStateOnly, relative, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-targets.mts';
@@ -132,8 +132,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   const command = typeof (input.tool_input || {}).command === 'string' ? ((input.tool_input as ToolInput).command as string) : '';
   if (docsSessionState.isShellTool(name)) {
     recordRun(input, command);
-    const at = typeof input.cwd === 'string' && input.cwd ? input.cwd : home;
-    recordMoved(home, input, [...stashMoves(command, at, home), ...branchMoves(command, at, home)]);
+    recordMoved(home, input, stashMoves(command, typeof input.cwd === 'string' && input.cwd ? input.cwd : home, home));
   }
   // a member call's named writes are the owner's, placed by the command's own cd; the unknown-write markers stay writeTargets'
   const named = (c: string): string[] => (docsSessionState.MEMBER ? [...relative(root, (docsSessionState.OWNER as NonNullable<Owner>).targets), ...writeTargets(c).filter(isUnknown)] : writeTargets(c));
@@ -249,7 +248,8 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   const shown = (h: { id: string, chars: number }): string => `${h.id} (${h.chars} chars, \`${READ} show ${h.id}\`)`;
   let reason;
   if (!hits.length) {
-    gate.unmatched = [...new Set([...gate.unmatched!, ...targets])].slice(-UNMATCHED_KEPT);
+    // this hold's targets are all kept, however many, so the retry it asks for passes; older ones give way
+    gate.unmatched = [...new Set([...gate.unmatched!.filter((p) => !targets.includes(p)), ...targets])].slice(-Math.max(UNMATCHED_KEPT, targets.length));
     saveState(input.session_id, state);
     reason = `Docs not read yet in this session. Before changing ${targets[0]}, see what is documented: ${READ} files - then make the change as it is, this hold does not repeat for it.`;
   } else if (!first) {

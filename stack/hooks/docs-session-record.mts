@@ -151,14 +151,14 @@ function pushPaths(words: string[]): string[] {
   const at = words.indexOf('--');
   return at >= 0 ? words.slice(at + 1) : words.filter((w, i) => !w.startsWith('-') && !STASH_MESSAGE.test(words[i - 1] || ''));
 }
-function gitLines(dir: string, args: string[]): string[] {
-  try {
-    return execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: dir, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }))
-      .toString('utf8').split('\n').filter(Boolean);
-  } catch { return []; }
-}
 export function stashMoves(command: string, base: string, root: string): string[] {
   if (!docsSessionState.shellReader || !/\bstash\b/.test(command)) return [];
+  const lines = (dir: string, args: string[]): string[] => {
+    try {
+      return execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: dir, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }))
+        .toString('utf8').split('\n').filter(Boolean);
+    } catch { return []; }
+  };
   const out = new Set<string>();
   let calls: ReturnType<ShellReader['gitCalls']> = [];
   try { calls = docsSessionState.shellReader.gitCalls(command); } catch { return []; }
@@ -171,38 +171,14 @@ export function stashMoves(command: string, base: string, root: string): string[
     let files: string[] = [];
     if (verb === 'pop' || verb === 'apply') {
       const ref = rest.find((w) => !w.startsWith('-')) || 'stash@{0}';
-      files = gitLines(dir, ['stash', 'show', '--name-only', '--include-untracked', '--relative', ref]);
-      if (!files.length) files = gitLines(dir, ['stash', 'show', '--name-only', '--relative', ref]);
+      files = lines(dir, ['stash', 'show', '--name-only', '--include-untracked', '--relative', ref]);
+      if (!files.length) files = lines(dir, ['stash', 'show', '--name-only', '--relative', ref]);
     } else if (verb === 'push' || verb === 'save') {
       const spec = verb === 'push' ? pushPaths(rest) : [];
-      files = gitLines(dir, ['diff', '--name-only', '--relative', 'HEAD', '--', ...spec]);
-      if (rest.some((w) => /^(?:-u|--include-untracked|-a|--all)$/.test(w))) for (const f of gitLines(dir, ['ls-files', '--others', '--exclude-standard', '--', ...spec])) files.push(f);
+      files = lines(dir, ['diff', '--name-only', '--relative', 'HEAD', '--', ...spec]);
+      if (rest.some((w) => /^(?:-u|--include-untracked|-a|--all)$/.test(w))) for (const f of lines(dir, ['ls-files', '--others', '--exclude-standard', '--', ...spec])) files.push(f);
     }
     for (const f of files) out.add(toPosix(path.relative(root, path.resolve(dir, f))));
-  }
-  return [...out].filter((p) => p && !p.startsWith('..'));
-}
-// The files a `git checkout`, `switch` or `rebase` onto a commit rewrites, read BEFORE it runs, like a stash's: another
-// session's branch change was asked about as this session's own work. Only a word that resolves to a commit counts, and a
-// checkout or switch takes exactly one, so `checkout <ref> <file>` and a `--` pathspec stay writes. A pull, merge or
-// reset is left as it was. A failed git call records nothing, so the change is still asked about.
-const BRANCH_MOVES = new Set(['checkout', 'switch', 'rebase']);
-const NEW_BRANCH_FLAG = /^(?:-b|-B|-c|-C|--orphan|--create|--force-create)$/;
-export function branchMoves(command: string, base: string, root: string): string[] {
-  if (!docsSessionState.shellReader || !/\b(?:checkout|switch|rebase)\b/.test(command)) return [];
-  let calls: ReturnType<ShellReader['gitCalls']> = [];
-  try { calls = docsSessionState.shellReader.gitCalls(command); } catch { return []; }
-  const out = new Set<string>();
-  for (const g of calls) {
-    const argv: string[] = g.argv || [];
-    if (!g.sub || !BRANCH_MOVES.has(g.sub) || argv.includes('--')) continue;
-    const dir = g.dirs && g.dirs.length ? path.resolve(base, ...g.dirs) : base;
-    const words = argv.filter((w, i) => !w.startsWith('-') && !NEW_BRANCH_FLAG.test(argv[i - 1] || ''));
-    if (g.sub !== 'rebase' && words.length !== 1) continue;
-    for (const word of words) {
-      if (!gitLines(dir, ['rev-parse', '--verify', '--quiet', `${word}^{commit}`]).length) continue;
-      for (const f of gitLines(dir, ['diff', '--name-only', '--relative', 'HEAD', word, '--'])) out.add(toPosix(path.relative(root, path.resolve(dir, f))));
-    }
   }
   return [...out].filter((p) => p && !p.startsWith('..'));
 }

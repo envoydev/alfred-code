@@ -49,8 +49,8 @@ export const MAX_DEFERS = 3;
 // on 'docs ok'; a summary of three lines hid the answer the user had asked for). A seat's reply at SubagentStop is its
 // report to the caller and keeps the shape it has.
 export const SUMMARY_LAST = [
-  'The user sees only your next message: the docs line first (docs ok, or the section you rewrote), then',
-  'your whole last answer again, as the last text of this turn, with nothing cut from it.',
+  'The user sees only the message that ends this turn: the docs line first (docs ok, or the section you rewrote), then',
+  'your whole last answer again, as the last text of this turn.',
 ];
 // An idle span of the session: the gap between two transcript rows that opens one, the edge a write inside it keeps, and
 // the newest part of the transcript that is read for them.
