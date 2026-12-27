@@ -298,9 +298,37 @@ test('a joined child whose parent record cannot be parsed: a drop stops, an add 
     fs.writeFileSync(path.join(dir, '..', '.alfred', 'workspace.json'), '{ "children": [');
     const r = inChild(dir, 'configure', 'drop sqlite skill');
     assert.deepStrictEqual([r.code, r.out, r.files], [1, '', []], r.err);
-    assert.match(r.err, /^typed-selection: the parent at \.\. was not read, so /);
+    assert.strictEqual(r.err, 'typed-selection: the parent\'s record ../.alfred/workspace.json is not valid JSON, so the drop in your line is not settled - nothing was changed. Fix that file by hand and type the command again, or run it with no drop.');
     const added = inChild(dir, 'configure', 'add sqlite skill');
     assert.deepStrictEqual([added.code, added.err], [0, '!! inherited: the parent at .. was not read - its rows are not marked from root']);
+});
+
+test('a child whose own record cannot be parsed: a drop stops and names that file, with --inherited too, and an add says so', () =>
+{
+    const dir = child();
+    fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), '{ "parent": ');
+    fs.writeFileSync(path.join(dir, 'parent.json'), JSON.stringify(readBack('aspnet')));
+    const said = 'typed-selection: this project\'s record .alfred/workspace.json is not valid JSON, so the drop in your line is not settled - nothing was changed. Fix that file by hand and type the command again, or run it with no drop.';
+    for (const more of [[], ['--inherited', path.join(dir, 'parent.json')]])
+    {
+        const r = inChild(dir, 'configure', 'drop sqlite skill drop csharp-conventions rule', {}, more);
+        assert.deepStrictEqual([r.code, r.out, r.files.filter((f) => f !== 'parent.json')], [1, '', []], r.err);
+        assert.strictEqual(r.err, said);
+    }
+    const added = inChild(dir, 'configure', 'add sqlite skill');
+    assert.deepStrictEqual([added.code, added.err], [0, '!! inherited: .alfred/workspace.json is not valid JSON - no row is marked from root']);
+});
+
+// Only 'not found' is no install: a stamp that cannot be looked at may be there.
+test('a parent whose stamp cannot be looked at: a drop stops', { skip: process.platform === 'win32' }, () =>
+{
+    const dir = child(true, false);
+    fs.mkdirSync(path.join(dir, '..', '.claude'), { recursive: true });
+    const stamp = path.join(dir, '..', '.claude', 'alfred-code.stamp');
+    fs.symlinkSync(stamp, stamp);
+    const r = inChild(dir, 'configure', 'drop sqlite skill');
+    assert.deepStrictEqual([r.code, r.out, r.files], [1, '', []], r.err);
+    assert.strictEqual(r.err, 'typed-selection: the parent at .. could not be checked (ELOOP), so the drop in your line is not settled - nothing was changed. Fix what refuses the read of that folder and type the command again, or run it with no drop.');
 });
 
 test('no parent, a parent with no install,one that does not list the folder, and the switch off: a drop runs as before', () =>

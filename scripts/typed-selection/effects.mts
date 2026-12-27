@@ -3,8 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseAccepted } from '../apply-plan/final.mts';
+import { relPosix } from '../core/paths.mts';
 import { isPlainObject } from '../core/values.mts';
-import { isStamped } from '../install/workspace-chain.mts';
+import { BRAND } from '../install/brand.mts';
 import { chain, planDoubt, readWorkspace, workspaceOn } from '../install/workspace.mts';
 import { readIgnoresOf } from '../redundant-ignored/effects.mts';
 import { CATEGORY_LAYER, LAYER_CATEGORY } from '../stack-select/constants.mts';
@@ -50,17 +51,45 @@ function objectOf(inputs: Inputs, flag: string): Record<string, unknown>
     return value;
 }
 
-// The parent the project's own record names, by the readers the installer joins with (install/workspace-chain.mts); null with none. A
-// parent that holds an install and a record nobody can parse is named too: the installer joins nothing there, and its items still load.
-function parentNamed(root: string): string | null
+/** A joined child whose parent is not settled: why a drop stops, what to do about it, and what an add is told. */
+interface Unsettled { why: string; next: string; note: string; own?: true }
+
+const NO_DROP = 'or run it with no drop.';
+const FIX_FILE = `Fix that file by hand and type the command again, ${NO_DROP}`;
+const recordName = (root: string, file: string): string => relPosix(path.resolve(root), file);
+
+// Only 'not found' is no install. isStamped reads every refusal as none, which its installer callers rest on, so the code is asked here.
+function stampRefusal(parent: string): { held: boolean; code: string | null }
+{
+    try { fs.statSync(path.join(parent, '.claude', BRAND.stamp)); return { held: true, code: null }; }
+    catch (err)
+    {
+        const code = (err as NodeJS.ErrnoException).code ?? 'unknown';
+        return { held: false, code: code === 'ENOENT' || code === 'ENOTDIR' ? null : code };
+    }
+}
+
+// The parent by the project's own record and the readers the installer joins with (install/workspace-chain.mts); null with none. A record
+// nobody can parse is unsettled too, the child's own or its parent's: the installer joins nothing there, and the parent's items still load.
+function unsettledParent(root: string): Unsettled | null
 {
     if (!workspaceOn({ env: process.env, projectRoot: root })) return null;
+    const own = readWorkspace(root);
+    if (own.file && own.state === 'garbage')
+    {
+        const why = `${recordName(root, own.file)} is not valid JSON`;
+        return { why: `this project's record ${why}`, next: FIX_FILE, note: `${why} - no row is marked from root`, own: true };
+    }
     const member = chain(root).members[0];
-    if (member) return member.rel;
-    const named = readWorkspace(root).view.parent;
+    const named = member?.rel ?? own.view.parent;
     if (!named) return null;
+    const unread = { note: `the parent at ${named} was not read - its rows are not marked from root` };
+    if (member) return { ...unread, why: `the parent at ${named} was not read`, next: 'Read the parent\'s set as typed-change.md says and pass --inherited; if that read fails, run the command with no drop.' };
     const parent = path.resolve(root, ...named.split('/'));
-    return isStamped(parent) && readWorkspace(parent).state === 'garbage' ? named : null;
+    const stamp = stampRefusal(parent);
+    if (stamp.code) return { ...unread, why: `the parent at ${named} could not be checked (${stamp.code})`, next: `Fix what refuses the read of that folder and type the command again, ${NO_DROP}` };
+    const record = stamp.held ? readWorkspace(parent) : null;
+    return record?.file && record.state === 'garbage' ? { ...unread, why: `the parent's record ${recordName(root, record.file)} is not valid JSON`, next: FIX_FILE } : null;
 }
 
 const notSettled = (why: string, next: string): Stop => new Stop(`typed-selection: ${why}, so the drop in your line is not settled - nothing was changed. ${next}`, EXIT.failed);
@@ -69,14 +98,15 @@ const notSettled = (why: string, next: string): Stop => new Stop(`typed-selectio
 // one, nor over a parent that was never read: a row of the parent the child does not hold itself would read as `already:` while it still loads.
 function parentOf(inputs: Inputs, drops: boolean, root: () => string): Selection | null
 {
-    if (!inputs.arg('--inherited'))
+    const open = unsettledParent(root());
+    // A set handed in says nothing about the child's own record: that one stops with --inherited too.
+    if (open && (!inputs.arg('--inherited') || open.own))
     {
-        const rel = parentNamed(root());
-        if (rel === null) return null;
-        if (drops) throw notSettled(`the parent at ${rel} was not read`, 'Read the parent\'s set as typed-change.md says and pass --inherited; if that read fails, run the command with no drop.');
-        console.error(`!! inherited: the parent at ${rel} was not read - its rows are not marked from root`);
+        if (drops) throw notSettled(open.why, open.next);
+        console.error(`!! inherited: ${open.note}`);
         return null;
     }
+    if (!inputs.arg('--inherited')) return null;
     const value = objectOf(inputs, '--inherited');
     const doubt = planDoubt(value);
     if (doubt && drops) throw notSettled(`the parent could not be read (${doubt})`, 'Fix what the parent\'s read reports and type the command again, or run it with no drop.');
