@@ -61,6 +61,8 @@ test('`.` is the folder alone only where the move into it cannot be skipped', ()
         'false && cd "my folder" || git checkout -- .',
         'cd nope; git checkout -- .',
         'false && cd "my folder"; git -C . checkout -- .',
+        // xargs adds pathspecs nobody read
+        'echo .. | xargs git -C "my folder" checkout -- .',
     ]) assert.equal(judge(command), 'ask', command);
     for (const command of ['cd "my folder" && git checkout -- .', "cd 'my folder' && cd . && git restore .", 'git -C "my folder" checkout -- .',
         // a folder an earlier step of the chain makes is not the shell's own

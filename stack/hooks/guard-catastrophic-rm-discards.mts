@@ -49,7 +49,8 @@ function noteAbort(states: string[], gitCwd: string, aborted: Set<string | null>
 function folderAlone(read: GitRead, call: GitCall): boolean
 {
     const before = read.command.slice(0, call.at);
-    if (call.dirs.some((dir) => /[$`]/.test(dir))) return false;
+    // `xargs` and `parallel` add pathspecs nobody read
+    if (call.xargs || call.via === 'runner' || call.dirs.some((dir) => /[$`]/.test(dir))) return false;
     return CD_CHAIN.test(before) || (call.dirs.length > 0 && !MOVES_RE.test(before));
 }
 

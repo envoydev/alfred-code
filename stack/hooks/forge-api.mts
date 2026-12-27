@@ -20,7 +20,7 @@ const LOOPBACK = /^https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.
 const FORGE_PATH = /\/(?:repos|repositories|projects|_apis)\//i;
 const onThisMachine = (url: string): boolean => LOOPBACK.test(url) && !FORGE_PATH.test(url);
 // The other words of a call that may be a URL: with a scheme, a dotted host, or text the shell builds.
-const URL_LIKE = /^(?:[a-z][a-z0-9+.-]*:\/\/|[$`]|(?:--url=)?[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/|$))/i;
+const URL_LIKE = /^(?:--url=)?(?:[a-z][a-z0-9+.-]*:\/\/|[$`]|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/|$))/i;
 function otherUrls(argv: string[], url: string): string[] {
   return argv.filter((a, i) => a !== url && URL_LIKE.test(a) && !CURL_BODY.test(argv[i - 1] ?? ''));
 }
