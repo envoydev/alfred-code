@@ -38,6 +38,29 @@ test('a seat\'s read and the main session\'s review get the code docs as context
     finally { p.rm(); }
 });
 
+// A curl config the same command writes does not exist when the hook reads the call: a download read as a git write had
+// the whole git preferences pasted for it. The commit gate judges that call for itself.
+test('curl with a config file not there yet is no git write; a readable one, stdin or a sent body still is', () =>
+{
+    const p = project();
+    try
+    {
+        const made = 'cat > curl.cfg <<\'EOF\'\nurl = "https://example.test/list"\nEOF\ncurl -sS -K curl.cfg -o list.json';
+        assert.doesNotMatch(reason(p.hook(bash(made, sid()))), /git preferences/, 'a download waits for no git preferences');
+        assert.ok(!denied(p.hook(bash('curl -sS -K later.cfg', sid()))), 'and alone it waits for nothing');
+        p.write('merge.cfg', 'request = "PUT"\nurl = "https://api.github.com/repos/o/r/pulls/1/merge"\n');
+        for (const command of [
+            'curl -K merge.cfg',
+            'curl -K - < merge.cfg',
+            'curl -X POST -K later.cfg',
+            'curl -d @body.json --config later.cfg',
+            'curl -T a.bin -K later.cfg',
+            'curl -K later.cfg && git commit -m x',
+        ]) assert.ok(denied(p.hook(bash(command, sid()))), command);
+    }
+    finally { p.rm(); }
+});
+
 test('the first edit waits for the code docs and hands them over inline; the retry passes and a row is written', () =>
 {
     const p = project();

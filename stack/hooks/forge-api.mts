@@ -135,7 +135,11 @@ export function readCurlConfig(file: string | null | undefined, dir?: string): C
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     if (n > CURL_CONFIG_MAX) return { why: `${path.basename(where)} is over 64KB` };
     return { words: curlConfigWords(buf.subarray(0, n).toString('utf8')) };
-  } catch (err) { return { why: `${path.basename(where)}: ${(err as NodeJS.ErrnoException).code || (err as Error).name}` }; }
+  } catch (err)
+  {
+    const code = (err as NodeJS.ErrnoException).code;
+    return { why: `${path.basename(where)}: ${code || (err as Error).name}`, isUnmade: code === 'ENOENT' };
+  }
   finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ } }
 }
 // The short options of curl that take a value (curl --help all). One closes a cluster: its value is the rest of the word, else the next word.
@@ -144,6 +148,9 @@ const CURL_FORM = /^(?:-F|--form|--form-string)$/; // a form is a POST under -G 
 const CURL_BODY = /^(?:-d|--data|--data-ascii|--data-raw|--data-binary|--data-urlencode|--json|-F|--form|--form-string)$/;
 const CURL_LONG_VALUED = /^--(?:request|config|url|upload-file)$/;
 const CURL_LONG_SKIPPED = /^--(?:url-query|proxy|preproxy|referer)$/; // the value may be a URL, and is not the call's
+const CURL_CONFIG = /^(?:-K|--config(?:=.*)?)$/;
+// What a command line says for itself that it sends, or where: a method, a body, an upload, a URL.
+const CURL_SENDS = /^(?:-X|--request(?:=.*)?|-d|--data(?:-ascii|-raw|-binary|-urlencode)?|--json|-F|--form(?:-string)?|-T|--upload-file(?:=.*)?|--url(?:=.*)?|https?:\/\/.*)$/i;
 // curl's argv with each short option, and a value joined to one, as a word of its own ('-sXPUT', '-d<body>').
 function curlWords(argv: string[]): string[] {
   const out: string[] = [];
@@ -194,7 +201,7 @@ export function apiCallOf(c: Compiled, name: string, typed: string[], dir: strin
       else { own.push(a); if (CURL_BODY.test(a) || CURL_LONG_SKIPPED.test(a) || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) own.push(...argv.slice(++i, i + 1)); continue; }
       if (depth >= 2) return { unread: 'a curl config nested past two levels' };
       const read = readCurlConfig(file, dir);
-      if (!read.words) return { unread: `curl's config file (${read.why})` };
+      if (!read.words) return { unread: `curl's config file (${read.why})`, isUnmade: !!read.isUnmade && !extra.length && !argv.some((w) => CURL_SENDS.test(w)) && argv.filter((w) => CURL_CONFIG.test(w)).length === 1 };
       for (const word of read.words) extra.push(word);
     }
     if (extra.length) return apiCallOf(c, name, [...own, ...extra], dir, depth + 1);

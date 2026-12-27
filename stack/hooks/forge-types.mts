@@ -15,6 +15,7 @@ export interface ForgeResult
   branch: string | null;
   why: string;
   armed?: boolean;
+  isUnmade?: boolean;
   at?: number;
   end?: number;
 }
@@ -59,8 +60,9 @@ export interface Compiled
   requestCall: RegExp;
   forgeServer: RegExp;
 }
-export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string; others?: string[] }
-export interface CurlConfig { words?: string[]; why?: string }
+// `isUnmade`: all that is unread is a curl config that is not there yet, and the command line sends nothing itself.
+export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string; isUnmade?: boolean; others?: string[] }
+export interface CurlConfig { words?: string[]; why?: string; isUnmade?: boolean }
 export type ShellCmd = Cmd;
 export type ShellWord = CommandWord;
 export interface ShellRead { command: string; parsed?: Parsed | null; callDir?(call: { at: number, dirs: string[] }): string | null | undefined }

@@ -61,7 +61,7 @@ export type ToolsLib = typeof import('../skills/capture-preferences/scripts/tool
 export type CaptureReader = typeof import('../skills/capture-preferences/scripts/preferences-command.mts');
 export interface ForgeLib
 {
-  classifyCommand: (command: string, cwd?: string, options?: { parsed?: unknown }) => Iterable<{ concept: string }>;
+  classifyCommand: (command: string, cwd?: string, options?: { parsed?: unknown }) => Iterable<{ concept: string; isUnmade?: boolean }>;
   classify: (input: unknown) => { concept: string } | null;
   PREF_HOLD: Set<string>;
 }
