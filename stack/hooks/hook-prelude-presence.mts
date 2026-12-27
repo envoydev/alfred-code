@@ -31,7 +31,9 @@ function readTyped(root: string, input: Payload | null | undefined, env: Env): T
         if (!root || !autoRunFor(input, env)) return '';
         return (require('./mode-settings.mts') as typeof import('./mode-settings.mts')).presenceHeld(root, env);
     }
-    catch { return ''; }
+    // a reader that cannot read (an older mode-settings.mts beside this prelude, a git that answers no more) keeps the one word
+    // that only asks more: `away` stays unread
+    catch { return env.ALFRED_CODE_AUTO_RUN_PRESENCE === 'present' ? 'present' : ''; }
 }
 
 // The word the user typed, whoever can answer now. The commit gate reads this one: a `present` that nobody can answer is no word for a commit.
