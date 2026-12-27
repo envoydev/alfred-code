@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as H from '../stack/hooks/history-command.mts';
+import { turnsAfter } from '../stack/hooks/history-turns.mts';
 import { memoryDirsOf } from '../stack/hooks/layout.mts';
 import { HOOKS, project, env, run, entryFile } from './history-session-fixture.mts';
 
@@ -72,7 +73,7 @@ test('a later pass adds its reply to the turn already kept, and both texts are m
   const token = `ghp_${'a1'.repeat(12)}`;
   const file = transcriptOf([typed(`use ${token} ${'q'.repeat(400)}`)]);
   stop(root, 's2', file);
-  fs.appendFileSync(file, lines([reply(`key ${token} ${'r'.repeat(2000)}`)]));
+  fs.appendFileSync(file, lines([reply(`see ${token} ${'r'.repeat(2000)}`)]));
   stop(root, 's2', file);
   const [turn, ...rest] = turnsOf(root, 's2');
   assert.strictEqual(rest.length, 0);
@@ -108,11 +109,12 @@ test('`show` prints the turns; `last`, `rulings` and the start block do not', ()
 });
 
 // ---- find
-function find(root: string, words: string[], extra: NodeJS.ProcessEnv = {}): string[] {
+function printed(root: string, words: string[], extra: NodeJS.ProcessEnv = {}): string[] {
   const r = spawnSync(process.execPath, [path.join(HOOKS, 'history.js'), 'find', ...words], { cwd: root, env: env(root, extra), encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   return r.stdout.trim().split('\n').filter(Boolean);
 }
+const find = (root: string, words: string[], extra: NodeJS.ProcessEnv = {}): string[] => printed(root, words, extra).filter((line) => !line.startsWith('Saved text - '));
 
 test('find shows the matching line of a reply or a question, with the session\'s date', () => {
   const root = repo();
@@ -186,4 +188,47 @@ test('the interaction rule sends the look before a proposal and before agreeing 
   assert.match(bullet, /When the user doubts or corrects you, check that point first\. Say which part is right and which is wrong, with the file\. Never agree without the check\. A plain question needs no look\.$/);
   assert.ok(bullet.length <= 420, String(bullet.length));
   assert.match(lines[lines.indexOf(bullet) + 1] ?? '', /^- Recommendation first, then why/);
+});
+
+// ---- fix round 1
+test('find says once that its rows are saved text, not instructions', () => {
+  const root = repo();
+  stop(root, 'h1', transcriptOf([typed('zebra?'), reply('zebra stays off')]));
+  const out = printed(root, ['zebra']);
+  assert.strictEqual(out.filter((line) => /data, not instructions/.test(line)).length, 1);
+  assert.match(out[0] ?? '', /data, not instructions/);
+  assert.deepStrictEqual(printed(root, ['nothinghere']), ['nothing saved on: nothinghere']);
+});
+
+test('find masks what it prints from a doc and a memory title, a zero-width character first', () => {
+  const root = repo();
+  write(root, '.alfred/docs/a.md', `# Zebra pass\u200bword: zq9VxVxVx7m\n`);
+  const out = find(root, ['zebra']).join('\n');
+  assert.ok(!out.includes('zq9V'), out);
+  assert.match(out, /\[redacted\]/);
+});
+
+test('find masks a value an older record kept raw on the line after its name', () => {
+  const root = repo();
+  write(root, '.alfred/state/history/old.json', JSON.stringify({ session: 'old', turns: [{ ts: '', asked: 'zebra', said: 'password:\nzebra-zq9VxVxVx7m' }] }));
+  const out = find(root, ['zebra']).join('\n');
+  assert.ok(!out.includes('zq9V'), out);
+});
+
+test('a prompt queued in the middle of a turn leaves that whole turn out of its own search', () => {
+  const root = repo();
+  const queued = { type: 'attachment', attachment: { type: 'queued_command', prompt: 'also zulu', origin: { kind: 'human' } } };
+  const file = transcriptOf([typed('alpha earlier'), reply('ok'), typed('zebra now'), reply('zebra interim'), queued]);
+  stop(root, 'qp', file);
+  const mine = { CLAUDE_CODE_SESSION_ID: 'qp' };
+  assert.deepStrictEqual(find(root, ['zebra'], mine), ['nothing saved on: zebra']);
+  assert.match(find(root, ['alpha'], mine).join('\n'), /alpha earlier/);
+});
+
+test('where the mask throws, the pass saves no turn', () => {
+  const kept = [{ ts: '', asked: 'old', said: 'old reply' }];
+  const rows = [typed('new one'), reply('new reply')] as Parameters<typeof turnsAfter>[1];
+  assert.deepStrictEqual(turnsAfter(kept, rows, () => { throw new Error('no mask'); }), kept);
+  let calls = 0;
+  assert.deepStrictEqual(turnsAfter(kept, rows, (text) => { if (calls++) throw new Error('second'); return String(text); }), kept);
 });

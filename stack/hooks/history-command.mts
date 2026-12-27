@@ -9,9 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { folderPlanOf, layout, planStatus, recordFile, scrub } from './history-base.mts';
+import { folderPlanOf, historyDir, layout, legacyHistoryDir, planStatus, recordFile, scrub } from './history-base.mts';
+import { maskedAnswer } from './history-mask.mts';
 import { BLOCK_FRAME, BLOCK_PER_SESSION, COMMITS_KEPT, DAY_MS, DIRTY_KEPT, EDIT_TOOL, HISTORY_MAX, HISTORY_SEED, RECORDS_KEPT, RECORD_DAYS, RULINGS_KEPT, RULINGS_READ, SHELL_TOOL } from './history-constants.mts';
-import { blocks, git, keptOutOfGit, readNewRows, stamps } from './history-reads.mts';
+import { blocks, committable, git, readNewRows, stamps } from './history-reads.mts';
 import type { StopPayload, ToolBlock, Tracked, TranscriptRow } from './history-types.mts';
 import { lastForBranch } from './history-start.mts';
 import { fitted, turnsAfter } from './history-turns.mts';
@@ -44,7 +45,7 @@ function digest(rows: (TranscriptRow | null)[], entry: Tracked, root: string): v
   for (const r of rows) {
     const answers = r && r.toolUseResult && r.toolUseResult.answers;
     if (answers && typeof answers === 'object') {
-      for (const [q, a] of Object.entries(answers)) entry.rulings.push({ ts: (r && r.timestamp) || '', question: scrub(q), answer: scrub(a) });
+      for (const [q, a] of Object.entries(answers)) entry.rulings.push({ ts: (r && r.timestamp) || '', question: scrub(q), answer: scrub(maskedAnswer(q, a)) });
     }
     const content: unknown = r && r.message && r.message.content;
     if (!Array.isArray(content)) continue;
@@ -85,7 +86,10 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     const { rows, next } = readNewRows(String(payload.transcript_path || ''), Number(entry.offset) || 0);
     digest(rows, entry, root);
     // Chat words stay out of git: a record git could commit holds none, one saved earlier included.
-    if (keptOutOfGit(file)) {
+    const open = committable(path.dirname(file), [path.basename(file)]);
+    // Git cannot say: a record that holds turns stays as it is and the next Stop asks again; no new one is saved.
+    if (open === null && (entry.turns || entry.transcript)) return entry;
+    if (open && !open.size) {
       entry.turns = turnsAfter(entry.turns || [], rows);
       if (payload.transcript_path) entry.transcript = String(payload.transcript_path);
     } else { delete entry.turns; delete entry.transcript; }
@@ -99,12 +103,41 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     entry.stamps = stamps(root);
     entry.blocks = blocks(root, session);
     entry.updatedAt = new Date().toISOString();
-    const tmp = `${file}.${process.pid}.tmp`;
     entry = fitted(entry, Buffer.byteLength);
-    fs.writeFileSync(tmp, JSON.stringify(entry, null, 1));
-    fs.renameSync(tmp, file);
+    writeRecord(file, entry);
     return entry;
   } catch { return null; }
+}
+// A record is written whole or not at all, and is the owner's alone to read; `times` keeps an older record's age.
+function writeRecord(file: string, entry: Tracked, times?: fs.Stats): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(entry, null, 1), { mode: 0o600 });
+    if (times) fs.utimesSync(tmp, times.atime, times.mtime);
+    fs.renameSync(tmp, file);
+  } catch (error) { fs.rmSync(tmp, { force: true }); throw error; }
+}
+// Where a record folder is no longer kept out of git, the chat words leave every record in it, older ones included.
+export function dropWords(root: string): void {
+  for (const dir of new Set([historyDir(root), legacyHistoryDir(root)])) {
+    let holding: { file: string, entry: Tracked }[] = [];
+    try {
+      holding = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).flatMap((f) => {
+        const file = path.join(dir, f);
+        try {
+          const entry = JSON.parse(fs.readFileSync(file, 'utf8')) as Tracked | null;
+          return entry && (entry.turns || entry.transcript) ? [{ file, entry }] : [];
+        } catch { return []; }
+      });
+    } catch { continue; }
+    const open = committable(dir, holding.map(({ file }) => path.basename(file)));
+    for (const { file, entry } of holding) {
+      if (!open?.has(path.basename(file))) continue;
+      delete entry.turns;
+      delete entry.transcript;
+      try { writeRecord(file, entry, fs.statSync(file)); } catch { /* the next start asks again */ }
+    }
+  }
 }
 export function prune(dir: string, keep = RECORDS_KEPT, maxAgeDays = RECORD_DAYS): void {
   try {

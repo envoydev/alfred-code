@@ -2,6 +2,56 @@
 // covers. The data-class guard reads it, and `history.js find` leaves a listed file out. It sits with the layout parts because
 // the engine is copied to a project without the guard (HOOK_ENGINES).
 
+// The card and IBAN parsers sit here for the same reason: the data-class guard counts by them, the history record masks by them.
+export const CARD_RUN = /(?<![\w+])(?:[2-6]|8[12])(?:[ -]?\d){12,18}(?!\w)/g;
+// A separated run is a card only in a real card grouping: 4-4-4-1 (13), 4-4-4-4 (a fifth group of 1-3 digits for 19), Amex 4-6-5, Diners 4-6-4.
+export const CARD_GROUPINGS = ['4,4,4,1', '4,4,4,4', '4,4,4,4,1', '4,4,4,4,2', '4,4,4,4,3', '4,6,5', '4,6,4'];
+export const CARD_SEPARATOR = /[ -]/;
+
+function luhn(digits: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = digits.charCodeAt(digits.length - 1 - i) - 48;
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+export function mod97(iban: string): boolean {
+  if (iban.length < 15 || iban.length > 34) return false;
+  const moved = iban.slice(4) + iban.slice(0, 4);
+  let rem = 0;
+  for (const ch of moved) {
+    const code = ch.charCodeAt(0);
+    const n = code >= 65 ? code - 55 : code - 48;
+    rem = n > 9 ? (rem * 100 + n) % 97 : (rem * 10 + n) % 97;
+  }
+  return rem === 1;
+}
+
+// The card number in a run, or null: the longest span of whole groups that is unseparated or in a card grouping and
+// passes Luhn, so a number before or after a card ('qty 2 4111 ...', '... 1111 123') neither makes a card nor hides one.
+// A run holds at most 19 groups, so the spans tried stay under 200.
+export function cardDigits(run: string): string | null {
+  const groups = run.split(CARD_SEPARATOR);
+  const isCard = (span: string[]) => {
+    const digits = span.join('');
+    const grouped = span.length === 1 || CARD_GROUPINGS.includes(span.map((g) => g.length).join(','));
+    return grouped && digits.length >= 13 && digits.length <= 19 && /^(?:[2-6]|8[12])/.test(digits) && luhn(digits) ? digits : null;
+  };
+  for (let size = groups.length; size >= 1; size--) {
+    for (let from = 0; from + size <= groups.length; from++) {
+      const digits = isCard(groups.slice(from, from + size));
+      if (digits) return digits;
+    }
+  }
+  return null;
+}
+
 export const LIST_NAME = '.sensitive-paths';
 export type SensitiveLists = { listed: string[], cleared: string[] };
 

@@ -32,9 +32,24 @@ The stores and what each holds, where the docs root and the data root live, and 
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
     each session did, what was asked and answered, and what the user ruled, script-written, read back at the next start
     on the same branch - a record, not memory. What was asked and answered is saved only where git ignores the record, or
-    no repository is there (`history-reads.mts keptOutOfGit`, one `git check-ignore` per pass); where git says it is not
-    ignored, or cannot say, the record is written without it. `history.js find <words>` searches the records beside the docs, the
-    memory folders and the tracked Markdown.
+    no repository is there (`history-reads.mts committable`, one `git check-ignore` per pass, `GIT_DIR`, `GIT_WORK_TREE`
+    and `GIT_INDEX_FILE` dropped). Where git clearly says 'not ignored', the record is written without it, and a session
+    start takes it out of every record in the folder. Where git cannot say (none installed, a broken repository, a
+    timeout), a record that holds it stays as it is and nothing new is saved. A record is mode 600 from its next save.
+    `history.js find <words>` searches the records beside the docs, the memory folders and the tracked Markdown.
+  - What is saved, and what `find` prints from any source, is masked first (`history-mask.mts`, one list in
+    `history-mask-constants.mts`), cut after: the rest of the line after a name that says password, passphrase, secret,
+    token, key, credential, authorization, cookie, DSN or connection string (English identifiers, Ukrainian, Russian), the
+    lines under a name with no value, a table column under such a header, PEM blocks, known token prefixes, bearer values,
+    a URL's password, long random runs, card numbers, IBANs, mail addresses and phone numbers. It takes too much before
+    too little. Limits - these stay as written:
+    - a value with no name and no known shape: under 24 characters, or with no capital letter (a hex key reads as a commit sha);
+    - a value before its name ('X is my password'), on the line under a name with no colon, or after a name with no
+      separator when it holds no digit ('password horse', 'Bearer horse');
+    - a name or a token broken over two lines, and a card or phone number broken over two lines;
+    - a name in another language or written with look-alike letters, and the names PIN and 'pass';
+    - an address written as 'name (at) host', a passport or social security number;
+    - records of an earlier version keep their raw text on disk until their next save; `find` masks what it prints.
   Which repos are related lives in `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` (the `/capture-awareness`
   skill, imported by the generated `alfred-awareness.md`), not memory.
 - **The docs root lives outside `.claude/`** (2.0.0, the user's decision of 2026-09-26). Claude Code

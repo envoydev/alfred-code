@@ -29,7 +29,8 @@ function record(root: string, session: string, more: Record<string, unknown>): v
 function find(root: string, words: string[], extra: NodeJS.ProcessEnv = {}, script = path.join(HOOKS, 'history.js')) {
   const r = spawnSync(process.execPath, [script, 'find', ...words], { encoding: 'utf8', env: env(root, extra), cwd: root });
   assert.strictEqual(r.status, 0, r.stderr);
-  return r.stdout.trim().split('\n').filter(Boolean);
+  // The header line has its own row in history-turns.test.mts.
+  return r.stdout.trim().split('\n').filter((line) => line && !line.startsWith('Saved text - '));
 }
 const names = (rows: string[]): string[] => rows.map((row) => row.split(' | ')[0] ?? '');
 const DOC = '.alfred/docs';

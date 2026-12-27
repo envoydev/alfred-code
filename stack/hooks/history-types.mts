@@ -4,7 +4,8 @@
 export interface Ruling { ts: string; question: string; answer: string }
 export interface Stamp { name: string; ageMin: number }
 // One turn of a chat: the words the person typed and the turn's last reply, masked and cut (history-turns.mts).
-export interface Turn { ts: string; asked: string; said: string }
+// `queued`: the prompt was typed while a turn ran, so it is a part of that turn.
+export interface Turn { ts: string; asked: string; said: string; queued?: boolean }
 // A session's record as upsert writes it; a record an older release wrote, or a test wrote by hand, holds fewer fields.
 export interface HistoryEntry
 {

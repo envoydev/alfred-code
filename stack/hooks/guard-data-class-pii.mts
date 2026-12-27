@@ -1,7 +1,8 @@
 // guard-data-class-pii.mts - the pure judges of a Read: the personal-data counters, the lines of the clear list and the verdicts on a dump and on a document.
 import path from 'path';
 import { insideRel } from './guard-data-class-brief.mts';
-import { CARD_GROUPINGS, CARD_RUN, CARD_SEPARATOR, DATA_EXTS, DOC_EXTS, DUMP_MIN_BYTES, DUMP_WORD, LIST_FILE, PII_MIN, RESERVED_DOMAINS, RESERVED_TLDS, SESSION_STORES, TEXT_DATA_EXTS } from './guard-data-class-constants.mts';
+import { CARD_RUN, DATA_EXTS, DOC_EXTS, DUMP_MIN_BYTES, DUMP_WORD, LIST_FILE, PII_MIN, RESERVED_DOMAINS, RESERVED_TLDS, SESSION_STORES, TEXT_DATA_EXTS } from './guard-data-class-constants.mts';
+import { cardDigits, mod97 } from './layout-sensitive.mts';
 export { parseSensitivePaths, globMatch, pathState } from './layout-sensitive.mts';
 import type { DocumentVerdict, DumpFacts, DumpVerdict, PiiCounts, SessionStores } from './guard-data-class-types.mts';
 
@@ -31,50 +32,6 @@ function emailsIn(text: string): number {
     at = text.indexOf('@', at + 1);
   }
   return found.size;
-}
-
-function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = digits.charCodeAt(digits.length - 1 - i) - 48;
-    if (i % 2 === 1) {
-      d *= 2;
-      if (d > 9) d -= 9;
-    }
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
-
-function mod97(iban: string): boolean {
-  if (iban.length < 15 || iban.length > 34) return false;
-  const moved = iban.slice(4) + iban.slice(0, 4);
-  let rem = 0;
-  for (const ch of moved) {
-    const code = ch.charCodeAt(0);
-    const n = code >= 65 ? code - 55 : code - 48;
-    rem = n > 9 ? (rem * 100 + n) % 97 : (rem * 10 + n) % 97;
-  }
-  return rem === 1;
-}
-
-// The card number in a run, or null: the longest span of whole groups that is unseparated or in a card grouping and
-// passes Luhn, so a number before or after a card ('qty 2 4111 ...', '... 1111 123') neither makes a card nor hides one.
-// A run holds at most 19 groups, so the spans tried stay under 200.
-function cardDigits(run: string): string | null {
-  const groups = run.split(CARD_SEPARATOR);
-  const isCard = (span: string[]) => {
-    const digits = span.join('');
-    const grouped = span.length === 1 || CARD_GROUPINGS.includes(span.map((g) => g.length).join(','));
-    return grouped && digits.length >= 13 && digits.length <= 19 && /^(?:[2-6]|8[12])/.test(digits) && luhn(digits) ? digits : null;
-  };
-  for (let size = groups.length; size >= 1; size--) {
-    for (let from = 0; from + size <= groups.length; from++) {
-      const digits = isCard(groups.slice(from, from + size));
-      if (digits) return digits;
-    }
-  }
-  return null;
 }
 
 // Whether a file is one of the session stores the stack and Claude Code write for themselves: the account's transcripts

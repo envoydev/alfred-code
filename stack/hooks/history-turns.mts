@@ -27,18 +27,23 @@ const replyOf = (row: TranscriptRow): string => {
 };
 
 // The turns after these rows: a typed request opens one, and each later reply text takes the place of its `said`.
-export function turnsAfter(turns: Turn[], rows: (TranscriptRow | null)[]): Turn[] {
+// Where anything here throws, the mask included, the pass saves no turn: `turns` come back as they were.
+export function turnsAfter(turns: Turn[], rows: (TranscriptRow | null)[], mask: (text: unknown, cap: number) => string = scrubLines): Turn[] {
   const out = turns.slice();
-  for (const row of rows) {
-    if (!row) continue;
-    try {
+  try {
+    for (const row of rows) {
+      if (!row) continue;
       const asked = askedOf(row);
-      if (asked) { out.push({ ts: String(row.timestamp || ''), asked: scrubLines(asked, TEXT_CAP), said: '' }); continue; }
+      if (asked) {
+        const queued = (row as TranscriptEntry).type === 'attachment';
+        out.push({ ts: String(row.timestamp || ''), asked: mask(asked, TEXT_CAP), said: '', ...(queued ? { queued } : {}) });
+        continue;
+      }
       const said = replyOf(row);
       const last = out[out.length - 1];
-      if (said && last) out[out.length - 1] = { ...last, said: scrubLines(said, SAID_CAP) };
-    } catch { /* a text that cannot be read is left out */ }
-  }
+      if (said && last) out[out.length - 1] = { ...last, said: mask(said, SAID_CAP) };
+    }
+  } catch { return turns; }
   return out.slice(-TURNS_KEPT);
 }
 

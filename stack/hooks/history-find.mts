@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { docsRootEnv, historyDir, layout, legacyHistoryDir, scrub } from './history-base.mts';
-import { FIND_FILE_MAX, FIND_PATH_CAP, FIND_SKIP_DIRS, FIND_TITLE_CAP, SESSION_ENV } from './history-constants.mts';
+import { masked } from './history-mask.mts';
+import { INVISIBLE_RE } from './history-mask-constants.mts';
+import { FIND_FILE_MAX, FIND_HEAD, FIND_PATH_CAP,FIND_SKIP_DIRS, FIND_TITLE_CAP, SESSION_ENV } from './history-constants.mts';
 import { around, best, fold, holds, ranked, terms } from './history-find-match.mts';
 import type { Hit } from './history-find-match.mts';
 import { git, readNewRows } from './history-reads.mts';
@@ -28,7 +30,7 @@ const inside = (file: string, base: string): boolean => {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 // Text on its way out: masked, on one line, with no control or formatting character and no column sign of its own.
-const shown = (text: unknown, cap: number): string => scrub(text).replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\|/g, '/').slice(0, cap);
+const shown = (text: unknown, cap: number): string => scrub(text).replace(/\p{Cc}/gu, '').replace(/\|/g, '/').slice(0, cap);
 const day = (time: number): string => (time > 0 ? new Date(time).toISOString().slice(0, 10) : '-');
 
 // The project and its workspace members, each with its own docs root.
@@ -147,7 +149,7 @@ function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, str
   const named = fold(name);
   const words = wanted.filter((term) => holds(body, term) || holds(named, term));
   if (!words.length) return null;
-  const { title, headings } = headingsOf(got.text);
+  const { title, headings } = headingsOf(masked(got.text));
   const top = best(headings, wanted);
   return {
     name: shown(name, FIND_PATH_CAP),
@@ -162,12 +164,19 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 
 // The turns of a record. The running session's newest turn is the one under way, so it is left out: the rows its transcript
 // gained since the last pass tell whether a later prompt was typed, and where none can be read the newest one goes anyway.
+// A prompt queued while a turn ran is a part of it, so both go.
 function turnsOf(entry: HistoryEntry, running: boolean): Turn[] {
   const kept = (Array.isArray(entry.turns) ? entry.turns : []).filter((t): t is Turn => !!t && typeof t === 'object');
   if (!running) return kept;
-  try { return turnsAfter(kept, readNewRows(String(entry.transcript || ''), Number(entry.offset) || 0).rows).slice(0, -1); }
-  catch { return kept.slice(0, -1); }
+  let all = kept;
+  try { all = turnsAfter(kept, readNewRows(String(entry.transcript || ''), Number(entry.offset) || 0).rows); } catch { /* what was saved */ }
+  let end = all.length;
+  while (end && all[end - 1]?.queued) end--;
+  return all.slice(0, Math.max(0, end - 1));
 }
+
+// A saved text's lines, masked whole first: a value can sit on the line under its name.
+const lines = (text: unknown): string[] => masked(text).split('\n').filter(Boolean);
 
 // A session record's own texts: its ruled questions, commit subjects, plan, changed files and what its chat said.
 function recordHit(file: string, scope: Scope, root: string, wanted: string[]): Hit | null {
@@ -184,8 +193,12 @@ function recordHit(file: string, scope: Scope, root: string, wanted: string[]): 
   const dirty = entry.dirty && typeof entry.dirty === 'object' ? strings((entry.dirty as { files?: unknown }).files) : [];
   const paths = [...strings([entry.plan]), ...dirty].filter((p) => !SECRET_NAME_RE.test(posix(p)) && !listed(path.resolve(scope.real, p), scope));
   const running = path.basename(file, '.json') === String(process.env[SESSION_ENV] || '').replace(/[^\w.-]/g, '_');
-  const said = turnsOf(entry as unknown as HistoryEntry, running).flatMap((t) => `${t.said || ''}\n${t.asked || ''}`.split('\n')).filter(Boolean);
-  const texts = [...rulings, ...strings(entry.commits), ...paths, ...said];
+  const turns = turnsOf(entry as unknown as HistoryEntry, running);
+  const saved = [...rulings, ...strings(entry.commits), ...paths];
+  // A record with none of the words is left before the mask reads it.
+  const raw = fold([...saved, ...turns.flatMap((t) => [t.said || '', t.asked || ''])].join('\n').replace(INVISIBLE_RE, ''));
+  if (!wanted.some((term) => holds(raw, term))) return null;
+  const texts = [...saved.map((text) => masked(text)), ...turns.flatMap((t) => [...lines(t.said || ''), ...lines(t.asked || '')])];
   const all = fold(texts.join('\n'));
   const words = wanted.filter((term) => holds(all, term));
   if (!words.length) return null;
@@ -242,5 +255,5 @@ export async function find(root: string, words: string[]): Promise<string[]> {
   }
   const rows = ranked(hits).map((hit) => `${hit.name} | ${hit.shown} | ${day(hit.time)}`);
   const note = scope.unreadable ? [`note: ${LIST_NAME} cannot be read - no file was searched, records only`] : [];
-  return [...(rows.length ? rows : [none]), ...note];
+  return [...(rows.length ? [FIND_HEAD, ...rows] : [none]), ...note];
 }
