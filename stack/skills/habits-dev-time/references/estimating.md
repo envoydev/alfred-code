@@ -67,6 +67,6 @@ The sum comes from `total-time.js`, once for each column. For the first one its 
 ## Before you print
 
 - Each estimate is lower than the one before it, or equal to it.
-- Each time is a step of 15 minutes, or of 30 minutes from 4 hours up.
+- Each ticket's time is a step of 15 minutes, or of 30 minutes from 4 hours up. The sum is not rounded again.
 - Investigation, documents and tickets have their time.
 - The log's total equals the story's sum in the picked column.

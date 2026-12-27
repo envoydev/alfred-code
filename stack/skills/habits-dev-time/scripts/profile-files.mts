@@ -1,6 +1,6 @@
 // profile-files.mts - `show`, `save` and `remove`: what each reads, writes and says.
-import { EXIT, KEYS, LAYER, NAMES, NO_ENGINE, OWN_LAYERS, UNKNOWN } from './profile-constants.mts';
-import { readSettings, writeProblem, writeSettings } from './profile-effects.mts';
+import { EXIT, HISTORY_NOTE, KEYS, LAYER, NAMES, NO_ENGINE, OWN_LAYERS, UNIGNORED_NOTE, UNKNOWN } from './profile-constants.mts';
+import { isTracked, isUnignored, readSettings, writeProblem, writeSettings } from './profile-effects.mts';
 import { holdersOf, localFile, ownFiles, shown } from './profile-holders.mts';
 import { experienceProblem } from './profile-json.mts';
 import type { Found, Holder, Place, Report } from './profile-types.mts';
@@ -57,8 +57,14 @@ export function show(place: Place): Report
     return { lines: [...lines, ...held, ...new Set(notes)], exitCode: EXIT.ok };
 }
 
-// One key into one file: what was done, or why it was not. The file is read again right before it is written.
+// One key into one file: what was done, or why it was not. Another writer in between costs one more read and write, then the file is left.
 function put(file: string, key: string, value: string | null): { why: string } | { changed: boolean }
+{
+    const done = putOnce(file, key, value);
+    return 'stale' in done ? putOnce(file, key, value) : done;
+}
+
+function putOnce(file: string, key: string, value: string | null): ReturnType<typeof writeSettings>
 {
     const read = readSettings(file);
     if (!read.ok) return { why: read.why };
@@ -89,6 +95,7 @@ export function save(place: Place, pairs: [string, string][]): Report
         return { lines: [...refused.map((plan) => `${NAMES[plan.key]}: refused - ${shown(place, plan.target)}: ${plan.why}`), 'nothing was saved'], exitCode: EXIT.refused };
     const lines: string[] = [];
     let exitCode: number = EXIT.ok;
+    const written = new Set<string>();
     for (const { key, value, target, turned } of plans)
     {
         let [at, note] = [target, turned];
@@ -96,7 +103,9 @@ export function save(place: Place, pairs: [string, string][]): Report
         if ('why' in done && at !== own) { note = `${shown(place, at)} was not written (${done.why})`; at = own; done = put(at, key, value); }
         if ('why' in done) { lines.push(`${NAMES[key]}: refused - ${shown(place, at)}: ${done.why}`); exitCode = EXIT.refused; continue; }
         lines.push(`${NAMES[key]}: ${done.changed ? 'saved in' : 'already so in'} ${shown(place, at)}${note === '' ? '' : ` - ${note}`}`);
+        if (done.changed) written.add(at);
     }
+    if ([...written].some(isUnignored)) lines.push(UNIGNORED_NOTE);
     if (place.loader === null) lines.push(NO_ENGINE);
     return { lines, exitCode };
 }
@@ -106,18 +115,24 @@ export function remove(place: Place): Report
 {
     const lines: string[] = [];
     let left = false;
+    const tracked = new Set<string>();
     for (const key of KEYS)
     {
         const own = holdersOf(place, key).filter(isOwn);
         for (const { file, why: unread } of own)
         {
-            const why = unread ?? writeProblem(file);
+            const why = unread ?? writeProblem(file, true);
             const done = why === null ? put(file, key, null) : { why };
             if ('why' in done) { left = true; lines.push(`${NAMES[key]}: left in ${shown(place, file)} - ${done.why}`); }
-            else lines.push(`${NAMES[key]}: removed from ${shown(place, file)}`);
+            else
+            {
+                lines.push(`${NAMES[key]}: removed from ${shown(place, file)}`);
+                if (isTracked(file)) tracked.add(file);
+            }
         }
         if (own.length === 0) lines.push(`${NAMES[key]}: no value of yours`);
     }
+    if (tracked.size > 0) lines.push(HISTORY_NOTE);
     if (place.loader === null) lines.push(NO_ENGINE);
     return { lines, exitCode: left ? EXIT.refused : EXIT.ok };
 }

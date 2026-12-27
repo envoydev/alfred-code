@@ -24,6 +24,13 @@ test('the five asks, in order, with their options', () =>
     assert.deepStrictEqual(BLOCKS.slice(2, 4).map((block) => block.question.slice(0, block.question.indexOf('?') + 1)), ['Your development experience?', 'Your experience with this project?']);
 });
 
+test('the own option claims this machine, not that the text can never be committed', () =>
+{
+    for (const block of BLOCKS.slice(0, 2)) assert.strictEqual(block.options.find((o) => o.label === ME)?.why, 'kept in .claude/settings.local.json, on this machine');
+    assert.doesNotMatch(ASK, /never committed|which git keeps out/);
+    assert.match(ASK, /'note: git does not ignore this file here'/);
+});
+
 test('the team option hangs on the recommend line, and a refusal takes no other route', () =>
 {
     assert.match(ASK, /Show 'Set for the whole team' only where the `recommend --experience` call of the walk printed `experience: team yes`/);

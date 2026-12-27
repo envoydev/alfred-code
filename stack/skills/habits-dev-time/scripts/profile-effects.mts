@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { GIT_MS, TRACKED_CALL } from './profile-constants.mts';
+import { GIT_MS, IGNORED_CALL, TRACKED_CALL } from './profile-constants.mts';
 import { isPlainObject, parseJson, renderLike } from './profile-json.mts';
 import type { Env, Loader, Place, Read, Report, Settings } from './profile-types.mts';
 
@@ -79,8 +79,25 @@ function inRepository(folder: string): boolean
     }
 }
 
-/** Why the file takes no write, or null: a link, a file git tracks or cannot answer for, or one that does not read. */
-export function writeProblem(file: string): string | null
+// git's exit status for a settings file, asked from its project folder; null where there is no repository or git does not answer.
+function gitStatus(file: string, args: readonly string[]): number | null
+{
+    const project = path.dirname(path.dirname(file));
+    if (!inRepository(project)) return null;
+    // No inherited GIT_*: a caller inside a git hook would name another repository.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
+    return spawnSync('git', [...args], { cwd: project, env: { ...env, GIT_OPTIONAL_LOCKS: '0' }, stdio: 'ignore', timeout: GIT_MS, windowsHide: true }).status;
+}
+
+export const isTracked = (file: string): boolean => gitStatus(file, TRACKED_CALL) === 0;
+/** True only where git answers that it does not ignore the file: no repository and a git that fails say nothing. */
+export const isUnignored = (file: string): boolean => gitStatus(file, IGNORED_CALL) === 1;
+
+/**
+ * Why the file takes no write, or null: a link, a read-only file, one that does not read, and - unless a value is being taken out - a file
+ * git tracks or cannot answer for.
+ */
+export function writeProblem(file: string, removing = false): string | null
 {
     const claude = path.dirname(file);
     try
@@ -92,17 +109,26 @@ export function writeProblem(file: string): string | null
     if (fs.existsSync(path.join(claude, '.git'))) return 'its folder is a repository of its own';
     const read = readSettings(file);
     if (!read.ok) return read.why;
-    const project = path.dirname(claude);
-    if (!inRepository(project)) return null;
-    // No inherited GIT_*: a caller inside a git hook would name another repository.
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
-    const { status } = spawnSync('git', [...TRACKED_CALL], { cwd: project, env: { ...env, GIT_OPTIONAL_LOCKS: '0' }, stdio: 'ignore', timeout: GIT_MS, windowsHide: true });
+    // The rename would replace a read-only file all the same.
+    try { if (read.text !== null) fs.accessSync(file, fs.constants.W_OK); }
+    catch { return 'the file is read-only'; }
+    if (removing || !inRepository(path.dirname(claude))) return null;
+    const status = gitStatus(file, TRACKED_CALL);
     if (status === 1) return null;
     return status === 0 ? 'git tracks the file' : 'git cannot say the file is untracked';
 }
 
-/** Writes `data` through a temporary file in the shape `text` was read in, keeping the file's permission bits. An equal text writes nothing. */
-export function writeSettings(file: string, data: Settings, text: string | null): { why: string } | { changed: boolean }
+const textNow = (file: string): string | null =>
+{
+    try { return fs.readFileSync(file, 'utf8'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+};
+
+/**
+ * Writes `data` through a temporary file in the shape `text` was read in, keeping the file's permission bits. An equal text writes nothing,
+ * and a file that no longer holds `text` right before the rename is left alone (`stale`).
+ */
+export function writeSettings(file: string, data: Settings, text: string | null): { why: string; stale?: true } | { changed: boolean }
 {
     const next = renderLike(data, text);
     if (next === text) return { changed: false };
@@ -113,6 +139,11 @@ export function writeSettings(file: string, data: Settings, text: string | null)
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(temporary, next);
         if (mode !== undefined) fs.chmodSync(temporary, mode & 0o7777);
+        if (textNow(file) !== text)
+        {
+            fs.unlinkSync(temporary);
+            return { why: 'the file changed while it was being written', stale: true };
+        }
         fs.renameSync(temporary, file);
         return { changed: true };
     }

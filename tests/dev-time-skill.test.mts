@@ -62,6 +62,16 @@ test('an answer the run gave saves nothing, and names its picks first', () =>
     assert.match(SKILL, /The FIRST line of the answer then names all four picks/);
 });
 
+test('a note of the save is passed on, the stash is read by its number, and only a ticket\'s time is rounded', () =>
+{
+    assert.match(SKILL, /A `note:` line: say it as it stands\. 'git does not ignore this file here' means that a commit would carry the text/);
+    const survey = /^```bash\n(git status\n[\s\S]*?)\n```$/m.exec(SKILL)?.[1] ?? '';
+    assert.ok(survey.split('\n').includes('git stash list'), 'the list with the numbers');
+    assert.match(SKILL.slice(SKILL.indexOf('## 4. Collect'), SKILL.indexOf('## 5. ')), /`git stash show -p 'stash@\{<n>\}'`/);
+    const estimating = fs.readFileSync(path.join(SKILLS, 'habits-dev-time', 'references', 'estimating.md'), 'utf8');
+    assert.match(estimating, /^- Each ticket's time is a step of 15 minutes, or of 30 minutes from 4 hours up\. The sum is not rounded again\.$/m);
+});
+
 test('a value goes in on standard input through a quoted heredoc', () =>
 {
     assert.match(SKILL, /^node "\$T" save --root \. --from - <<'TEXT'\nALFRED_CODE_DEVELOPMENT_EXPERIENCE=<text>\nALFRED_CODE_PROJECT_EXPERIENCE=<text>\nTEXT$/m);

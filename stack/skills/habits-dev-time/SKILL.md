@@ -28,6 +28,7 @@ Estimate the hours one developer would need for work that is done, and print an 
 git status
 git branch --show-current
 git stash list --date=iso-local
+git stash list
 git diff --stat
 git diff --cached --stat
 git config --get-regexp '^user[.](name|email)$'
@@ -146,6 +147,7 @@ TEXT
 
 - **An answer the run gave saves nothing**, `unknown` included. It is one where the ask's result says `auto-mode answered this ask`, where the ask came back to you to decide, or where nobody answered. Then estimate for 'a developer with unknown experience' and say so.
 - A line that says `refused` or `not written`: say it with its reason, and go on with the user's answer for this run.
+- A `note:` line: say it as it stands. 'git does not ignore this file here' means that a commit would carry the text.
 - `unknown` is an answer: do not ask again.
 
 ## 3. The four questions - one call, before any analysis
@@ -194,7 +196,7 @@ Which estimate goes into the dev-log?
 
 ## 4. Collect
 
-Everything of the user's inside the chosen scope and tickets, as 'Whose work counts' and 'What each scope reads' say: diffs, the user's commits of the period, the files touched, stashed work, investigation steps, root causes, documents written, tickets created. Investigation, documents and ticket creation count as work, not only code. Read a large diff file by file from the `--stat` list, never as one dump.
+Everything of the user's inside the chosen scope and tickets, as 'Whose work counts' and 'What each scope reads' say: diffs, the user's commits of the period, the files touched, stashed work (`git stash show -p 'stash@{<n>}'`, `<n>` from the list without dates), investigation steps, root causes, documents written, tickets created. Investigation, documents and ticket creation count as work, not only code. Read a large diff file by file from the `--stat` list, never as one dump.
 
 ## 5. Estimate
 

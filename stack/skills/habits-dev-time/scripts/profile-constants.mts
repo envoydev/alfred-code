@@ -6,8 +6,8 @@ export const PROJECT = 'ALFRED_CODE_PROJECT_EXPERIENCE';
 export const KEYS = [DEVELOPMENT, PROJECT] as const;
 export const NAMES: Readonly<Record<string, string>> = { [DEVELOPMENT]: 'development', [PROJECT]: 'project' };
 export const EXPERIENCE_MAX = 200;
-// A control character, DEL and the Unicode line breaks NEL, LS and PS: CONTROL_CHAR of layout-variables-constants.mts.
-export const CONTROL_CHAR = /[\x00-\x1f\x7f\u0085\u2028\u2029]/;
+// C0, DEL, C1, the line breaks LS and PS and the bidirectional controls: CONTROL_CHAR of layout-variables-constants.mts.
+export const CONTROL_CHAR = /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/;
 /** The word a skip is saved as. */
 export const UNKNOWN = 'unknown';
 export const LOCAL_FILE = ['.claude', 'settings.local.json'] as const;
@@ -29,6 +29,9 @@ export const LAYER = Object.freeze({
 export const OWN_LAYERS: readonly string[] = [LAYER.own, LAYER.ownMain, LAYER.ownWorktree, LAYER.ownParent];
 export const GIT_MS = 3000;
 export const TRACKED_CALL = ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', ':(icase).claude/settings.local.json'] as const;
+export const IGNORED_CALL = ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', '.claude/settings.local.json'] as const;
+export const UNIGNORED_NOTE = 'note: git does not ignore this file here';
+export const HISTORY_NOTE = 'note: git tracks this file, so the old text can still be in its history';
 export const EXIT = Object.freeze({ ok: 0, refused: 1, usage: 2 });
 export const NO_ENGINE = 'note: the hook engine was not found - no parent folder was looked at';
 export const USAGE = [

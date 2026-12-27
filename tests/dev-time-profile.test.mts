@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { formatOf, stringifyLike } from '../stack/hooks/json-file.mts';
 import { renderLike } from '../stack/skills/habits-dev-time/scripts/profile-json.mts';
 import { realLong } from '../scripts/test-paths.mts';
@@ -152,6 +153,90 @@ test('a tracked file and a link take no write', POSIX, () =>
     fs.symlinkSync(real, localOf(linked));
     assert.match(save(linked, { [DEV]: 'a developer' }).text, /the file is a link/);
     assert.strictEqual(fs.readFileSync(real, 'utf8'), '{}');
+});
+
+const UNIGNORED = 'note: git does not ignore this file here';
+
+test('a save says so where git does not ignore the file it wrote, and says nothing where it does or git cannot say', () =>
+{
+    // A machine's own ignore file may name this one already, so git reads an empty home.
+    const home = folder();
+    const clean = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home };
+    const open = install(folder());
+    assert.ok(save(open, { [DEV]: 'a developer', [PROJECT]: '5 years' }, clean).text.split('\n').filter((line) => line === UNIGNORED).length === 1, 'once for one file');
+    const ignored = install(folder());
+    fs.writeFileSync(path.join(ignored, '.gitignore'), '.claude/settings.local.json\n');
+    assert.ok(!save(ignored, { [DEV]: 'a developer' }, clean).text.includes('git does not ignore'));
+    const bare = folder();
+    fs.mkdirSync(path.join(bare, '.claude'));
+    fs.writeFileSync(path.join(bare, '.claude', 'alfred-code.stamp'), 'sha: x\n');
+    assert.ok(!save(bare, { [DEV]: 'a developer' }, clean).text.includes('git does not ignore'), 'no repository');
+});
+
+test('remove takes the values out of a file git tracks, and says the history keeps the old text', () =>
+{
+    const p = install(folder());
+    writeLocal(p, { [DEV]: 'a developer', KEEP: '1' });
+    git(p, 'add', '-f', '.claude/settings.local.json');
+    git(p, 'commit', '-qm', 'c');
+    const done = remove(p);
+    assert.strictEqual(done.status, 0, done.text);
+    assert.match(done.text, /development: removed from \.claude\/settings\.local\.json/);
+    assert.match(done.text, /note: git tracks this file, so the old text can still be in its history/);
+    assert.deepStrictEqual(envOf(p), { KEEP: '1' });
+});
+
+test('a read-only settings file is left as it is', POSIX, () =>
+{
+    const p = install(folder());
+    writeLocal(p, { KEEP: '1' });
+    fs.chmodSync(localOf(p), 0o444);
+    const done = save(p, { [DEV]: 'a developer' });
+    assert.deepStrictEqual([done.status, envOf(p)], [1, { KEEP: '1' }]);
+    assert.match(done.text, /the file is read-only/);
+});
+
+// Another writer, put between profile.js's read and its rename: it changes the settings file as the temporary file is written.
+function writerBeside(times: number): NodeJS.ProcessEnv
+{
+    const preload = path.join(folder(), 'writer.mjs');
+    fs.writeFileSync(preload, [
+        "import fs from 'node:fs';",
+        'const write = fs.writeFileSync;',
+        `let left = ${times};`,
+        'fs.writeFileSync = (file, ...rest) => {',
+        "    const at = String(file).replace(/\\.\\d+\\.tmp$/, '');",
+        "    if (at !== String(file) && left > 0) { left -= 1; const data = JSON.parse(fs.readFileSync(at, 'utf8')); data.env['OTHER' + left] = 'kept'; write(at, JSON.stringify(data)); }",
+        '    return write(file, ...rest);',
+        '};',
+    ].join('\n'));
+    return { NODE_OPTIONS: `--import ${pathToFileURL(preload).href}` };
+}
+
+test('a file another writer changed under a save is read again once, then left alone', () =>
+{
+    const once = install(folder());
+    writeLocal(once, { KEEP: '1' });
+    assert.strictEqual(save(once, { [DEV]: 'a developer' }, writerBeside(1)).status, 0);
+    assert.deepStrictEqual(envOf(once), { KEEP: '1', OTHER0: 'kept', [DEV]: 'a developer' });
+    const twice = install(folder());
+    writeLocal(twice, { KEEP: '1' });
+    const done = save(twice, { [DEV]: 'a developer' }, writerBeside(9));
+    assert.strictEqual(done.status, 1, done.text);
+    assert.match(done.text, /the file changed while it was being written/);
+    assert.deepStrictEqual(Object.keys(envOf(twice)).filter((key) => key === DEV), []);
+    assert.deepStrictEqual(fs.readdirSync(path.join(twice, '.claude')).filter((name) => name.endsWith('.tmp')), []);
+});
+
+test('a C1 control character and a bidirectional control are refused', () =>
+{
+    const p = install(folder());
+    for (const mark of ['\x9b', '\x85', '\u202a', '\u202e', '\u2066', '\u2069'])
+    {
+        const done = save(p, { [DEV]: `a${mark}b` });
+        assert.strictEqual(done.status, 1, `U+${mark.codePointAt(0)?.toString(16)}: ${done.text}`);
+    }
+    assert.strictEqual(save(p, { [DEV]: 'a\u200db \u202f c' }).status, 0, 'a joiner and a narrow space are text');
 });
 
 test('a save keeps every other key, the line ends, the BOM, the indent and the mode, and an equal save writes nothing', POSIX, () =>
