@@ -1,5 +1,6 @@
-// mode-words-constants.mts - the one home of auto-run's words: the four typed forms and what each does, and the `[mode]` lines a
-// switch says. The command file, the skill and the run contract are held to this table.
+// mode-words-constants.mts - the one home of auto-run's words: the four typed forms and what each does, the `[mode]` lines a
+// switch says, and what a hook tells the model by who is there. The command file, the skill and the run contract are held to this table.
+import type { Presence } from './hook-prelude-presence.mts';
 
 // The four typed forms of auto-run and what each does.
 export const AUTO_COLUMNS = Object.freeze({
@@ -11,5 +12,31 @@ export const AUTO_COLUMNS = Object.freeze({
 export const AUTO_ON_PRESENT = '[mode] auto-run is ON with you present until /alfred-code:mode:auto-run off, new sessions included: each question about the project and each guard prompt comes to you, and nothing is parked. auto-compact is ON with it';
 export const AUTO_ON_AWAY = '[mode] auto-run is ON while you are away until /alfred-code:mode:auto-run off, new sessions included: each question takes its (Recommended) option and is logged, a harmless act is done and listed at the close, the rest waits for you - local commits included, nothing leaves this machine. auto-compact is ON with it';
 export const AUTO_ON_HINT = ' - type auto-run on present to be asked, or auto-run on away for a run that finishes without you';
+
+// ---- what a hook says during a run, by who is there ------------------------------------------------------------------------
+export const ASK_FIRST_LINE = 'The user asked to be asked before you choose: put the next choice to them through the question tool, a pick about how the run works included, and log no pick of your own until their next request.';
+export const PRESENT_ASKS = 'The user is present and wants to be asked. Ask through the question tool, with one option marked (Recommended): what the product does or shows, a design choice with more than one honest answer, a plan approval, a commit, a push, access only they have. Put all open product choices in ONE ask before the first task. A pick about how the run works - order, seats, where to build - takes its (Recommended) option with no ask and is logged as auto:. A guard asks them with a prompt, and nothing is parked. If a question closes by its idle timeout, it is not answered: do the work that does not need it and ask again after their next message.';
+export const PRESENT_RUN_ON = "The user is present. Put a question about the project to them now through the question tool, with one option marked (Recommended). A pick about how the run works takes its (Recommended) option and is logged as auto:. An act that needs their OK is asked, not listed: run it where a guard asks with a prompt, else put it through the question tool. If a question closed by its idle timeout, do the work that does not need it; where none is left, end the turn on one line that says which answer the run waits for. Under 'Left for you' goes only what they declined or left unanswered.";
+export const PRESENT_OUTWARD = '(3) Commit through the usual gates. A commit, a push, a merge, a deploy or anything sent out goes to the user first through the question tool; their pick is the go for exactly that act, or for each act of a listed series. Under Left for you goes only what they declined or left unanswered. ';
+
+// The run contract's last item, for every form, and what `away` adds to it.
+export const OTHER_WAY_ITEM = '(9) When an act does not run, look for another honest way to finish the task before the step is left - a new folder name instead of a delete, the docs page instead of the code query, a local copy instead of the outside file. A way never reaches the blocked effect by another route. Only then list the act under Left for you.';
+export const OWN_LIMIT_LINE = 'A limit you wrote yourself is no rule of the user\'s: call something their rule only where they typed or saved it. An item goes under Left for you only where it needs their money, account, device, a person or a decision.';
+
+// The line each prompt carries while auto-run is on. The clock's two forms are what every install without a saved word reads.
+export const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option or is parked; only /alfred-code:mode:auto-run off ends it';
+export const inheritedAutoLine = (from: string | undefined): string => `auto-run: on, inherited from ${from} - each ask takes its (Recommended) option or is parked; /alfred-code:mode:auto-run off here stops it for this folder`;
+const WHO_LINE = Object.freeze({
+    present: 'the user is present - each project question and each guard prompt goes to them',
+    away: 'the user is away - each ask takes its (Recommended) option, a harmless act is done, the rest is parked',
+});
+export function autoLineFor(who: Presence, from?: string): string
+{
+    if (who === 'clock') return from ? inheritedAutoLine(from) : AUTO_LINE;
+    return from
+        ? `auto-run: on, inherited from ${from}, ${WHO_LINE[who]}; /alfred-code:mode:auto-run off here stops it for this folder`
+        : `auto-run: on, ${WHO_LINE[who]}; only /alfred-code:mode:auto-run off ends it`;
+}
+
 // Said for `auto-run` with a word it does not take; the other modes keep their own line.
 export const AUTO_EXTRA = '[mode] type the command alone on its line, then on, on present, on away or off';

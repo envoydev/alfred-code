@@ -119,7 +119,7 @@ export const ASK_RECOMMENDATION = 'Recommended: No, unless you meant this call -
 // The texts of a deny that is no prompt (guard prompt classes, 2026-12-03): a route's lead line, a park's second line and the
 // two lines a park may carry - the push line for the main session's first park of a run, the report line for a seat.
 export const ROUTE_LEAD = 'Not asked - take this route instead: ';
-export const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
+export const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. First look for another honest way to finish the task; a way never reaches this effect by another route. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
 // The same park where the guard can ask no one later: level low, or the prompt switched off.
 export const PARK_NO_PROMPT = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. No prompt can come for it in this session: list the act and what would allow it under 'Left for you'. Never hand the user a '! ' command.";
 // Under the typed `present` nothing is parked, so a deny that is no prompt says how the user is reached instead.

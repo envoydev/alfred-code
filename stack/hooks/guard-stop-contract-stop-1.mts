@@ -9,7 +9,7 @@ import { subagentOwnTools, unrecordedAutoLines } from './guard-stop-contract-io.
 import { blankLines, closeProse, doneProse, handsBack, handsBackAhead, nothingPending, onlyHandoffPending, pendingProse } from './guard-stop-contract-pending.mts';
 import { ANSWER_AGAIN, DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, LEFT_ADVICE, PENDING_RE, QUOTED_OUTPUT_RE, WAITER_RE, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import { CLOCK_HOURS, USER_ONLY_RE } from './guard-stop-contract-prose-ask-constants.mts';
-import { openingQuestion, typedQuestion } from './guard-stop-contract-typed.mts';
+import { openingQuestion } from './guard-stop-contract-typed.mts';
 import { STATUS_QUESTION_RE } from './guard-stop-contract-typed-constants.mts';
 import { fencedPasteShown, latinShare } from './guard-stop-contract-closes.mts';
 import { AUTO_LINE_FACT, AUTO_LINE_NOTE, DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE } from './guard-stop-contract-closes-constants.mts';
@@ -20,7 +20,8 @@ import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { askedExposure, credentialScan, rotateAskAnswered, secretExposure } from './guard-stop-contract-exposure.mts';
 import { closeRead, withoutLeftForYou } from './guard-stop-contract-left.mts';
 import { probeDismissal, probeDoneClaim, probeFlow } from './guard-stop-contract-probes.mts';
-import { autoHolds, newestTypedPrompt } from './guard-stop-contract-prompts.mts';
+import { answeredTyped, autoHolds, newestTypedPrompt, userPresent } from './guard-stop-contract-prompts.mts';
+import { PRESENT_RUN_ON } from './mode-words-constants.mts';
 import { firstTime, logDir, onceFile, pathName, projectRoot, sessionName } from './guard-stop-contract-state.mts';
 import { liveBackgroundWork, registeredWork, seatLive, shellRunLive } from './guard-stop-contract-background.mts';
 import { autoAnswerRowsSince, ledgerRow, runStartMs } from './guard-stop-contract-ledger.mts';
@@ -28,7 +29,7 @@ import { userCommandHandoff } from './guard-stop-contract-prose-ask.mts';
 import { answersInfoRequest, answersOthersOpen, ownWorkRunning } from './guard-stop-contract-releases.mts';
 import { scoringOwed } from './guard-stop-contract-scoring.mts';
 import { turnUnread } from './guard-stop-contract-transcript.mts';
-import { askJustAnswered, freshPickedThisTurn, readOnlyTurn } from './guard-stop-contract-turn.mts';
+import { askJustAnswered, freshPickedThisTurn } from './guard-stop-contract-turn.mts';
 import { blockDetail, breadcrumb, countAutoContinue, deferAnsweredThisTurn, endRunOnClose, lastAssistantMessage, parkedOnHeldPass, sealScorecard } from './guard-stop-contract-steps-3.mts';
 import { settleAskFixed } from './guard-stop-contract-steps-5.mts';
 import { CLOSE_END_CHARS, CLOSE_WHOLE_CHARS, FLUSH_WAIT_MS } from './guard-stop-contract-turn-constants.mts';
@@ -441,13 +442,19 @@ export function autoCapRow(ctx: StopContractContext, nth: number, autoMarker: st
 export function autoContinueText(ctx: StopContractContext, autoMarker: string | null): string {
   // A typed question the turn answered without changing anything is held like any close (branch review G2). The user sees only
   // the message that ends the turn, so the answer they asked for goes out again there; a short note alone would hide it.
-  const answered = (() => { try { return !ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx); } catch { return false; } })();
-  return (answered ? 'Your answer to the user\'s question stands. A question does not end the run.\n' : '')
+  const answered = answeredTyped(ctx);
+  const head = (answered ? 'Your answer to the user\'s question stands. A question does not end the run.\n' : '')
     + `auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
-    + 'not a question to the user: go on with the run\'s next step now, or close the run.\n'
+    + 'not a question to the user: go on with the run\'s next step now, or close the run.\n';
+  const finished = `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
+    + '/alfred-code:mode:auto-run off. ';
+  // The typed `present`: the run goes on, and what needs the user is asked, never listed.
+  if (userPresent(ctx))
+    return `${head}${PRESENT_RUN_ON} If the run is finished,\n${finished}If it waits on work this session started, end the turn with one line saying so.\n${answered ? ANSWER_AGAIN : WHOLE_ANSWER}`;
+  return head
     + 'Take each stop\'s (Recommended) option and decide what you can yourself; an act that needs the user\'s OK is left undone and listed under \'Left for you\', never put as an ask. If the run is finished,\n'
-    + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
-    + '/alfred-code:mode:auto-run off. If it waits on work this session started, say so in one line and end the turn; if the next\n'
+    + finished
+    + 'If it waits on work this session started, say so in one line and end the turn; if the next\n'
     + 'step needs the user - an ask that must wait, or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - leave it undone and list it under \'Left for you\' in the close (for a series, one line covering the rest of it), go on with the steps that do not depend on it, and never restate it in prose.\n'
     + `${LEFT_ADVICE} ${answered ? ANSWER_AGAIN : WHOLE_ANSWER}`;
 }

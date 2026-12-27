@@ -53,7 +53,7 @@ import { ledgerRow } from './guard-stop-contract-ledger.mts';
 import { proseAsk } from './guard-stop-contract-prose-ask.mts';
 import { readOnlyTurn, resumePickedThisTurn, userQuestion, workSinceTyped } from './guard-stop-contract-turn.mts';
 import { closeRead } from './guard-stop-contract-left.mts';
-import { askedFor, autoHolds, isRunStamp, newestTypedPrompt, runStoppedNow } from './guard-stop-contract-prompts.mts';
+import { answeredTyped, askFirst, askedFor, autoHolds, isRunStamp, newestTypedPrompt, runStoppedNow, userPresent } from './guard-stop-contract-prompts.mts';
 import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
 import { endRunOnTypedStop, interruptedLast } from './guard-stop-contract-steps-5.mts';
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
@@ -365,6 +365,14 @@ if (ctx.payload.hook_event_name === 'Stop') {
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
   // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
   parkedHold(ctx.payload, ctx.text);
+  // A pick the run logged although the user asked to choose first is sent back once, before any close or run hold reads the turn.
+  const sendBack = askFirst(ctx);
+  if (sendBack) {
+    blockDetail(ctx, 'ask-first', 'a logged pick after a request to be asked');
+    ledgerRow(ctx,{ tool: '', mode: 'auto', kind: 'ask-first', reason: 'auto-run: the user asked to be asked before a choice - the logged pick is sent back once' });
+    process.stderr.write(`${sendBack}\n${WHOLE_ANSWER}\n`);
+    process.exit(2); // guard-ask: Stop hold
+  }
   if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.text)) process.exit(0);
   if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker, markerStat.mtimeMs)) process.exit(0);
   // a turn the user stopped is not sent back to the run
@@ -375,7 +383,10 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // The run's own hold says 'never put as an ask', so it stands aside where the user asked to be asked and the reply asks: the
   // marker stays, and the Stop goes on to the attended holds below. An answer to a question typed mid-run is held like any
   // close (branch review G2): the run is still open, and no list of phrasings tells an answer that goes on from one that ends.
-  const holdsRun = !!markerStat && !(askedFor(ctx) && (proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion));
+  // Under the typed `present` the question is the user's too, so the attended holds send it to the question tool; an answer to a
+  // question they typed is no such ask.
+  const asks = proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion;
+  const holdsRun = !!markerStat && !(asks && (askedFor(ctx) || (userPresent(ctx) && !answeredTyped(ctx))));
   if (holdsRun) {
     holdOpenRun(ctx, autoStamp, markerStat, autoMarker);
     process.exit(2); // guard-ask: Stop hold

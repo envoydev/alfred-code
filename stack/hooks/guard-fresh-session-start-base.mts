@@ -9,7 +9,7 @@ import type { Layout, Usage } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
 export const ENTRY_FILE = fileURLToPath(new URL('./guard-fresh-session-start.js', import.meta.url));
 // A copy route without the permissions module leaves the contract's permissions line out; the guard itself still loads.
-export let permissionModeLine: ((mode: unknown) => string) | null = null;
+export let permissionModeLine: typeof import('./guard-fresh-session-start-permissions.mts').permissionModeLine | null = null;
 try { permissionModeLine = (require('./guard-fresh-session-start-permissions.mts') as typeof import('./guard-fresh-session-start-permissions.mts')).permissionModeLine; } catch { /* no module: no line */ }
 // 2.8.0: the hooks' state lives under <data root>/state/ (layout.mts) - the auto-mode stamp in approvals/, the PreCompact
 // snapshot in sessions/; the pre-2.8.0 <docs-path>/flow/ is still read for the 2.x line, and is the only home when

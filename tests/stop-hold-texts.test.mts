@@ -19,14 +19,14 @@ const code = (name: string) => ts.transpileModule(read(name), { fileName: name, 
 
 // The exits and block writes that hold a Stop, a SubagentStop or a seat's hand-back, per file.
 const SITES: Record<string, number> = {
-  'guard-stop-contract-command.mts': 14,
+  'guard-stop-contract-command.mts': 15,
   'check-turn-build-command.mts': 1,
   'docs-session-stop.mts': 1,
   'docs-session-seats.mts': 1,
 };
 // The writes to stderr of the stop contract (`process.stderr.write` and `writeSync(2, ...)`), per part.
 const WRITES: Record<string, number> = {
-  'guard-stop-contract-command.mts': 6,
+  'guard-stop-contract-command.mts': 7,
   'guard-stop-contract-stop-1.mts': 4,
   'guard-stop-contract-stop-2.mts': 7,
 };
@@ -43,7 +43,9 @@ const HOLDS: Hold[] = [
   { id: 'agent-cap-continue', file: 'guard-stop-contract-command.mts', from: "'agent-cap-continue'", to: 'process.exit(2)', says: ['ANSWER_AGAIN'] },
   { id: 'rotate-ask', file: 'guard-stop-contract-command.mts', from: "'rotate-ask'", to: 'process.exit(2)', says: ['ANSWER_BEFORE_ASK'] },
   { id: 'auto-fields', file: 'guard-stop-contract-stop-1.mts', from: 'export function holdMissingFields', to: END, says: ['WHOLE_ANSWER'] },
-  { id: 'auto-continue', file: 'guard-stop-contract-stop-1.mts', from: 'export function autoContinueText', to: END, says: ['ANSWER_AGAIN', 'WHOLE_ANSWER'] },
+  { id: 'ask-first', file: 'guard-stop-contract-command.mts', from: "'ask-first'", to: 'process.exit(2)', says: ['WHOLE_ANSWER'] },
+  // two forms, the typed `present` and the rest, and each one asks for the answer
+  { id: 'auto-continue', file: 'guard-stop-contract-stop-1.mts', from: 'export function autoContinueText', to: END, says: ['ANSWER_AGAIN', 'ANSWER_AGAIN', 'WHOLE_ANSWER', 'WHOLE_ANSWER'] },
   { id: 'away-done-close', file: 'guard-stop-contract-turn-constants.mts', from: 'export const DONE_AUTO_TEXT', to: ';\n', says: ['WHOLE_ANSWER'] },
   { id: 'away-prose-ask', file: 'guard-stop-contract-turn-constants.mts', from: 'export const PROSE_AUTO_TEXT', to: ';\n', says: ['WHOLE_ANSWER'] },
   { id: 'resume-block', file: 'guard-stop-contract-stop-2.mts', from: 'export function holdResumeBlock', to: END, says: ['WHOLE_ANSWER'] },

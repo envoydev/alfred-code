@@ -10,7 +10,7 @@ import { AUTO_FILING_RE, AUTO_TICKET_KEY_RE } from './guard-stop-contract-ask-co
 import { classifierDeniedThisTurn, lastWorkCallId } from './guard-stop-contract-transcript.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { COMMIT_CONSENT_WHY, COVERED_TEXT, DECIDE_TEXT, PARK_TEXT, REPEAT_TEXT } from './guard-stop-contract-auto-ask-constants.mts';
-import { newestTypedPrompt } from './guard-stop-contract-prompts.mts';
+import { newestTypedPrompt, userPresent } from './guard-stop-contract-prompts.mts';
 import { claimMarker, logDir, projectRoot, sessionName } from './guard-stop-contract-state.mts';
 import { ledgerRow } from './guard-stop-contract-ledger.mts';
 import { redactShapes } from './guard-stop-contract-steps-3.mts';
@@ -87,6 +87,12 @@ function awayFromAsk(ctx: StopContractContext): boolean {
 
 // The ask of a live auto-run. It exits where the ask is answered or denied; it returns where the ask waits for the user.
 export function routeAutoAsk(ctx: StopContractContext): void {
+  // The typed `present`: every question is the user's. It is neither answered, denied nor rewritten; the form checks after this still run.
+  if (userPresent(ctx)) {
+    ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-waits', reason: 'auto-mode: the ask goes to the user - the user is present' });
+    ctx.autoAskWaits = true;
+    return;
+  }
   const input = ctx.payload.tool_input || {};
   const waited: Why = {};
   const denied = classifierDeniedThisTurn(ctx.payload.transcript_path, ctx.payload.tool_use_id);
