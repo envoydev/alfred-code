@@ -8,7 +8,9 @@ work out by hand what a word means, what an item needs or what a drop takes with
 ## The line
 
 - A verb - `add`, `drop` or `remove` - opens a group. Exact item names follow it, in any letter case. A comma counts as a
-  space, and `only`, `just`, `the`, `and`, `also` and `please` carry no meaning.
+  space, a full stop or a colon behind a name is dropped, and `just`, `the`, `and`, `also` and `please` carry no meaning.
+- `keep`, `not`, `no`, `without`, `except`, `but`, `instead`, `dont`, `don't`, `never` and `only` stop the line on the usage
+  line: what limits or turns a line is not followed. A drop under a layer word that does not hold the name is asked about.
 - A layer word - `rule`, `agent`, `skill`, `hook`, `plugin`, or its plural - covers a whole list. First in its group, it
   covers the names after it (`add skills a b and agents c d`); else the names before it (`add a b skills and c d agents`).
 - A name with no layer word takes the one layer that holds it.
@@ -53,6 +55,7 @@ node "$TMP/repo/scripts/typed-selection.js" --for <command> --words "<the words 
 | `already:` | nothing changes for it - one line |
 | `moved: <name> - agent, not skill` | say '<name> is an agent, not a skill' |
 | `locked:` | it stays, with the reason printed |
+| `plan answered: hooks=no` | the hooks layer is not walked, so that hook stays - say it in the close |
 | `orphan:` | it stays; the close names it and the reason |
 | `takes:` | `uninstall` alone: it goes with the drop |
 | `out:` | an answer took it out of the line - name it in the close |

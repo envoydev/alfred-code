@@ -113,6 +113,7 @@ export function resolve(input: ResolveInput): Resolved
         const lock = row.verb === 'drop' ? lockOf(graph, always, row) : null;
         const here = holds(before, row) || holds(carried, row) || (row.layer === 'hooks' && LOCKED_HOOKS.includes(row.name));
         if (lock !== null) still.push(`locked: ${said(row)} - ${lock}`);
+        else if (row.verb === 'drop' && row.layer === 'hooks' && input.hooksUnread) still.push(`plan answered: hooks=no - the hooks layer is not walked, so ${said(row)} stays`);
         else if (row.verb === 'add') { if (here) still.push(`already: ${said(row)}`); else adds.push(row); }
         // A row the set only requires is there too: a drop of it is a change.
         else if (here || holds(expected, row) || within(arriving, row)) drops.push(row);

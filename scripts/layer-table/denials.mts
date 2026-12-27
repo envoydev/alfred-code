@@ -38,7 +38,7 @@ export function nextStep(w: Walk, cmd: string, typed: Pick<TypedState, 'settled'
   const settled = (layer: string): boolean => LAYER_ORDER.some((l) => l === layer && typed.settled.has(l));
   const denied = (kind: string) => w.uses.slice(answeredAt + 1).filter((b) => !b.typed && b.id in w.results && (w.results[b.id] ?? '').includes(`${MARKER}: ${kind}`)).length;
   const nextLayer = TABLE_RE.exec(cmd)?.[1]?.toLowerCase();
-  if (last && !typed.owesNoAsk && !settled(last.layer) && answeredAt < last.at&& nextLayer !== last.layer && denied(`the ${last.layer} ask never happened`) < MAX_DENIALS) return askNeverHappened(last.layer);
+  if (last && !typed.owesNoAsk && !settled(last.layer) && answeredAt < last.at && nextLayer !== last.layer && denied(`the ${last.layer} ask never happened`) < MAX_DENIALS) return askNeverHappened(last.layer);
   if (w.walk !== 'init' || w.compacted) return null;
   const upTo = nextLayer ? ORDER.indexOf(nextLayer) : (EMIT_RE.test(cmd) || INSTALL_RE.test(cmd)) ? ORDER.length : -1;
   const missing = ORDER.slice(0, Math.max(upTo, 0)).filter((l) => !ran.has(l) && !settled(l));

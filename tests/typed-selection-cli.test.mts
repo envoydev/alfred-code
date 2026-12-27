@@ -7,6 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import graphFile from '../meta/stack-graph.json' with { type: 'json' };
 import recs from '../meta/recommendations.json' with { type: 'json' };
+import { LOCKED_HOOKS } from '../scripts/install/selection-constants.mts';
 import { computeClosure, withAlways } from '../scripts/stack-select/closure.mts';
 import type { Graph, Selection } from '../scripts/stack-select/types.mts';
 
@@ -202,6 +203,30 @@ for (const [command, words, extra, code, err] of STOPS)
         assert.deepStrictEqual([r.code, r.files], [code, []]);
         assert.match(r.err, err);
     });
+test('a typed.json of another shape is one plain line, and every read that fails names this script', () =>
+{
+    const memory = { version: 1, for: 'configure', open: { needs: [], takes: [], clash: [] }, agreed: [], out: [], left: [], settled: null };
+    for (const wrong of [{ open: undefined }, { open: { needs: [], takes: {}, clash: [] } }, { open: { needs: [], takes: [{}], clash: [] } }, { agreed: 'x' }, { out: [null] }, { left: {} }])
+    {
+        const r = run(folder({ 'installed.json': readBack(null), 'typed.json': { ...memory, ...wrong } }), 'configure', 'add sqlite skill');
+        assert.strictEqual(r.code, 1, JSON.stringify(wrong));
+        assert.match(r.err, /^typed-selection: .*typed\.json is no memory of this command[^\n]*$/, JSON.stringify(wrong));
+    }
+    const bad = run(folder({ 'installed.json': '{' }), 'configure', 'add sqlite skill');
+    assert.match(bad.err, /^typed-selection: cannot read --installed /);
+});
+test('a hook drop where the read-back found no hooks layer', () =>
+{
+    const dir = folder({ 'installed.json': { ...readBack(null), answered: { hooks: false, agents: true } } });
+    const hook = HOOKS.find((h) => !LOCKED_HOOKS.includes(h)) as string;
+    const r = run(dir, 'configure', `drop ${hook} hook`);
+    assert.strictEqual(r.code, 0, r.err);
+    assert.deepStrictEqual(starts(r, 'drop: '), []);
+    assert.ok(r.lines.some((l) => l.startsWith('plan answered: hooks=no')), r.lines.join('|'));
+    assert.deepStrictEqual(r.sel('dropped.json').hooks, []);
+    assert.ok(r.sel('raw.json').hooks?.includes(hook));
+});
+
 test('a read-back that cannot be read: exit 1 with its reason, and no file is written', () =>
 {
     for (const files of [{}, { 'installed.json': '{' }, { 'installed.json': '[]' }] as Record<string, unknown>[])

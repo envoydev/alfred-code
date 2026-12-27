@@ -19,7 +19,8 @@ export function catalogOf(graph: Graph): Catalog
 
 export type Place = { placed: Placed; moved: boolean } | { unknown: true } | { layers: readonly Layer[] };
 
-/** The layer of a typed name: its word's, else the one layer that holds it - under a wrong word too. */
+/** The layer of a typed name: its word's, else the one layer that holds it - under a wrong word too, for an add alone: a drop whose
+ *  layer word does not hold the name is no row, and is asked about. */
 export function place(typed: Typed, catalog: Catalog): Place
 {
     const layers = catalog.get(typed.name) ?? [];
@@ -27,17 +28,25 @@ export function place(typed: Typed, catalog: Catalog): Place
     const { verb, name } = typed;
     if (typed.layer !== null && layers.includes(typed.layer)) return { placed: { verb, name, layer: typed.layer }, moved: false };
     if (layers.length > 1) return { layers };
+    if (verb === 'drop' && typed.layer !== null) return { unknown: true };
     return { placed: { verb, name, layer: layers[0] as Layer }, moved: typed.layer !== null };
 }
 
 function edits(a: string, b: string): number
 {
+    let before: number[] = [];
     let row = Array.from({ length: b.length + 1 }, (_, i) => i);
     for (let i = 1; i <= a.length; i++)
     {
         const next = [i];
         for (let j = 1; j <= b.length; j++)
-            next.push(Math.min((next[j - 1] as number) + 1, (row[j] as number) + 1, (row[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1)));
+        {
+            let far = Math.min((next[j - 1] as number) + 1, (row[j] as number) + 1, (row[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1));
+            // Two letters swapped are one edit.
+            if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) far = Math.min(far, (before[j - 2] as number) + 1);
+            next.push(far);
+        }
+        before = row;
         row = next;
     }
     return row[b.length] as number;

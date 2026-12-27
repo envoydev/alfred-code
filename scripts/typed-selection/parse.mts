@@ -1,5 +1,5 @@
 // The grammar of a typed selection: the words after a command's name to the names they add and drop. Pure - no catalog, no file.
-import { AREA_COUNT, AREA_WORDS, DOCS_COMMANDS, DOCS_FLAG, DOCS_VALUES, DOCS_WORD, FILLER, LAYER_WORDS, STRANGE_CHAR, VERBS } from './constants.mts';
+import { AREA_COUNT, AREA_WORDS, DOCS_COMMANDS, DOCS_FLAG, DOCS_VALUES, DOCS_WORD, FILLER, LAYER_WORDS, STRANGE_CHAR, TURNING, VERBS } from './constants.mts';
 import type { Command, Layer, NamingAnswer, Parsed, Typed, Verb } from './types.mts';
 
 const own = <T,>(table: Record<string, T>, word: string): T | undefined => (Object.hasOwn(table, word) ? table[word] : undefined);
@@ -73,9 +73,14 @@ export function parse(text: string, command: Command): Parsed
         if (value !== '' && !DOCS_VALUES.has(value)) return wrong(`'${value}' is no docs versioning - it is git or local`);
         rest = `${rest.slice(0, flag.index)} ${rest.slice(flag.index + flag[0].length)}`;
     }
+    // A full stop or a colon behind a name is the sentence's, not the name's.
+    const all = rest.toLowerCase().split(/[\s,]+/).map((w) => w.replace(/[.:]+$/, ''));
+    // Before the characters: `don't` is said as what it is. A name that only holds such a word is another word.
+    const against = command === 'status' ? undefined : all.map((w) => w.replace(/['\u2019]/g, '')).find((w) => TURNING.has(w));
+    if (against !== undefined) return wrong(`'${against}' is not read - a line holds names to add or drop, and nothing that limits or turns them`);
     const strange = STRANGE_CHAR.exec(rest);
     if (strange) return wrong(`'${strange[0]}' is in no item's name`);
-    const words = rest.toLowerCase().split(/[\s,]+/).filter((w) => w !== '' && !FILLER.has(w));
+    const words = all.filter((w) => w !== '' && !FILLER.has(w));
     if (words.length === 0) return { kind: 'none' };
     const other = words.find((w) => w.startsWith('-'));
     if (other !== undefined) return wrong(`'${other}' is no flag of this command`);

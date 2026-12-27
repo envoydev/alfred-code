@@ -60,6 +60,26 @@ const LINES: [Exclude<Command, 'status'>, string, Selection, string[]][] = [
 ];
 for (const [command, text, base, expected] of LINES) test(`${command} ${text}`, () => assert.deepStrictEqual(run(command, text, base).lines, expected));
 
+test('a drop whose layer word does not hold the name asks, and drops nothing', () =>
+{
+    const made = run('configure', 'drop sharp rule', HELD);
+    assert.match(made.lines[0] ?? '', /^ask unknown: sharp - closest: sharp \(skill\)/);
+    assert.deepStrictEqual([made.lines.at(-1), made.asks, made.drops], ['asks: 1', 1, []]);
+    assert.deepStrictEqual(place({ verb: 'drop', name: 'sharp', layer: 'rules' }, catalogOf(GRAPH)), { unknown: true });
+    assert.deepStrictEqual(place({ verb: 'drop', name: 'sharp', layer: 'skills' }, catalogOf(GRAPH)), { placed: { verb: 'drop', name: 'sharp', layer: 'skills' }, moved: false });
+});
+test('two letters swapped are one edit', () =>
+{
+    assert.deepStrictEqual(closest({ verb: 'add', name: 'nmp', layer: null }, new Map([['npm', ['skills' as const]]])), [{ layer: 'skills', name: 'npm' }]);
+});
+test('a hook drop on an install whose hooks layer was not read is told and not made', () =>
+{
+    const made = run('configure', 'drop guard-x hook', HELD, { hooksUnread: true });
+    assert.deepStrictEqual(made.lines, ['settled: hooks', 'plan answered: hooks=no - the hooks layer is not walked, so hook guard-x stays', 'asks: 0']);
+    assert.deepStrictEqual(made.drops, []);
+    assert.deepStrictEqual(run('configure', 'drop guard-x hook', HELD).drops.map(said), ['hook guard-x']);
+});
+
 test('an agreed kind joins or goes; a refused one leaves out the rows it hangs on', () =>
 {
     const needs = run('configure', 'add checker agent store skill', HELD);

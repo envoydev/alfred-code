@@ -58,6 +58,8 @@ export interface ResolveInput
     /** The parent's rows, null outside a child, and the lines of ignores.txt. */
     inherited: Selection | null;
     ignored: Row[];
+    /** The read-back found no hooks layer (`plan answered: hooks=no`): no hook is dropped from a list that was not read. */
+    hooksUnread?: boolean;
     /** The rows a later answer added or dropped; null on the first call. In init the later answers are in `base`, so it is empty there. */
     later: Later[] | null;
 }

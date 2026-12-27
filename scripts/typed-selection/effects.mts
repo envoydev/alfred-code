@@ -34,7 +34,9 @@ function memoryOf(file: string, command: Command): Memory
 {
     if (!fs.existsSync(file)) return emptyMemory(command);
     const value = requiredJson(`--out ${file}`, file) as Memory;
-    if (!isPlainObject(value) || value.version !== 1 || value.for !== command) throw new Stop(`typed-selection: ${file} is no memory of this command - remove it and run the call without --agreed or --refused`, EXIT.failed);
+    const rows = (list: unknown): boolean => Array.isArray(list) && list.every((r) => isPlainObject(r) && typeof r.layer === 'string' && typeof r.name === 'string');
+    const open = (at: unknown): boolean => isPlainObject(at) && KINDS.every((kind) => rows(at[kind]) && (at[kind] as unknown[]).every((r) => rows((r as { by?: unknown }).by)));
+    if (!isPlainObject(value) || value.version !== 1 || value.for !== command || !open(value.open) || ![value.agreed, value.out, value.left].every(rows)) throw new Stop(`typed-selection: ${file} is no memory of this command - remove it and run the call without --agreed or --refused`, EXIT.failed);
     return value;
 }
 
@@ -109,8 +111,18 @@ function answerLine(inputs: Inputs): string
     return pick ? `pick: ${pick.name}${pick.layer === null ? '' : ` ${LAYER_CATEGORY[pick.layer]}`}` : 'no answer';
 }
 
-/** One call: the lines to print. A stop carries its own exit code. */
+/** One call: the lines to print. A stop carries its own exit code and this script's name, the shared readers' stops included. */
 export function call(argv: string[]): string[]
+{
+    try { return answer(argv); }
+    catch (err)
+    {
+        if (!(err instanceof Stop)) throw err;
+        throw new Stop(err.message.replace(/^stack-select:/, 'typed-selection:'), err.code);
+    }
+}
+
+function answer(argv: string[]): string[]
 {
     const inputs = new Inputs(argv);
     if (argv[0] === 'answer') return [answerLine(inputs)];
@@ -163,7 +175,8 @@ export function call(argv: string[]): string[]
     const later: Later[] | null = text === null ? null : parseAccepted(text).filter((a) => a.category !== 'mcp')
         .map((a) => ({ verb: a.sign === '+' ? 'add' : 'drop', layer: CATEGORY_LAYER[a.category] as Layer, name: a.name, text: a.text }));
     const ignored = inherited ? rowsIn(readIgnoresOf(String(installed.root ?? '.')).map((i) => [i.category, i.name])) : [];
-    const made = resolve({ ...common, base: normalizeRecord(installed), marks: null, ignored, later });
+    const hooksUnread = isPlainObject(installed.answered) && installed.answered.hooks === false;
+    const made = resolve({ ...common, base: normalizeRecord(installed), marks: null, ignored, later, hooksUnread });
     const files = command === 'validate' ? (acceptedFile ? [] : [FILE.accepted]) : command === 'update' ? [] : [FILE.raw, FILE.dropped];
     const nothing = made.settled.length === 0 || (command === 'uninstall' && made.drops.length === 0);
     if (made.asks > 0 || nothing) { clear(out, files.map(beside), made); return made.lines; }

@@ -27,7 +27,7 @@ but it runs only at step 11, after step 8 may have written through `variables.js
 
 ## A typed change
 
-`/alfred-code:configure add angular-material skill only` is the user's whole answer: make that change and ask
+`/alfred-code:configure add angular-material skill` is the user's whole answer: make that change and ask
 nothing they did not name. Why: such a request once stopped on the usage line, and the user was told to walk three
 asks by hand to add one skill (2026-12-08).
 
@@ -41,10 +41,8 @@ asks by hand to add one skill (2026-12-08).
   `[step 5/12 - skills] add angular-material (your request) · next: hooks`, and any other prints its one skip line. A
   plugin the line adds still takes the two follow-up asks of the plugins layer: read `references/walk.md` for them.
 - **Nothing to do** - `settled: none`, or no `add:` and no `drop:` line: say so and go to 'Clean up'.
-- **An added item the project holds as its own copy** - its name in the read-back's `own_copies` - stays the user's file.
-  Say so in one line, and name `/alfred-code:validate` as the place to change that.
 - **A dropped plugin and a `- from root` row** go by 'What the installer call does not do' of `typed-change.md`, in place
-  of step 11's `claude plugin uninstall` and its ignore call.
+  of step 11's `claude plugin uninstall` and its ignore call. An added item in `own_copies` goes by its line there too.
 - **The asks the change did not name take their keep option:** step 8 is skipped and step 9 keeps the permission mode;
   step 10's check runs - a blocker still stops the run - and its pins ask takes 'Keep them'; step 11's place and name
   asks keep the `answer=` of step 1's lines. On `answer=none`, or with no such line, no flag is passed and the file

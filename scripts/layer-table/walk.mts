@@ -1,6 +1,6 @@
 // walk.mts - the walk of the layer-table gate: the span back to the newest typed init / configure command, the calls and asks in it, and the printed table a void shows.
 // Imports only its siblings, reads no process.env or stdin at load, and keeps no state: the payload and the prelude's readers come from the cell (state.mts).
-import { LAYERS, MARKER,MAX_DENIALS, SELECT_RE, SHELL_ROW_RE, SLASH_RE, TABLE_RE, WALKS } from './constants.mts';
+import { LAYERS, MARKER, MAX_DENIALS, SELECT_RE, SHELL_ROW_RE, SLASH_RE, TABLE_RE, WALKS } from './constants.mts';
 import { layerTableState } from './state.mts';
 import { blockingRecords, recorded, resultText } from './transcript.mts';
 import type { Block, Row, ToolResponse, Use, Walk } from './types.mts';

@@ -9,6 +9,8 @@ export const LAYER_WORDS: Record<string, Layer> = {
 /** The walk's order, which every printed list follows. */
 export const LAYER_ORDER: readonly Layer[] = ['rules', 'agents', 'skills', 'hooks', 'plugins'];
 export const FILLER = new Set(['only', 'just', 'the', 'and', 'also', 'please']);
+/** A word that limits or turns a line, which the grammar cannot follow: a line with one stops. `status` changes nothing, so it keeps `only` as filler. */
+export const TURNING = new Set(['keep', 'not', 'no', 'without', 'except', 'but', 'instead', 'dont', 'never', 'only']);
 export const COMMANDS: readonly Command[] = ['configure', 'init', 'update', 'validate', 'uninstall', 'status'];
 export const KINDS: readonly Kind[] = ['needs', 'takes', 'clash'];
 
