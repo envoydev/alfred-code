@@ -457,6 +457,34 @@ for (const [word, minutes, quiet] of WHO)
     });
 }
 
+const whoStop = (word: string, minutes: number, close: string, rows: unknown[] = []) =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'who-stop-'));
+    saveWho(root, word);
+    const typedRow = { type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - minutes * 60000).toISOString(), message: { role: 'user', content: 'go on' } };
+    const session = `who-${++n}`;
+    const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: session, cwd: root, last_assistant_message: close,
+        transcript_path: file([typedRow, ...(rows.length ? rows : convo('cli', close))]) }, { CLAUDE_PROJECT_DIR: root });
+    const ledgerFile = path.join(root, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`);
+    return { ...r, ledger: fs.existsSync(ledgerFile) ? fs.readFileSync(ledgerFile, 'utf8') : '' };
+};
+
+for (const [word, minutes, quiet] of WHO)
+{
+    test(`guard-stop-contract under auto-run with ${word}: a real exposure is ${quiet ? 'logged, not asked' : 'asked about'}`, () =>
+    {
+        const r = whoStop(word, minutes, CLOSE, exposed('cli', CLOSE));
+        assert.strictEqual(/Rotate it now/.test(r.stderr), !quiet, r.stderr);
+        assert.strictEqual(/"mode":"unattended"/.test(r.ledger), quiet, r.ledger);
+    });
+    // past the unattended exit (passUnattended) alone: with nobody there the close stands
+    test(`guard-stop-contract under auto-run with ${word}: a pointer at a resume block that is not shown is ${quiet ? 'left' : 'held'}`, () =>
+    {
+        const r = whoStop(word, minutes, 'The plan is ready. Paste the resume block above.');
+        assert.strictEqual(/resume block above, and none is on screen/.test(r.stderr), !quiet, `${r.status} ${r.stderr}`);
+    });
+}
+
 // A2a (session audit 2026-11-27, S24 and T04): auto-run is no absence. A text the model or the user reads says 'auto-run is
 // on' and what happens, never that nobody is at the terminal. The scan joins `'...' + '...'` across line breaks and folds
 // whitespace, so a phrase a literal wraps is still found; the hooks, the skills and the shipped rules are all read.
