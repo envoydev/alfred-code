@@ -1,6 +1,6 @@
 // Where one command ends and the next starts in a text, and the bodies of its command substitutions. It reads the text alone.
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { BRACE_WORDS_RE, DEFINES_RE, DOC_STEP_CUT_RE, EARLIER_STEP_RE, FEEDS_SHELL_RE, GH_SPAN_PREFIX, GROUPS_RE, LAST_WORD_RE, LATER_STEP_RE, MESSAGE_DOC_RE, MESSAGE_SPAN_PREFIX, NO_FILE_REDIRECT_RE, NO_FILE_RE, OPENER_REST_RE,
+import { BRACE_WORDS_RE, DEFINES_RE, DOC_STEP_CUT_RE, EARLIER_STEP_RE, EDITOR_NAMED_RE, RUNS_LATER_RE,FEEDS_SHELL_RE, GH_SPAN_PREFIX, GROUPS_RE, LAST_WORD_RE, LATER_STEP_RE, MESSAGE_DOC_RE, MESSAGE_SPAN_PREFIX, NO_FILE_REDIRECT_RE, NO_FILE_RE, OPENER_REST_RE,
     OPTION_TEXT_RE, PATTERN_WORD_RE, PIPE_RE, PRINTED_DOC_RE, PRINT_SPAN_PREFIX, REDIRECT_TO_RE, RUN_FOLDER_RE, SEARCH_SPAN_PREFIX, SPAN_PREFIX_MAX, SPAN_STEP_KEEPS_RE, SPAN_STEP_RE, TEE_RE, TEXT_FILE_RE } from './guard-catastrophic-rm-constants.mts';
 
 const CUTS = [';', '|', '&', '\n'];
@@ -17,8 +17,14 @@ function bareOf(text: string, spans: [number, number][] = reader().quotedSpans(t
 export function keepsMessages(text: string): boolean
 {
     const spans = reader().quotedSpans(text);
-    const words = bareOf(text, spans.filter(([from, to]) => /[\s;&|]/.test(text.slice(from, to)))).replace(/['"\\]/g, '');
-    return !DEFINES_RE.test(bareOf(text, spans)) && !LAST_WORD_RE.test(text) && !FEEDS_SHELL_RE.test(words);
+    const seen = bareOf(text, spans.filter(([from, to]) => /[\s;&|]/.test(text.slice(from, to))));
+    const bare = bareOf(text, spans);
+    if (DEFINES_RE.test(bare) || LAST_WORD_RE.test(text) || EDITOR_NAMED_RE.test(seen.replace(/['"\\]/g, ''))) return false;
+    // only what stands behind the first message can run it, unless a loop or a background step stands before it
+    const first = spans.find(([from]) => MESSAGE_SPAN_PREFIX.test(text.slice(Math.max(...CUTS.map((mark) => bare.lastIndexOf(mark, from - 1))) + 1, from)));
+    const behind = first && !RUNS_LATER_RE.test(seen.slice(0, first[0]));
+    // the `x` keeps the cut from reading as the start of a step
+    return !FEEDS_SHELL_RE.test((behind ? `x${seen.slice(first[1])}` : seen).replace(/['"\\]/g, ''));
 }
 // Whether no step of the command can run or keep a text it prints or searches for. `bare`: the command with its quoted
 // texts as x characters.

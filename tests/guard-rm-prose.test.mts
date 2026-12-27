@@ -128,6 +128,26 @@ rows('a commit message beside no shell, and a search with its pattern as a word,
     `git log --grep "a; ${X}" | LC_ALL=C PAGER=cat cat`,
     `grep "a; ${X}" 'my f$' | wc -l`,
 ]);
+// What stands before the commit cannot run a message that is not written yet, but in a loop or beside it in the background.
+const COMMIT = `git commit -m "fix: a; ${X} asks"`;
+rows('a shell word before the commit leaves its message data', PASS, [
+    `bash scripts/check.sh && ${COMMIT}`,
+    `./gradlew test && ${COMMIT}`,
+    `source .venv/bin/activate && ${COMMIT}`,
+    `git diff --name-only | xargs git add && ${COMMIT}`,
+    `cd source && ${COMMIT}`,
+    `git add src/bash/x.ts && ${COMMIT}`,
+]);
+rows('an editor named anywhere, or a feeder that runs after the commit, asks', 'ask', [
+    `export GIT_EDITOR=sh; git commit -e -m "x; ${X}"`,
+    `git config core.editor sh && git commit -e -m "x; ${X}"`,
+    `VISUAL=sh; git commit -e -m "x; ${X}"`,
+    `for i in 1 2; do git log -1 --format=%B | sh; git commit -m "x; ${X}"; done`,
+    `while true; do git log -1 --format=%B | bash; git commit -m "x; ${X}"; done`,
+    `{ sleep 2; git log -1 --format=%B | sh; } & git commit -m "x; ${X}"`,
+    `${COMMIT} && ./gradlew test`,
+    `${COMMIT} && git commit -m b; git log -2 --format=%B | sh`,
+]);
 rows('a heredoc file with another ending, a start-up file behind a pipe or a step outside the set is read', 'deny', [
     doc('cat > docs/a.yaml'),
     doc('cat > package.json'),

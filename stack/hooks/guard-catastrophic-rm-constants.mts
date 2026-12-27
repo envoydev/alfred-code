@@ -188,8 +188,11 @@ export const GROUPS_RE = /[()`]/;
 export const LAST_WORD_RE = /\$\{?_(?!\w)/;
 export const DEFINES_RE = /\(\s*\)|(?:^|[;&|\n({]|(?<![\w-])(?:then|do|else))\s*(?:(?:builtin|command)\s+)*\\?(?:alias|function)\s/;
 // What runs a text it is handed: a shell (`ssh` and `crontab` start one), `eval`, `source` or `xargs`, an interpreter or `make`
-// behind a pipe, a file, a variable or `at` run as a step, and an editor named for git.
-export const FEEDS_SHELL_RE = /(?<![\w.-])(?:(?:ba|z|da|k|a|c|tc|fi)?sh|pwsh|powershell|eval|source|xargs|ssh|crontab)(?:\.exe)?(?![\w.-])|\|\s*(?:sudo\s+)?(?:\S*\/)?(?:python[\d.]*|node|ruby|perl|make)(?![\w.-])|(?:^|[;&|\n])\s*(?:\$|\/|\.{1,2}[\s/]|(?:at|batch)(?![\w.-]))|(?<!\w)(?:GIT_\w*EDITOR|EDITOR|VISUAL)=/;
+// behind a pipe, and a file, a variable or `at` run as a step.
+export const FEEDS_SHELL_RE =/(?<![\w.-])(?:(?:ba|z|da|k|a|c|tc|fi)?sh|pwsh|powershell|eval|source|xargs|ssh|crontab)(?:\.exe)?(?![\w.-])|\|\s*(?:sudo\s+)?(?:\S*\/)?(?:python[\d.]*|node|ruby|perl|make)(?![\w.-])|(?:^|[;&|\n])\s*(?:\$|\/|\.{1,2}[\s/]|(?:at|batch)(?![\w.-]))/;
+// An editor named for git, which is handed the message; and what may run a step before the commit after it: a loop or `&`.
+export const EDITOR_NAMED_RE = /(?<!\w)(?:GIT_\w*EDITOR|EDITOR|VISUAL)=|(?<![\w-])core\.editor(?![\w-])/i;
+export const RUNS_LATER_RE = /(?:^|[;&|\n({!])\s*(?:(?:do|then|else|time)\s+)*(?:for|foreach|while|until|select|repeat)(?=[\s;(])|(?<![&<>|])&(?![&>])/;
 export const PIPE_RE = /(?<!\|)\|(?!\|)/;
 export const SPAN_PREFIX_MAX = 2000;
 // The text before a heredoc that is only printed, to the screen or to a file, with no substitution open before it; and before one that is a message.
