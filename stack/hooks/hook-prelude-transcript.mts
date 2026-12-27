@@ -107,7 +107,7 @@ const opensPlain = (text: string): boolean => !/^\s*<(?!\/?command-(?:message|na
 const lastTypedAt = (file: string): number => newestAt(file, isTypedCandidate, typedRowText);
 // The same for the user's newest plain word, a message queued while the model worked included.
 export const lastSaidAt = (file: string): number => newestAt(file, (line) => isTypedCandidate(line) || line.includes('"queued_command"'), saidPlain);
-function saidPlain(row: Row | null): string
+export function saidPlain(row: Row | null): string
 {
     type Sent = { type?: string; origin?: { kind?: string } | null; prompt?: unknown };
     const att = row && row.type === 'attachment' && !row.isMeta && !row.isSidechain ? row.attachment as Sent | undefined : undefined;

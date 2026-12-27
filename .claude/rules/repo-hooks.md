@@ -14,9 +14,9 @@ paths:
 
 # Hooks
 
-The twenty-one hooks folded into the core plugin: gates, guards, engines and what each one does. Moved here verbatim from the repo `AGENTS.md` so it loads only when you edit these files.
+The twenty-two hooks folded into the core plugin: gates, guards, engines and what each one does. Moved here verbatim from the repo `AGENTS.md` so it loads only when you edit these files.
 
-- `stack/hooks/` - twenty-one hooks, folded INTO the core `alfred-code` plugin (2.0.0 - there is no
+- `stack/hooks/` - twenty-two hooks, folded INTO the core `alfred-code` plugin (2.0.0 - there is no
   hooks plugin). Nothing is copied or wired per project except the engines of `HOOK_ENGINES`
   (`scripts/install/alfred-code-lists.mts`: `docs.js`, `history.js`, `handoff.js`, `plan-status.js`, `plan-time.js`,
   `quality-run.js` and `secrets-run.js`, each with its `.mts` files) and `model-windows.json` in `.claude/hooks/`, because the skill and seat
@@ -24,7 +24,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   rulings`); `plan-status.js` (PF1, 3.12) is copied the same way, since the plan skills write a plan folder's
   `status.json` through `node .claude/hooks/plan-status.js`, and `plan-time.js` (with its `plan-time-*.mts` siblings) beside it keeps the `## Time` section and the `.alfred-mods/plans/<slug>.json` plan file of a superpowers plan in a project with no claude-kit, through the pure module `plan-status-time.mts`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
   own two per event (`mergeHooks`, lint check 48); every hook carries `"timeout": 10` (a hook with none
-  gets Claude Code's 600s) except the `SessionStart`, `SubagentStart`, `UserPromptSubmit` and `Stop` rows, which take 30 (`EVENT_TIMEOUTS`: three compactions lost 11-12 of 12 start hooks at 10 s on a loaded machine, and 30 s still ends a real hang; a fail-closed row keeps its own bound, and the plugin entry leaves out the Cursor-only `rules-session.js --part 2` to `--part 5` rows, which the copy route keeps), and except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-stop-contract.js`'s 20 on its `PreToolUse` wiring (a would-be blind-approval denial waits up to 4 s, `ASK_ROW_WAIT_MS`, inside the row), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 110 and `file-guards.js`'s 90 (10 for each guard a dispatcher runs), from the
+  gets Claude Code's 600s) except the `SessionStart`, `SubagentStart`, `UserPromptSubmit` and `Stop` rows, which take 30 (`EVENT_TIMEOUTS`: three compactions lost 11-12 of 12 start hooks at 10 s on a loaded machine, and 30 s still ends a real hang; a fail-closed row keeps its own bound, and the plugin entry leaves out the Cursor-only `rules-session.js --part 2` to `--part 5` rows, which the copy route keeps), and except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-stop-contract.js`'s 20 on its `PreToolUse` wiring (a would-be blind-approval denial waits up to 4 s, `ASK_ROW_WAIT_MS`, inside the row), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 110 and `file-guards.js`'s 100 (10 for each guard a dispatcher runs), from the
   `HOOK_TIMEOUTS` table (per file, per event) the seed writes, and launches in exec form - `"command": "node"`, `"args":
   ["${CLAUDE_PLUGIN_ROOT}/<file>", ...]` (`build-marketplace/hooks-block.mts` `launch`, Claude Code 2.1.139+) - so no shell starts it: on
   Windows a shell-form hook ran Git Bash's launcher, bash and then node, three processes a hook, and the user reported bash
@@ -520,8 +520,8 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   path is inside `CLAUDE_PROJECT_DIR` on disk passes, and so does one plain reading command (`onlyReads`: a fixed list,
   no second command, redirect, expansion, `--output` or `rg --pre`). Anything else asks by the hook's JSON (a seat's is
   denied), and exit 2 is only for a payload it cannot read (`write-guard-not-loaded.test.mts`).
-  The nine guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
-  three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config and cross-project guards,
+  The ten guards with a file-tool row ride ONE hook the same way, `file-guards.js` (2.1.5 M3: a Read or a Write paid
+  three node processes): the read guard, the secret guard, the data-class guard, the post-compaction hold, the config, layout-edit and cross-project guards,
   docs-session, preferences-session and the rule loader (`rules-session.js`: the touch record behind the summary line and, on an edit tool, the key lines of the path rules matching the file, once per session, actor and file), each
   run only for the tools its own manifest row names (its `GUARDS` table, held to the manifest by a test), the secret
   guard run first and its exit 2 answered at once; instrumentation stays its own `.*` row. Where its code does not load, the entry asks
@@ -2010,6 +2010,19 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     real path, so a link, a `..` or a backslash spelling is the same file. A Cursor payload is refused instead (stderr,
     exit 2: its preToolUse does not enforce an ask). The guard switch-off above is judged first. There is no off switch:
     an unattended run that edits a store rule waits at the host's prompt, the stated cost.
+  - `guard-layout-edit.js` (PreToolUse `Edit`/`MultiEdit`, in `file-guards`; 2026-12-27) - denies an edit that changes
+    layout alone: line breaks, indentation, spaces between tokens, blank lines, a trailing comma before a closing bracket.
+    Why: the rule in `alfred-quality-gates` asked for it since 2026-11-18 and did not hold - an 83-character line was split
+    by hand in a new, uncommitted file, where a commit-time check alone could not see it. `layout-edit-compare.mts` is
+    the judgement, one token pass per language over the listed kinds (`KINDS`); every other kind is never judged, and a
+    doubt passes (an open string or comment, a JSX or PHP markup fragment, words that read as prose, a break that can end a
+    statement in the js family, Go, Kotlin and Swift, a space CSS or Swift reads). Class `route`, always a deny with a way
+    on, never an ask or a park; not protective, and every failure of its own lets the edit pass. It passes where the user's
+    newest typed words name layout, and on the second send of the same edit (`alfred-layout-edit-<session>.log` in the temp
+    dir; where that cannot be written it passes). It reads the payload and, for a denial only, the transcript's tail.
+    Measured 2026-12-27 on this repository's history: 99 of 23,313 changed hunks judged layout-only, each one read as such.
+    `habits-commit-checkpoint`'s `scripts/layout.js` names and restores such hunks at commit time with a byte-equal copy
+    of the comparison (`tests/layout-check.test.mts`); its `restore` writes nothing where the project formats whole files.
   - `guard-web-command.js` (2026-12-11; the user's brief on ClickFix, the fake captcha) - asks before a command a web page
     handed the model reaches the machine. Five rows, four manifest entries: the RECORD row (`@PostToolUse` on
     `WebFetch|WebSearch|mcp__.*`) reads the result and keeps its risky lines - a critical command, or a persistence step

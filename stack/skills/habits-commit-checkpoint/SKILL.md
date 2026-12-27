@@ -17,11 +17,16 @@ The protocol the git preferences' locked checkpoint entry points at: what runs b
 On any non-trivial diff, before committing or presenting, in order:
 
 1. **Format.** The formatter half is never skipped, and it must be FRESH: a formatter run from
-   earlier in the session does not cover files edited since. After the last edit, run the project's
-   own format CHECK - the command CI runs (a `format:check` script, the CI workflow's format step), else
-   the formatter's check mode - over EVERY staged path, inherited files included, not only the files
-   this session edited; fix what it names with the formatter's write mode, re-stage, check again.
-   Its clean verdict is the receipt's `format:` line.
+   earlier in the session does not cover files edited since. After the last edit, format what the task
+   changed: the changed lines where the formatter takes a range (`prettier --range-start/--range-end`,
+   `clang-format --lines`), else the touched files (`dotnet format --include <file>`, `gofmt -w`). Then
+   `node "${CLAUDE_SKILL_DIR}/scripts/layout.js" check --paths <paths>` names each hunk that changes
+   layout alone; `restore --paths <files>` puts back those in lines the task did not change (it writes
+   nothing where the project formats whole files). Last, run the project's own format CHECK -
+   the command CI runs (a `format:check` script, the CI workflow's format step), else the formatter's
+   check mode - over EVERY staged path, inherited files included, not only the files this session edited;
+   fix what it names with the formatter's write mode, re-stage, check again. Its clean verdict is the
+   receipt's `format:` line.
 2. **Review.** Run the house review - `task-verify-code` when a plan built the change, else
    `review-code` over the paths this commit takes in (the Scope paragraph below), named as its target; both are model-invocable, so the gate holds in autonomous flows
    too - plus any diff gates named in the project's instruction file (`AGENTS.md` or `CLAUDE.md`). A DISPATCHED domain-verifier pass over exactly this diff satisfies it the
