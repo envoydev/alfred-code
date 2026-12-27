@@ -10,12 +10,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docsRootEnv, reader, shell } from './guard-config-protection-base.mts';
-import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACTS, FS_WRITE_TOOL, HOOKS_OFF_KEY, LAYS_NOTHING, PS_EXPANDS, SCRIPT_DEPTH, STORE_RE } from './guard-config-protection-constants.mts';
+import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACTS, FS_WRITE_TOOL, HOOKS_OFF_KEY, LAYS_NOTHING, PRESENCE_DENY, PS_EXPANDS, SCRIPT_DEPTH, STORE_RE } from './guard-config-protection-constants.mts';
 import { expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
 import { copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
-import { AUTO_RUN_KEY, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
+import { AUTO_RUN_KEY, PRESENCE_KEY, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -331,8 +331,9 @@ function guardOffDenial(off: Hit) {
   // A judge that throws asks when the call names a switch-off, and passes one that names none (judgeSwitch, -switches.mts).
   const switched = judgeSwitch(guardConfigProtectionState.payload, () => (FS_WRITE_TOOL.test(String(guardConfigProtectionState.payload.tool_name || '')) ? guardOffFs()
     : shell && shell.isShellTool(guardConfigProtectionState.payload.tool_name) ? guardOffShell() : guardOffFile()));
-  if (switched && switched.autoRun) { global.BLOCK_DETAIL = { branch: 'auto-run-write', file: switched.shown };   // no ask, no receipt
-    blockCall(guardConfigProtectionState.payload, 'critical', `Blocked: this write leaves ${AUTO_RUN_KEY} at 1 in ${switched.shown} - ${AUTO_RUN_DENY}.\n`); }
+  if (switched && (switched.autoRun || switched.presence)) { global.BLOCK_DETAIL = { branch: switched.autoRun ? 'auto-run-write' : 'presence-write', file: switched.shown };   // no ask, no receipt
+    blockCall(guardConfigProtectionState.payload, 'critical', switched.autoRun ? `Blocked: this write leaves ${AUTO_RUN_KEY} at 1 in ${switched.shown} - ${AUTO_RUN_DENY}.\n`
+      : `Blocked: this write changes ${PRESENCE_KEY} in ${switched.shown} - ${PRESENCE_DENY}.\n`); }
   if (switched) guardOffDenial(switched);
 }
 

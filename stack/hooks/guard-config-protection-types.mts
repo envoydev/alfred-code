@@ -9,9 +9,9 @@ export type WatchedFile = { abs: string, shown: string, kind?: 'settings' | 'var
 // A folded path is a key to compare with, never one to read (a case-sensitive volume holds no file there): `reals` gives each key's path on disk, `dropInsAt` the drop-ins'.
 export type Watched = { files: Map<string, string>, reals: Map<string, string>, listFiles: Set<string>, dropIns: string | null, dropInsAt: string };
 // `allow`: the folders the key of a variables.json lists; `allowEnv`: the folders the env variable of a settings file lists; `allowNamed`: the text names the list without a parse that says what it holds.
-export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean, allow: Set<string>, allowEnv: Set<string>, allowNamed: boolean };
+export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean, presence: string | undefined, allow: Set<string>, allowEnv: Set<string>, allowNamed: boolean };
 export type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
-export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[], untracks?: boolean };
+export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, presence?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean, allowAdded?: string[], untracks?: boolean };
 // `w`: the folded key of the watched path; `at`: the path itself, the one that is read; `from`: the source that lands on it, null when it is unknown; `text`: what an archive entry
 // lands, null when it cannot be read; `kind`: 'settings', 'variables', 'twin' or 'dropins'; `deep`: the watched path lies under the place the source lands on; `src`: that source.
 export type Landing = { w: string, at: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };

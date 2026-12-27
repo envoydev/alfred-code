@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 // The keys that move into `.variables`: the catalog minus the one that stays in the settings (spec D3).
 const MOVED = environment.env.map((r) => r.key)
-    .filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF' && k !== 'ALFRED_CODE_AUTO_RUN')   // auto-run is a mode, never a variable
+    .filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF' && !k.startsWith('ALFRED_CODE_AUTO_RUN'))   // auto-run and who answers under it are a mode, never a variable
     .map((k) => k.slice('ALFRED_CODE_'.length));
 
 // Readers still to convert, as `<file>:<key suffix | env-lookup>` - none since T12c: every reader goes through the loader.
