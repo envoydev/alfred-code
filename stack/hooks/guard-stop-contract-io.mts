@@ -93,10 +93,11 @@ export function noTestRule(root: string): string | null {
 }
 // An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
 export const listedAct = (row: Record<string, unknown>) => (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
-// Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at
-// or before that time go, so an act parked after the hold stays for the next close.
+// Clears the parked list and the done list once a Stop has printed or asked for them. With `untilMs` only the rows written at or before
+// that time go, so an act parked or passed after the hold stays for the next close.
 export function parkedClear(input: Payload, untilMs?: number): void {
   try { (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).clearParked(input, process.env, untilMs); } catch { /* an unremovable list is asked for again at the next Stop */ }
+  try { (require('./away-acts-log.mts') as typeof import('./away-acts-log.mts')).clearDone(input, process.env, untilMs); } catch { /* as above */ }
 }
 // The time a hold mark was written: its own text, else the file's time.
 export function heldMarkTime(mark: string): number {

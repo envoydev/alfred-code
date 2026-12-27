@@ -9,14 +9,15 @@ import { heldMarkTime, listedAct, messageOf, parkedClear, readTail } from './gua
 import { DEFER_ANSWER_RE } from './guard-stop-contract-closes-constants.mts';
 import { closeLabel } from './guard-stop-contract-credentials.mts';
 import { PARKED_LEAD, PARKED_TAIL, RUN_CLOSE_PAIRS } from './guard-stop-contract-credentials-constants.mts';
-import { WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
+import { PARKED_TAIL_PRESENT, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import { isTypedTurn, resultText, rowText } from './guard-stop-contract-rows.mts';
-import { ANSWER_RESULT_RE, STOP_FEEDBACK_RE } from './guard-stop-contract-rows-constants.mts';
+import { ANSWER_RESULT_RE, CLASSIFIER_DENIAL_KIND, CLASSIFIER_DENIAL_RE, CLASSIFIER_TAIL_BYTES, STOP_FEEDBACK_RE } from './guard-stop-contract-rows-constants.mts';
+import type { DoneRow } from './away-acts-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { actNamed, closeRead, emptyValue, leftForYouOf, leftIsOwn } from './guard-stop-contract-left.mts';
 import { isRunStamp } from './guard-stop-contract-prompts.mts';
 import { loadPrelude, logDir, projectRoot } from './guard-stop-contract-state.mts';
-import { ledgerRow } from './guard-stop-contract-ledger.mts';
+import { ledgerRow, stoppedCalls } from './guard-stop-contract-ledger.mts';
 import { progressOf } from './guard-stop-contract-flow.mts';
 import { READ_BYTES } from './guard-stop-contract-turn-constants.mts';
 import { walkBack } from './guard-stop-contract-transcript.mts';
@@ -119,32 +120,142 @@ const runLive = (ctx: StopContractContext, input: Payload) => {
   return isRunStamp(ctx.stampOf(input));
 };
 
+// The away judge's files come through require: an install that lacks them, or holds a broken one, still asks for the parked list.
+const awayLog = () => require('./away-acts-log.mts') as typeof import('./away-acts-log.mts');
+const awayWords = () => require('./away-acts-constants.mts') as typeof import('./away-acts-constants.mts');
+
+const doneLabel = () => closeLabel(awayWords().DONE_LEAD.slice(0, -1));
+function holdsDoneLabel(text: string): boolean {
+  try { return doneLabel().test(text); } catch { return false; }
+}
+// A close without its done list: an act that list names is not thereby named as parked.
+function outsideDoneList(body: string): string {
+  try {
+    const label = doneLabel();
+    const { DONE_ITEM_RE } = awayWords();
+    let inList = false;
+    return body.split('\n').filter((line) => {
+      if (label.test(line)) { inList = true; return false; }
+      inList = inList && DONE_ITEM_RE.test(line);
+      return !inList;
+    }).join('\n');
+  } catch { return body; }
+}
+
+// Which of these calls never ran: the auto mode classifier denied it, or the user said No at its prompt. Read from the tail
+// classifierDeniedThisTurn reads; a transcript that cannot be read names none.
+function refusedCalls(file: unknown, ids: Set<string>): Set<string> {
+  const refused = new Set<string>();
+  try {
+    if (!ids.size || typeof file !== 'string' || !file) return refused;
+    const prelude = loadPrelude();
+    for (const line of readTail(file, CLASSIFIER_TAIL_BYTES).text.split('\n')) {
+      if (!line.includes('tool_result')) continue;
+      try {
+        const row = JSON.parse(line);
+        if (row.type !== 'user' || !Array.isArray(row.message?.content)) continue;
+        for (const block of row.message.content) {
+          if (!block || block.type !== 'tool_result' || block.is_error !== true || !ids.has(block.tool_use_id)) continue;
+          const body = resultText(block);
+          if (row.toolDenialKind === CLASSIFIER_DENIAL_KIND || CLASSIFIER_DENIAL_RE.test(body) || prelude.declinedByUser({ found: true, isError: true, text: body })) refused.add(block.tool_use_id);
+        }
+      } catch { /* a torn or cut line */ }
+    }
+  } catch { /* the other sources say */ }
+  return refused;
+}
+
+// The acts the close may name as done: what the judge passed, less each one that a later guard parked or blocked, that Claude Code's own
+// check or the user stopped, one row for each call and for each act. A pass is written before the act runs, so the file alone would
+// name acts that never ran.
+export function doneActs(ctx: StopContractContext, input: Payload): DoneRow[] {
+  try {
+    if (input.agent_id) return [];
+    const rows = awayLog().doneRows(input, process.env);
+    if (!rows.length) return [];
+    const { AWAY_HOOK } = awayWords();
+    const parked = loadPrelude().parkedRows(input);
+    const parkedIds = new Set(parked.map((row) => String(row.tool_use_id || '')).filter(Boolean));
+    const stopped = stoppedCalls(ctx);
+    const refused = refusedCalls(input.transcript_path, new Set(rows.map((row) => row.tool_use_id).filter(Boolean)));
+    const parkedSince = (row: DoneRow, from: (guard: unknown, id: unknown) => boolean) =>
+      parked.some((p) => p.act === row.act && from(p.guard, p.tool_use_id) && Date.parse(String(p.ts)) >= Date.parse(row.ts));
+    const never = (row: DoneRow) => {
+      const id = row.tool_use_id;
+      // Claude Code sends permission-park's event after every guard has passed the call, so its pass is the last word.
+      if (!id) return row.guard !== AWAY_HOOK && parkedSince(row, () => true);
+      return parkedIds.has(id) || stopped.has(id) || refused.has(id) || parkedSince(row, (guard, other) => guard === AWAY_HOOK && !other);
+    };
+    const seen = new Set<string>();
+    return rows.filter((row) => {
+      if (never(row)) return false;
+      const keys = [`act:${row.act}`, ...(row.tool_use_id ? [`id:${row.tool_use_id}`] : [])];
+      if (keys.some((key) => seen.has(key))) return false;
+      for (const key of keys) seen.add(key);
+      return true;
+    });
+  } catch { return []; }
+}
+
 export function parkedState(ctx: StopContractContext, input: Payload, text: unknown): ParkedState {
   const none: ParkedState = { acts: false, unnamed: [] };
   try {
     if (input.agent_id) return none;
     if (runLive(ctx, input) && !closesRun(ctx, text)) return none;
     const rows = loadPrelude().parkedRows(input);
-    const body = String(text || '');
+    const body = outsideDoneList(String(text || ''));
     const list = leftForYouOf(body);
     const acts = rows.map(listedAct);
-    return { acts: rows.length > 0, unnamed: rows.filter((_row, i) => { const act = acts[i] ?? ''; return !actNamed(body, list, act, acts.filter((a) => a !== act)); }) };
+    return { acts: rows.length > 0 || doneActs(ctx, input).length > 0, unnamed: rows.filter((_row, i) => { const act = acts[i] ?? ''; return !actNamed(body, list, act, acts.filter((a) => a !== act)); }) };
   } catch { return none; }
 }
 
-// The text that asks the close for its unnamed parked acts, one `- <act> (<guard>)` line each, and the mark that the hold asked
-// for them; '' where nothing is owed.
-export function parkedHoldText(ctx: StopContractContext, input: Payload, text: unknown): string {
-  const { unnamed } = parkedState(ctx, input, text);
-  if (!unnamed.length) return '';
-  try { const mark = loadPrelude().parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
-  // One line for each act and guard: a retry of one act parks it again under a new tool call, and the list kept both rows.
-  const lines = [...new Set(unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`))];
-  return `${PARKED_LEAD}\n${lines.join('\n')}\n${WHOLE_ANSWER} ${PARKED_TAIL}`;
+// One line for each act and guard: a retry of one act parks it again under a new tool call, and the list kept both rows.
+const listLines = (rows: Array<Record<string, unknown>>) => [...new Set(rows.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`))];
+
+// What the parked list asks under a typed `present`, else today's.
+function parkedTail(input: Payload): string {
+  try { return loadPrelude().presenceOf(input) === 'present' ? PARKED_TAIL_PRESENT : PARKED_TAIL; } catch { return PARKED_TAIL; }
 }
 
-// The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act. A mark clears the rows that
-// were listed when it was written; a row parked after it, a stale mark included, stays.
+// The done list the close still owes, '' where it holds the label.
+function donePart(ctx: StopContractContext, input: Payload, text: string): string {
+  try {
+    if (holdsDoneLabel(text)) return '';
+    const lines = listLines(doneActs(ctx, input) as unknown as Array<Record<string, unknown>>);
+    if (!lines.length) return '';
+    const { DONE_LEAD, DONE_LINES_MAX } = awayWords();
+    const shown = lines.length > DONE_LINES_MAX ? [...lines.slice(0, DONE_LINES_MAX), `- and ${lines.length - DONE_LINES_MAX} more`] : lines;
+    return `Print this list in the close, word for word:\n${DONE_LEAD}\n${shown.join('\n')}`;
+  } catch { return ''; }
+}
+
+// How to be asked again, where the user typed `away` and the close does not say it yet.
+function wayOutPart(input: Payload, text: string): string {
+  try {
+    const { WAY_OUT, WAY_OUT_SAID_RE } = awayWords();
+    return loadPrelude().typedPresence(input) === 'away' && !WAY_OUT_SAID_RE.test(text) ? `Add this line to the close: ${WAY_OUT}` : '';
+  } catch { return ''; }
+}
+
+// The text that asks the close for its unnamed parked acts and for the acts done alone, one `- <act> (<guard>)` line each, and the
+// mark that the hold asked for them; '' where nothing is owed.
+export function parkedHoldText(ctx: StopContractContext, input: Payload, text: unknown): string {
+  const { acts, unnamed } = parkedState(ctx, input, text);
+  if (!acts) return '';
+  const body = String(text || '');
+  // Once in every text: before the parked list's tail, else on a line of its own over the done list. The space after it is what the
+  // exit wrapper cuts where another hold already asks for the whole answer.
+  const whole = `${WHOLE_ANSWER} `;
+  const parked = unnamed.length ? `${PARKED_LEAD}\n${listLines(unnamed).join('\n')}\n${whole}${parkedTail(input)}` : '';
+  const done = donePart(ctx, input, body);
+  if (!parked && !done) return '';
+  try { const mark = loadPrelude().parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
+  return [parked, parked || !done ? done : `${whole}\n${done}`, wayOutPart(input, body)].filter(Boolean).join('\n');
+}
+
+// The held pass: this cycle's hold asked for the lists (its mark stands), or the text names every parked act and holds the done list's
+// label. A mark clears the rows that were listed when it was written; a row written after it, a stale mark included, stays.
 export function parkedOnHeldPass(ctx: StopContractContext, input: Payload, text: unknown) {
   if (input.agent_id) return;
   try {
@@ -152,7 +263,10 @@ export function parkedOnHeldPass(ctx: StopContractContext, input: Payload, text:
     if (mark && fs.existsSync(mark)) return parkedClear(input, heldMarkTime(mark));
   } catch { return; }
   const state = parkedState(ctx, input, text);
-  if (state.acts && !state.unnamed.length) parkedClear(input);
+  if (!state.acts) return;
+  // Each list goes on its own proof here, so parkedClear, which takes both, is not used.
+  try { if (!state.unnamed.length) loadPrelude().clearParked(input); } catch { /* asked for again at the next Stop */ }
+  try { if (holdsDoneLabel(String(text || ''))) awayLog().clearDone(input, process.env); } catch { /* as above */ }
 }
 
 // Removes this session's run marker when `text` is a run close under its live AUTO stamp; true once the marker is gone.
