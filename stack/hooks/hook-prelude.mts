@@ -108,7 +108,7 @@ export { switchOn, proseOf, skillCopyState, oursLoadable, scoringLevel, scoringR
     sweepScoringFolders } from './hook-prelude-scoring.mts';
 export { PLAN_READERS, SCORING_PHRASES, STACK_RE } from './hook-prelude-scoring-constants.mts';
 export { unreadable, printMode, cursorHost, pushLine, GUARD_CLASSES, classOf, guardLevel, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
-export { presenceOf, typedPresence, forgetPresence, userAway, heardLately, awayNow, unattended, unattendedStrict, backSince } from './hook-prelude-presence.mts';
+export { nobodyCanAnswer, presenceOf, typedPresence, forgetPresence,userAway, heardLately, awayNow, unattended, unattendedStrict, backSince } from './hook-prelude-presence.mts';
 export type { Presence } from './hook-prelude-presence.mts';
 export { IDLE_GAP_MS, SESSION_ID_RE, SHORT_LIVED_MAX_S, ASKED_PREFIX } from './hook-prelude-constants.mts';
 export { idleFloor, isIdleNotice, localOnlyRow, idleByTiming } from './hook-prelude-idle.mts';

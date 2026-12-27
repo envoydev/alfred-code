@@ -195,7 +195,7 @@ test('every documented call of the other scripts runs after a settled typed line
         const words = command === 'uninstall' ? 'sqlite' : 'add sqlite skill';
         // A documented `--drop '<line>'` is filled to `item`, so the confirmed row of the removal is that word.
         const rows = [head(command, words), ...read(command, words, `settled: skills\n${command === 'uninstall' || command === 'configure' ? 'drop: item\n' : ''}asks: 0`, ' --accepted "$TMP/accepted.txt"'),
-            ...(command === 'uninstall' ? asked('Remove 1 item from this project? Goes: sqlite.', 'Remove these 1', ['Keep them (Recommended)', 'Remove these 1']) : [])];
+            ...(command === 'uninstall' ? asked('Remove 1 item from this project? Goes: item.', 'Remove these 1', ['Keep them (Recommended)', 'Remove these 1']) : [])];
         // The whole uninstall is the bare command's alone.
         for (const call of documented(file).filter((c) => !/alfred-code\.js" uninstall\b/.test(c)))
         {
@@ -209,7 +209,9 @@ test('every documented call of the other scripts runs after a settled typed line
 
 const NAMED = 'the removal is not confirmed';
 const removalOf = (rows: string, label: string, ...between: Row[]): Row[] => [head('uninstall', 'sqlite'), ...read('uninstall', 'sqlite', `settled: skills\n${rows}\nasks: 0`), ...between,
-    ...asked(`Remove ${label} items from this project? Goes: x.`, `Remove these ${label}`, ['Keep them (Recommended)', `Remove these ${label}`])];
+    ...asked(`Remove ${label} items from this project? Goes: ${namesOf(rows)}.`, `Remove these ${label}`, ['Keep them (Recommended)', `Remove these ${label}`])];
+/** The names of the rows a result prints, as the walk's question writes them. */
+const namesOf = (rows: string): string => [...rows.matchAll(/^(?:drop|takes): \S+ ([\w-]+)/gm)].map((m) => m[1]).join(', ');
 const dropping = (...words: string[]): string => installer('update', ` --installed-only ${words.join(' ')}`);
 const drop = (...lines: string[]): string => dropping(...lines.map((l) => `--drop '${l}'`));
 
@@ -252,9 +254,65 @@ test('a typed configure: each --drop is a drop: row of the newest result, or a p
     const dropped = [head('configure', 'drop csharp skill'), ...read('configure', 'drop csharp skill', 'settled: skills\ndrop: skill csharp\nasks: 0')];
     is(dropped, drop('skill csharp'), 'ok');
     is([...dropped, call('plan', 'Bash', { command: PLAN }), result('plan', 'run: x\nkeep-parked plugin parked')], drop('skill csharp', 'plugin parked'), 'ok');
+    // The flag spelled in pieces is the same flag, under each command whose drops are compared.
+    for (const form of ['--dr"op" \'skill sqlite\'', '--dr\'op\' \'skill sqlite\'', '--dr\\op \'skill sqlite\'', '"--drop" \'skill sqlite\'', '--d""rop=\'skill sqlite\''])
+        is(rows, dropping(form), UNNAMED, form);
+    is(removalOf('drop: skill csharp', '1'), dropping('--dr"op" \'skill sqlite\''), NAMED, 'alone on a typed uninstall');
     // 'Walk the areas instead' ends the typed walk, and its picks drop what they drop.
     is([...rows, ...asked('No item is named x. Which one did you mean?', 'Walk the areas instead', ['Leave it out', 'Walk the areas instead'])], drop('skill sqlite'), 'ok');
 });
+
+/** An answered ask whose picked option carries a text of its own. */
+const answeredWith = (question: string, label: string, description: string): Row[] =>
+{
+    const id = `k${++n}`;
+    return [call(id, 'AskUserQuestion', { questions: [{ question, header: 'h', options: [{ label: 'Keep them (Recommended)', description: 'x' }, { label, description }] }] }),
+        { ...result(id, 'User has answered'), toolUseResult: { answers: { [question]: label } } }];
+};
+const many = (count: number): string[] => Array.from({ length: count }, (_, i) => `item-${i + 1}`);
+const takesOpen = (rows: string[]): Row[] => [head('configure', WORDS),
+    ...read('configure', WORDS, `settled: skills\n${rows.map((r) => `ask takes: ${r} - requires skill csharp`).join('\n')}\nasks: 1`)];
+const takesAsked = (question: string): Row[] => asked(question, 'Drop them all together', ['Keep csharp (Recommended)', 'Drop them all together']);
+
+test('a takes question names every row that goes, or counts a list past the bound', () =>
+{
+    const agreed = reader('configure', WORDS, ' --agreed takes');
+    const two = takesOpen(['rule csharp-conventions', 'agent wpf-verifier']);
+    const saying = (items: string, count = 2): Row[] => [...two, ...takesAsked(`Dropping csharp takes ${count} more with it: ${items}. Go on?`)];
+    is(saying('rule csharp-conventions - requires skill csharp, agent wpf-verifier - requires skill csharp'), agreed, 'ok');
+    is(saying('CSharp-Conventions and WPF-Verifier'), agreed, 'ok', 'letter case');
+    is(saying('csharp-conventions.md, the `wpf-verifier` agent'), agreed, 'ok');
+    is(saying('rule angular-conventions, agent angular-verifier'), agreed, NO_TAKES, 'other names');
+    is(saying('csharp-conventions'), agreed, NO_TAKES, 'one row left out');
+    is(saying('csharp-conventions-strict, wpf-verifier'), agreed, NO_TAKES, 'a longer name is another item');
+    is([...saying('angular, sqlite'), ...thrice(agreed, NO_TAKES)], agreed, NO_TAKES, 'no valve');
+    assert.match(runBash(saying('rule x'), agreed).stderr, /does not name rule csharp-conventions, agent wpf-verifier/);
+    const inOption = [...two, ...answeredWith('Dropping csharp takes 2 more with it: see below. Go on?', 'Drop them all together', 'csharp-conventions and wpf-verifier go')];
+    is(inOption, agreed, 'ok', 'the picked option says them');
+    const long = (rows: number, said: number): Row[] => [...takesOpen(many(rows).map((r) => `skill ${r}`)), ...takesAsked(`Dropping csharp takes ${said} more with it: the ${said} listed above. Go on?`)];
+    is(long(13, 13), agreed, 'ok', 'past the bound the count tells the list');
+    is(long(13, 12), agreed, NO_TAKES);
+    is(long(12, 12), agreed, NO_TAKES, 'at the bound the names are written');
+});
+
+test('a typed uninstall: the question names every row that goes, or counts a list past the bound', () =>
+{
+    const rows = 'drop: skill csharp - from root\ntakes: rule csharp-conventions - requires skill csharp\ndrop: plugin claude-hud';
+    const put = (goes: string, label = 'Remove these 3', description = 'x'): Row[] => [head('uninstall', 'csharp'), ...read('uninstall', 'csharp', `settled: skills\n${rows}\nasks: 0`),
+        ...answeredWith(`Remove 3 items from this project? Goes: ${goes}.`, label, description)];
+    const flags = drop('skill csharp', 'rule csharp-conventions', 'plugin claude-hud');
+    is(put('csharp, and with them csharp-conventions, claude-hud (uninstalled)'), flags, 'ok');
+    is(put('CSharp, CSharp-Conventions, Claude-HUD (switched off here, it stays for your other projects)'), flags, 'ok', 'letter case');
+    is(put('angular, angular-conventions, sqlite'), flags, NAMED, 'other names');
+    is(put('csharp-conventions, claude-hud'), flags, NAMED, 'csharp alone is left out');
+    is(put('angular, angular-conventions, sqlite'), PLAN, NAMED, 'no step of the removal runs on it');
+    is(put('the three below', 'Remove these 3', 'csharp, csharp-conventions, claude-hud'), flags, 'ok', 'the picked option says them');
+    const long = (count: number, goes: string): Row[] => removalWith(count, goes);
+    is(long(13, 'the 13 listed above'), PLAN, 'ok');
+    is(long(12, 'the 12 listed above'), PLAN, NAMED, 'at the bound the names are written');
+});
+const removalWith = (count: number, goes: string): Row[] => [head('uninstall', 'csharp'), ...read('uninstall', 'csharp', `settled: skills\n${many(count).map((r) => `drop: skill ${r}`).join('\n')}\nasks: 0`),
+    ...answeredWith(`Remove ${count} items from this project? Goes: ${goes}.`, `Remove these ${count}`, 'x')];
 
 test('the denial of a whole uninstall names the file that holds steps 10 and 11', () =>
 {

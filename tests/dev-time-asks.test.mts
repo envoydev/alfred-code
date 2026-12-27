@@ -1,13 +1,16 @@
 // The asks of habits-dev-time, filled from a repository whose commit subjects and branch names name acts, through the stop contract with the
 // user away: a run that nobody watches decides each of them, so it ends with an estimate.
 import assert from 'node:assert';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { askBlocks } from '../scripts/ask-blocks.mts';
-import { DECIDE, PARK_LEAD, TMP, answers, live, reason, send, typedAgo } from './auto-run-asks-fixture.mts';
+import { REVIEW_ROW, legacyBlock, userPick } from '../scripts/hook-test-env.mts';
+import { DECIDE, PARK_LEAD, TMP, answers, decision, live, project, reason, send, typedAgo } from './auto-run-asks-fixture.mts';
 import type { Question } from './auto-run-asks-fixture.mts';
+
+const GATE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
 
 const SKILL = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-dev-time', 'SKILL.md'), 'utf8');
 const [AUTHOR, DEVELOPMENT, PROJECT, SCOPE, TICKETS, COMMIT, ESTIMATE] = askBlocks(SKILL);
@@ -69,8 +72,51 @@ test('each other scope in front, the ticket named in its question, and a commit 
         const question = ask(`${scope.question} The ticket used is ABC-101.`, [[`${first} (Recommended)`, 'with documents and tickets'], ['Current changes', 'the staged and unstaged changes and the branch\'s commits']]);
         assert.deepStrictEqual(answers(sent([question])), { [question.question]: `${first} (Recommended)` });
     }
-    const changed = ask(commit.question, [['Yes (Recommended)', 'plain text, one sentence on each line'], ['No', 'no message']]);
-    assert.deepStrictEqual(answers(sent([changed])), { [commit.question]: 'Yes (Recommended)' });
+    const changed = ask(commit.question, [['Write the message (Recommended)', 'plain text, one sentence on each line'], ['No message', 'the tree is clean']]);
+    assert.deepStrictEqual(answers(sent([changed])), { [commit.question]: 'Write the message (Recommended)' });
+});
+
+// The commit gate as a process, on a one-line change with a review behind it: whether `git commit` runs after these picks.
+function commits(picks: [question: string, label: string][]): boolean
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'gate-'));
+    const run = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir, encoding: 'utf8' });
+    run('init', '-q', '-b', 'main');
+    run('commit', '-q', '--allow-empty', '-m', 'seed');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one line\n');
+    run('add', 'a.txt');
+    // Two times apart, both past: the pick is the newer word.
+    const row = (content: unknown, extra: object = {}, secondsAgo = 30) => JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - secondsAgo * 1000).toISOString(), message: { role: 'user', content }, ...extra });
+    const transcript = path.join(dir, '..', `${path.basename(dir)}.jsonl`);
+    fs.writeFileSync(transcript, `${[REVIEW_ROW, row('estimate my work', {}, 60), ...picks.map(([question, label], i) => row([{ type: 'tool_result', tool_use_id: `q${i}`, content: 'answered' }],
+        { ...userPick('user_temporary'), toolUseResult: { answers: { [question]: label } } }))].join('\n')}\n`);
+    const r = legacyBlock(spawnSync(process.execPath, [GATE], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+        input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: path.basename(dir), tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: dir, transcript_path: transcript }) }));
+    assert.ok(r.status === 0 || r.status === 2, String(r.stderr));
+    return r.status === 0;
+}
+
+test('no pick on a question of the skill lets a commit run', () =>
+{
+    assert.strictEqual(commits([]), false);
+    assert.strictEqual(commits([['Commit it now?', 'Yes']]), true, 'control: the gate reads a pick');
+    for (const block of [AUTHOR, DEVELOPMENT, PROJECT, SCOPE, TICKETS, COMMIT, ESTIMATE])
+    {
+        assert.ok(block);
+        for (const { label } of block.options) assert.strictEqual(commits([[block.question, label]]), false, `${block.question} -> ${label}`);
+    }
+    for (const label of ['Write the message (Recommended)', 'No message']) assert.strictEqual(commits([[commit.question, label]]), false, label);
+});
+
+test('the author question shows at once, with the mode off and under auto-run', () =>
+{
+    const author = filled(AUTHOR, { '<its count>': '2 commits' }, false, 'Dev time');
+    for (const [sid, p] of [['dev-author-off', project()], ['dev-author-on', live('dev-author-on')]] as const)
+    {
+        const r = send(p, sid, [author], typedAgo());
+        assert.notStrictEqual(decision(r), 'deny', r.stdout);
+        assert.strictEqual(answers(r), null);
+    }
 });
 
 test('an id that is a word of an act goes in by its number', () =>
