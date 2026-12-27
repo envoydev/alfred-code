@@ -25,7 +25,7 @@ const MINUTE_MS = 60 * 1000;
 // A new entry, or a higher count, needs a row in the plan's table of critical sites and a kind of the user's ruling 3 (a
 // secret, a discard of work, a push, money, a guard switched off, an rm check). Else the block carries class `routine`.
 const CRITICAL_SITES: Record<string, number> = {
-    'stack/hooks/away-acts-constants.mts': 4,   // the class a passed act's ledger row carries, by its kind; no site of its own
+    'stack/hooks/away-acts-constants.mts': 3,   // the class a passed act's ledger row carries, by its kind; no site of its own
     'stack/hooks/file-guards-command.mts': 1,
     'stack/hooks/file-guards.js': 1,
     'stack/hooks/guard-catastrophic-rm-command.mts': 2,
