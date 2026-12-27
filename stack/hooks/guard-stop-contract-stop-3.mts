@@ -2,7 +2,7 @@
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import type { AskOption, AskQ } from './guard-stop-contract-types.mts';
+import type { AskOption, AskQ, BlindVerdict } from './guard-stop-contract-types.mts';
 import { FRESH_RE } from './guard-stop-contract-prose-ask-constants.mts';
 import { ASK_ABOVE_RE } from './guard-stop-contract-closes-constants.mts';
 import { isFreshHandoff, namesRemoteState } from './guard-stop-contract-ask.mts';
@@ -108,10 +108,15 @@ export function noteFixedAsk(ctx: StopContractContext, notes: string[]): void {
     + (ctx.pointsAbove2 ? 'If the user picks the fresh session, this turn ends with the resume block in its own fenced block. ' : ''));
 }
 
+// The transcript lags the message in flight, so the hook can only say what it read, never what the user has not seen.
+function blindReason(blind: BlindVerdict): string {
+  return `${blind.pointer ? 'a pointer at' : 'an approval of'} ${blind.noun ? `the ${blind.noun}` : 'something'}${blind.pointer ? ' above' : ''}, and the transcript this hook read holds no reply text showing it since the user's last message`;
+}
+
 export function denyAsk(ctx: StopContractContext): void {
   if (ctx.blindAgain && ctx.blind) {
     // D5.6: the re-send is denied for the blind reason alone
-    ctx.reasons = [`${ctx.blind.pointer ? 'a pointer at' : 'an approval of'} ${ctx.blind.noun ? `the ${ctx.blind.noun}` : 'something'} ${ctx.blind.pointer ? 'above that ' : ''}the chat has not shown since the user's last message`];
+    ctx.reasons = [blindReason(ctx.blind)];
     global.BLOCK_DETAIL = { branch: 'ask-voice', blind: true, blindAgain: true };
     ctx.denied = true;
     return;
@@ -120,7 +125,7 @@ export function denyAsk(ctx: StopContractContext): void {
   if (ctx.compactFresh) ctx.reasons.push(`a fresh-session option, while this session compacts instead (${ctx.COMPACT_WHY})`);
   if (ctx.noReview) ctx.reasons.push(ctx.noReview.from === 'text' ? 'a small solve-task close whose `Result:` line has no `review:` field'
     : `a solve-task close that states no \`Size:\` (this cycle's ${ctx.noReview.from === 'floor' ? `spec-check \`size floor:\` is ${ctx.noReview.size}` : `\`Size:\` was ${ctx.noReview.size}`}) and whose \`Result:\` line has no \`review:\` field`);
-  if (ctx.blind) ctx.reasons.push(`${ctx.blind.pointer ? 'a pointer at' : 'an approval of'} ${ctx.blind.noun ? `the ${ctx.blind.noun}` : 'something'} ${ctx.blind.pointer ? 'above that ' : ''}the chat has not shown since the user's last message`);
+  if (ctx.blind) ctx.reasons.push(blindReason(ctx.blind));
   if (ctx.numbers) ctx.reasons.push(`a fresh-session option with no measured number (this session carries ${ctx.k(ctx.numbers.ctx)} per message now)`);
   if (ctx.typeIntoOther) ctx.reasons.push('an option that tells the user to type into Other');
   if (ctx.unmarked) ctx.reasons.push(`${ctx.unmarked} question(s) without exactly one option marked '(Recommended)', listed first`);

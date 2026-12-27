@@ -76,7 +76,7 @@ test('guard-stop-contract: an approval ask over nothing the chat showed since th
   const env = logEnv();
   const r = askIn(tp, plan, env);
   assert.equal(r.status, 'ask', 'the measured case: no text since the prompt');
-  assert.match(r.stderr, /an approval of the plan the chat has not shown since the user's last message/);
+  assert.match(r.stderr, /an approval of the plan, and the transcript this hook read holds no reply text showing it since the user's last message/);
   assert.match(r.stderr, /put the plan in your reply text first/);
   assert.equal(askIn(tp, plan, env).status, 'ask', 'D5.6: the re-send is judged once more');
   assert.equal(askIn(tp, plan, env).status, 0, 'a third send passes - never a loop');
@@ -103,7 +103,7 @@ test('D5.6: a re-sent blind ask is denied once more when nothing was shown', () 
   const two = askIn(tp, diffAsk, env);
   assert.equal(one.status, 'ask', 'first send denied');
   assert.equal(two.status, 'ask', 'second send denied once more');
-  for (const r of [one, two]) assert.match(r.stderr, /the chat has not shown since the user's last message/, 'the blind route, each time');
+  for (const r of [one, two]) assert.match(r.stderr, /the transcript this hook read holds no reply text showing it since the user's last message/, 'the blind route, each time');
   assert.doesNotMatch(two.stderr, /without exactly one option marked|dashes/, 'the blind reason alone');
   assert.match(two.stderr, /can lag the message in flight/, 'the in-flight note stays');
   assert.equal(askIn(tp, diffAsk, env).status, 0, 'a third identical send passes');
@@ -157,7 +157,7 @@ test('guard-stop-contract (C45): a referent approval is judged on what was shown
   for (const ask of ['Apply the diff above?', 'Apply the AGENTS.md fixes shown above?']) {
     const r = askIn(transcript(`c45-blind-${ask.length}`, [typed('update the install'), toolRow('b1')]), q(ask));
     assert.equal(r.status, 'ask', `nothing shown: ${ask}`);
-    assert.match(r.stderr, /the chat has not shown since the user's last message/);
+    assert.match(r.stderr, /the transcript this hook read holds no reply text showing it since the user's last message/);
   }
   const diff = 'The diff, 7 lines:\n\n```diff\n- old line one of the rule file\n+ new line one of the rule file\n- old line two\n+ new line two\n```\n' + 'Each line keeps its section. '.repeat(6);
   for (const ask of ['Apply the diff above?', 'Apply the AGENTS.md fixes shown above?'])
@@ -197,7 +197,7 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
   assert.equal(over('side-shown', [toolRow('a1'), assistantRow('a2', drafts)], side).status, 0, 'the drafts are shown - the side clause noun is not the subject');
   const sideBlind = over('side-blind', [toolRow('a3'), assistantRow('a4', status)], side);
   assert.equal(sideBlind.status, 'ask', 'a status line shows no draft');
-  assert.match(sideBlind.stderr, /an approval of the drafts the chat has not shown since the user's last message/);
+  assert.match(sideBlind.stderr, /an approval of the drafts, and the transcript this hook read holds no reply text showing it since the user's last message/);
   assert.match(sideBlind.stderr, /re-send this same ask unchanged/, 'the denial says the fix is a re-send of the same ask');
 
   // shape 2: 'shown above' over the shown drafts
@@ -235,7 +235,7 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
   const groups = ask('Commit the five groups above locally in ticket order, or hold while you read the diffs? Nothing leaves this machine either way.', ['Hold - I read them first (Recommended)', 'Commit now']);
   const pointer = over('groups-blind', [toolRow('f1'), assistantRow('f2', status)], groups);
   assert.equal(pointer.status, 'ask', 'a pointer at groups nobody was shown');
-  assert.match(pointer.stderr, /a pointer at the groups above that the chat has not shown since the user's last message/);
+  assert.match(pointer.stderr, /a pointer at the groups above, and the transcript this hook read holds no reply text showing it since the user's last message/);
   const listed = 'Group 1 - the parser upgrade, three files.\nGroup 2 - the role filter, two files.\nGroup 3 - the retry policy, one file.\nGroup 4 - the page copy, four files.\nGroup 5 - the test fixtures, six files, all under the shared folder.\n';
   assert.ok(listed.length >= 200);
   assert.equal(over('groups-shown', [toolRow('f3'), assistantRow('f4', listed)], groups).status, 0, 'the groups are listed in the chat');
@@ -248,7 +248,7 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
   const values = ask('Use the values above for the next run, or change them first?', ['Use them (Recommended)', 'Change them']);
   const short = over('values-short', [toolRow('g2'), assistantRow('g3', status)], values);
   assert.equal(short.status, 'ask', 'under SHOWN_MIN nothing is shown');
-  assert.match(short.stderr, /a pointer at something above that the chat has not shown/);
+  assert.match(short.stderr, /a pointer at something above, and the transcript this hook read holds no reply text showing it/);
   assert.equal(over('values-long', [toolRow('g4'), assistantRow('g5', listed)], values).status, 0, 'over SHOWN_MIN the pointer has text to point at');
 
   // the review of 2026-11-03: a quote shows the subject only as the approval's own object - in its clause, or a sentence
