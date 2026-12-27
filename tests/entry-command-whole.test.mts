@@ -19,13 +19,13 @@ const loadLine = (name: string) => `try { module.exports = require('./${name}-co
 // The cross-project guard's command exports nothing and runs as it loads, so it has no marker: a load that comes back is
 // one that judged nothing.
 const AT_LOAD = 'guard-cross-project-write';
-// Not changed here: the masking entry of the credential guard waits for the user's own word. An empty command file passes it.
-const WAITING = new Set(['guard-secret-value']);
+// The credential guard's entry asks for `ran`, not the marker: tests/guard-secret-value.test.mts holds its empty command file.
+const OWN_CHECK = new Set(['guard-secret-value']);
 
 const sourceOf = (file: string) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 // Every entry with a fallback for a command file that did not load, found by the fallback itself, so a new one is held too.
 const ENTRIES = fs.readdirSync(HOOKS).filter((file) => file.endsWith('.js')).map((file) => file.slice(0, -3))
-    .filter((name) => !WAITING.has(name) && /loaded = (?:true|module\.exports)|askWithoutCommand/.test(sourceOf(path.join(HOOKS, `${name}.js`))));
+    .filter((name) => !OWN_CHECK.has(name) && /loaded = (?:true|module\.exports)|askWithoutCommand/.test(sourceOf(path.join(HOOKS, `${name}.js`))));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whole-'));
 const project = path.join(root, 'project');

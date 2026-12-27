@@ -8,7 +8,7 @@ import { managedFiles } from './managed-files.mts';
 import * as runtime from './runtime.mts';
 import type { Env, CheckLoadsOptions, CheckLoadsResult } from './workspace-types.mts';
 import { AGENTS_FOUND, AGENTS_LOADED, AUTH_ENV, AUTH_KEYS, INSTRUCTION_IDS, KEYCHAIN_STUB, NO_CREDENTIALS, PROBE_ENV, PROBE_REMOVE, PROBE_TIMEOUT_MS } from './workspace-constants.mts';
-import { relPosix } from '../core/paths.mts';
+import { isInside, relPosix } from '../core/paths.mts';
 import { readWorkspace, realOf, realKey } from './workspace-record.mts';
 import { stampedAncestors, chainExcludes } from './workspace-excludes.mts';
 import { accountPaths, accountValue } from './workspace-account.mts';
@@ -47,7 +47,7 @@ function authLayer(projectRoot: string, managedFile: string): string | null
     {
         const data = readJson(file);
         if (!isPlainObject(data)) continue;
-        const label = relPosix(projectRoot, file).startsWith('..') ? file : relPosix(projectRoot, file);
+        const label = isInside(projectRoot, file) ? relPosix(projectRoot, file) : file;
         const key = AUTH_KEYS.find((k) => data[k] !== undefined && data[k] !== null && data[k] !== '');
         if (key) return `${label} sets ${key}`;
         const envKey = isPlainObject(data.env) ? Object.keys(data.env).find((k) => AUTH_ENV.test(k)) : null;

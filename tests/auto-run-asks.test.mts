@@ -470,7 +470,7 @@ test('D5.6: under auto-run the blind-approval check never runs', () =>
     for (let i = 0; i < 2; i += 1)
     {
         const r = send(p, 'd56', ask, t);
-        assert.ok(!/has not shown since the user's last message/.test(r.stdout + r.stderr), `send ${i + 1}: no blind route (${r.stdout})`);
+        assert.ok(!/holds no reply text showing it since the user's last message/.test(r.stdout + r.stderr), `send ${i + 1}: no blind route (${r.stdout})`);
     }
     const first = send(live('d56b'), 'd56b', ask, t);
     assert.strictEqual(decision(first), 'allow', first.stdout);

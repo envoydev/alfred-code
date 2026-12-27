@@ -27,7 +27,12 @@ export function contextBody(ctx: Ctx): string
 {
     const v = variables(ctx);
     const vars: Record<string, { value: string | undefined; from: string }> = {};
-    for (const key of Object.keys(v.values).sort()) vars[key] = { value: v.values[key], from: v.from[key] || '' };
+    for (const key of Object.keys(v.values).sort())
+    {
+        // An experience text is the person's own words and the bundle leaves the machine: only that it is set, and how long it is.
+        const value = v.values[key];
+        vars[key] = { value: layout.EXPERIENCE_KEYS.includes(key) ? layout.experienceShown(String(value)) : value, from: v.from[key] || '' };
+    }
     const plugins: { id: string; version: unknown; scope: unknown; projectPath?: string }[] = [];
     try
     {

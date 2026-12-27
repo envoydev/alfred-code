@@ -179,6 +179,13 @@ The stores and what each holds, where the docs root and the data root live, and 
   line each (`args-constants.mts RETIRED_FLAGS`). THE SKEW WINDOW: until an older custom-root install runs
   `/alfred-code:update`, the new hooks read `.alfred` - defaults, no chain, the old folder's store known only by
   content - so a session left open across the update is restarted (the release note says so).
+- **The two experience values** (`ALFRED_CODE_DEVELOPMENT_EXPERIENCE`, `ALFRED_CODE_PROJECT_EXPERIENCE`, 2026-12-27) are free text about one
+  developer, which the `habits-dev-time` skill estimates for. A developer's own stands in the `env` of `settings.local.json` at EVERY scope
+  (`settings-write.mts` sets the pair aside there, where it moves every other variable at `local` scope) and is written by that skill's
+  `scripts/profile.js` alone - the first one into the top parent `show` can reach, so a workspace is asked once. A team's stands in
+  `variables.json` and is written by `variables.js set --from <file.json>` alone. The time with one project is in `MEMBER_NEVER`: a parent's value
+  says nothing of the child. `unknown` records a skip. One line of 1 to 200 characters (`layout-agents.mts experienceProblem`), and every report
+  prints its length (`experienceShown`), never the text.
 - **A data root reached through a link is written through** (the run's ruling of 2026-11-18). When `.alfred` or a
   folder under it is a link that leaves the project, the hooks still write their state there - the approval receipts,
   the agent-cap registry, the scoring files, history, snapshots - and trim what the same call just wrote. Why: the

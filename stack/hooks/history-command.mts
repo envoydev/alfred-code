@@ -34,10 +34,11 @@ function planPath(fp: unknown, root: string | null | undefined): string {
   const abs = path.resolve(root || '.', String(fp));
   const rel = root ? path.relative(root, abs) : '';
   const posix = (p: string): string => p.split(path.sep).join('/');
-  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return posix(rel);
+  const climbsOut = (p: string): boolean => p === '..' || p.startsWith(`..${path.sep}`);
+  if (rel && !climbsOut(rel) && !path.isAbsolute(rel)) return posix(rel);
   const home = os.homedir();
   const fromHome = home ? path.relative(home, abs) : '';
-  if (fromHome && !fromHome.startsWith('..') && !path.isAbsolute(fromHome)) return `~/${posix(fromHome)}`;
+  if (fromHome && !climbsOut(fromHome) && !path.isAbsolute(fromHome)) return `~/${posix(fromHome)}`;
   return posix(abs);
 }
 function digest(rows: (TranscriptRow | null)[], entry: Tracked, root: string): void {

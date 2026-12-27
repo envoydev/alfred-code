@@ -91,6 +91,7 @@ export function gateOf(state: State, input: HookInput): Gate {
   const gate = (state.gate[key] as Gate);
   if (!Array.isArray(gate.consults)) gate.consults = [];
   if (typeof gate.holds !== 'number') gate.holds = Number(gate.holds) || 0;
+  if (!Array.isArray(gate.unmatched)) gate.unmatched = [];
   return gate;
 }
 // A /clear re-arms this actor's gate in each joined member's file of the session too (stage 6); a compaction only drops the
@@ -99,7 +100,7 @@ export function rearmMembers(input: HookInput, rearmGates: boolean) {
   const stem = `${path.basename(statePath(input.session_id), '.json')}-m-`;
   for (const f of rearmGates ? tmpEntries().filter((e) => e.startsWith(stem) && /^[0-9a-f]{12}\.json$/.test(e.slice(stem.length))) : []) {
     docsSessionState.MEMBER = f.slice(stem.length, -5); const st = loadState(input.session_id);
-    Object.assign(gateOf(st, input), { consults: [], holds: 0, candidates: false }); saveState(input.session_id, st);
+    Object.assign(gateOf(st, input), { consults: [], holds: 0, candidates: false, unmatched: [] }); saveState(input.session_id, st);
   }
   docsSessionState.MEMBER = '';
   const claims = tmpEntries().filter((e) => e.startsWith(stem) && e.endsWith(`-e-${claimKey(input)}.json`));

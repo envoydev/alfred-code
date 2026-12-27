@@ -86,7 +86,7 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   };
   // 1. the files the command names, at the cwd, the project, each directory it names and each directory a cd leaves
   const dirs: (string | null)[] = [cwd, project];
-  try { const P = guardSecretValueState.shellWrites.parseShell(command) as ParsedShell; dirs.push(...P.cds.map((c) => guardSecretValueState.shellWrites.anchorAt(P.cds, c.index + 1, cwd))); } catch { /* no parse: the cwd and the project */ }
+  try { const P = guardSecretValueState.shellWrites.parseShell(command) as ParsedShell; for (const c of P.cds) dirs.push(guardSecretValueState.shellWrites.anchorAt(P.cds, c.index + 1, cwd)); } catch { /* no parse: the cwd and the project */ }
   const named = pathFragments(command).flatMap((f) => { try { return candidatePaths(f); } catch { return []; } });
   const isDir = (d: string) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
   for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < 16 && isDir(at)) dirs.push(at); }

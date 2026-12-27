@@ -63,10 +63,12 @@ export function approvalOverNothingShown(ctx: StopContractContext, questions: Ar
     if (verdict.shown < SHOWN_MIN) return verdict;
     return !subject.noun || new RegExp(`\\b${stemOf(subject.noun)}`, 'i').test(shown) ? null : verdict;
   };
+  // the count before the read that judges: a row that lands between the two is in the read, or moves the count
+  const counted = ownMessageRows(ctx);
   const verdict = judge(shownSinceTyped(ctx));
   // card item 10 (a field session), W2.4: the rows of the message carrying this ask may not be on disk yet - wait for them,
   // and judge again at each new one
-  return verdict ? waitForOwnMessage(ctx, judge, verdict) : null;
+  return verdict ? waitForOwnMessage(ctx, judge, verdict, counted) : null;
 }
 
 // The rows of the ask's own message on disk, as a number that moves when one lands: those sharing the message id of the row
@@ -94,8 +96,8 @@ function ownMessageRows(ctx: StopContractContext): number {
 // A would-be denial waits up to ASK_ROW_WAIT_MS for the rows of the ask's own message (the transcript lags the message in
 // flight), and judges again at each new one; the first pass ends the wait. Past the deadline, or where a wait or a read
 // fails, the first verdict stands - never a looser one. A payload with no tool_use id has no message to wait for.
-function waitForOwnMessage(ctx: StopContractContext, judge: (shown: string | null) => BlindVerdict | null, first: BlindVerdict): BlindVerdict | null {
-  let seen = ownMessageRows(ctx);
+function waitForOwnMessage(ctx: StopContractContext, judge: (shown: string | null) => BlindVerdict | null, first: BlindVerdict, counted: number): BlindVerdict | null {
+  let seen = counted;
   if (seen === -1) return first;
   let verdict = first;
   for (const until = Date.now() + ASK_ROW_WAIT_MS; Date.now() < until;) {

@@ -86,6 +86,9 @@ test('guard-stop-contract: after a Completed stamp and a typed turn, a declined 
   assert.equal(first.status, 2, 'the next turn past the trigger re-offers once');
   assert.match(first.stderr, /The work in this turn is finished/);
   assert.match(first.stderr, /'Resume in a fresh session \(Recommended\)'/);
+  assert.match(first.stderr, /Put your whole last answer again as text right before the question/);
+  assert.doesNotMatch(first.stderr, /Add nothing else/, 'the report is not left behind the question');
+  assert.ok(first.stderr.length <= 900, `${first.stderr.length} characters`);
   // declined again, and the next typed turn falls back to the 1.5x step
   fs.writeFileSync(tp, [...rows, ask('toolu_a2', 452000), declined('toolu_a2'), typed('and the readme'), closeAt('pc-c2', 470000)].map((r) => JSON.stringify(r)).join('\n') + '\n');
   assert.equal(stop(tp, env).status, 0, 'the second decline in the same cycle: the 1.5x step again');

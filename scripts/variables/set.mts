@@ -12,6 +12,7 @@ import { KEY as DOCS_VERSIONING_KEY } from '../install/versioning/constants.mts'
 import { MODES } from '../variables-env/constants.mts';
 import { EXIT } from './constants.mts';
 import { complain, say } from './effects.mts';
+import { experiencePairs } from './experience.mts';
 import type { Args } from './types.mts';
 
 const require = createRequire(import.meta.url);
@@ -26,6 +27,9 @@ function refusals(pairs: string[]): string[]
     const modes = pairs.map((pair) => pair.slice(0, pair.indexOf('='))).filter((key) => layout.MODE_KEYS.includes(key))
         .map((key) => `${key} is a mode - type /alfred-code:mode:${MODES[key]?.command} ${MODES[key]?.typed}`);
     if (modes.length) return modes;
+    // Free text never stands on a shell line; the empty word removes the key as any other's does.
+    const typed = layout.EXPERIENCE_KEYS.filter((key) => pairs.some((pair) => pair.startsWith(`${key}=`) && pair.length > key.length + 1));
+    if (typed.length) return typed.map((key) => `${key} is free text - write it as JSON into a file and pass --from <file>; ${key}= removes it`);
     const wrong = pairs.filter(isAgentsPair).map((pair) => parseAgents(pair.slice(AGENTS_KEY.length + 1)).error).find(Boolean);
     return wrong ? [wrong] : [];
 }
@@ -66,8 +70,17 @@ function recordAnswer(args: Args, got: { refused: string[] }): void
     }
 }
 
+// `--from`: the team's experience values. Both keys are the team's here, so a developer's own value held beside them never takes the write.
+function setFrom(args: Args, env: NodeJS.ProcessEnv): number
+{
+    const read = experiencePairs(args.from);
+    if ('why' in read) { complain([`!! variables: ${read.why} - nothing written`]); return EXIT.refused; }
+    return exitOf(variables.set(args.root, read.pairs, { scope: args.scope || undefined, env, teamKeys: [...layout.EXPERIENCE_KEYS] }));
+}
+
 export function runSet(args: Args, env: NodeJS.ProcessEnv): number
 {
+    if (args.from) return setFrom(args, env);
     const refused = refusals(args.pairs);
     if (refused.length) { complain(refused); return EXIT.refused; }
     const root = path.resolve(args.root);

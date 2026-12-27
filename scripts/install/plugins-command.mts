@@ -33,7 +33,7 @@ import { accountDir } from './stamp-command.mts';
 import { blockingStdio } from '../../stack/hooks/hook-prelude.mts';
 import { parsePluginList } from './plugins-routes.mts';
 import { floorLines, pluginFloors, unreachedPlugins } from './plugins-update.mts';
-import { relPosix } from '../core/paths.mts';
+import { isInside, relPosix } from '../core/paths.mts';
 export { SCOPES, USER_OFF_WINS } from './plugins-constants.mts';
 export { pluginRoutes, corePluginOn, committedRoutes, committedRoutesAt, sharedSkillsKeyAt, seatsSwitch, ledgerEnvOf, projectKey, isManaged, scopeRank, overrideScope, leftAt, parsePluginList, fieldOf, scopesOf, atRelease, itemScope, scopeFor, moveScoped, effectiveOn } from './plugins-routes.mts';
 export type { Logger, IsOn, RouteFlags } from './plugins-types.mts';
@@ -88,7 +88,7 @@ function main(): void
     const found = unreachedPlugins({ listing, projectRoot, configDir: accountDir(), marketplaces });
     for (const u of found)
     {
-        const file = path.relative(projectRoot, u.file).startsWith('..') ? u.file : relPosix(projectRoot, u.file);
+        const file = isInside(projectRoot, u.file) ? relPosix(projectRoot, u.file) : u.file;
         console.log(`unreached: ${u.spec}\t${file}\t${u.elsewhere ? `installed for ${u.elsewhere} other project(s) only` : 'no install record'} - switched on, loads nothing here; /alfred-code:configure adds it back, or: claude plugin install ${u.spec} --scope project`);
     }
     if (!found.length) console.log('unreached: none');

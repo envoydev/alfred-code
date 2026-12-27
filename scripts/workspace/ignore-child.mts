@@ -71,6 +71,8 @@ export function ignoreChild(out: Out): void
     const written = ws.writeWorkspace(root, (record) => ws.addIgnoredChild(record, rel, ws.diskFolds(root)), { log: out });
     if (!written.ok) throw new Exit(exitFor(written.why), `${ERROR_PREFIX}this project's workspace file could not be written (${written.why})`);
     carryModes();
+    // Before each child's own update, which may fail: an ignored child reads nothing of the root unasked.
+    for (const child of joined) ws.dropReadGrant(child.root, { log: out });
     const released = joined.map((child) => release(child, source, out));
     if (!joined.length)
     {

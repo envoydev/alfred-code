@@ -131,6 +131,8 @@ test('C15: a prose ask whose close also names pending work gets no restate escap
   assert.strictEqual(pending.status, 2);
   assert.match(pending.stderr, /This close also names pending work \('still open'\)/, '5e550118: the restated offer passed as a statement');
   assert.doesNotMatch(pending.stderr, /restate the close WITHOUT question/);
+  assert.match(pending.stderr, /Put your whole last answer again as text right before the question/, 'the ask does not hide the answer');
+  assert.ok(pending.stderr.length <= 900, `${pending.stderr.length} characters`);
   const plain = close('Both work - your call which one ships.');
   assert.match(plain.stderr, /restate the close WITHOUT question/, 'a close with nothing pending keeps the escape');
 });
@@ -196,6 +198,7 @@ test('resume block (the 2026-10-17 usage audit): a pointer at a block above is h
   const held = over([typed('continue'), ...work(2)], pointer);
   assert.strictEqual(held.status, 2, 'a pointer with no fence anywhere since the typed turn');
   assert.match(held.stderr, /points at a resume block above, and none is on screen/);
+  assert.match(held.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/);
   const earlier = [typed('continue'), say('e1', 'Resume later with:\n\n```text\n/task-solve plans/x.md\n```'), ...work(2)];
   assert.strictEqual(over(earlier, 'Stopping here - paste the resume block above after /clear.').status, 0, 'a block this turn already printed is above');
   assert.strictEqual(over([typed('go'), ...work(2)], 'Fixed the paste handler; the command above now trims input. Nothing pending.').status, 0, 'a code pointer is no resume pointer');
@@ -319,6 +322,8 @@ test('SD10: a Deferred by you line is nothing owed only after an ask answered th
   const owed = over(turn('Acknowledge and defer (Recommended)'), done + 'Still owed from you: the credential cleanup, which you deferred.');
   assert.strictEqual(owed.status, 2, 'the same item stated as owed is still a stall');
   assert.match(owed.stderr, /opening 'Deferred by you:'/, 'and the denial names the route');
+  assert.match(owed.stderr, /Put your whole last answer again as text right before the question/);
+  assert.ok(owed.stderr.length <= 900, `${owed.stderr.length} characters`);
   assert.strictEqual(over(turn('Rotate now (Recommended)'), done + line).status, 2, 'an answer that deferred nothing opens no line');
   assert.strictEqual(over([...asked(`e${seq}`, 'Acknowledge and defer'), typed('and the rest?'), ...work(4)], done + line).status, 2, 'a deferral answered in an earlier turn is not this one');
   assert.strictEqual(over(turn('Acknowledge and defer (Recommended)'), done + line + '\nNext step: push when you approve.').status, 2, 'a hand-back on another line still blocks');
@@ -1171,6 +1176,7 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
     const r = stopAs(sidOf(), [...opened(), ...work(4)], OFFER);
     assert.strictEqual(r.status, 2);
     assert.match(r.stderr, /you answered a question - end on the answer/);
+    assert.match(r.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/);
     assert.doesNotMatch(r.stderr, /AskUserQuestion/, 'no new ask this turn');
   });
 

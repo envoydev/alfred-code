@@ -83,7 +83,7 @@ function architectureWrites(input: HookInput, root: string, docs: Docs): string[
   const aware = path.resolve(root, docsRootEnv(), 'awareness');
   const archs = [...new Set([arch, real(arch) || arch])];
   const awares = [...new Set([aware, real(aware) || aware])];
-  const within = (dirs: string[], abs: string): string | undefined => dirs.map((a) => path.relative(a, abs)).find((rel) => !rel.startsWith('..') && !path.isAbsolute(rel));
+  const within = (dirs: string[], abs: string): string | undefined => dirs.map((a) => path.relative(a, abs)).find((rel) => rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
   // under awareness/ only the map's own files are held: the run book and the other parts write while a seat is out
   const inside = (abs: string): boolean => within(archs, abs) !== undefined
     || MAP_FILE.test((within(awares, abs) || '').split(path.sep).join('/'));

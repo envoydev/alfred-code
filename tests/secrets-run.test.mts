@@ -149,3 +149,20 @@ test('on win32 the command line is runtime.mts commandPlan\'s', () =>
         assert.strictEqual(run.resolveWin(cmd, { PATH: pathEnv }, isFile), runtime.resolveWin(cmd, { PATH: pathEnv }, isFile));
     }
 });
+
+test('a command file that is missing, empty or without the command fails the run, and a whole one runs it', () =>
+{
+    const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['blank lines and a comment', '\n// cut\n'], ['no export', 'const half = 1;\n'], ['another export', 'export const half = 1;\n']];
+    for (const [how, text] of shapes)
+    {
+        const at = three();
+        const command = path.join(path.dirname(runner(at('ws/api'))), 'secrets-run-command.mts');
+        if (text === null) fs.rmSync(command); else fs.writeFileSync(command, text);
+        const r = launch(at('ws/api'), at('ws/api'), ['presence', 'A']);
+        assert.strictEqual(r.status, 1, `${how}: exit ${r.status} ${r.stderr}`);
+        assert.strictEqual(r.stdout, '', how);
+        assert.match(r.stderr, /secrets-run-command\.mts/, how);
+    }
+    const at = three();
+    assert.strictEqual(launch(at('ws/api'), at('ws/api'), ['exit', '0']).status, 0);
+});

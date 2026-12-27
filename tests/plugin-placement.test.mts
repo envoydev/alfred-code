@@ -34,7 +34,7 @@ test('every skill and every seat is a library copy, every habit included', () =>
     assert.deepStrictEqual(p.library.agents, Object.keys(graph.agents).sort());
     for (const s of ['habits-root-cause', 'habits-done-gate', 'habits-test-first', 'habits-plan-writing',
         'habits-clarify', 'habits-execution-strategy', 'habits-code-comments', 'habits-commit-checkpoint',
-        'habits-adjust-agents-md', 'habits-create-ticket', 'habits-explain-topic'])
+        'habits-adjust-agents-md', 'habits-create-ticket', 'habits-dev-time', 'habits-explain-topic'])
         assert.ok(p.library.skills.includes(s), `${s} is a project copy`);
 });
 

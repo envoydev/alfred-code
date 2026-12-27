@@ -16,6 +16,7 @@ import { consultedBy } from './docs-session-writes.mts';
 const require = createRequire(import.meta.url);
 const MAX_HOLDS = 2;
 const INLINE_CHARS = 3000;
+const UNMATCHED_KEPT = 50;
 // A start the budget cut leaves no snapshot, and with none the Stop docs check never asks (the side review of
 // 2026-11-23: a checkout that starts slow every time would never be asked). The main session's first tool calls take it
 // again while nothing has written yet - each try cut at DEFERRED_SNAPSHOT_MS, at most DEFERRED_SNAPSHOT_TRIES of them.
@@ -183,7 +184,8 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   // said nothing about the section that governs the target - preferences-session.js hands them over itself.
   let prefsDir: string | null = null;
   try { prefsDir = docs.domainDir('preferences'); } catch {}
-  const notPrefs = (f: string | null | undefined): boolean => !prefsDir || !f || path.relative(prefsDir, f).startsWith('..');
+  const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  const notPrefs = (f: string | null | undefined): boolean => !prefsDir || !f || climbsOut(path.relative(prefsDir, f));
   const prefsRef = (c: string): boolean => {
     if (!prefsDir) return false;
     if (!String(c).includes('#') && /\.md$/i.test(String(c))) return !notPrefs(path.resolve(root, String(c)));
@@ -217,7 +219,9 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     saveState(input.session_id, state);
     if (state.edits === 1) log(root, input, { event: 'first-edit', target: targets[0], consulted: gate.consults.length > 0 });
   };
-  if (docsOff('gate') || gate.consults.length || gate.candidates) { allow(); return; }
+  // A change already held with no section to hand over passes on its retry, as that hold asked (D9); gateOf sets `unmatched`.
+  const heldBefore = targets.every((p) => gate.unmatched!.includes(p));
+  if (docsOff('gate') || gate.consults.length || gate.candidates || heldBefore) { allow(); return; }
   // The preferences docs are preferences-session.js's to hand over (the user's ruling of 2026-10-21): both holds land in
   // ONE combined denial through file-guards.js, so a section pasted here too would show twice. Their domain is left out
   // of this hold - what it can read, and what it pastes or names.
@@ -245,7 +249,10 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   const shown = (h: { id: string, chars: number }): string => `${h.id} (${h.chars} chars, \`${READ} show ${h.id}\`)`;
   let reason;
   if (!hits.length) {
-    reason = `Docs not read yet in this session. Before changing ${targets[0]}, see what is documented: ${READ} files`;
+    // this hold's targets are all kept, however many, so the retry it asks for passes; older ones give way
+    gate.unmatched = [...new Set([...gate.unmatched!.filter((p) => !targets.includes(p)), ...targets])].slice(-Math.max(UNMATCHED_KEPT, targets.length));
+    saveState(input.session_id, state);
+    reason = `Docs not read yet in this session. Before changing ${targets[0]}, see what is documented: ${READ} files - then make the change as it is, this hold does not repeat for it.`;
   } else if (!first) {
     gate.candidates = true;
     saveState(input.session_id, state);

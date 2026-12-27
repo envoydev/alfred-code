@@ -20,7 +20,7 @@ function outsideProject(p: unknown): boolean {
   const s = String(p || '');
   if (!root || !s || !pathMod.isAbsolute(s)) return false;
   const rel = pathMod.relative(realPathOf(pathMod.resolve(root)), realPathOf(pathMod.resolve(s)));
-  return rel.startsWith('..') || pathMod.isAbsolute(rel);
+  return rel === '..' || rel.startsWith(`..${pathMod.sep}`) || pathMod.isAbsolute(rel);
 }
 export const navHint = (p: unknown): string => (MARKUP_EXT.test(String(p))
   ? `A markup template has no symbols to navigate - locate inside it instead:\n`
