@@ -148,6 +148,32 @@ rows('an editor named anywhere, or a feeder that runs after the commit, asks', '
     `${COMMIT} && ./gradlew test`,
     `${COMMIT} && git commit -m b; git log -2 --format=%B | sh`,
 ]);
+// A word behind line ends and blanks is still the start of a step.
+const GAP = ';\r\n\r\n \t\r\n  ';
+rows('a feeder, a definition or a loop behind blank lines is still seen', 'ask', [
+    `${COMMIT}${GAP}. ./s`,
+    `${COMMIT}${GAP}$run`,
+    `${COMMIT}${GAP}at now`,
+    `alias_free=1${GAP}alias gh=eval${GAP}${COMMIT}`,
+    `true${GAP}for i in 1 2${GAP}do git log | sh${GAP}${COMMIT}; done`,
+]);
+// The guard's time grows with the length, not with its square: three times the text takes far less than nine times as long.
+test('a long note, or many quoted texts, keep the time linear', () =>
+{
+    const timed = (command: string): number =>
+    {
+        const from = Date.now();
+        assert.equal(judge(command), PASS, command.slice(0, 40));
+        return Date.now() - from;
+    };
+    const note = (length: number): string => `cat > notes.md <<'EOF'\n${'a note line\n'.repeat(length / 12)}EOF`;
+    const texts = (length: number): string => `echo ${'"a;b" '.repeat(length / 6)}`;
+    for (const build of [note, texts])
+    {
+        const [small, large] = [timed(build(100_000)), timed(build(300_000))];
+        assert.ok(large < 4 * small + 2000, `${build.name}: ${small} ms for 100,000 characters, ${large} ms for 300,000`);
+    }
+});
 rows('a heredoc file with another ending, a start-up file behind a pipe or a step outside the set is read', 'deny', [
     doc('cat > docs/a.yaml'),
     doc('cat > package.json'),

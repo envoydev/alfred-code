@@ -125,7 +125,9 @@ export const VAR_NAME_RE = /\$\{?([A-Za-z_]\w*)/g;
 // An array item with a key of its own, or with anything the shell runs or cuts at.
 export const INDEXED_ITEM_RE = /^#|^~|^\[[^\]]*\]=|[()`<>;&|]/;
 // A step that sources a file, which may set the array again; and a loop or `read` that sets `PWD`.
-export const SOURCES_RE = /(?:^|[;&|\n({]|(?<![\w-])(?:then|do|else))\s*(?:\.|source)\s/;
+// A line end in the class of what starts a step: the blanks behind a start cross none (`[^\S\n]*`), or a long run of blank
+// lines is read again from each of its lines.
+export const SOURCES_RE = /(?:^|[;&|\n({]|(?<![\w-])(?:then|do|else))[^\S\n]*(?:\.|source)\s/;
 export const PWD_SET_RE = /\bfor\s+PWD\b|\bread\b[^;&|\n]*\bPWD\b/;
 export const OWN_FOLDER_RE = /^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)(?=\/)/;
 export const BRACE_LIST_RE = /^([\s\S]*?)(?<!\$)\{([^{}]*,[^{}]*)\}([\s\S]*)$/;
@@ -186,18 +188,18 @@ export const NO_FILE_REDIRECT_RE = /(?:&|\d)?>{1,2}\s*\/dev\/null(?![^\s;&|])|\d
 // A group, a substitution or a function's parentheses; and the word that hands on the text of the step before.
 export const GROUPS_RE = /[()`]/;
 export const LAST_WORD_RE = /\$\{?_(?!\w)/;
-export const DEFINES_RE = /\(\s*\)|(?:^|[;&|\n({]|(?<![\w-])(?:then|do|else))\s*(?:(?:builtin|command)\s+)*\\?(?:alias|function)\s/;
+export const DEFINES_RE = /\(\s*\)|(?:^|[;&|\n({]|(?<![\w-])(?:then|do|else))[^\S\n]*(?:(?:builtin|command)\s+)*\\?(?:alias|function)\s/;
 // What runs a text it is handed: a shell (`ssh` and `crontab` start one), `eval`, `source` or `xargs`, an interpreter or `make`
 // behind a pipe, and a file, a variable or `at` run as a step.
-export const FEEDS_SHELL_RE =/(?<![\w.-])(?:(?:ba|z|da|k|a|c|tc|fi)?sh|pwsh|powershell|eval|source|xargs|ssh|crontab)(?:\.exe)?(?![\w.-])|\|\s*(?:sudo\s+)?(?:\S*\/)?(?:python[\d.]*|node|ruby|perl|make)(?![\w.-])|(?:^|[;&|\n])\s*(?:\$|\/|\.{1,2}[\s/]|(?:at|batch)(?![\w.-]))/;
+export const FEEDS_SHELL_RE =/(?<![\w.-])(?:(?:ba|z|da|k|a|c|tc|fi)?sh|pwsh|powershell|eval|source|xargs|ssh|crontab)(?:\.exe)?(?![\w.-])|\|\s*(?:sudo\s+)?(?:\S*\/)?(?:python[\d.]*|node|ruby|perl|make)(?![\w.-])|(?:^|[;&|\n])[^\S\n]*(?:\$|\/|\.{1,2}[\s/]|(?:at|batch)(?![\w.-]))/;
 // An editor named for git, which is handed the message; and what may run a step before the commit after it: a loop or `&`.
 export const EDITOR_NAMED_RE = /(?<!\w)(?:GIT_\w*EDITOR|EDITOR|VISUAL)=|(?<![\w-])core\.editor(?![\w-])/i;
-export const RUNS_LATER_RE = /(?:^|[;&|\n({!])\s*(?:(?:do|then|else|time)\s+)*(?:for|foreach|while|until|select|repeat)(?=[\s;(])|(?<![&<>|])&(?![&>])/;
+export const RUNS_LATER_RE = /(?:^|[;&|\n({!])[^\S\n]*(?:(?:do|then|else|time)\s+)*(?:for|foreach|while|until|select|repeat)(?=[\s;(])|(?<![&<>|])&(?![&>])/;
 export const PIPE_RE = /(?<!\|)\|(?!\|)/;
 export const SPAN_PREFIX_MAX = 2000;
 // The text before a heredoc that is only printed, to the screen or to a file, with no substitution open before it; and before one that is a message.
-export const PRINTED_DOC_RE = /^(?:[^(`]*[;&|\n])?\s*(?:cat|tee|git\s+commit)\b[^;&|(`\n]*$/;
-export const MESSAGE_DOC_RE = /(?:^|[;&|\n])\s*(?:git\s+(?:commit|tag|merge)|gh\s+(?:pr|issue|release))(?:\s[^;&|(`\n]*)?\s(?:-[A-Za-z]*m|--message|--body|--notes|-[bn])(?:=|\s+)"?\$\(\s*cat\s*$/;
+export const PRINTED_DOC_RE = /^(?:[^(`]*[;&|\n])?[^\S\n]*(?:cat|tee|git\s+commit)\b[^;&|(`\n]*$/;
+export const MESSAGE_DOC_RE = /(?:^|[;&|\n])[^\S\n]*(?:git\s+(?:commit|tag|merge)|gh\s+(?:pr|issue|release))(?:\s[^;&|(`\n]*)?\s(?:-[A-Za-z]*m|--message|--body|--notes|-[bn])(?:=|\s+)"?\$\(\s*cat\s*$/;
 // A step behind a printed heredoc that surely runs none of its text: any other step may read the file it went to.
 export const LATER_STEP_RE = /^\s*(?:(?:git\s+(?:add|commit|status|diff|log|push)|gh\s+(?:pr|issue|release)|cat|ls|wc)\b[^$`<>(]*)?$/;
 export const OPENER_REST_RE = /^[^$`<(]*$/;
