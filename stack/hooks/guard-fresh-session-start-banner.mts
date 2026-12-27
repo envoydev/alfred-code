@@ -8,14 +8,15 @@ import { projectRoot } from './guard-fresh-session-start-base.mts';
 import { AUTO_SKILL_RE, BANNER_HEAD, SAID_FALLBACK_MS, USAGE_TAIL_BYTES, WIDE_TAIL_BYTES } from './guard-fresh-session-start-constants.mts';
 import { markerDir, readTail, sessionFile } from './guard-fresh-session-start-files.mts';
 import { typedLine } from './guard-fresh-session-start-flow.mts';
-import { lasts } from './guard-fresh-session-start-mode.mts';
+import { lasts, whoIsThere } from './guard-fresh-session-start-mode.mts';
+import type { Presence } from './hook-prelude-presence.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import type { Prelude } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
 // --- the MODE BANNER (the user's ruling, 2026-10-15) ---
 // A typed task, capture, loop, issue or mode command opens its first reply with two lines saying how this session
 // will behave during the run: whether auto-run is on (each ask answered with its Recommended option, whoever is at the
-// terminal, or each one waiting for the user), and how it meets a full context - it compacts (hook-prelude.mts compactCause), or it offers
+// terminal unless the user typed `present`, or each one waiting for the user), and how it meets a full context - it compacts (hook-prelude.mts compactCause), or it offers
 // a fresh session at its trigger - with the numbers behind it, from the same engine every offer reads. Once per typed
 // command: the expansion fires once, and the lines say they are not repeated. Never on a phase's Skill call, a seat's or
 // a session nobody is at. It rides AFTER whatever else this expansion injects, so each of those keeps its own shape.
@@ -38,8 +39,8 @@ export function acwIgnoredNote() {
     const home = os.homedir();
     const fromHome = home ? nodePath.relative(home, ig.source) : '';
     const where = /^CLAUDE_CODE_/.test(ig.source) ? ig.source
-      : rel && !rel.startsWith('..') && !nodePath.isAbsolute(rel) ? rel.split(nodePath.sep).join('/')
-        : fromHome && !fromHome.startsWith('..') && !nodePath.isAbsolute(fromHome) ? `~/${fromHome.split(nodePath.sep).join('/')}`
+      : rel && rel !== '..' && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel) ? rel.split(nodePath.sep).join('/')
+        : fromHome && fromHome !== '..' && !fromHome.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(fromHome) ? `~/${fromHome.split(nodePath.sep).join('/')}`
           : String(ig.source).split(nodePath.sep).join('/');
     return `The ${tokens(ig.configured)} autoCompactWindow in ${where} was not honoured: this project compacted at ~${tokens(ig.seen)} `
       + 'after it was set, so it is not quoted as the window. `/autocompact <value>` saves a window for this model in the user settings '
@@ -67,10 +68,17 @@ export function modeBanner(autoOn: boolean) {
       ? `as it nears its ${tokens(acw)} auto-compact window (${window ? `of ${tokens(window)}` : 'context'}${model ? `, ${model}` : ''}${launchNote})`
       : `at Claude Code's own point in ${room}`;
   const name = `/${guardFreshSessionStartState.skill.replace(/^alfred-code:/, '')}`;
-  const mode = autoOn
-    ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you; one with no single `
+  const who = autoOn ? whoIsThere() : 'clock';
+  const off = `${lasts()} you type \`/alfred-code:mode:auto-run off\`.`;
+  const onByWho = {
+    present: `**Auto-run: ON, you are present** for ${name} - each question about the project and each guard prompt comes to you; nothing is parked. A pick about how the run works is taken and logged as auto:. ${off}`,
+    away: `**Auto-run: ON, you are away** for ${name} - each question takes its (Recommended) option; a harmless act is done and listed at the close; the rest waits for you, local commits included, nothing leaves this machine. ${off}`,
+    clock: `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you; one with no single `
       + 'recommended option is the run\'s own pick, logged as auto:, and one whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run) is parked and listed at the close. A message you type mid-run is input to the run; '
-      + `${lasts()} you type \`/alfred-code:mode:auto-run off\`.`
+      + off,
+  };
+  const mode = autoOn
+    ? onByWho[who]
     : `**Auto-run: OFF** for ${name} - each question waits for your answer.`
       + (guardFreshSessionStartState.autoRefused ? ` (auto-run did NOT start: ${guardFreshSessionStartState.autoRefused}.)` : '');
   const at = guardFreshSessionStartState.ctxThreshold();
@@ -112,7 +120,8 @@ export function firstExpansion() {
 // The solve flow a /mode-auto-run code change follows by reading it: the library copy the model could load - personal, then
 // project, the prelude's order - while skillOverrides leaves it on or user-invocable-only; never the plugin cache's own
 // stack/skills source, which is no copy. A copy skillOverrides turns off is said as such (M8), never as not installed.
-export function solveFlowLine() {
+export function solveFlowLine(who: Presence = 'clock') {
+  const change = who === 'present' ? 'put a code change to the user before you make it' : 'a code change goes under Left for you';
   const root = projectRoot();
   let state = 'absent';
   try { state = (require('./hook-prelude.mts') as Prelude).skillCopyState(root, 'task-solve'); } catch { /* no prelude: none named */ }
@@ -121,7 +130,7 @@ export function solveFlowLine() {
     ? [nodePath.join(cfg, 'skills', 'task-solve', 'SKILL.md'), nodePath.join(root, '.claude', 'skills', 'task-solve', 'SKILL.md')].find((f) => fs.existsSync(f))
     : null;
   if (file) return `Solve flow: ${file} - on the code route Read it whole and follow it as this run's flow; its references/ and scripts/ paths are under ${nodePath.dirname(file)}.`;
-  return state === 'off' ? 'Solve flow: switched off here - a code change goes under Left for you.' : 'Solve flow: not installed here - a code change goes under Left for you.';
+  return `Solve flow: ${state === 'off' ? 'switched off here' : 'not installed here'} - ${change}.`;
 }
 // Context comes from the last assistant message's usage, same source the stop contract uses: a
 // `<synthetic>` row's zero usage is skipped, and a last row bigger than the window retries over 8MB.

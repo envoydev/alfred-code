@@ -82,7 +82,7 @@ export function settingFrom({ env, projectDir, suffix }: { env: Record<string, s
     {
         try
         {
-            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();
+            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) || {}).env || {}) || '').trim();
             if (value) return value;
         }
         catch { /* absent, unreadable or malformed: the next file answers */ }
@@ -98,11 +98,12 @@ export { holdsRecord, sessionRoot, realpathOrSelf, dirKey, worktreeMain, gitTopO
 export { dataRootOf, pathKey, ownWorkspace, workspaceChain } from './layout-chain.mts';
 export { AGENTS_DEFAULT, AGENTS_KEY, ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE,
     ALLOW_OUTSIDE_TRACKED_NOTE, ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_FORM, ALLOW_REFUSED_HOME, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT,
-    AUTO_RUN_KEY, CHAIN_PRUNE_NEVER, CLAUDE_NOT_SERVED, COMMENT_LINE, CURSOR_NOT_SERVED, DOTENV_LINE, LIST_KEYS, MEMBER_NEVER, MODE_KEYS, OLD_KEYS,
+    AUTO_RUN_KEY, AUTO_RUN_PRESENCE_KEY, CHAIN_PRUNE_NEVER, CLAUDE_NOT_SERVED, COMMENT_LINE, CURSOR_NOT_SERVED, DOTENV_LINE, EXPERIENCE_KEYS, EXPERIENCE_MAX, LIST_KEYS, MEMBER_NEVER,
+    MODE_KEYS, OLD_KEYS,
     VARIABLE_JSON_NAMES, VARIABLE_KEYS } from './layout-variables-constants.mts';
 export { OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, envNameOf, jsonNameOf, listOf, parseVariablesJson, readDotenv, readText,
     readVariables, splitList, unquote, variablesFileOf, variablesName } from './layout-variables-json.mts';
-export { agentsLine, parseAgents, shownAgents } from './layout-agents.mts';
+export { agentsLine, experienceProblem, experienceShown, parseAgents, shownAgents } from './layout-agents.mts';
 export { allowOutsideOfParsed, allowOutsideRefusal } from './layout-allow-outside.mts';
 export { workspaceOn, valueIn, mainCounterpart, variablesOf, hooksOffOf, inheritedModes, launchEnv, applyVariables, planPageOn, allowOutsideOf, ownVariablesFiles,
     agentsOf, claudeServed, variablesUnread, heldUnread } from './layout-variables.mts';

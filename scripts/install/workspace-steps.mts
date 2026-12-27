@@ -8,10 +8,11 @@ import { inheritKept } from '../workspace-include/keep.mts';
 import * as links from './links.mts';
 import * as runtime from './runtime.mts';
 import { syncMembers } from './settings-files.mts';
-import { MEMBER_PATH } from './settings-keys-constants.mts';
+import { ALLOW_ROW, MEMBER_PATH } from './settings-keys-constants.mts';
 import { carriedRows } from './settings-keys.mts';
 import * as stamp from './stamp-command.mts';
 import { ancestorAccess } from './workspace-access.mts';
+import { dropReadGrant, unrecordedGrant } from './workspace-read-grant.mts';
 import { releaseChildren } from './workspace-account.mts';
 import { chain } from './workspace-chain.mts';
 import { stampedAncestors, chainExcludes, excludeGlobs } from './workspace-excludes.mts';
@@ -154,23 +155,33 @@ export function workspaceStep(ctx: Ctx): { created: boolean }
     const hidden = (require('./child-hide.mts') as typeof import('./child-hide.mts')).wantedRules(ctx);
     for (const { name, rel } of hidden.stays) ctx.log(`  workspace: rule ${name} stays loading here - ${rel} keeps it and shares this repository's settings`);
     const want = uniqSorted([...excludeGlobs(chainExcludes(ancestors, ctx.projectRoot, w.ignores), process.platform), ...hidden.ruleGlobs]);
-    const prior = ((ctx.ledger && ctx.ledger.settings) || {})['settings.local.json'] || {};
+    const local = path.join(ctx.claudeDir, 'settings.local.json');
+    const access = ancestorAccess(ctx, w);
+    const recordedRows = ((ctx.ledger && ctx.ledger.settings) || {})['settings.local.json'] || {};
+    // A read grant standing with no record (an older release ran here, or a run was killed) is this run's again.
+    const prior = { ...recordedRows, ...(ctx.localBad ? {} : unrecordedGrant(local, recordedRows, access.allow, access.reads)) };
     // A standalone project - nothing stamped above, nothing recorded - leaves settings.local.json alone.
     const recorded = (arrayPath: string) => Object.keys(prior).some((row) => MEMBER_PATH.exec(row)?.[1] === arrayPath);
     // An unusable local file (installHooksAndRules' localBad) gets no row; carryMemberRows keeps what the ledger named.
-    const sync = (arrayPath: string, list: string[]) => (!ctx.localBad && (list.length || recorded(arrayPath))
-        ? syncMembers({ file: path.join(ctx.claudeDir, 'settings.local.json'), arrayPath, want: uniqSorted(list), prior, log: ctx.log, note: ctx.note, report: ctx.report })
-        : { rows: {}, created: false });
+    const sync = (arrayPath: string, list: string[], grant?: string[]) => (!ctx.localBad && (list.length || recorded(arrayPath))
+        ? syncMembers({ file: local, arrayPath, want: uniqSorted(list), prior, grant: new Set(grant), log: ctx.log, note: ctx.note, report: ctx.report })
+        : { rows: {}, created: false, refused: false });
     const r = sync('claudeMdExcludes', want);
     // The `skillOverrides` rows of the last run still in the file ride in this stamp; the run's last step (child-hide.mts syncSkillKeys) brings the keys themselves up to date.
     const k = { rows: ctx.localBad ? {} : carriedRows(path.join(ctx.claudeDir, 'settings.local.json'), prior) };
     // `ignore mcp <name>` for a server in an ancestor's .mcp.json, which reaches this project natively (probe P2): the
     // entry that hides it here. Every stamped folder above counts, linked or not, as for the excludes.
     const d = sync('disabledMcpjsonServers', mcpJsonIgnores(ancestors, w.ignores, ctx.projectRoot));
-    const access = ancestorAccess(ctx, w);
     const a = sync('permissions.additionalDirectories', access.dirs);
-    const n = sync('permissions.deny', access.deny);
-    if (!ctx.localBad) ctx.workspaceRows = { ...r.rows, ...d.rows, ...a.rows, ...n.rows, ...k.rows };
+    if (access.why) ctx.log(`  !! workspace: no read row for the workspace root - ${access.why}; Claude Code asks before a read there`);
+    // On the way out the row goes first, with its denies in one write: a recorded allow row this run no longer wants - the
+    // project left, the root moved, the root's settings end the grant - never stands while its denies change.
+    const wanted = new Set(access.allow.map((row) => stamp.valueHash(row)));
+    if (!ctx.localBad && Object.entries(recordedRows).some(([row, hash]) => row.startsWith(ALLOW_ROW) && !wanted.has(hash))) dropReadGrant(ctx.projectRoot, { log: ctx.log });
+    const n = sync('permissions.deny', access.deny, access.reads);
+    // Written after the denies, and only beside them: a deny list the run could not write leaves the child its prompt.
+    const g = sync('permissions.allow', n.refused ? [] : access.allow);
+    if (!ctx.localBad) ctx.workspaceRows = { ...r.rows, ...d.rows, ...a.rows, ...n.rows, ...g.rows, ...k.rows };
     mcpHint(ctx);
     if (w.members.length)
     {
@@ -179,5 +190,5 @@ export function workspaceStep(ctx: Ctx): { created: boolean }
             ? ownPicksAfter({ prior: w.ownPrior, final, parentLines: w.parentLines, added: ctx.userAdds || [], blind: Boolean(ctx.workspaceBlind) })
             : null;
     }
-    return { created: Boolean(r.created || d.created || a.created || n.created) };
+    return { created: Boolean(r.created || d.created || a.created || n.created || g.created) };
 }

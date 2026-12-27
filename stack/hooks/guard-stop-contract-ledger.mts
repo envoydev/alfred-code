@@ -52,6 +52,18 @@ function hookAskedCall(ctx: StopContractContext, id: unknown) {
   } catch { return false; }
 }
 
+// The calls this session's ledger holds a block for: a row with the call's id and no `mode`, or the `mode: 'ask'` of an older release. A
+// row with another mode is a measurement. A ledger that cannot be read names none.
+export function stoppedCalls(ctx: StopContractContext): Set<string> {
+  const stopped = new Set<string>();
+  try {
+    for (const line of fs.readFileSync(hookBlocksFile(ctx), 'utf8').split('\n')) {
+      try { const r = JSON.parse(line); if (typeof r.tool_use_id === 'string' && r.tool_use_id && (!r.mode || r.mode === 'ask')) stopped.add(r.tool_use_id); } catch { /* a torn or blank line */ }
+    }
+  } catch { /* no ledger: the other sources say */ }
+  return stopped;
+}
+
 // A hook's `ask` the user declined (limit H): Claude Code's rejection of a permission prompt on a call a hook asked about. A user's
 // own rejection of an AskUserQuestion carries the same text but no ask row, so it keeps its old reading.
 export function declinedHookAsk(ctx: StopContractContext, id: unknown, result: Parameters<Prelude['declinedByUser']>[0]) {

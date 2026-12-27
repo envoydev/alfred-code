@@ -16,6 +16,10 @@ export const LEX_KEYS = ['nouns', 'groups', 'verbs', 'shellVerbs', 'watchFlags',
   'headKeys', 'forgeServerWords', 'apiCommands', 'interpreters', 'requestCalls', 'paths', 'hints'];
 // A change or a pipeline named by its number.
 export const NUMBER_RE = /^#?\d+$/;
+// A number in any word of a command, a flag's value behind `=` included.
+export const NUMBERED_WORD = /(?:^|=)#?\d+$/;
+// The words a tool's own name may hold where a bare `pull` only downloads.
+export const DOWNLOAD_WORDS = new Set(['pull', 'git', 'docker', 'image', 'images', 'model']);
 
 // ---- what an overlay may add to the vocabulary ----------------------------------------------------------------------
 export const NEVER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);

@@ -84,21 +84,28 @@ function noteSeen(input: Payload, file: string): void
     }
     catch { /* no seen list: this act parks again */ }
 }
-// Whether the same call was parked in this session before `beforeMs`; false where nothing can say.
-export function parkedBefore(input: Payload, env: Env, beforeMs: number): boolean
+// When the same call was last parked in this session, 0 where it never was or nothing can say.
+export function parkedAt(input: Payload, env: Env): number
 {
     try
     {
         const file = parkedFile(input, env);
         const key = actKey(input);
-        if (!file || !key) return false;
-        return fs.readFileSync(file + SEEN_SUFFIX, 'utf8').split('\n').some((line) =>
+        if (!file || !key) return 0;
+        return fs.readFileSync(file + SEEN_SUFFIX, 'utf8').split('\n').reduce((newest, line) =>
         {
-            try { const row = JSON.parse(line); return isPlainObject(row) && row.key === key && Date.parse(String(row.ts)) < beforeMs; }
-            catch { return false; }
-        });
+            try { const row = JSON.parse(line); return isPlainObject(row) && row.key === key ? Math.max(newest, Date.parse(String(row.ts)) || 0) : newest; }
+            catch { return newest; }
+        }, 0);
     }
-    catch { return false; }
+    catch { return 0; }
+}
+// Whether the same call was parked in this session before `beforeMs`; false where nothing can say. The newest park counts: an act
+// parked again after the user's word parks.
+export function parkedBefore(input: Payload, env: Env, beforeMs: number): boolean
+{
+    const at = parkedAt(input, env);
+    return at > 0 && at < beforeMs;
 }
 // Writes one row for a parked act, with one append of one line, and says whether this call is the main session's first park
 // of the run (an exclusive create of the '.push' marker, so two parallel parks cannot both win; a seat never tries). It throws

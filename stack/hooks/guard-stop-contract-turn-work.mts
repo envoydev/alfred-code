@@ -91,7 +91,7 @@ export function turnWork(ctx: StopContractContext) {
   const root = path.resolve(projectRoot(ctx));
   let realRoot = root;
   try { realRoot = fs.realpathSync(root); } catch { /* compare the spelled root only */ }
-  const relIn = (base: string, f: string) => { const rel = path.relative(base, f); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null; };
+  const relIn = (base: string, f: string) => { const rel = path.relative(base, f); return rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel : null; };
   const sourceEdit = (file: unknown) => {
     if (typeof file !== 'string' || !file || PROSE_FILE_RE.test(file)) return null;
     const f = path.resolve(root, file);

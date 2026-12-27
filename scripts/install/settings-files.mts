@@ -24,7 +24,7 @@ export function putFile(file: string, text: string): void
 // Brings the stack's members of one array to `want`: a member it wants and does not see is added and ledgered; a prior
 // row it no longer wants takes its member out (by hash); a row whose member is gone just leaves. The file is written
 // only when something changed, in the shape every settings write here uses.
-export function syncMembers({ file, arrayPath, want, prior = {}, log = () => {}, note = () => {}, report = null }: { file: string, arrayPath: string, want: unknown[], prior?: Rows | null | undefined, log?: Log | undefined, note?: Log | undefined, report?: Report | null | undefined }): { rows: Rows, changed: boolean, created: boolean, refused?: boolean }
+export function syncMembers({ file, arrayPath, want, prior = {}, grant = new Set(), log = () => {}, note = () => {}, report = null }: { file: string, arrayPath: string, want: unknown[], prior?: Rows | null | undefined, grant?: ReadonlySet<unknown> | undefined, log?: Log | undefined, note?: Log | undefined, report?: Report | null | undefined }): { rows: Rows, changed: boolean, created: boolean, refused?: boolean }
 {
     const mine = Object.fromEntries(Object.entries(prior || {}).filter(([row]) => { const m = MEMBER_PATH.exec(row); return m && m[1] === arrayPath; }));
     let data;
@@ -48,7 +48,8 @@ export function syncMembers({ file, arrayPath, want, prior = {}, log = () => {},
     }
     for (const [hash, value] of wantHash)
     {
-        const row = `${arrayPath}[${hash}]`;
+        // A member of `grant` is ledgered under the grant's own label (settings-keys-constants.mts READ_DENY_ROW).
+        const row = `${arrayPath}[${grant.has(value) ? 'r' : ''}${hash}]`;
         if (list.includes(value))
         {
             if (Object.hasOwn(mine, row)) rows[row] = hash;      // ours from an earlier run; a member with no row is the user's

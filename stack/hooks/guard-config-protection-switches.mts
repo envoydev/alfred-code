@@ -41,7 +41,7 @@ export const fsPath = (p: unknown): string | null => {
 // THE PLUGIN SWITCH-OFF, below.
 export const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']; } })();
 const RENAMED_HOOKS: Record<string, string> = (prelude && prelude.HOOK_RENAMED) || {};
-export const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
+export const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
 export const shownAs = (file: string): string => { const r = real(file); const inRoot = under(real(guardConfigProtectionState.ROOT), r); if (inRoot) return inRoot; const inHome = guardConfigProtectionState.HOME_DIR ? under(real(guardConfigProtectionState.HOME_DIR), r) : null; return inHome ? `~/${inHome}` : r; };
 export const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, CLAUDE_DIR) : '');
 const VARIABLES_NAME = layout?.VARIABLES_FILE ?? ''; // no layout engine, no variables file watched
@@ -130,6 +130,10 @@ export const isCoreId = (k: unknown): boolean => (String(k).split('@')[0] as str
 // Mode commands v2: auto-run is the user's typed word, so a write that leaves the variable at 1 is never the model's.
 export const AUTO_RUN_KEY = layout?.AUTO_RUN_KEY || 'ALFRED_CODE_AUTO_RUN';
 const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\]\\s]*[:=]\\s*["']?1(?![\\w.])`);
+// Who answers under auto-run is the user's typed word too. A text is read for the value it gives the key, '?' where it names it with none.
+export const PRESENCE_KEY = layout?.AUTO_RUN_PRESENCE_KEY || 'ALFRED_CODE_AUTO_RUN_PRESENCE';
+const PRESENCE_RE = new RegExp(`${PRESENCE_KEY}["'\\\\\\]\\s]*[:=]\\s*["']?([\\w-]+)`);
+const namedPresence = (text: string): string | undefined => PRESENCE_RE.exec(text)?.[1] ?? (text.includes(PRESENCE_KEY) ? '?' : undefined);
 // What a settings text switches off - { off: the protective guards its csv names, all: disableAllHooks is true, twins: the
 // guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn / coreOff: the core keys it holds at
 // true and at false, autoRun: the variable is at 1, allow / allowEnv: the outside folders it lists, allowNamed: always false, since a parse says what the list holds } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
@@ -145,7 +149,7 @@ export function offState(text: unknown): SettingsState | null {
   const coreKeys = Object.keys(plugins).filter(isCoreId);
   return { off: new Set(csv.split(',').map(offEntry).filter((n) => PROTECTIVE_GUARDS.includes(n))), all: data[DISABLE_ALL_KEY] === true, twins: wiredTwins(data),
     core: coreKeys.some((k) => plugins[k] === false), coreOn: new Set(coreKeys.filter((k) => plugins[k] === true)), coreOff: new Set(coreKeys.filter((k) => plugins[k] === false)),
-    autoRun: env[AUTO_RUN_KEY] != null && String(env[AUTO_RUN_KEY]).trim() === '1', allow: keyAllowOf(data), allowEnv: envAllowOf(env), allowNamed: false };
+    autoRun: env[AUTO_RUN_KEY] != null && String(env[AUTO_RUN_KEY]).trim() === '1', presence: String(env[PRESENCE_KEY] ?? '').trim(), allow: keyAllowOf(data), allowEnv: envAllowOf(env), allowNamed: false };
 }
 // The key's array of strings, each trimmed - what a variables.json lists. A value that is no array holds nothing the reader would open.
 function keyAllowOf(data: Record<string, unknown>): Set<string> {
@@ -167,25 +171,37 @@ function envAllowOf(env: Record<string, unknown>): Set<string> {
 function namedState(text: unknown): State {
   const s = String(text || '');
   return { off: new Set(PROTECTIVE_GUARDS.filter((n) => new RegExp(`(?<![\\w-])${n}(?:\\.js)?(?![\\w-])`, 'i').test(s))),
-    all: s.includes(DISABLE_ALL_KEY) && !new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\s]*[:=]\\s*["']?false\\b`, 'i').test(s),
-    twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s), allow: new Set(), allowEnv: new Set(), allowNamed: ALLOW_NAMED.test(s) };
+    all: s.includes(DISABLE_ALL_KEY) && !new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\s]*[:=]\\s*["']?false\\b`, 'i').test(s)
+      // a script's own spelling (`d['disableAllHooks']=False`, `$j.disableAllHooks = $false`) counts where each naming of the key sets it false, the value ending right there (`False or True` is no false)
+      && s.replace(new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\]\\s]*[:=]\\s*["'$]?false\\b(?=["']?[ \\t]*(?:$|[;,)\\]}\\r\\n]))`, 'gi'), '').includes(DISABLE_ALL_KEY),
+    twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s), presence: namedPresence(s), allow: new Set(), allowEnv: new Set(), allowNamed: ALLOW_NAMED.test(s) };
 }
-export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false, allow: new Set(), allowEnv: new Set(), allowNamed: false };
+export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false, presence: '', allow: new Set(), allowEnv: new Set(), allowNamed: false };
 export const stateOf = (text: unknown): State => (text == null ? NOTHING_OFF : offState(text) || namedState(text));
 // The state of a file's WHOLE new text (a Write, an applied Edit, a copy's source): a text that is no settings object -
 // empty, or JSON Claude Code cannot load - enables no plugin, so a core key it held is dropped.
-export const wholeState = (text: unknown): State => (text == null ? NOTHING_OFF : offState(text) || { ...namedState(text), coreOn: new Set() });
+export const wholeState = (text: unknown): State => {
+  if (text == null) return NOTHING_OFF;
+  const read = offState(text);
+  if (read) return read;
+  const named = namedState(text);
+  return { ...named, presence: named.presence ?? '', coreOn: new Set() };
+};
 export const merged = (states: State[]): State => {
   const known = states.filter((s) => s.coreOn);
   return { off: new Set(states.flatMap((s) => [...s.off])), all: states.some((s) => s.all), twins: new Set(states.flatMap((s) => [...s.twins])),
     core: states.some((s) => s.core), coreOn: known.length ? new Set(known.flatMap((s) => [...(s.coreOn as Set<string>)])) : undefined,
-    autoRun: states.some((s) => s.autoRun), allow: new Set(states.flatMap((s) => [...s.allow])), allowEnv: new Set(states.flatMap((s) => [...s.allowEnv])), allowNamed: states.some((s) => s.allowNamed) };
+    autoRun: states.some((s) => s.autoRun), presence: states.map((s) => s.presence).filter((word) => word !== undefined).at(-1), allow: new Set(states.flatMap((s) => [...s.allow])), allowEnv: new Set(states.flatMap((s) => [...s.allowEnv])), allowNamed: states.some((s) => s.allowNamed) };
 };
+// A presence word set or changed, or one removed from under a `present` that auto-run keeps: the run would answer as the clock does.
+const presenceTurned = (before: State, after: State): boolean => after.presence !== undefined && after.presence !== (before.presence ?? '')
+  && (after.presence !== '' || (before.presence === 'present' && after.autoRun));
 const switchOffOf = (file: WatchedFile, before: State, after: State): Hit | null => {
   const added = [...after.off].filter((n) => !before.off.has(n));
   const twins = [...after.twins].filter((n) => !before.twins.has(n));
   const core = (after.core && !before.core) || Boolean(before.coreOn && before.coreOn.size && after.coreOn && !after.coreOn.size);
   if (after.autoRun && !before.autoRun) return { ...file, added, twins, all: false, core: false, autoRun: true };
+  if (presenceTurned(before, after)) return { ...file, added, twins, all: false, core: false, presence: true };
   return added.length || twins.length || (after.all && !before.all) || core ? { ...file, added, twins, all: after.all && !before.all, core } : null;
 };
 // A write that grows the outside allow list: the entries it adds, or - where the text names the list and no parse says what it holds - an unread hit. An empty

@@ -35,7 +35,7 @@ test('the real variables.js set call passes: the body writes the pair as placeho
     const set = (at: (script: string) => string): string => `${at('scripts/variables.js')} set --root . --scope project ALFRED_CODE_AUTO_COMPACT=1`;
     assert.equal(approvesForms(set((script: string) => `node "${D}/repo/${script}"`), shippedCtx), true);
     assert.equal(approvesForms(set(atWin), winShipped), true);
-    assert.deepEqual(SHIPPED.scripts['scripts/variables.js']?.set?.positionals, [[{ kind: 'word', repeat: true }]]);
+    assert.deepEqual(SHIPPED.scripts['scripts/variables.js']?.set?.positionals, [[], [{ kind: 'word', repeat: true }]]);
     assert.equal(approvesForms(`${set((script: string) => `node "${D}/repo/${script}"`)} /etc/x`, shippedCtx), false);
     assert.equal(approvesForms(`node "${D}/repo/scripts/variables.js" set --root . --scope project A=b/c`, shippedCtx), false);
 });
@@ -62,8 +62,9 @@ test('a body call that writes a repeat mark after a placeholder takes one word o
 {
     const set = (...pairs: string[]): string => `node "${D}/repo/scripts/variables.js" set --root . --scope project ${pairs.join(' ')}`;
     for (const pairs of [['A=1'], ['A=1', 'B=2'], ['A=1', 'B=2', 'C_D=x.y']]) assert.equal(approvesForms(set(...pairs), shippedCtx), true, pairs.join(' '));
-    for (const pairs of [[], ['A=1', '/etc/x'], ['A=1', '$(id)'], ['A=1', 'C:x'], ['A=1', '-x'], ['A=1', '"a b"']]) assert.equal(approvesForms(set(...pairs), shippedCtx), false, pairs.join(' '));
-    assert.deepEqual(SHIPPED.scripts['scripts/variables.js']?.set?.positionals, [[{ kind: 'word', repeat: true }]]);
+    // No pair at all is the call that carries --from; the script itself answers a bare one with its usage.
+    for (const pairs of [['A=1', '/etc/x'], ['A=1', '$(id)'], ['A=1', 'C:x'], ['A=1', '-x'], ['A=1', '"a b"']]) assert.equal(approvesForms(set(...pairs), shippedCtx), false, pairs.join(' '));
+    assert.deepEqual(SHIPPED.scripts['scripts/variables.js']?.set?.positionals, [[], [{ kind: 'word', repeat: true }]]);
     const own = tableOf(['node "$TMP/repo/scripts/r.js" go <first> <rest> ...', 'node "$TMP/repo/scripts/r.js" go <first> <rest> <more> ...']);
     assert.deepEqual(own.scripts['scripts/r.js']?.go?.positionals, [[{ kind: 'word' }, { kind: 'word', repeat: true }], [{ kind: 'word' }, { kind: 'word' }, { kind: 'word', repeat: true }]]);
     const call = (...words: string[]): string => `node "${D}/repo/scripts/r.js" go ${words.join(' ')}`;
@@ -105,4 +106,29 @@ test('a repeat positional of ten thousand words returns a verdict without a stac
     const set = (...words: string[]): string => `node "${D}/repo/scripts/variables.js" set --root . --scope project ${words.join(' ')}`;
     assert.equal(approvesForms(set(...pairs), shippedCtx), true);
     assert.equal(approvesForms(set(...pairs, '/etc/x'), shippedCtx), false);
+});
+
+test('the calls of the experience ask pass, and none with another file or a text on the line', () =>
+{
+    const at = (script: string): string => `node "${D}/repo/${script}"`;
+    const [variables, profile] = [at('scripts/variables.js'), at('stack/skills/habits-dev-time/scripts/profile.js')];
+    const ask = `cat "${D}/repo/setup-plugin/references/experience-ask.md"`;
+    const recommend = `${variables} recommend --root . --scope project --experience`;
+    for (const call of [
+        `${recommend} ; ${ask}`,
+        `${recommend} ; ${profile} show --root . ; ${ask}`,
+        `${profile} save --root . --from "${D}/experience.json"`,
+        `${profile} remove --root .`,
+        `${profile} show --root .`,
+        `${variables} set --root . --scope project --from "${D}/experience.json"`,
+        `${variables} set --root . --scope user ALFRED_CODE_DEVELOPMENT_EXPERIENCE= ALFRED_CODE_PROJECT_EXPERIENCE=`,
+        `${variables} set --root . --scope user ALFRED_CODE_PROJECT_EXPERIENCE=`,
+    ]) assert.equal(approvesForms(call, shippedCtx), true, call);
+    for (const call of [
+        `${profile} save --root . --from /etc/x.json`,
+        `${profile} save --root . --from "${D}/other.json"`,
+        `${profile} save --root .. --from "${D}/experience.json"`,
+        `${variables} set --root . --scope project --from ./experience.json`,
+        `${variables} set --root . --scope project ALFRED_CODE_DEVELOPMENT_EXPERIENCE="8 years"`,
+    ]) assert.equal(approvesForms(call, shippedCtx), false, call);
 });

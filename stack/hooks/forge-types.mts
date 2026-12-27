@@ -59,7 +59,7 @@ export interface Compiled
   requestCall: RegExp;
   forgeServer: RegExp;
 }
-export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string }
+export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string; others?: string[] }
 export interface CurlConfig { words?: string[]; why?: string }
 export type ShellCmd = Cmd;
 export type ShellWord = CommandWord;

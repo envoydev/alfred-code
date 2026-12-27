@@ -314,6 +314,19 @@ test('a rejected call with words and a typed answer are read as the person\'s me
     opens(dispatch(a, 'csv-export', asked(a), [picked('stop, do not build it', 'hook')]));
 });
 
+test('a row another sender made is no word of the person, on the way in or out of a hold', () =>
+{
+    const a = recorded();
+    for (const kind of ['peer', 'task-notification', 'scheduled'])
+    {
+        const sent = (text: string, more: Row = {}): Row => ({ ...said(text), origin: { kind }, ...more });
+        opens(dispatch(a, 'csv-export', asked(a), [sent('do not build this plan')]));
+        opens(dispatch(a, 'csv-export', asked(a), [sent('do not build this plan', { isMeta: true })]));
+        refused(dispatch(a, 'csv-export', asked(a), [said('do not build this plan'), sent('go ahead, build the plan')]));
+    }
+    refused(dispatch(a, 'csv-export', asked(a), [{ ...said('do not build this plan'), origin: { kind: 'human' } }]));
+});
+
 // one call, two answers: a no on the question that asks for the build wins over a seat label on another question
 test('a no to the build beside a seat pick in the same call holds the plan', () =>
 {
@@ -490,6 +503,14 @@ test('the reviewer\'s 25 messages each have their verdict', () =>
     assert.deepStrictEqual(got, VERDICTS.flatMap(([verdict, texts]) => texts.map((text) => [text, verdict])));
 });
 
+test('a message that only approves the plan takes nothing back', () =>
+{
+    const yes = ['plan approved', 'yes, the plan is approved', 'approve the plan', 'I approve the plan.', 'approved the plan, thanks', 'ok, billing approved', 'I approve this plan', 'pls build the plan'];
+    assert.deepStrictEqual(yes.filter((text) => takenBack(text, 'billing') !== ''), []);
+    for (const text of ['is the plan approved', 'the plan is not approved', 'I did not approve the plan', 'the plan is approved but not yet', 'who approved the plan', 'I approve the plan, but change task 2'])
+        assert.notStrictEqual(takenBack(text, 'billing'), '', text);
+});
+
 test('a wider no and a withdrawn yes stay stops', () =>
 {
     for (const text of ['never mind', 'never mind the plan', 'never mind, leave it', 'never mind the approval', 'I changed my mind', 'I changed my mind about the plan',
@@ -508,12 +529,12 @@ test('a stop of the run itself, and a stop with a short please, take the approva
 });
 
 // The same ask sent again through the hook, after the person's message: `ago` is how old that message is.
-function askAgain(a: Asked, later: Row[], ago: number)
+function askAgain(a: Asked, later: Row[], ago: number, env: NodeJS.ProcessEnv = {})
 {
     const at = (ms: number) => (r: Row) => `${JSON.stringify({ ...r, timestamp: new Date(ms).toISOString() })}\n`;
     const base = a.base.trim().split('\n').map((l) => JSON.parse(l) as Row);
     fs.writeFileSync(a.file, base.map(at(Date.now() - ago - 60000)).join('') + [...asked(a), ...later].map(at(Date.now() - ago)).join(''));
-    return spawnSync(process.execPath, [ASK_HOOK], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: a.p.logDir, CLAUDE_PROJECT_DIR: a.p.root },
+    return spawnSync(process.execPath, [ASK_HOOK], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: a.p.logDir, CLAUDE_PROJECT_DIR: a.p.root, ...env },
         input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: `${a.id}b`, session_id: a.sid, cwd: a.p.root, transcript_path: a.file,
             tool_input: { questions: [q(a.question, [a.label, 'Not yet - changes needed'])] } }) });
 }
@@ -535,6 +556,18 @@ test('a held approval: the seat is refused with the message, the next ask is sho
     opens(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, SEATS)]));
     refused(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, 'Not yet - changes needed')]));
     refused(dispatch(a, 'csv-export', asked(a), [...no, ...reply(a, SEATS), said('stop')]));
+});
+
+test('a held approval is not shown where nobody can answer, however lately the person wrote', () =>
+{
+    for (const [name, env] of [['unattended', { ALFRED_CODE_UNATTENDED: '1' }], ['print', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }]] as const)
+    {
+        const parked = askAgain(good(), [said('hold on a second')], 60 * 1000, env);
+        assert.strictEqual(decision(parked), 'deny', `${name}: ${parked.stdout}`);
+        assert.match(reason(parked), /waits for the user/, name);
+    }
+    const there = askAgain(good(), [said('hold on a second')], 60 * 1000);
+    assert.strictEqual(decision(there), undefined, there.stdout);
 });
 
 test('a held approval parks the next ask where the user is away, and a change holds it too', () =>

@@ -117,16 +117,58 @@ test('a glab merge is gated like gh pr merge', () => {
   assert.strictEqual(run(dir, bash('gh pr merge 12 --squash')).status, 2);
 });
 
+test('a download passes the publish gate', () => {
+  const { dir } = pushRepo();
+  for (const p of [bash('docker pull nginx'), bash('git pull origin main'), { tool_name: 'mcp__docker__pull_image', tool_input: { name: 'nginx' } }]) {
+    const r = run(dir, { ...p, permission_mode: 'default' });
+    assert.deepStrictEqual([r.status, decision(r)], [0, null], JSON.stringify(p.tool_input));
+  }
+});
+
 test('a shell merge with a receipt passes', () => {
   const { dir } = pushRepo();
   receipt(dir, headOf(dir));
   assert.strictEqual(run(dir, bash('glab mr merge 4')).status, 0);
 });
 
+test('a call to a program on this machine passes the publish gate', () => {
+  const { dir } = pushRepo();
+  for (const p of [bash('curl -X POST http://localhost:3000/api/tags'), bash('curl -d @q.json http://localhost:4000/graphql')]) {
+    const r = run(dir, { ...p, permission_mode: 'default' });
+    assert.deepStrictEqual([r.status, decision(r)], [0, null], JSON.stringify(p.tool_input));
+  }
+});
+
 test('a quoted merge is text, not an act', () => {
   const { dir } = pushRepo();
   assert.strictEqual(run(dir, bash('echo glab mr merge 4')).status, 0);
   assert.strictEqual(run(dir, bash("cat > report.md <<'EOF'\nthen glab mr merge 4\nEOF")).status, 0);
+});
+
+// The neighbours of the shapes that pass: each is gated as before. Only the text reaches the gate, nothing runs.
+test('a pull with a number or a merge flag, a call that leaves this machine and a later --help= are gated', () => {
+  const { dir } = pushRepo();
+  const tool = (name: string, input: Payload) => ({ tool_name: `mcp__gitea__${name}`, tool_input: input, mcp_server: { name: 'gitea', source: 'user' } });
+  for (const p of [bash('tea pull land 3'), bash('bb pull feature --merge'), bash('bb pull feature --auto-merge'),
+    tool('squash_pull', { pull: 3 }), tool('pull', { ids: [3] }), tool('pull', { target: { id: 3 } }),
+    bash('echo https://git.example.test/api/v1/repos/o/r/git/refs/heads/main | xargs curl -X DELETE http://localhost:3000/api/tags'),tool('land_pull', { id: 3 }), tool('pull', { action: 'land' }),
+    bash('curl -X POST http://localhost:3000/api/tags https://git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags --next -X POST https://git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags --url https://git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags --url=https://git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags "$OTHER"'),
+    bash('gh pr merge --help --help=false'), bash('gh pr merge --disable-auto --disable-auto=false 3')]) {
+    assert.notStrictEqual(verdictOfHook(runRaw(dir, { ...p, permission_mode: 'default' })), 0, JSON.stringify(p));
+  }
+});
+
+test('the help and a taken-back auto-merge pass the publish gate', () => {
+  const { dir } = pushRepo();
+  for (const p of [bash('gh pr merge --help'), bash('gh pr merge --disable-auto 3')]) {
+    const r = run(dir, { ...p, permission_mode: 'default' });
+    assert.deepStrictEqual([r.status, decision(r)], [0, null], JSON.stringify(p.tool_input));
+  }
 });
 
 test('reads and non-forge tools pass untouched', () => {

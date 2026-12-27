@@ -2,6 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isInside } from '../core/paths.mts';
 import { anchorAt, isShellTool, isVar, scanShell } from '../../stack/hooks/shell-writes.mts';
 import { EXPECTS_RED_RE, FIX_EDIT_TOOL_RE, FIX_SHELL_WHAT_RE, FIX_SKIP_RE, ROOT_CAUSE_SKILL_RE, TEMP_PATH_RE, TEST_FIRST_SKILL_RE } from './constants.mts';
 import { startFolderOf } from './inventory-disk.mts';
@@ -43,8 +44,7 @@ function fixPath(f: unknown, cwd: string | null | undefined): boolean {
   if (typeof f !== 'string' || !f || FIX_SKIP_RE.test(f) || f.startsWith('/dev/')) return false;
   if (!path.isAbsolute(f)) return true;
   if (!cwd) return !TEMP_PATH_RE.test(f);
-  const rel = path.relative(cwd, f);
-  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return path.relative(cwd, f) !== '' && isInside(cwd, f);
 }
 function isFix(name: string, input: ToolInput, cwd: string | null | undefined): boolean {
   if (FIX_EDIT_TOOL_RE.test(name)) return fixPath(input.file_path || input.notebook_path, cwd);

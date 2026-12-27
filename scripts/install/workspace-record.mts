@@ -1,7 +1,7 @@
 // The workspace record: its mutators, the switch and the file, and the path helpers every part uses.
 import fs from 'node:fs';
 import path from 'node:path';
-import { relPosix } from '../core/paths.mts';
+import { isInside, relPosix } from '../core/paths.mts';
 import * as dataRootMod from '../../stack/mcp/data-root.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as workspaceFile from '../../stack/hooks/workspace-file.mts';
@@ -277,7 +277,7 @@ export function olderProjectLines({ conversions: list = [], release, compare }: 
     const floor = compare(JSON_SINCE, release) > 0 ? release : JSON_SINCE;
     const out = [];
     const seen = new Set();
-    const inside = (dir: string, top: string): boolean => { const rel = path.relative(realKey(top), realKey(dir)); return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    const inside = (dir: string, top: string): boolean => { const [above, key] = [realKey(top), realKey(dir)]; return path.relative(above, key) !== '' && isInside(above, key); };
     for (const c of list)
     {
         const runRoot = c.runRoot || c.root;

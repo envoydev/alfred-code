@@ -15,7 +15,9 @@ export const ROW_PARSE_MAX = 4 * 1024 * 1024;
 export const REJECTED_RE = /^[\s\S]{0,400}?\btool use was rejected\b[\s\S]*?the user said:[ \t]*\n([\s\S]*)$/i;
 // What a row that may hold an answered ask, an auto-run ask or an ask call holds, searched in the raw line.
 export const ANSWER_NEEDLE = '"answers":';
-export const AUTO_NEEDLE = 'auto-run';
+// The spellings a switch of auto-run can hold, in lower case: the raw bytes are searched with letter case folded.
+export const AUTO_SPELLINGS: readonly string[] = ['auto-run', 'auto run'];
+export const AUTO_WORD_RE = /auto[- ]run/i;
 // An AskUserQuestion call in an assistant row, as Claude Code serializes it (compact JSON, the needles above alike).
 export const ASK_NEEDLE = '"name":"AskUserQuestion"';
 // A user row that cannot start a model call: a compaction summary, a meta row (a local command's caveat, a reminder), a

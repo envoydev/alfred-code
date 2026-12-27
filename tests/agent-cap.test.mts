@@ -570,6 +570,44 @@ test('a declined ask is released at the next count, and so is any error result; 
     }
 });
 
+test('a page fetch holds its slot until its result, since no start or stop of the built-in web-fetch agent reaches the hook', () =>
+{
+    const fetchCall = (root: string, id: string, file?: string) => callHook(GUARD, root, agentPayload(root, { id, seat: 'web-fetch', extra: file ? { transcript_path: file } : {} }));
+    const read = project();
+    for (let i = 0; i < 7; i += 1)
+    {
+        const file = transcriptFor(read, Array.from({ length: i }, (_, k) => [`toolu_${k}`, 'the page says yes']));
+        const r = fetchCall(read, `toolu_${i}`, file);
+        assert.strictEqual(r.status, 0, `fetch ${i}: the ones before it have their answers and hold no slot - ${r.stderr}`);
+    }
+    assert.deepStrictEqual(pendings(regOf(read)), ['AGENT-CAP-s1-P-toolu_5', 'AGENT-CAP-s1-P-toolu_6']);
+    const atOnce = project();
+    const open = transcriptFor(atOnce);
+    for (let i = 0; i < 5; i += 1) assert.strictEqual(fetchCall(atOnce, `toolu_${i}`, open).status, 0);
+    const sixth = fetchCall(atOnce, 'toolu_5', open);
+    assert.strictEqual(sixth.status, 'ask', 'five fetches with no result are running');
+    assert.match(sixth.stderr, /^5 of this session's agents are running/);
+    const others = project();
+    const told = transcriptFor(others, Array.from({ length: 5 }, (_, k) => [`toolu_${k}`, 'launched']));
+    for (let i = 0; i < 5; i += 1) assert.strictEqual(callHook(GUARD, others, agentPayload(others, { id: `toolu_${i}`, extra: { transcript_path: told } })).status, 0);
+    assert.strictEqual(callHook(GUARD, others, agentPayload(others, { id: 'toolu_5', extra: { transcript_path: told } })).status, 'ask', 'the result of another seat\'s call only says it was launched: it counts');
+    const seat = project();
+    const seatId = 'a0123456789abcdef';
+    const seatFile = path.join(seat, 's1', 'subagents', `agent-${seatId}.jsonl`);
+    fs.mkdirSync(path.dirname(seatFile), { recursive: true });
+    for (let i = 0; i < 5; i += 1) put(regOf(seat), 'P', `toolu_${i}`, { type: 'web-fetch', at: Date.now(), parent: seatId });
+    fs.copyFileSync(transcriptFor(seat, Array.from({ length: 5 }, (_, k) => [`toolu_${k}`, 'yes'])), seatFile);
+    assert.strictEqual(fetchCall(seat, 'toolu_9', transcriptFor(seat)).status, 0, 'the answers of a seat\'s fetches are in the seat\'s transcript');
+    for (const to of ['teammate', 'a00000000000000ff'])
+    {
+        const sent = project();
+        const answers = transcriptFor(sent, Array.from({ length: 5 }, (_, k) => [`toolu_${k}`, 'yes']));
+        for (let i = 0; i < 5; i += 1) put(regOf(sent), 'P', `toolu_${i}`, { type: 'web-fetch', at: Date.now(), parent: '' });
+        const r = callHook(GUARD, sent, { hook_event_name: 'PreToolUse', tool_name: 'SendMessage', tool_use_id: 'toolu_m', session_id: 's1', cwd: sent, transcript_path: answers, tool_input: { to, message: 'go on' } });
+        assert.strictEqual(r.status, 0, `a message to ${to} is not refused over answered fetches - ${r.stderr}`);
+    }
+});
+
 test('an approved ask is taken over by its SubagentStart: one running file, no pending file (limit G)', () =>
 {
     const root = project();
@@ -851,6 +889,7 @@ test('a denial with room again continues the turn once, and the next Stop passes
     const first = stopCall(root, { background_tasks: inflight('a1'), logEnv });
     assert.strictEqual(first.status, 2, first.stderr);
     assert.match(first.stderr, /Since the user's last message the agent cap denied a dispatch, and 4 of the agents it counted have stopped - send that dispatch again now\./);
+    assert.match(first.stderr, /If you answered a question of the user's since then: The last message of this turn holds that whole answer again/);
     assert.ok(!fs.existsSync(cap.deniedOf(reg)), '.denied goes before the exit');
     assert.deepStrictEqual(kinds(root), ['agent-cap-continue']);
     const second = stopCall(root, { background_tasks: inflight('a1'), stop_hook_active: true, logEnv });
@@ -866,7 +905,7 @@ test('R088: the continuation says since the user\'s last message', () =>
     const r = stopCall(root, { background_tasks: inflight('a1'), logEnv: stopEnv(root) });
     assert.strictEqual(r.status, 2, r.stderr);
     assert.match(r.stderr, /since the user's last message/i);
-    assert.doesNotMatch(r.stderr, /this turn/);
+    assert.doesNotMatch(r.stderr.split('\n')[0] ?? '', /this turn/); // the denial's scope; the next line is about the answer
 });
 
 test('still at the cap, a seat\'s Stop, the gates off: no continuation (AC15)', () =>

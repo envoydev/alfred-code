@@ -249,6 +249,7 @@ function setMine(projectRoot: string, local: LocalSettings | null, key: string, 
 function stillWins(local: LocalSettings, key: string): string
 {
     const held = String(local.data.env?.[key]);
+    if (layout.EXPERIENCE_KEYS.includes(key)) return `your own ${key} in .claude/${LOCAL} still wins here - ${layout.experienceShown(held)}`;
     return AGENTS_VALUES.includes(held)
         ? `your own agents value ${held} in .claude/${LOCAL} still wins here - variables.js set ${key}= --mine removes it`
         : `your own agents value ${layout.shownAgents(held)} in .claude/${LOCAL} still wins here - variables.js set ${key}=claude|cursor|claude,cursor --mine writes over it`;
@@ -290,6 +291,8 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         const settingsWhy = SETTINGS_KEYS[key];
         if (settingsWhy) { refuse(key, settingsWhy(name)); continue; }
         if (!layout.VARIABLE_KEYS.includes(key)) { refuse(key, 'is not one of the stack\'s variables - not written (a guard switch stays in .claude/settings.json)'); continue; }
+        const unfit = value !== null && layout.EXPERIENCE_KEYS.includes(key) ? layout.experienceProblem(value) : null;
+        if (unfit) { refuse(key, `- ${unfit} - not written`); continue; }
         if (value !== null && /[\r\n]/.test(value)) { refuse(key, '- a value is one line - not written'); continue; }
         if (value !== null && (SECRET_SHAPE.test(value) || PEM_PRIVATE.test(value)))
         {
@@ -329,6 +332,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
             // file as ignored, so the file the team tracks here is another one: the old name, which no write reaches.
             if (teamKeys.includes(key))
             {
+                if (layout.EXPERIENCE_KEYS.includes(key)) { refuse(key, `- git ignores ${name} here, so the team would never see the value - not written`); continue; }
                 refuse(key, `- git tracks ${heldNameByGit(dataDir, name)} here and ignores ${name}, so nothing was written; run /alfred-code:update, which moves ${OLD_VARIABLES_FILE} into ${VARIABLES_FILE}, then stop ignoring that file and commit it`);
                 continue;
             }

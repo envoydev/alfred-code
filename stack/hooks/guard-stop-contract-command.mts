@@ -41,7 +41,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskOption, Env, Payload } from './guard-stop-contract-types.mts';
-import { DONE_RE, THIRD_PARTY_RE } from './guard-stop-contract-pending-constants.mts';
+import { ANSWER_AGAIN, ANSWER_BEFORE_ASK, DONE_RE, THIRD_PARTY_RE, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import { typedQuestion } from './guard-stop-contract-typed.mts';
 import { fencedPasteShown } from './guard-stop-contract-closes.mts';
 import { LEGACY_PART, ROTATE_ASK_HEAD, ROTATE_RE } from './guard-stop-contract-credentials-constants.mts';
@@ -53,7 +53,7 @@ import { ledgerRow } from './guard-stop-contract-ledger.mts';
 import { proseAsk } from './guard-stop-contract-prose-ask.mts';
 import { readOnlyTurn, resumePickedThisTurn, userQuestion, workSinceTyped } from './guard-stop-contract-turn.mts';
 import { closeRead } from './guard-stop-contract-left.mts';
-import { askedFor, autoHolds, isRunStamp, newestTypedPrompt, runStoppedNow } from './guard-stop-contract-prompts.mts';
+import { answeredTyped, askFirst, askedFor, autoHolds, isRunStamp, newestTypedPrompt, runStoppedNow, userPresent } from './guard-stop-contract-prompts.mts';
 import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
 import { endRunOnTypedStop, interruptedLast } from './guard-stop-contract-steps-5.mts';
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
@@ -174,7 +174,8 @@ if (ctx.cursorOff) process.exit(0);
     // A main-session Stop hold that is a close also asks for the run's parked acts (parkedHoldText); written past the ledger row
     // and by the pipe's own writer, so the row's reason stays the hold's first line. The list hold wrote its own text already.
     if (code === 2 && ctx.payload.hook_event_name === 'Stop' && !global.PARKED_WRITTEN) {
-      try { const extra = parkedHoldText(ctx, ctx.payload, ctx.payload.last_assistant_message); if (extra) { said += extra; w(`\n${extra}\n`); } } catch { /* the list waits for the next Stop */ }
+      // the hold's own text already asks for the answer, at its own place: the list adds no second ask
+      try { const owed = parkedHoldText(ctx, ctx.payload, ctx.payload.last_assistant_message); const extra = /answer again/.test(said) ? owed.replace(`${WHOLE_ANSWER} `, '') : owed; if (extra) { said += extra; w(`\n${extra}\n`); } } catch { /* the list waits for the next Stop */ }
     }
     if (code === 2 && /^(?:Stop|SubagentStop)$/.test(String(ctx.payload.hook_event_name))) {
       try { process.stdout.write((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).stopHoldOut(said)); } catch { /* no prelude: the hold alone */ }
@@ -258,13 +259,13 @@ ctx.SCAN = null;
 ctx.partOff = (hook, part) => envOf(process.env, LEGACY_PART[part] ?? '') === '0';
 try { ctx.partOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).partOff || ctx.partOff; } catch { /* an install without the prelude reads the old keys */ }
 ctx.ROTATE_ASK_ON = !ctx.partOff('guard-stop-contract', 'rotate');
-// Presence alone, at every guard level: the project ask is no act. A transcript that says nothing reads as away, and so does an
-// install without the prelude.
+// Presence alone, at every guard level: the project ask and the time-estimate asks are no act. A call nobody can answer (unattended or
+// print mode, asked first as presenceOf asks it), a transcript that says nothing and an install without the prelude all read as away.
 ctx.askerAway = () => true;
 try
 {
   const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-  ctx.askerAway = (input) => prelude.userAway(input, Date.now(), true) && !prelude.heardLately(input);
+  ctx.askerAway = (input) => prelude.nobodyCanAnswer(input) || (prelude.userAway(input, Date.now(), true) && !prelude.heardLately(input));
 } catch { /* as above */ }
 
 // The list's own hold, the last of this hook's holds: holds the close once for the acts it leaves out, clears the list where it
@@ -311,7 +312,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
     const again = ctx.agentCap.stopContinue(ctx.payload, process.env);
     if (again) {
       blockDetail(ctx, 'agent-cap-continue', (again.match(/\d+/) ?? [])[0]);
-      process.stderr.write(`${again}\n`);
+      process.stderr.write(`${again}\nIf you answered a question of the user's since then: ${ANSWER_AGAIN}\n`);
       process.exit(2); // guard-ask: Stop hold
     }
   }
@@ -327,16 +328,12 @@ if (ctx.payload.hook_event_name === 'Stop') {
     blockDetail(ctx, 'rotate-ask', (ctx.prose.match(ROTATE_RE) || [])[0] || 'secret shape in a tool result or a pasted message');
     process.stderr.write(
       ROTATE_ASK_HEAD + ' - either named for rotation in this\n' +
-      'turn, matched by shape in a tool result, or pasted into the chat. Measured seven times in\n' +
-      'the audited corpus:\n' +
-      'the run states it as a closing bullet, the user reads it and does not act (19m, 1h40m,\n' +
-      'and one that quit 2m02s later with the token still live). A pasted or printed secret\n' +
-      'CANNOT be unsent - it is in the transcript on disk and in every later request - so the\n' +
-      'only open question is whether it gets rotated. Per alfred-security.md, end this turn with ONE AskUserQuestion:\n' +
-      "'Rotate it now (Recommended)' and 'Acknowledge and defer'. Name the credential by its KEY\n" +
-      'and its shape only - never repeat the value, and never pass it to a tool.\n' +
-      'This ask comes once: answered, it covers every credential already in this session, and only\n' +
-      'a new exposure asks again. guard-stop-contract:rotate in ALFRED_CODE_HOOKS_OFF turns it off.',
+      'turn, matched by shape in a tool result, or pasted into the chat. A secret that was pasted or\n' +
+      'printed cannot be unsent, so the only open question is whether it gets rotated. Per\n' +
+      "alfred-security.md, end this turn with ONE AskUserQuestion: 'Rotate it now (Recommended)' and\n" +
+      "'Acknowledge and defer'. Name the credential by its KEY and shape only - never repeat the\n" +
+      'value or pass it to a tool. This ask comes once: only a new exposure asks again.\n' +
+      `guard-stop-contract:rotate in ALFRED_CODE_HOOKS_OFF turns it off.\n${ANSWER_BEFORE_ASK}`,
     );
     process.exit(2); // guard-ask: Stop hold
   }
@@ -368,6 +365,14 @@ if (ctx.payload.hook_event_name === 'Stop') {
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
   // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
   parkedHold(ctx.payload, ctx.text);
+  // A pick the run logged although the user asked to choose first is sent back once, before any close or run hold reads the turn.
+  const sendBack = askFirst(ctx);
+  if (sendBack) {
+    blockDetail(ctx, 'ask-first', 'a logged pick after a request to be asked');
+    ledgerRow(ctx,{ tool: '', mode: 'auto', kind: 'ask-first', reason: 'auto-run: the user asked to be asked before a choice - the logged pick is sent back once' });
+    process.stderr.write(`${sendBack}\n${WHOLE_ANSWER}\n`);
+    process.exit(2); // guard-ask: Stop hold
+  }
   if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.text)) process.exit(0);
   if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker, markerStat.mtimeMs)) process.exit(0);
   // a turn the user stopped is not sent back to the run
@@ -378,7 +383,10 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // The run's own hold says 'never put as an ask', so it stands aside where the user asked to be asked and the reply asks: the
   // marker stays, and the Stop goes on to the attended holds below. An answer to a question typed mid-run is held like any
   // close (branch review G2): the run is still open, and no list of phrasings tells an answer that goes on from one that ends.
-  const holdsRun = !!markerStat && !(askedFor(ctx) && (proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion));
+  // Under the typed `present` the question is the user's too, so the attended holds send it to the question tool; an answer to a
+  // question they typed is no such ask.
+  const asks = proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion;
+  const holdsRun = !!markerStat && !(asks && (askedFor(ctx) || (userPresent(ctx) && !answeredTyped(ctx))));
   if (holdsRun) {
     holdOpenRun(ctx, autoStamp, markerStat, autoMarker);
     process.exit(2); // guard-ask: Stop hold

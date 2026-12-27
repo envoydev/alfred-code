@@ -189,7 +189,13 @@ export const PS_OUT = new Map<string, PsRow>([['tee-object', PS_TEE], ['invoke-w
   ['invoke-restmethod', PS_FETCH], ['irm', PS_FETCH], ['compress-archive', PS_COMPRESS], ['expand-archive', PS_EXPAND]]);
 // unlink, shred and the trash CLIs remove a file like rm (E1-2c): each operand is a target. shred's -n / -s values are counts.
 export const FS_CHANGE = new Set(['rm', 'rmdir', 'mkdir', 'touch', 'truncate', 'chmod', 'chown', 'rimraf', 'unlink', 'shred', 'trash', 'trash-put']);
-export const SHRED_VALUE = new Set(['-n', '--iterations', '-s', '--size']);
+// The options of these verbs that take the next word: a count, a size, a mode, a time or a file read only for its time.
+export const FS_VALUE: Record<string, RegExp> = {
+  shred: /^(?:-[ns]|--iterations|--size)$/,
+  touch: /^(?:-[acfhm]*[drt]|--date|--reference|--time)$/,
+  truncate: /^(?:-[co]*[rs]|--reference|--size)$/,
+  mkdir: /^(?:-[pv]*m|--mode)$/,
+};
 export const COPY_VERBS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
 // perl's in-place flag, alone or ending a cluster.
 export const IN_PLACE = /^-[A-Za-z]*i(?![A-Za-z0-9_])/;

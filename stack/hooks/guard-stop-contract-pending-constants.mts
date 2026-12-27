@@ -2,7 +2,13 @@
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for.
 
 // The tail of each auto-run hold text: a short second message would hide the answer the hold was about.
-export const WHOLE_ANSWER = 'Send your whole last answer again with this fixed: the user sees only the new message.';
+export const WHOLE_ANSWER = 'Send your whole last answer again with this fixed, as the last text of this turn: the user sees only the new message.';
+// The tail of the parked list under a typed `present`, in place of PARKED_TAIL: somebody is there to answer the guard's prompt.
+export const PARKED_TAIL_PRESENT = 'The user is present: run each act that is still needed again now, and the guard asks them with a prompt. Then print each at the end of that answer with what became of it: \'done\', \'you said no\' or \'not needed any more\'.';
+// Where the hold asks for nothing to be fixed: a question was already answered, and that answer must still end the turn.
+export const ANSWER_AGAIN = 'The last message of this turn holds that whole answer again, with the close where you print one: the user sees only the new message.';
+// A hold whose next step is a question to the user: the question would be the last thing on screen.
+export const ANSWER_BEFORE_ASK = 'Put your whole last answer again as text right before the question, in the same message: the user sees only the new message.';
 // A 'Left for you' value that names nothing, read without its marks: it opens with a none word, and no 'but' or 'except' and
 // no named act, an outward verb with its object, follows ('All done but the push' is no empty value). 'the push', 'nothing to
 // push', 'nothing waiting' and 'no action needed from you' name no act.

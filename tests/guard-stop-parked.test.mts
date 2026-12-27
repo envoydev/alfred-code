@@ -142,6 +142,7 @@ test('a close that also trips the auto-fields hold gets one hold carrying both t
     const held = close(`Done: the fix is built and verified - met\nLeft for you: ${ACT_ONE}`);
     assert.strictEqual(held.status, 2, held.stderr);
     assert.match(held.stderr, /THREE named fields/, 'the auto-fields text');
+    assert.strictEqual((held.stderr.match(/whole last answer again/g) || []).length, 1, `the answer is asked for once: ${held.stderr}`);
     assert.ok(held.stderr.includes(`${LEAD}\n- ${ACT_TWO} (`), `and the list of the unnamed act: ${held.stderr}`);
     assert.ok(held.stderr.indexOf('THREE named fields') < held.stderr.indexOf(LEAD), 'the first hold keeps its own text first');
     assert.ok(exists(`${listOf(p, 'f1')}.held`), 'the hold mark is written');
@@ -310,7 +311,7 @@ test('the parked hold asks for the whole answer again, the list at its end', () 
     const p = project();
     park(p, 'txt', [ACT_ONE]);
     const held = stop(p, 'txt', PLAIN_CLOSE);
-    for (const part of ['Send your whole last answer again with this fixed: the user sees only the new message.', 'at the end of that answer', "write 'not needed any more' beside an act that no longer applies"])
+    for (const part of ['Send your whole last answer again with this fixed, as the last text of this turn: the user sees only the new message.', 'at the end of that answer', "write 'not needed any more' beside an act that no longer applies"])
         assert.ok(held.stderr.includes(part), held.stderr);
 });
 

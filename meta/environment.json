@@ -398,6 +398,28 @@
       }
     },
     {
+      "key": "ALFRED_CODE_DEVELOPMENT_EXPERIENCE",
+      "default": "",
+      "ask": false,
+      "seed": false,
+      "what": "The developer's work experience in one line of free text, e.g. `Full-stack developer, 8 years`, which the time-estimate skill estimates for. One developer's own value stands in the `env` of `.claude/settings.local.json` and wins; a team's stands in `.alfred/variables.json` (as `DevelopmentExperience`), and a joined project reads its parents'. `unknown` records a skip, so the skill asks no more. The init and configure walks ask for it in an ask of its own; reports show its length, never the text.",
+      "validate": {
+        "type": "text",
+        "max": 200
+      }
+    },
+    {
+      "key": "ALFRED_CODE_PROJECT_EXPERIENCE",
+      "default": "",
+      "ask": false,
+      "seed": false,
+      "what": "How long the developer has worked on this project, in one line of free text, e.g. `5 years`, which the time-estimate skill estimates for. Read from this project's own files alone, never from a workspace parent: the developer's own in the `env` of `.claude/settings.local.json` wins over the team's in `.alfred/variables.json` (as `ProjectExperience`). `unknown` records a skip. The init and configure walks ask for it in an ask of its own; reports show its length, never the text.",
+      "validate": {
+        "type": "text",
+        "max": 200
+      }
+    },
+    {
       "key": "ALFRED_CODE_AUTO_RUN",
       "default": "",
       "ask": false,
@@ -408,6 +430,20 @@
         "values": [
           "0",
           "1"
+        ]
+      }
+    },
+    {
+      "key": "ALFRED_CODE_AUTO_RUN_PRESENCE",
+      "default": "",
+      "ask": false,
+      "seed": false,
+      "what": "who answers under auto-run - set only by typing auto-run on present or auto-run on away; read only beside an auto-run 1 that counts, from the same file; absent means the 10-minute clock",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "present",
+          "away"
         ]
       }
     }

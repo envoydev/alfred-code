@@ -35,8 +35,10 @@ export const SKILL_DESC_LIMIT = 160;
 export const SEED_DECISIONS = ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HOOKS_OFF'];
 // The AskUserQuestion tool caps a call at four questions, and init's environment screen goes in two calls (check 58).
 export const MAX_ENV_QUESTIONS = 8;
-// The rule loader's five parts leave the shipped pathless rules three (check 73).
-export const MAX_SHIPPED_RULE_PARTS = 3;
+// The rule loader's five parts hold 5 x 9,900 characters; the shipped pathless rules take about 29,800 of them, in at most
+// four parts, and what the fourth leaves open is filled by a project's own rules - parts() cuts one at a line end rather
+// than leave it out (check 73).
+export const MAX_SHIPPED_RULE_PARTS = 4;
 // 41. A reference over this many lines opens with its table of contents, inside the head.
 export const LONG_REFERENCE_LINES = 100;
 export const REFERENCE_HEAD_LINES = 15;
@@ -102,6 +104,9 @@ export const NON_SKILL_TOKENS = new Set([
     // npm flags, npmrc keys, and package names in the npm skill - tool identifiers, not skills.
     'ignore-scripts',
     'min-release-age',
+    'allow-file',
+    'allow-remote',
+    'allow-directory',
     'default-days',
     'run-s',
     'run-p',
@@ -222,6 +227,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +1: the plugin settings ask (audit 2026-10-21 commands T2-12).
     // -4: the MCPs layer's browser, engine, desktop and mobile-control asks, with the layer (the no-MCP stack, 2026-10-24).
     'setup-plugin/references/walk.md': 10,
+    // the five asks of a line typed after a command's name (2026-12-27).
+    'setup-plugin/references/typed-change.md': 5,
     // +1: screen B's compact-or-fresh-session ask (2026-10-14). The install phase of /alfred-code:init since setup merged
     // into it (2026-10-17).
     // +7: screen A's scope, root, profile and forge CLI asks (the GitHub CLI ask until 2026-10-23), step 2's permission mode, step 10's blockers and the
@@ -234,6 +241,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +1: the one over an invalid own line, where Keep is not offered.
     // +1: the one over an invalid team value.
     'setup-plugin/references/agents-ask.md': 5,
+    // The init ask, the configure ask, the two questions and the removal's second question.
+    'setup-plugin/references/experience-ask.md': 5,
     // a child install's scope ask and its local-scope git-hygiene ask, read only on `child=yes` (workspace layering,
     // 2026-10-26 - init-install.md is already past the Bash output cap, so a standalone install carries neither).
     'setup-plugin/references/init-child.md': 2,
@@ -262,7 +271,9 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +2: step 8's agents-route ask, one template per current route (the agents route switch, 2026-11-18).
     // +1: step 8's children-included change ask (workspace child stacks, 2026-11-25).
     // +1: step 9's git-versioning-over-ignored-docs ask, on the exit-3 line of variables.js set (kg-findings D9, 2026-12-19).
-    'setup-plugin/commands/configure.md': 17,
+    // -1: step 10's pins ask, which moved with steps 10 and 11 into a file of their own (2026-12-27).
+    'setup-plugin/commands/configure.md': 16,
+    'setup-plugin/references/apply-selection.md': 1,
     // audit 2026-10-11: update's three asks plus step 6's re-spell of the project's own AGENTS.md (session 5e550051).
     // Audit 2026-10-20 C15: update.md is a router, so a gate-refused run carries none of them - the data-root and
     // instruction-file asks ride the walk (steps 1-3), the re-spell and git-hygiene asks the close (steps 6-8).
@@ -289,7 +300,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // area pick; init's machine-install ask.
     'setup-plugin/references/update-slow-path.md': 2,
     // +1: the unedited instruction-file seed's own delete question (the user's ask of 2026-10-23).
-    'setup-plugin/commands/uninstall.md': 2,
+    // +1: the one confirmation of a line with item names (2026-12-27).
+    'setup-plugin/commands/uninstall.md': 3,
     'setup-plugin/commands/status.md': 1,
     // +2: step 4's memory and navigation asks (spec P1 + P2, 2026-10-24). +1: the account's both-instruction-files ask
     // in a joined child (workspace layering, 2026-10-26). +1: the marketplace auto-update ask, once per account (U01 of the
@@ -304,7 +316,12 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
 };
 // A reference init reads with ONE `cat` is held at its size: init-install.md passed the Bash output cap (2026-10-27), so
 // a new screen-B call went into a reference of its own, and growing this file again would cut its tail off that read.
-export const SETUP_SIZE_PINS = { 'setup-plugin/references/init-install.md': 30491 };
+// The walk and the three typed-selection files are held under the 30,000 characters one Bash output shows.
+export const SETUP_SIZE_PINS = {
+    'setup-plugin/references/init-install.md': 30491, 'setup-plugin/references/walk.md': 29999,
+    'setup-plugin/references/typed-change.md': 29999, 'setup-plugin/references/typed-init.md': 29999,
+    'setup-plugin/references/typed-update.md': 29999,
+};
 // An option that tells the user to TYPE INTO OTHER returns only its label, so the text never arrives - the stop contract
 // denies such an ask on its first send (guard-stop-contract-command.mts OTHER_RE). The templates taught exactly that ('say what
 // changes in Other', 14 lines in 10 skills) and every flow run paid one denied round trip (audit 2026-10-20 C01). The
@@ -329,7 +346,7 @@ export const REALPATH_PINS = {
     'tests/docs-fixture.mts': 1,
     'tests/docs-versioning-rule.test.mts': 1,
     'tests/guard-commit-gate.test.mts': 1,
-    'tests/guard-hooks.test.mts': 6,
+    'tests/guard-hooks.test.mts': 5,
     'tests/guard-read-write.test.mts': 7,
     'tests/guard-secret-value.test.mts': 3,
     'tests/guard-sensitive-data.test.mts': 2,

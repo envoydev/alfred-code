@@ -9,14 +9,14 @@ const slashed = (p: string): string => p.split(path.sep).join('/');
 export function relOf(root: string, dir: string): string
 {
     const rel = path.relative(root, dir);
-    return `${slashed(!rel || rel.startsWith('..') || path.isAbsolute(rel) ? dir : rel)}/`;
+    return `${slashed(!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? dir : rel)}/`;
 }
 
 // A file's path as a project-relative `/` form (no trailing slash); the absolute path where the file sits outside the root.
 export function fileRel(root: string, file: string): string
 {
     const rel = path.relative(root, file);
-    return slashed(!rel || rel.startsWith('..') || path.isAbsolute(rel) ? file : rel);
+    return slashed(!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? file : rel);
 }
 
 // Per line, whether it sits outside every fenced block: a fence's own lines and the lines between them are inside. A block closes

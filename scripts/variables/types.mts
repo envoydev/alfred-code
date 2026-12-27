@@ -15,6 +15,10 @@ export interface Args
     trackDocs: boolean;
     anyway: boolean;
     mine: boolean;
+    /** The JSON file `set --from` takes the two experience values from. */
+    from: string;
+    /** `recommend --experience`: whether a team can get an experience value here. */
+    experience: boolean;
     catalog: string;
     migrations: string;
     view: View | '';

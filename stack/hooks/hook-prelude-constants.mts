@@ -59,6 +59,13 @@ export const FLOW_FAMILY_RE = /^(?:alfred-code:)?(?:alfred-)?(?:task|capture|loo
 export const MODE_COMMAND_RE = /^\/alfred-code:mode:(scoring|auto-run|auto-compact|guard-level)$/i;
 export const MODE_FIELD: Readonly<Record<string, string>> = { scoring: 'scoring', 'auto-run': 'autoRun', 'auto-compact': 'compact', 'guard-level': 'guardLevel' };
 export const GUARD_LEVEL_WORDS = Object.freeze(['high', 'medium', 'low']);   // the one word guard-level takes, where the others take on or off
+// The switch typed as a plain message (route A): the mode's name, then only words its command takes, on one line. Read as the command,
+// or as no switch.
+export const PLAIN_SWITCH_RE = /^\s*(auto[- ]run|auto-compact|scoring|guard-level)((?:[ \t]+[\w-]+)+)[ \t]*\.?\s*$/i;
+// A typed command's row is its own tags and nothing else; tags with words around them are text the user pasted.
+// Limit: a paste of the bare row alone reads as the command.
+export const WHOLE_COMMAND_RE = /^(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>[^<]*<\/command-name>\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-args>(?:(?!<\/command-args>)[\s\S])*<\/command-args>\s*)?$/;
+export const PRESENCE_WORDS: readonly string[] = Object.freeze(['present', 'away']);   // the word auto-run takes after `on`
 export const WINDOW_WORD_RE = /^\d+[km]?$/i;   // auto-compact's one extra word after on or off: a window size, as 400k, 1m or 400000
 export const COMMAND_TOKEN_RE = /^\/[A-Za-z0-9:_-]+$/;
 export const COMMAND_GROUP_MAX = 6;
@@ -112,9 +119,15 @@ export const ASK_RECOMMENDATION = 'Recommended: No, unless you meant this call -
 // The texts of a deny that is no prompt (guard prompt classes, 2026-12-03): a route's lead line, a park's second line and the
 // two lines a park may carry - the push line for the main session's first park of a run, the report line for a seat.
 export const ROUTE_LEAD = 'Not asked - take this route instead: ';
-export const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
+export const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. First look for another honest way to finish the task; a way never reaches this effect by another route. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
 // The same park where the guard can ask no one later: level low, or the prompt switched off.
 export const PARK_NO_PROMPT = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. No prompt can come for it in this session: list the act and what would allow it under 'Left for you'. Never hand the user a '! ' command.";
+// Under the typed `present` nothing is parked, so a deny that is no prompt says how the user is reached instead.
+export const PRESENT_NO_PROMPT = "The user is present, but this permission mode shows no prompt, so nobody was asked and nothing is parked. Put it to them now through the question tool: name this act and offer 'Leave it out' and 'I switch the mode' (Shift+Tab). After the switch run the same act again: the guard then asks them.";
+export const PRESENT_PROMPTS_OFF = 'The user is present, but guard prompts are switched off (ALFRED_CODE_GUARD_ASK=0), so nobody was asked and nothing is parked. Leave the act out, and say so in the close.';
+export const PRESENT_SEAT = "The main session asks the user: hand this act back in your report as 'Ask the user: <the act>' and go on with the rest. The main session then runs it, and the guard asks there.";
+// `dontAsk` refuses the question tool too and is no stop of Shift+Tab, so nothing is left to put to the user in this session.
+export const PRESENT_DONT_ASK = "The user is present, but the dontAsk mode refuses every prompt and the question tool, so nobody was asked and nothing is parked. Leave the act out, list it under 'Left for you', and say that it needs a session in a mode that prompts.";
 // The env value a dispatcher sets for a guard it runs inside its own block (the --with-sensitive runner's line): that guard
 // reports its class and route, and the dispatcher parks once.
 export const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';

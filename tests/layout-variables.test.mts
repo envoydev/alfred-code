@@ -82,11 +82,11 @@ test('planPageOn: only 0 after a trim is off', () =>
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'false' }), true);
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'off' }), true);
 });
-test('MODE_KEYS: the nine, AUTO_RUN outside VARIABLE_KEYS, the other eight inside', () =>
+test('MODE_KEYS: the ten, AUTO_RUN and AUTO_RUN_PRESENCE outside VARIABLE_KEYS, the other eight inside', () =>
 {
-    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('SCORING_FLOOR'), K('GUARD_LEVEL')]);
-    assert.ok(!layout.VARIABLE_KEYS.includes(K('AUTO_RUN')));
-    for (const k of layout.MODE_KEYS.slice(1)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
+    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_RUN_PRESENCE'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('SCORING_FLOOR'), K('GUARD_LEVEL')]);
+    for (const k of layout.MODE_KEYS.slice(0, 2)) assert.ok(!layout.VARIABLE_KEYS.includes(k) && !(k in layout.VARIABLE_JSON_NAMES), k);
+    for (const k of layout.MODE_KEYS.slice(2)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
 });
 test('a same-repository child reads the three modes from the top file, over its own local file and its .variables', { skip: process.platform === 'win32' }, () =>
 {
@@ -109,9 +109,9 @@ test('the scoring rounds: the mode file outranks a child\'s own .variables, and 
     assert.deepStrictEqual([old.values[K('SCORING_ROUNDS')], old.from[K('SCORING_ROUNDS')]], ['4', 'own'], 'an install with no mode-file rounds reads .variables');
 });
 
-test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-run mode key, in the catalog\'s order', () =>
+test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the two auto-run mode keys, in the catalog\'s order', () =>
 {
-    const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN'));
+    const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN') && k !== K('AUTO_RUN_PRESENCE'));
     assert.deepStrictEqual([...layout.VARIABLE_KEYS], catalog, 'the writer\'s default order is the catalog\'s: a converted file reads in the same order as a fresh one');
 });
 
@@ -125,7 +125,7 @@ test('VARIABLE_JSON_NAMES maps every catalog key by the rule', () =>
     assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_MAXIMUM_RUN_AGENTS'), 'MaximumRunAgents');
     assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_AGENTS, 'Agents');
     assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_PLAN_PAGE, 'PlanPage');
-    assert.strictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).length, 27);
+    assert.strictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).length, 29);
     assert.ok(Object.isFrozen(layout.VARIABLE_JSON_NAMES));
     assert.strictEqual(layout.envNameOf('ScoringRounds'), 'ALFRED_CODE_SCORING_ROUNDS');
     assert.strictEqual(layout.envNameOf('scoringRounds'), undefined);
@@ -597,6 +597,8 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
         GUARD_LEVEL: (e) => prelude.guardLevel(e),
         GUARD_ASK: (e) => prelude.canAsk({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, e),
         PLAN_PAGE: (e) => layout.planPageOn(e),
+        DEVELOPMENT_EXPERIENCE: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_DEVELOPMENT_EXPERIENCE || '',
+        PROJECT_EXPERIENCE: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_PROJECT_EXPERIENCE || '',
         AGENTS: (e) => layout.agentsOf(empty, { env: e }).value,
     };
     // The user's ruling of 2026-10-21: an unset tier takes the DEFAULT trigger, never its own seed - so two tiers read
@@ -957,12 +959,12 @@ test('AllowWriteOutside: the refusal rule reads a Windows entry as Windows on an
 
 test('AllowWriteOutside: an item with a control or a Unicode line character drops the key', () =>
 {
-    for (const bad of ['/b\u2028c', '/b\u2029c', '/b\u0085c', '/b\0c', '/b\tc', '/b\x7fc', '/b\x1bc'])
+    for (const bad of ['/b\u2028c', '/b\u2029c', '/b\u0085c', '/b\0c', '/b\tc', '/b\x7fc', '/b\x1bc', '/b\x9bc', '/b\u202ac', '/b\u202ec', '/b\u2066c', '/b\u2069c'])
     {
         const read = layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a', bad] });
         assert.deepStrictEqual(read.entries, [], JSON.stringify(bad));
         assert.match(String(read.problem), /item 2 holds a control or line-break character/, JSON.stringify(bad));
-        assert.ok(!/[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(String(read.problem)), `the problem echoes none: ${JSON.stringify(bad)}`);
+        assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(String(read.problem)), `the problem echoes none: ${JSON.stringify(bad)}`);
     }
     assert.strictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a b', '/caf\u00e9'] }).entries.length, 2, 'a space and a letter pass');
 });

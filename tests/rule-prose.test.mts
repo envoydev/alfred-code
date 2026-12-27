@@ -549,7 +549,7 @@ test('RU03: the credentials section keeps its constraints and leaves the ask, th
 // attached, three times. The rule: a question at an open ask is answered in prose and the turn ends.
 test('alfred-interaction: a question at an open ask is answered and the turn ends', () =>
 {
-    assert.ok(injected('alfred-interaction').includes(squash('When the user meets an open ask with a question - typed into Other, or given with a rejection, or typed after one - answer it in prose and end the turn: no AskUserQuestion that turn and no offer, the decision stays open, and its ask comes back when their next message picks, approves or says go on. A clarifying question back is fine.')));
+    assert.ok(injected('alfred-interaction').includes(squash('When the user meets an open ask with a question - typed into Other, or given with a rejection, or typed after one - answer it in prose and end the turn: no AskUserQuestion that turn and no offer, the decision stays open, and its ask comes back when their next message picks, approves or says go on.')));
 });
 
 // Workspace stage 4c: the canary is native, so check 33 counts it, and it quotes the loader's own block lines.
@@ -586,15 +586,15 @@ test('alfred-interaction: answers follow the ASD-STE100 writing rules, the answe
     assert.match(style, /Prefer a common word to a rare one\./);
     assert.match(style, /Code, commands, quotes and a fixed report line keep their own form\./, 'a report contract keeps its wording');
     assert.match(style, /Use one word for one meaning, and the same word each time\./);
-    assert.match(style, /In another language, apply the same rules as plain-language principles\./);
+    assert.match(style, /In another language, apply the same rules\./);
     assert.match(style, /at most 900 characters of prose, near 150 words, and bullets count\./, 'the answer budget is exact');
     assert.match(style, /Lead with 3 sentences or fewer; the rest is bullets\./);
     assert.match(style, /the rest is bullets\. A short reply too: a fourth sentence becomes a bullet\./, 'a short reply keeps the lead limit');
     assert.match(style, /Write no process talk\. Answer the question asked\. Leave out the parts it did not ask for, such as size, risks and other ways\./, 'unasked sections stay out');
-    assert.match(style, /Cut an over-budget draft in this order\. The order: facts an earlier reply gave, parts the question did not ask for, what did not change\. Count again before you send/);
+    assert.match(style, /Cut an over-budget draft in this order: facts an earlier reply gave, what did not change\. Count again before you send/);
     assert.ok(style.indexOf('900 characters of prose') < style.indexOf('ASD-STE100'), 'the budget is stated first');
     assert.doesNotMatch(style, /about 900 characters of prose|3 sentences plus bullet points/, 'the old soft wording is gone');
-    assert.match(style, /labels it in the first sentence, in parentheses\. The label is '\(high confidence\)', '\(medium confidence - <what is not verified>\)' or '\(low confidence - <why>\)'\./);
+    assert.match(style, /labels it in the first sentence, in parentheses\. The label is '\(high confidence\)', '\(medium confidence - <what is not verified>\)' or '\(low confidence - <why>\)', also where no tool could check the claim\./);
     assert.match(style, /one from memory or another session is labeled recalled\./, 'the source rule stays');
 });
 
@@ -627,7 +627,7 @@ test('A2c: the Recommended option follows the user, a wait is marked and kept, a
         "A push or a publish the user's prompt asked for is the Recommended option, not a hold - unless the fresh review left a BLOCKER or MATERIAL open.",
         'While a wait runs, recommend the next work, never idling.',
         "An ask that must wait opens 'waits for you: <why>' and keeps its mark - only for a hard stop, a standing rule, privacy or another person's data or access (a client's or a customer's contact fields, a role that sees another user's records), money, deleting data on the user's machine that the user did not name and this run did not make (simulators, app data), an act that cannot be undone, or a project ask (which projects).",
-        "A claim that no tool could check this session is labelled '(low confidence - <why>)'.",
+        "or '(low confidence - <why>)', also where no tool could check the claim.",
     ]) assert.ok(text.includes(squash(clause)), clause.slice(0, 60));
 });
 

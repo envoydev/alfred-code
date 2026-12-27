@@ -57,7 +57,7 @@ standard, whatever the file count.
 
 ## Execution modes - the user picks: session or agents
 
-Before the verdict, load `habits-execution-strategy` (the Skill tool) - how the work runs - and carry its `Execution:` line as the ask's reason: `parallel seats` marks the seats option, unless a guardrail in `references/execution-modes.md` outranks it, and says so. When dispatch is available, the scoping verdict IS the mode ask - one atomic step, not a verdict followed by a decision you make: the message that states the verdict fires AskUserQuestion and ENDS THE TURN (an auto-run answer is the go, same turn); where the tool is absent the same message ends with plain-text options. Every ask this skill fires marks exactly one option `(Recommended)`, listed first, the reason in its description - an ask with no mark is malformed, rebuild it.
+Before the verdict, load `habits-execution-strategy` (the Skill tool) - how the work runs - and carry its `Execution:` line as the ask's reason: `parallel seats` marks the seats option, unless a guardrail in `references/execution-modes.md` outranks it, and says so. When dispatch is available and the size is standard or cross, the scoping verdict IS the mode ask - one atomic step, not a verdict followed by a decision you make: the message that states the verdict fires AskUserQuestion and ENDS THE TURN (an auto-run answer is the go, same turn); where the tool is absent the same message ends with plain-text options. Every ask this skill fires marks exactly one option `(Recommended)`, listed first, the reason in its description - an ask with no mark is malformed, rebuild it.
 
 ```ask
 Size <size> across <domains>. Run it <in this session | through the seats>: <the smallest safe mode's reason>.
@@ -66,7 +66,7 @@ Size <size> across <domains>. Run it <in this session | through the seats>: <the
 - 'Resume in a fresh session' - required past a chained-run or fresh-session trigger
 ```
 
-- **The answer is a precondition, not a formality.** Delivering a verdict and continuing into design, build, or any edit without the recorded answer is a protocol violation - record the answer in the ledger as `mode: <answer> - "<user words>"` before anything past this line runs, and a headless or CI-style invocation changes nothing: the turn still ends at the ask.
+- **The answer is a precondition, not a formality.** Delivering a standard or cross verdict and continuing into design, build, or any edit without the recorded answer is a protocol violation - record the answer in the ledger as `mode: <answer> - "<user words>"` before anything past this line runs, and a headless or CI-style invocation changes nothing: the turn still ends at the ask.
 - **A mode already named IS the answer.** An invocation that already names the mode (an agents opt-in, an explicit 'inline') is never re-asked - record it and continue. No dispatch capability is the current session without asking.
 - **Cross-domain carries its own recommendation.** The dispatched producer-first recommendation goes inside the ask; the user's pick stands.
 - **The fresh option follows the hook's verdict, not habit.** The smallest safe mode keeps the mark; past a chained-run trigger (a prior plan approval, APPROVAL stamp, or cycle/run ledger from THIS session is in context) or the install's fresh-session trigger for its context window (400,000 tokens on a window of 1M or more, 280,000 on one of 300k up to 1M, 180,000 on any other), every ask this skill fires carries the fresh-session option; `references/execution-modes.md` says when it takes the mark.

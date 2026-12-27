@@ -10,11 +10,13 @@ export const LEFTOVER_KEYS = ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_DATA_PATH'];
 export const SECRET_KEY_PATTERN = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
 export const STACK_KEY_RE = /^ALFRED_CODE_[A-Za-z0-9_]+$/;
 export const ASKED_BY_AGENTS_ROW = 'asked by the agents row';
+export const ASKED_BY_EXPERIENCE_ASK = 'asked by the experience ask';
 export const UPDATE_COMMAND = '/alfred-code:update';
 
 /** The mode each mode key belongs to (`/alfred-code:mode:<command>`), and what the user types after it to set that key. */
 export const MODES: Readonly<Record<string, { command: string; typed: string }>> = {
     ALFRED_CODE_AUTO_RUN: { command: 'auto-run', typed: 'on|off' },
+    ALFRED_CODE_AUTO_RUN_PRESENCE: { command: 'auto-run', typed: 'on present|on away' },
     ALFRED_CODE_AUTO_COMPACT: { command: 'auto-compact', typed: 'on|off' },
     ALFRED_CODE_SCORING: { command: 'scoring', typed: 'on|off' },
     ALFRED_CODE_SCORING_LEVEL: { command: 'scoring', typed: 'on|off <level>' },
@@ -26,7 +28,7 @@ export const MODES: Readonly<Record<string, { command: string; typed: string }>>
 };
 /** Each mode's whole usage, as the two views show it. */
 export const MODE_USAGE: Readonly<Record<string, string>> = {
-    'auto-run': 'on|off', 'auto-compact': 'on|off', scoring: 'on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]', 'guard-level': 'high|medium|low',
+    'auto-run': 'on [present|away]|off', 'auto-compact': 'on|off', scoring: 'on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]', 'guard-level': 'high|medium|low',
 };
 
 export const STALE_CURSOR_NOTE = `!! agents: ${FOLDER.cursor}/${IGNORE_FILE} is the stack's and ${CURSOR_NOT_SERVED} - ${UPDATE_COMMAND} removes it`;

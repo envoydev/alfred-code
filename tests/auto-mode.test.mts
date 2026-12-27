@@ -2480,8 +2480,12 @@ const COMPACT_CMD = '/alfred-code:mode:auto-compact';
 const modeLine = (p: Project, sid: string, line: string, t: string, env: Env = {}) => contextOf(run('guard-fresh-session-start.js',
     { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: line }, { CLAUDE_PROJECT_DIR: p.root, ...env }));
 const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option, and an act that waits for you is parked and listed at the close. auto-compact is ON with it';
+// A bare `on` names the two other forms after whatever the write had to say.
+const AUTO_ON_HINT = ' - type auto-run on present to be asked, or auto-run on away for a run that finishes without you';
+const AUTO_ON_BARE = `${AUTO_ON_LINE}${AUTO_ON_HINT}`;
 const autoOn = (p: Project, sid: string, t: string, env?: Env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
 const TYPE_ALONE = '[mode] type the command alone on its line, then on or off';
+const AUTO_EXTRA = '[mode] type the command alone on its line, then on, on present, on away or off';
 const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);
 // A transcript with no typed row that turns auto-run on: the mode command's saved variable needs none, and a stamp file needs one (R5).
 function bareTranscript()
@@ -2499,7 +2503,7 @@ test('mode command: auto-run on writes the variable, no stamp, opens no run mark
 {
     const p = project();
     const t = bareTranscript();
-    assert.strictEqual(modeLine(p, 'm1', `${AUTO_CMD} on`, t), AUTO_ON_LINE);
+    assert.strictEqual(modeLine(p, 'm1', `${AUTO_CMD} on`, t), AUTO_ON_BARE);
     assert.ok(!fs.existsSync(p.gate), 'no stamp: the variable is the mode');
     assert.deepStrictEqual(modeOf(p).env, { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_COMPACT: '1' });
     assert.ok(!fs.existsSync(marker(p, 'm1')), 'no run marker: the next typed flow command opens it');
@@ -2531,7 +2535,7 @@ test('mode command: auto-run on typed again changes no byte and keeps an open ru
     fs.utimesSync(modePath(p), old, old);
     fs.utimesSync(marker(p, 'm4'), old, old);
     const before = [fs.statSync(modePath(p)).mtimeMs, fs.statSync(marker(p, 'm4')).mtimeMs, rawMode(p)];
-    assert.strictEqual(modeLine(p, 'm4', `${AUTO_CMD} on`, t), AUTO_ON_LINE);
+    assert.strictEqual(modeLine(p, 'm4', `${AUTO_CMD} on`, t), AUTO_ON_BARE);
     assert.deepStrictEqual([fs.statSync(modePath(p)).mtimeMs, fs.statSync(marker(p, 'm4')).mtimeMs, rawMode(p)], before);
     assert.strictEqual(rows(p, 'm4').filter((r) => r.kind === 'auto-start').length >= 2, true, 'each start is a row');
 });
@@ -2567,7 +2571,7 @@ test('mode command: auto-run on beside another session\'s live stamped run is no
     autoStamp(p, other);
     fs.writeFileSync(path.join(path.dirname(t), `${other}.jsonl`), '');
     const before = fs.readFileSync(p.gate, 'utf8');
-    assert.strictEqual(modeLine(p, 'm8', `${AUTO_CMD} on`, t), AUTO_ON_LINE);
+    assert.strictEqual(modeLine(p, 'm8', `${AUTO_CMD} on`, t), AUTO_ON_BARE);
     assert.strictEqual(fs.readFileSync(p.gate, 'utf8'), before, 'the other session\'s stamp stands');
     assert.strictEqual(rows(p, 'm8').filter((r) => r.kind === 'auto-start').length, 1);
     assert.ok(!rows(p, 'm8').some((r) => r.kind === 'auto-start-refused'));
@@ -2662,9 +2666,33 @@ test('mode command: anything but on or off changes nothing', () =>
 {
     const p = project();
     const t = transcript();
-    for (const line of [`${AUTO_CMD} on now`, `${AUTO_CMD} on off`, `${COMPACT_CMD} 1`, '/alfred-code:mode:scoring /task-solve x', `${AUTO_CMD} on\nfix the login`])
-        assert.strictEqual(modeLine(p, 'x1', line, t), TYPE_ALONE, line);
+    for (const line of [`${AUTO_CMD} on now`, `${AUTO_CMD} on off`, `${AUTO_CMD} on\nfix the login`, `${AUTO_CMD} on here`])
+        assert.strictEqual(modeLine(p, 'x1', line, t), AUTO_EXTRA, line);
+    for (const line of [`${COMPACT_CMD} 1`, '/alfred-code:mode:scoring /task-solve x']) assert.strictEqual(modeLine(p, 'x1', line, t), TYPE_ALONE, line);
     assert.ok(!fs.existsSync(p.gate) && rawMode(p) === null && !rows(p, 'x1').length);
+});
+
+// Who answers: each typed form saves its pair of keys and says its own line; the bare command names the word.
+const AUTO_ON_PRESENT_LINE = '[mode] auto-run is ON with you present until /alfred-code:mode:auto-run off, new sessions included: each question about the project and each guard prompt comes to you, and nothing is parked. auto-compact is ON with it';
+const AUTO_ON_AWAY_LINE = '[mode] auto-run is ON while you are away until /alfred-code:mode:auto-run off, new sessions included: each question takes its (Recommended) option and is logged, a harmless act is done and listed at the close, the rest waits for you - local commits included, nothing leaves this machine. auto-compact is ON with it';
+test('mode command: on present, on away and a bare on each save their pair of keys and say their line, in both forms', () =>
+{
+    const t = transcript();
+    for (const [typed, word] of [[`${AUTO_CMD} on present`, 'present'], ['auto-run on present', 'present'], [`${AUTO_CMD} on away`, 'away'], ['Auto run on AWAY.', 'away']] as const)
+    {
+        const p = project();
+        const said = modeLine(p, 'who', typed, t);
+        assert.ok(said.startsWith(word === 'present' ? AUTO_ON_PRESENT_LINE : AUTO_ON_AWAY_LINE), `${typed}: ${said}`);
+        assert.deepStrictEqual([modeOf(p).env.ALFRED_CODE_AUTO_RUN, modeOf(p).env.ALFRED_CODE_AUTO_RUN_PRESENCE], ['1', word], typed);
+        assert.strictEqual(modeLine(p, 'who', AUTO_CMD, t), `[mode] auto-run is ON (${word})`, typed);
+        const bare = modeLine(p, 'who', `${AUTO_CMD} on`, t);
+        assert.ok(bare.startsWith(AUTO_ON_LINE) && bare.endsWith(AUTO_ON_HINT), bare);
+        assert.ok(!('ALFRED_CODE_AUTO_RUN_PRESENCE' in modeOf(p).env), 'a bare on takes the word out');
+        assert.strictEqual(modeLine(p, 'who', AUTO_CMD, t), '[mode] auto-run is ON');
+        modeLine(p, 'who', typed, t);
+        assert.match(modeLine(p, 'who', 'auto-run off', t), /^\[mode\] auto-run is OFF/);
+        assert.deepStrictEqual([modeOf(p).env.ALFRED_CODE_AUTO_RUN, modeOf(p).env.ALFRED_CODE_AUTO_RUN_PRESENCE], ['0', undefined]);
+    }
 });
 
 // R7: a scoring command with a bad end - a missing number after round(s), an unknown word, a word where a number goes - says what the command takes
@@ -2691,8 +2719,8 @@ test('mode command: a mistyped word is named and the command is told its on and 
     assert.strictEqual(modeLine(p, 'x2', `${AUTO_CMD} om`, t), `[mode] 'om' is not on or off - type \`${AUTO_CMD} on\` or \`off\``);
     assert.strictEqual(modeLine(p, 'x2', `${COMPACT_CMD} yes`, t), `[mode] 'yes' is not on or off - type \`${COMPACT_CMD} on\` or \`off\``, 'each mode names its own command');
     assert.strictEqual(modeLine(p, 'x2', `<command-name>${AUTO_CMD}</command-name>\n<command-args>Of</command-args>`, t), `[mode] 'Of' is not on or off - type \`${AUTO_CMD} on\` or \`off\``, 'the tagged form too');
-    for (const line of [`${COMPACT_CMD} 1`, `${AUTO_CMD} on now`, `${AUTO_CMD} --mode-auto-run-on`])
-        assert.strictEqual(modeLine(p, 'x2', line, t), TYPE_ALONE, `${line}: not one plain word, so the old line`);
+    assert.strictEqual(modeLine(p, 'x2', `${COMPACT_CMD} 1`, t), TYPE_ALONE, 'not one plain word, so the old line');
+    for (const line of [`${AUTO_CMD} on now`, `${AUTO_CMD} --mode-auto-run-on`]) assert.strictEqual(modeLine(p, 'x2', line, t), AUTO_EXTRA, `${line}: not one plain word`);
     assert.ok(!fs.existsSync(p.gate) && rawMode(p) === null && !rows(p, 'x2').length, 'nothing switched');
 });
 
@@ -2715,7 +2743,7 @@ test('mode command: a data root that cannot be written saves the mode; a .claude
     fs.rmSync(data, { recursive: true });
     fs.mkdirSync(data);
     fs.chmodSync(data, 0o500);
-    try { assert.strictEqual(modeLine(p, 'r1', `${AUTO_CMD} on`, t), AUTO_ON_LINE, 'the mode file is not the data root'); }
+    try { assert.strictEqual(modeLine(p, 'r1', `${AUTO_CMD} on`, t), AUTO_ON_BARE, 'the mode file is not the data root'); }
     finally { fs.chmodSync(data, 0o700); }
     const q = project();
     const claude = path.join(q.root, '.claude');
@@ -2953,12 +2981,12 @@ const liveTranscript = (p: Project, sid: string) => fs.writeFileSync(path.join(T
 const sessionFiles = (p: Project): string[] => { try { return fs.readdirSync(path.join(p.root, '.alfred', 'state', 'sessions')); } catch { return []; } };
 
 test('v2 auto-run on: both keys, both Claude Code keys, no stamp file', () => { const p = project(); const r = sub(p, 'A', '/alfred-code:mode:auto-run on', transcript());
-    assert.strictEqual(line(r), AUTO_ON_LINE); assert.deepStrictEqual(modeOf(p).env, { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_COMPACT: '1' });
+    assert.strictEqual(line(r), AUTO_ON_BARE); assert.deepStrictEqual(modeOf(p).env, { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_COMPACT: '1' });
     assert.strictEqual(modeOf(p).autoCompactEnabled, true); assert.ok(!fs.existsSync(p.gate)); assert.strictEqual(rows(p, 'A').filter((x) => x.kind === 'auto-start').length, 1); });
 test('v2 the same command twice changes no byte and says the same line', () => { const p = project(); sub(p, 'A', '/alfred-code:mode:auto-run on', transcript()); const b = rawMode(p);
-    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON_LINE); assert.strictEqual(rawMode(p), b); });
+    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON_BARE); assert.strictEqual(rawMode(p), b); });
 test('v2 auto-run on while another session holds a live stamped run: not refused (D4)', () => { const p = project(); autoStamp(p, 'B'); liveTranscript(p, 'B');
-    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON_LINE); });
+    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON_BARE); });
 test('v2 auto-run off ends it for the checkout: the variable 0, another session\'s stamp gone, a hand-written stamp kept (D7)', () => { const p = project();
     sub(p, 'A', '/alfred-code:mode:auto-run on', transcript()); autoStamp(p, 'B');
     assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run off', transcript())), '[mode] auto-run is OFF - auto-compact stays ON until /alfred-code:mode:auto-compact off');

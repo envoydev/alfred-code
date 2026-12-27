@@ -12,3 +12,5 @@
 // Node's compile cache keeps the type-stripped, compiled TypeScript between runs: a hook run took 98 ms without it, 40 ms with it (2026-12-07).
 try { require('node:module').enableCompileCache(require('node:path').join(require('node:os').tmpdir(), 'alfred-v8-modules')); } catch { /* only a Node with no enableCompileCache throws here; a dir it cannot write returns status FAILED and the entry loads uncached */ }
 module.exports = require('./secrets-run-command.mts');
+// An empty or cut command file loads and runs nothing: it fails as a missing one does, never an exit 0 with no command run.
+if (typeof module.exports.commandPlan !== 'function') throw new Error('secrets-run-command.mts has no command in it, so nothing ran: repair the install.');

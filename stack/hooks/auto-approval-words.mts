@@ -1,6 +1,6 @@
 // auto-approval-words.mts - how one message, question or label reads for a plan approval auto-run answered (auto-approval.mts): the plan a question names, a go-ahead, and the words that take the approval back.
 // Pure: text in, a verdict out; no file, no git, no environment.
-import { ABOUT_LEAD_RE, ASKING_LEAD_RE, CHANGED_MIND_RE, CHANGE_RE, FILLER_ALL_RE, GO_CLAUSE_RE, GO_RE, GO_WORDS, GO_WORD_RE, HALT_WORD_RE, LED_QUESTION_RE, NEGATED_HALT_RE, NEVER_MIND_RE, NOT_ASKING_RE, ONLY_FILLER_RE, ONLY_LOOKS_RE, PLAN_PART_RE, PLAN_SPAN_RE, PUTS_OFF_RE, QUESTION_RE, RESTART_CLAUSE_RE, RESUME_RE, SEAT_LABELS, SHORT_PLEASE_RE, SMALL_THING_RE, STOP_FILL_RE, STOP_OWN_RE, STOP_RES, STOP_WORD_RE, TAKEN_BACK_RE, WITH_LEAD_RE } from './auto-approval-constants.mts';
+import { ABOUT_LEAD_RE, ASKING_LEAD_RE, CHANGED_MIND_RE, CHANGE_RE, FILLER_ALL_RE, GO_CLAUSE_RE, GO_RE, GO_WORDS, GO_WORD_RE, HALT_WORD_RE, LED_QUESTION_RE, NEGATED_HALT_RE, NEVER_MIND_RE, NOT_ASKING_RE, ONLY_APPROVES_RE, ONLY_FILLER_RE, ONLY_LOOKS_RE, PLAN_PART_RE, PLAN_SPAN_RE, PUTS_OFF_RE, QUESTION_RE, RESTART_CLAUSE_RE, RESUME_RE, SEAT_LABELS, SHORT_PLEASE_RE, SMALL_THING_RE, STOP_FILL_RE, STOP_OWN_RE, STOP_RES, STOP_WORD_RE, TAKEN_BACK_RE, WITH_LEAD_RE } from './auto-approval-constants.mts';
 import { autoEventOf } from './hook-prelude-answers.mts';
 import { planIdOf } from './layout.mts';
 
@@ -48,7 +48,7 @@ export const wordOf = (planId: string) => new RegExp(`(?<![\\w-])${planId.replac
 export type Kind = 'stop' | 'change' | '';
 export function takenBack(said: string, planId: string): Kind {
   const named = said.replace(wordOf(planId), 'plan');
-  if (ONLY_LOOKS_RE.test(named)) return '';
+  if (ONLY_LOOKS_RE.test(named) || ONLY_APPROVES_RE.test(named)) return '';
   const text = named.replace(PLAN_PART_RE, ' ');
   const asked = text.replace(ASKING_LEAD_RE, '');
   if ((asked === text ? QUESTION_RE : LED_QUESTION_RE).test(asked) && !NOT_ASKING_RE.test(asked)) return '';
@@ -56,6 +56,6 @@ export function takenBack(said: string, planId: string): Kind {
   if (stopsBuild(spelled) || neverMindHolds(text) || ownOrNone(text, new RegExp(CHANGED_MIND_RE, 'gi'), ABOUT_LEAD_RE)
     || STOP_RES.some((re) => re.test(spelled)) || autoEventOf(said) === 'off') return 'stop';
   if (CHANGE_RE.test(text) || CHANGED_MIND_RE.test(text)) return 'change';
-  if (!/\bplan\b/i.test(text) || goesAhead(text)) return '';
+  if (!/\bplan\b/i.test(text) || goesAhead(spelled)) return '';
   return (text.toLowerCase().match(/[\p{L}\p{N}'\u2019]+/gu) ?? []).every((w) => GO_WORDS.has(w)) ? '' : 'stop';
 }

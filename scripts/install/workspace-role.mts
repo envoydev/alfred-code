@@ -8,6 +8,7 @@ import { relPosix } from '../core/paths.mts';
 import { setParent, setRole, setAbove, addChild, removeChild, workspaceOn, readWorkspace, sayGarbage, printLine, writeWorkspace, realOf } from './workspace-record.mts';
 import { chain } from './workspace-chain.mts';
 import { findParent, isCheckout, joinVerdict } from './workspace-tree.mts';
+import { dropReadGrant } from './workspace-read-grant.mts';
 import { pruneChained, keepOnLeave, copyIn } from './workspace-role-leave.mts';
 import { leaveParent, relistChild, unlistChild } from './workspace-account.mts';
 
@@ -192,6 +193,8 @@ export function applyRole(projectRoot: string, answer: string, { env = process.e
         if (off.why) return fail(codeFor(off.why), `!! ${off.line}`);
         const r = register(root, { env, exec, dataRoot, above: true });
         if (r.ok && old) log(`workspace: parent ${old} removed`);
+        // A move: the old root's read row goes now, and the next update writes the new root's.
+        if (r.ok && old) dropReadGrant(root, { log });
         lines.push(...r.lines);
         if (!r.ok)
         {

@@ -153,7 +153,7 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     behind `if: Bash(node *)` and judges the walk's NEXT step - a `stack-select.js`, `plugin-settings.js` or installer
     call - inside a typed init / configure run: denied while the latest `--table` has no answered ask after it (a re-run
     of that same table passes), and in init, which walks all five layers in order, while an earlier layer's table never
-    ran before a later table, `--emit` or `install`; configure skips areas by design, so only the first check, and a configure typed with a change after its name ('add angular-material skill only', `typedChange`) is not held by it at all: the typed words are the layer's answer (2026-12-08) - until it falls back to step 2's area ask, and across a compaction too, read from the typed row before the summary (`changeBefore`). Each has
+    ran before a later table, `--emit` or `install`; configure skips areas by design, so only the first check. A TYPED SELECTION (2026-12-27: `/alfred-code:configure add sqlite skill`, and the same in init, update, validate and uninstall; `scripts/layer-table/typed.mts`) is read by one grammar, `scripts/typed-selection/parse.mts`, in the gate and in the script the walk calls (`scripts/typed-selection.js`, which writes the run's files and prints `ask <kind>:` lines and `asks: <n>`): the naming answers after the line are applied, a settled layer owes no table and no ask, `settled: none` and 'Walk the areas instead' end the state, and step 2's area ask is read as before. The typed walk (`typedWalk`) ends at `/clear` or a setup command alone: a compaction, `/model`, a skill's command and `/alfred-code:mode:*` leave its holds standing, where the untyped walk ends at any slash command. Over it stands the consent hold, in the five commands that write: a writing step waits for a readable `asks: 0` (in update and validate that of a call with `--accepted`), `--agreed` and `--refused <kind>` for that kind's own answered option, `--words` for the typed words, and in a typed uninstall every writing step for 'Remove these <n>', `<n>` being the newest result's `drop:` and `takes:` rows and each `--drop` one of them or a plugin the plan keeps parked, while the seed's whole `uninstall` is denied for any line with words. Both yeses are read with their question: each row's name stands in the question or the picked option (typed uninstall's confirmation and `--agreed takes`), and past 12 rows the number stands for them. `--agreed takes` and the two uninstall holds have no valve, since past them an item goes that nobody agreed to. Known ceilings: a compound command can echo a false `asks: 0`, nothing is judged past the 2MB tail, a whole uninstall spelled through a variable (`V=un; "${V}install"`) or as `alfred-code` without `.js` is not read, and `update`, `init` and `validate` compare no `--drop` value, since their walk drops rows no result prints (a typed `configure` is compared as `uninstall` is). Each other check has
     its own valve of three; any other node call leaves before the prelude loads. Step 6.5 (2026-10-21): both walk checks
     read the span back to the newest typed init / configure command (a 2MB tail; past it nothing is judged) - a typed
     reply is the user's answer where it stands, a harness prompt (`hook-prelude-transcript.mts harnessPrompt`, a `! ` shell row) is
@@ -219,7 +219,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   U+2028 and U+2029 nobody types into a variable value; and the habits A/B grader's matchers (`skill-comply`) each need
   a new matcher in the grader, not shipped code.
 - **The mode block (mode commands v2 stage 3, 3.11.0; before it the auto-compact window per model of 2026-10-14).**
-  The nine mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_SCORING_END`, `_SCORING_STALL`, `_SCORING_FLOOR`, `_GUARD_LEVEL`) in the
+  The ten mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_RUN_PRESENCE`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_SCORING_END`, `_SCORING_STALL`, `_SCORING_FLOOR`, `_GUARD_LEVEL`) in the
   env of the checkout's own settings file (`layout.modeFile`: `<root>/.claude/settings.local.json`; a same-repository
   child and a worktree resolve to the top's) are the user's typed modes, and ONE writer holds them, `stack/hooks/
   mode-settings.mts writeModes(root, updates, env)`, which also writes Claude Code's `autoCompactEnabled` and
@@ -230,7 +230,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   still at the stack's own ledger hash taking its reseed row), and seeds no mode key into a local file with no
   `variables.json`; after the pass one `refresh` call runs `writeModes` - `--auto-compact on` writes `1`, `off` removes the
   key, else a team's `1` (`variables.json`, a chain member's included) is copied once into a file without the key; a
-  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the nine keys out (an emptied file
+  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the ten keys out (an emptied file
   goes). `ALFRED_CODE_AUTO_COMPACT` is never seeded since 3.11.0 (`seed: false`, its `flag` the installer's own), and
   the `auto-compact-seed-retired` migration takes a seeded `0` out of `settings.json` and `variables.json` (or the old variables file, where it is not yet converted). The settings
   pass writes no window any more: rows an earlier release ledgered (`managed-settings: <file>:modelSettings.<id>.
@@ -283,7 +283,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `update --installed-only --print-plan`; any doubt - a failed or blind read-back, a plan from another folder - leaves
   `parentLines` null, so nothing inherited is added or dropped) with `envPlan` (`ctx.childEnv`) telling the settings
   pass what a child seeds - only the defaults of its `ignore env` keys; the hook loader (`layout.variablesOf`) reads
-  the rest from each member's `variables.json` at load, never `MEMBER_NEVER` (the switch alone) nor a member's
+  the rest from each member's `variables.json` at load, never `MEMBER_NEVER` (the switch, and the time with one project) nor a member's
   whole-hook `HOOKS_OFF` entry, and a 2.12 child's copies still at their ledger hash go - and `workspaceStep` after the settings pass -
   the `claudeMdExcludes` rows for every stamped folder above (linked or not) in `settings.local.json`, ledgered as array
   members - and, after the stamp, `refreshBelow` (2026-11-10: a child installed before its root, or a rule the root
@@ -301,7 +301,22 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   it through a link) and over every member's
   memory folder that is not the child's own (`ancestorAccess`, `editDenyRule`, `//c/...` on Windows; release 3 - such a
   deny matches the requested path or the file it resolves to, and on macOS and Linux one written through a symlinked
-  folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4); then
+  folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4). Those rows open
+  the linked folders alone, so it also syncs `permissions.allow` to ONE row, `Read(//<workspace root>/**)` for the
+  topmost linked member, any file under it read with no prompt, and `permissions.deny` to a
+  `Read(//<root>/**/<pattern>)` row per `SECRET_DENY` pattern (`readRules`; a project's own secret rows reach no folder
+  above it), plus the `Read` denies of every folder above the child up to that root, linked or not, each spelled from
+  its own folder (`parentDenies`, `workspace-read-rules.mts`; the forms were measured, the file says how). The rule:
+  the row adds reading outside the child's folder, takes nothing from what the child reads inside it, and opens nothing
+  a folder above denies - so a deny wholly inside the child is left out, one that covers the child or reaches into it
+  from above ends the grant, and an any-depth one is carried. Never the root as an additional directory: in acceptEdits mode that writes
+  there unasked. No row where there is no linked member, the root is a file system root or is or holds the home folder or
+  `CLAUDE_CONFIG_DIR`, its path holds `*?[]{}()!` (or a `\` outside Windows), it cannot be resolved, or the settings
+  of a folder above end the grant (a `Read` ask, a deny not carried, a file not read). Order in: the denies, then the allow row, only beside
+  them. Order out: a recorded allow row no longer wanted, or of another root, leaves first with its denies in one write
+  (`dropReadGrant`, `workspace-read-grant.mts`), as when a child leaves, moves or is ignored. The grant's denies are
+  ledgered `permissions.deny[r<hash>]`, a label 3.28.0 drops, so a downgrade leaves them beside the row. A whole set
+  standing with no record is ledgered again by the next update (`unrecordedGrant`). Then
   `mcpHint` prints one `mcp <name>:` line per member's local-scope server this project cannot see - a hint, never a
   copy (D8; an earlier release's copies stay as the user's registrations, only their record goes). Joining prunes
   the child's own seeds a member answers, and every installer run in a joined child that writes `variables.json` (and the

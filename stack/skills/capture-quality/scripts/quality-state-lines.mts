@@ -16,7 +16,7 @@ export function optionsOf(argv: string[]): Options
 export function insideOf(root: string, target: string): string | null
 {
     const rel = path.relative(root, target).split(path.sep).join('/');
-    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;
+    return rel && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel) ? rel : null;
 }
 
 // The stamp's branch, sha and +dirty from its first line under the label, markup around it allowed.

@@ -4,8 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isolateHookSuite, blockText } from '../scripts/hook-test-env.mts';
-import { GUARD, withFixture, bash, passes, asks, type Fixture } from './cross-read-fixture.mts';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, blockText, hooksWithout, verdictOf } from '../scripts/hook-test-env.mts';
+import { GUARD, withFixture, bash, envOf, passes, asks, type Fixture } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 
 // The sibling sits beside the fake home, outside the project zone, so only the write half can judge it.
@@ -159,11 +160,20 @@ test("a node call on a script in the guards' own hooks folder passes wherever th
 }));
 
 test("a hook file handed to another script as an argument is still judged, not taken for the runner", withFixture((fx) => {
-  const hook = path.join(path.dirname(GUARD), 'guard-secret-value.js');
+  // The guard runs from a copy beside the fake home: a checkout under /tmp would make its own hook files temp files.
+  const hooks = path.join(fx.outer, 'plugin', 'hooks');
+  fs.mkdirSync(hooks, { recursive: true });
+  hooksWithout(path.dirname(GUARD), [], hooks);
+  const hook = path.join(hooks, 'guard-secret-value.js');
+  const fire = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(hooks, path.basename(GUARD))], {
+    cwd: fx.proj, encoding: 'utf8', env: envOf(fx),
+    input: JSON.stringify({ cwd: fx.proj, session_id: 'xr', hook_event_name: 'PreToolUse', ...bash(command) }),
+  }));
   const outside = path.join(fx.outer, 'tools', 'rewrite.js');
   fs.mkdirSync(path.dirname(outside), { recursive: true });
   fs.writeFileSync(outside, 'x');
-  asks(fx, bash(`node "${outside}" "${hook}"`), {}, 'a script past the workspace that is handed a hook file');
+  assert.equal(fire(`node "${hook}" --with-sensitive -- "true"`), 0, 'the hook run as the runner passes');
+  assert.equal(fire(`node "${outside}" "${hook}"`), 'ask', 'a script past the workspace that is handed a hook file');
   fx.put('work/proj/rewrite.js');
-  asks(fx, bash(`node rewrite.js "${hook}"`), {}, 'a project script handed a hook file past the workspace');
+  assert.equal(fire(`node rewrite.js "${hook}"`), 'ask', 'a project script handed a hook file past the workspace');
 }));

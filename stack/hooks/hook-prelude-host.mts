@@ -1,12 +1,11 @@
-// The host and the person at the terminal: print mode, unattended, Cursor, the text a hook cannot read, and the guard ask, its classes and its level.
+// The host and the person at the terminal: print mode, the clock's word of them, Cursor, the text a hook cannot read, and the guard ask, its classes and its level.
 // A part of hook-prelude.mts.
 
 import { GUARD_NESTED_ENV, fileMissing, isPlainObject } from './hook-prelude-constants.mts';
 import type { Env, Payload } from './hook-prelude-types.mts';
 import { envOf } from './hook-prelude-gates.mts';
-import { transcriptField, userAway } from './hook-prelude-transcript.mts';
+import { transcriptField } from './hook-prelude-transcript.mts';
 import { AWAY_AFTER_MS } from './hook-prelude-transcript-constants.mts';
-import { autoStampLive } from './hook-prelude-approval.mts';
 import { userHeardAt } from './hook-prelude-proof.mts';
 
 // TEXT A HOOK CANNOT READ (deep hooks review 2026-10-16, the user's ruling: the hooks read English only). Their word lists
@@ -38,28 +37,6 @@ export function printMode(input?: Payload | null, env: Env = process.env, strict
         return file !== '' && transcriptField(file, 'entrypoint') === 'sdk-cli';
     }
     catch (error) { if (strict && !fileMissing(error)) throw error; return false; }
-}
-// The unattended read itself: it throws where a read fails, and each caller below says what a throw means.
-function presenceRead(input?: Payload | null, env?: Env, strict = false): boolean
-{
-    const source = env || process.env;
-    if (String(source.ALFRED_CODE_UNATTENDED || '').trim() === '1') return true;
-    // Auto-run alone is no absence (card item 11, a field session: three Stops judged 'nobody at the terminal' 28 s to 74 s
-    // after the user typed): a live stamp reads as away only once the user's newest typed prompt is AWAY_AFTER_MS old.
-    if (autoStampLive(input, source, strict)) return userAway(input);
-    return printMode(input, source, strict);
-}
-// A failed read counts as someone present: every hook but the commit gate's answered: waiver keeps this default.
-export function unattended(input?: Payload | null, env?: Env): boolean
-{
-    try { return presenceRead(input, env); }
-    catch { return false; }
-}
-// A failed read counts as nobody present: a skipped review needs the user, so the answered: waiver fails closed.
-export function unattendedStrict(input?: Payload | null, env?: Env): boolean
-{
-    try { return presenceRead(input, env, true); }
-    catch { return true; }
 }
 // GATE 6. The payload alone says the host: Cursor sends `cursor_version`, and its event names are camelCase
 // (`preToolUse`, `stop`) where Claude Code's are PascalCase. Anything else, junk included, is Claude.
@@ -102,19 +79,13 @@ export function guardLevel(env?: Env): string
     }
     catch { return 'medium'; }
 }
-// Whether the user answered an ask or queued a message less than AWAY_AFTER_MS ago. It can only leave a prompt on screen:
-// no reader of it allows a call. A read that fails is false.
-export function heardLately(input?: Payload | null, now = Date.now()): boolean
+// The clock's own answer (hook-prelude-presence.mts heardLately goes over it): whether the user answered an ask or queued a message less
+// than AWAY_AFTER_MS ago. It can only leave a prompt on screen: no reader of it allows a call. A read that fails is false.
+export function clockHeard(input?: Payload | null, now = Date.now()): boolean
 {
     const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
     const at = file ? userHeardAt(file) : 0;
     return at > 0 && at <= now && now - at < AWAY_AFTER_MS;
-}
-// Whether a critical act counts as asked of nobody: level low always, else the user's newest typed prompt is old (userAway)
-// and they were not heard since either.
-export function awayNow(input?: Payload | null, env?: Env): boolean
-{
-    return guardLevel(env) === 'low' || (userAway(input) && !heardLately(input));
 }
 export const rootOfCall = (input: Payload | null | undefined, env?: Env): string => (env || process.env).CLAUDE_PROJECT_DIR || (input && typeof input.cwd === 'string' ? input.cwd : '');
 // The credential shapes a parked act is masked by: a copy of guard-secret-value.js SECRET_SHAPE (meta/shared-rules.json

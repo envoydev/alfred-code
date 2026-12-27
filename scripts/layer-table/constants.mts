@@ -94,7 +94,4 @@ export const INSTALL_RE = /install[\\/]alfred-code\.js["']?\s+install\b/;
 // What a typed row can be besides words: a slash command, or a shell line and its output.
 export const SLASH_RE = /^\s*(?:<command-(?:message|name)>|\/[A-Za-z][\w:-]*(?:\s|$))/;
 export const SHELL_ROW_RE = /^\s*<bash-(?:input|stdout|stderr)>/;
-// A configure command typed with a change (walk.mts, typedChange): the docs-versioning flag it may carry, and its verbs.
-export const DOCS_FLAG_RE = /--docs-versioning(?:=\S*|\s+(?!--)\S+)?/gi;   // the word after it is its value, a bad one too: that run stops on the usage line
-export const CHANGE_VERB_RE = /(?:^|\s)(?:add|drop|remove)(?=\s|$)/i;
 export const AREA_ASK = /^Which areas to adjust this run\?/;   // configure step 2's ask

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import type { AskOption, AskQ, ToolInput } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { handBackText } from './guard-stop-contract-pending.mts';
-import { DONE_RE, PENDING_RE } from './guard-stop-contract-pending-constants.mts';
+import { ANSWER_BEFORE_ASK, DONE_RE, PENDING_RE, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import { proseAsk, proseAskMatch } from './guard-stop-contract-prose-ask.mts';
 import { FRESH_RE } from './guard-stop-contract-prose-ask-constants.mts';
 import { typedQuestion } from './guard-stop-contract-typed.mts';
@@ -92,13 +92,13 @@ export function passUnattended(ctx: StopContractContext, autoOn: boolean): boole
 
 export function holdResumeBlock(ctx: StopContractContext): void {
   blockDetail(ctx, 'resume-block', ctx.pointsAbove ? 'a close pointing at a resume block above with none shown' : 'a fresh-session pick closed with no fenced paste text');
-  process.stderr.write((ctx.pointsAbove ? 'This close points at a resume block above, and none is on screen. Rewrite it as the\n'
-    : 'The user picked the fresh session, and this close gives them nothing to paste. Rewrite it as the\n')
+  process.stderr.write((ctx.pointsAbove ? 'This close points at a resume block above, and none is on screen. End it with the\n'
+    : 'The user picked the fresh session, and this close gives them nothing to paste. End it with the\n')
     + 'RESUME BLOCK: one line saying where to run it (the project root) and to type /clear first; then the paste text\n'
     + 'ALONE in its own fenced block - the flow\'s command naming its plan or state file and nothing more (the file says\n'
     + 'where it picks up), or the prompt that carries the work on; then at most two lines, outside the fence, on what the\n'
     + 'fresh session does first and what follows.\n'
-    + 'Never point at a block printed earlier. No new work in this chat.');
+    + `Never point at a block printed earlier. No new work in this chat.\n${WHOLE_ANSWER}`);
 }
 
 export function offerFreshSession(ctx: StopContractContext): void {
@@ -153,14 +153,11 @@ export function offerFreshSession(ctx: StopContractContext): void {
     // inside the option descriptions they then acted on. State the absolute numbers instead, the ones the model can
     // actually read: this turn's own per-message context, the session's cold floor and the break-even.
     `The work in this turn is finished. ${ctx.fresh.payText(ctxTokens, ctx.fresh.freshVerdict(ctxTokens))}\n` +
-    `Quote those absolute numbers, never a ratio. Before continuing here, put the choice to the user with ONE\n` +
-    `AskUserQuestion call: first option 'Resume in a fresh session (Recommended)' carrying those\n` +
-    `numbers, second option continuing here. Say in the description that the harness's own\n` +
-    `auto-compaction would recover a similar floor unaided, so what the resume buys is the\n` +
-    `difference plus keeping the choice theirs. If they pick the resume, answer with a short ack\n` +
-    `and the paste-ready\n` +
-    `resume block only - do not start new work in this chat. Add nothing else to this turn: the\n` +
-    `report you just wrote stands.`,
+    `Quote those numbers, never a ratio. Before continuing here, put ONE AskUserQuestion: first\n` +
+    `'Resume in a fresh session (Recommended)' carrying them, second continuing here, saying that\n` +
+    `auto-compaction would recover a similar floor unaided: the resume buys the difference and keeps\n` +
+    `the choice theirs. On the resume pick, answer with a short ack and the paste-ready resume block\n` +
+    `only - no new work in this chat.\n${ANSWER_BEFORE_ASK}`,
   );
 }
 
@@ -170,7 +167,7 @@ export function holdQuestionOffer(ctx: StopContractContext, openQuestion: { text
     (openQuestion ? 'The user met the open decision with a question, and this turn answers it.\n' : 'The user typed a question, and this read-only turn answers it.\n') +
     'you answered a question - end on the answer; the open decision waits for the user\'s next message. Drop the\n' +
     'closing offer and put no new ask in this turn - the decision comes back when their next message picks, approves or\n' +
-    'says go on. A clarifying question back is fine; an offer to change something waits for that decision.');
+    `says go on. A clarifying question back is fine; an offer to change something waits for that decision.\n${WHOLE_ANSWER}`);
 }
 
 export function passAnsweredClose(ctx: StopContractContext, answeredReadOnly: boolean, openQuestion: { text: string; fromRow: number; kind: string; askText: string; } | null): void {
@@ -188,23 +185,19 @@ export function passAnsweredClose(ctx: StopContractContext, answeredReadOnly: bo
 export function holdDoneClose(ctx: StopContractContext, autoOn: boolean): void {
   blockDetail(ctx, 'done-close', ctx.awayStep || `${(ctx.closeDone.match(DONE_RE) || [])[0]} + ${(ctx.closeTail.match(PENDING_RE) || [])[0] || handBackText(ctx.closeTail)}`);
   if (autoOn) { process.stderr.write(DONE_AUTO_TEXT); return; }
+  // Measured across four projects: that close draws a literal "are you finished?" from the user 2-22 minutes later. One
+  // mark for a commit or publish choice in every home (audit 2026-10-10 C18, 5e550031: three homes marked three options).
+  // An owed action of the model's own is done, never asked (audit 2026-10-20 C03: 5e550012 asked 'Reprint the block?').
   process.stderr.write(
-    'This turn reports the step done and leaves the next action pending, stated as a fact\n' +
-    'rather than asked. Measured across four projects: that close draws a literal "are you\n' +
-    'finished?" from the user 2-22 minutes later. Per alfred-interaction.md, put the pending decision (continue or stop,\n' +
-    'which deliverable next) through ONE AskUserQuestion call with the options you already\n' +
-    'have in mind, recommended one marked. An uncommitted diff is held for the user\'s review:\n' +
-    'a commit waits for their own OK (GIT-PREFERENCES.md), and a commit or publish choice is\n' +
-    'habits-commit-checkpoint\'s own ask, marked as its template marks it - one mark in every\n' +
-    'home (audit 2026-10-10 C18, 5e550031: three homes marked three options, the user\n' +
-    'overrode the mark 3 of 3 times). A deferred item either side still owes - a check the user runs, an id\n' +
-    'someone sends, a step put off - is pending: it goes in the ask, never under a\n' +
-    '\'nothing pending\' line - except an item the user deferred through an ask answered this\n' +
-    'turn, which goes on its own line opening \'Deferred by you:\' and is not owed. An owed action\n' +
+    'This turn reports the step done and states the next action as pending instead of asking. Put\n' +
+    'that decision through ONE AskUserQuestion call, the recommended option marked. A commit waits for\n' +
+    'their own OK, and a commit or publish choice is\n' +
+    'habits-commit-checkpoint\'s own ask, marked as its template marks it.\n' +
+    'A deferred item either side still owes goes in the ask, never under \'nothing pending\' - except one deferred through\n' +
+    'an ask answered this turn, on its own line opening \'Deferred by you:\'. An owed action\n' +
     'that is yours and needs no decision (a reprint, a re-run, a step a tool you hold can do) is\n' +
-    // audit 2026-10-20 C03: 5e550012 asked 'Reprint the block?', 5e550076 offered only user-side options
-    'done in this turn, never asked. Only when\n' +
-    'nothing at all is owed, say so in one line with no open next action and stop.',
+    'done in this turn, never asked. Only when nothing is owed, say so under your whole answer and stop.\n' +
+    ANSWER_BEFORE_ASK,
   );
 }
 
@@ -238,22 +231,19 @@ export function holdProseAsk(ctx: StopContractContext, autoOn: boolean): void {
         + 'carry could not be read - past the trigger, the resume option belongs in the same ask.\n');
   const pendingOwed = ((ctx.closeTail.match(PENDING_RE) || [])[0] || '').trim();
   process.stderr.write(
-    'This turn ends on a decision-shaped question in prose. Per alfred-interaction.md a\n' +
-    'blocking ask goes through the AskUserQuestion tool - a prose-only question gets skipped\n' +
-    'in live runs (measured stalls: 13 minutes to 37 hours; one security decision died at\n' +
-    '/exit). Re-emit the pending decision as ONE AskUserQuestion call with concrete options\n' +
-    '(recommended one marked). ' + freshLine +
+    'This turn ends on a decision-shaped question in prose. Per alfred-interaction.md a blocking ask\n' +
+    'goes through the AskUserQuestion tool: a prose one gets skipped.\n' +
+    'Re-emit the pending decision as ONE AskUserQuestion call with concrete options (recommended\n' +
+    'one marked). ' + freshLine +
     // The restate escape let 'I can start the M2 plan ... whenever you want' come back as 'The M2 plan ... starts on
     // your word' - the same offer as a statement, which no later Stop re-judges (audit 2026-10-10 C15, 5e550118). A
     // close that also names pending work holds a decision by definition, so it gets no escape.
     (pendingOwed
       ? `This close also names pending work ('${pendingOwed}'), so it holds a decision: restating it\n`
         + 'as a statement is no exit - the ask is. '
-      : 'If the turn truly holds no decision -\n'
-        + 'the question was rhetorical or informational - restate the close WITHOUT question\n'
-        + 'phrasing and stop. ') +
-    'If AskUserQuestion is not available in this session, keep the\n' +
-    'plain-text options and stop - the flows\' own no-tool exit.',
+      : 'If the turn holds no decision, restate the close WITHOUT question phrasing, the whole answer\n'
+        + 'with it, and stop. ') +
+    `With no AskUserQuestion tool here, end on the plain-text options.\n${ANSWER_BEFORE_ASK}`,
   );
 }
 
@@ -272,8 +262,9 @@ export function readAutoRun(ctx: StopContractContext): void {
   // A typed stop since the stamp ends the answers too (A2d): the user is back, and the next ask goes to them.
   const runStopped = autoStampHere && !walkHere && typedStopSinceStamp(ctx, stampCutoffMs(ctx, askStamp, ctx.payload));
   ctx.autoRun = autoStampHere && !walkHere && !runStopped;
-  // Under auto-run an ask is answered, parked or left to the run whoever is at the terminal (the user's field ruling, 2026-12-19, D1): it replaced
-  // the 2026-12-09 away-only reading. Asks only - every guard keeps its own `awayNow()` test.
+  // Under auto-run an ask is answered, parked or left to the run whoever is at the terminal unless the user typed `present`, whose
+  // asks routeAutoAsk leaves to them (the user's field ruling, 2026-12-19, D1: it replaced the 2026-12-09 away-only reading). Asks
+  // only - every guard keeps its own `awayNow()` test.
   ctx.autoAnswer = ctx.autoRun;
   if (runStopped) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
   if (walkHere) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
