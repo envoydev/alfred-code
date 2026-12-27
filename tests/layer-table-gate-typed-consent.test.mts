@@ -220,6 +220,9 @@ test('a typed uninstall: the yes covers the rows the newest result printed, in n
     is(one, drop('skill csharp', 'skill angular', 'rule x'), NAMED, 'two rows nobody was asked about');
     is(one, drop('skill sqlite'), NAMED, 'a row nobody named');
     for (const form of ['--drop=skill', '--drop "$X"', '--drop']) is(one, dropping(form), NAMED, form);
+    // The flag spelled in pieces, beside a plain one and alone with the word elsewhere: the shell joins it, so the gate does too.
+    for (const form of ['--drop \'skill csharp\' "--dr"op \'skill sqlite\'', '--dr\\op \'skill sqlite\' # --drop \'skill csharp\'']) is(one, dropping(form), NAMED, form);
+    is(one, `bash -c 'node "x/install/alfred-code.js" update --drop "skill sqlite"'`, NAMED, 'inside a wrapper\'s quote');
     is([...one, ...thrice(drop('skill sqlite'), NAMED)], drop('skill sqlite'), NAMED, 'no valve');
     const two = 'drop: skill csharp\ntakes: rule csharp-conventions - requires skill csharp';
     is(removalOf(two, '2'), drop('skill csharp', 'rule csharp-conventions'), 'ok');

@@ -40,6 +40,8 @@ export const UNINSTALL_WORD = /(?<![\w./:-])uninstall(?![\w./-])/;
 export const DROP_WORD = /--drop\b/;
 /** Each `--drop` of a command with the word behind it, its quotes included; empty where none follows. */
 export const DROP_VALUE_RE = /--drop(?![\w-])(?:=|[^\S\n])*((?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\;|&<>()])*)/g;
+/** One word of the shell, its quoted and escaped pieces joined: a flag spelled in pieces is read as the shell hands it on. */
+export const SHELL_WORD_RE = /(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\;|&<>()])+/g;
 /** A plugin the plan keeps switched off: the installer call passes it as a `--drop` of its own. */
 export const KEEP_PARKED_RE = /^keep-parked (.+?)\s*$/gm;
 /** The agreeing label with the number of rows it covers. */

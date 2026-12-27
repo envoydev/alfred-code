@@ -12,7 +12,7 @@ import { installerCalls } from './installer-call.mts';
 import { selectionCalls, type SelectionCall } from './selection-call.mts';
 import { layerTableState } from './state.mts';
 import { resultText } from './transcript.mts';
-import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS, DROP_VALUE_RE, DROP_WORD, FOR_FLAG, KEEP_PARKED_RE, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_COUNT_RE, REMOVE_PICK, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
+import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS, DROP_VALUE_RE, DROP_WORD, FOR_FLAG, KEEP_PARKED_RE, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_COUNT_RE, REMOVE_PICK, SHELL_WORD_RE, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
 import type { Block, Row } from './types.mts';
 
 type Writer = Exclude<Command, 'status'>;
@@ -276,9 +276,17 @@ function removalStep(since: Step[], newest: Run | null, cmd: string): Denial | n
   if (Number(REMOVE_COUNT_RE.exec(picked)?.[1]) !== rows.length) return unconfirmedRows(`'${picked}' was picked and the newest result names ${rows.length}`, rows);
   if (!dropsBy(cmd)) return null;
   const parked = since.filter((s) => !s.failed && !held(s) && APPLY_PLAN_RE.test(s.command)).flatMap((s) => [...(s.result ?? '').matchAll(KEEP_PARKED_RE)].map((m) => m[1] ?? ''));
-  const values = [...cmd.replace(/\\\r?\n/g, ' ').matchAll(DROP_VALUE_RE)].map((m) => (m[1] ?? '').replace(/\\([\s\S])|["']/g, '$1'));
-  const extra = values.find((v) => !rows.includes(v) && !parked.includes(v));
+  const extra = dropped(cmd).find((v) => !rows.includes(v) && !parked.includes(v));
   return extra === undefined ? null : unconfirmedRows(`--drop '${extra}' names no drop: or takes: row of the newest result`, rows);
+}
+
+const unquoted = (word: string): string => word.replace(/\\([\s\S])|["']/g, '$1');
+/** The value of each `--drop`, read twice over: in the text, which sees into a wrapper's quote, and word by word, which joins a flag spelled in pieces. */
+function dropped(cmd: string): string[] {
+  const joined = cmd.replace(/\\\r?\n/g, ' ');
+  const inText = [...joined.matchAll(DROP_VALUE_RE)].map((m) => unquoted(m[1] ?? ''));
+  const words = [...joined.matchAll(SHELL_WORD_RE)].map((m) => unquoted(m[0]));
+  return [...inText, ...words.flatMap((w, i) => (w === '--drop' ? [words[i + 1] ?? ''] : w.startsWith('--drop=') ? [w.slice('--drop='.length)] : []))];
 }
 
 function unconfirmedRows(why: string, rows: string[]): Denial {
