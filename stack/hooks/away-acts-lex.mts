@@ -26,6 +26,7 @@ export abstract class Scanner
 {
     protected at = 0;
     protected pending: Pending[] = [];
+    protected substituted = false;          // inside a `$(...)`, where the shells end a heredoc each in its own way
     protected readonly text: string;
     protected readonly depth: number;
     protected readonly count: Count;
@@ -50,6 +51,9 @@ export abstract class Scanner
         {
             const c = this.text[this.at];
             if (c === ' ' || c === '\t') this.at += 1;
+            // A line that goes on: the backslash after a blank and before a line end is a blank, where no comment follows it.
+            else if (c === '\\' && this.text[this.at + 1] === '\n' && ' \t'.includes(this.text[this.at - 1] ?? '?') && !this.pending.length
+                && !/^[ \t]*#/.test(this.text.slice(this.at + 2, this.at + 300))) this.at += 2;
             else if (c === '#' && (!this.at || ' \t\n'.includes(this.text[this.at - 1] as string)))
             {
                 const end = this.text.indexOf('\n', this.at);
@@ -123,6 +127,7 @@ export abstract class Scanner
         if (op === '<<')
         {
             const typed = this.text.slice(from, this.at);
+            if (this.substituted) bail('a heredoc inside $(...)');
             if (!DELIMITER.test(typed)) bail('a heredoc delimiter that is not read');
             const redirect: ShellRedirect = { op: 'heredoc', word: null, body: '' };
             this.pending.push({ redirect, delim: typed.replace(/['"]/g, ''), strip: false, quoted: /['"]/.test(typed) });

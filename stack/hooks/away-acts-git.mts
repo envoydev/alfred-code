@@ -2,12 +2,13 @@
 // word that names a credential file, and a patch that shows none. The judge's own calls start nothing the other repository names.
 // A flat hook module by contract (HOOK_MODULES).
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { absOf } from './away-acts-lands.mts';
 import { namedPlace } from './away-acts-places.mts';
 import {
-    GIT_FORMAT_FLAG, GIT_FORMAT_VALUE, GIT_NAMES_ONLY_FLAG, GIT_NAMES_PLUMBING, GIT_OUTSIDE, GIT_PATCH_FLAG, GIT_QUIET, GIT_QUIET_VERB, GIT_VERB_FLAGS,
-    WAY_PATCH,
+    GIT_FORMAT_FLAG, GIT_FORMAT_VALUE, GIT_NAMES_ONLY_FLAG, GIT_NAMES_PLUMBING, GIT_OUTSIDE, GIT_PATCH_FLAG, GIT_QUIET, GIT_QUIET_VERB, GIT_SIGNATURE,
+    GIT_VERB_FLAGS, WAY_PATCH,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, ReadCtx } from './away-acts-types.mts';
 
@@ -19,7 +20,7 @@ const REVISIONS: readonly string[] = ['diff', 'show', 'log'];
 function flagTaken(verb: string, word: string): boolean
 {
     const format = /^--(?:format|pretty)=(.*)$/s.exec(word);
-    if (format) return (verb === 'log' || verb === 'show') && GIT_FORMAT_VALUE.test(format[1] as string) && !(format[1] as string).includes('%G');
+    if (format) return (verb === 'log' || verb === 'show') && GIT_FORMAT_VALUE.test(format[1] as string) && !GIT_SIGNATURE.test(format[1] as string);
     if (word === '--oneline' || word === '--pretty') return verb === 'log' || verb === 'show';
     return Boolean(GIT_VERB_FLAGS[verb]?.test(word));
 }
@@ -38,6 +39,15 @@ function revisions(words: readonly string[], dir: string, tools: AwayTools): voi
         else if (at > 0) commit(word.slice(0, at));
         else throw new Error('a path of the index');
     }
+}
+
+// A regular file in `dir` that git reads as no revision. A file that is not there, and a name git resolves, is false.
+function fileNotRef(word: string, dir: string, tools: AwayTools): boolean
+{
+    try { if (word.includes(':') || !fs.lstatSync(absOf(word, dir)).isFile()) return false; }
+    catch { return false; }
+    try { tools.git(dir, [...GIT_QUIET, 'rev-parse', '--verify', '--quiet', '--end-of-options', word]); return false; }
+    catch { return true; }
 }
 
 // Each filter the repository's config names, emptied. git compares a file by its content where the file is as new as the index,
@@ -91,7 +101,8 @@ export function gitRead(words: readonly string[], cwd: string, ctx: ReadCtx, too
     while (argv[0]?.startsWith('-'))
     {
         const word = argv.shift() as string;
-        if (word === '-C' && argv.length) dir = path.resolve(dir, argv.shift() as string);
+        // git runs where the system takes the path, through each link in front of a `..`; a path that cannot be read throws.
+        if (word === '-C' && argv.length) dir = fs.realpathSync.native(absOf(argv.shift() as string, dir));
         else if (word !== '--no-pager') return 'other';
     }
     const verb = argv.shift() ?? '';
@@ -111,6 +122,12 @@ export function gitRead(words: readonly string[], cwd: string, ctx: ReadCtx, too
         const after = word.slice(word.lastIndexOf(':') + 1);
         if ([word, after].some((one) => one && namedPlace(absOf(one, dir), ctx.shared))) return 'other';
         if (!paths) operands.push(word);
+    }
+    // `git diff a.txt`, a file there and no ref of that name, is the diff of that file: judged as `git diff -- a.txt`.
+    if (verb === 'diff' && !paths && operands.length === 1 && fileNotRef(operands[0] as string, dir, tools))
+    {
+        argv.splice(argv.indexOf(operands[0] as string), 1);
+        argv.push('--', operands.pop() as string);
     }
     if (REVISIONS.includes(verb)) revisions(operands, dir, tools);
     const flags = argv.slice(0, argv.includes('--') ? argv.indexOf('--') : argv.length).filter((word) => word.startsWith('-'));

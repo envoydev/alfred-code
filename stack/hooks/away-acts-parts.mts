@@ -21,8 +21,7 @@ interface State
     linked: boolean;
     looped: boolean;
     vars: Map<string, Value>;
-    made: Map<string, number>;              // the folders a `mkdir -p` of this `&&` chain makes, each with the removals before it
-    gone: { count: number };                // the commands that removed or moved something, subshells' included
+    gone: { count: number };                // the commands that removed or moved something
     found: { name: string; part: Part } | null;   // the `find` whose lines this loop's `read` takes
     assigned: ReadonlySet<string>;          // each name the command gives a value anywhere
     count: { parts: number };
@@ -38,32 +37,64 @@ const bail = (why: string): never => { throw new Unread(why); };
 const ownName = (name: string): boolean => process.env[name] !== undefined || ENV_NAMES.test(name);
 // A name a step of its own may give a value: none the shells or a program read by themselves.
 const assignable = (name: string): string => (SPECIAL_PARAMETERS.has(name) || ownName(name) ? bail(`${name} is changed for the rest`) : name);
-const clone = (st: State): State => ({ ...st, vars: new Map(st.vars), made: new Map(st.made) });
-const under = (file: string, folder: string): boolean => file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`);
+const clone = (st: State): State => ({ ...st, vars: new Map(st.vars) });
+// The readers that take many files and write none: a glob sign stands in their operands alone.
+const GLOB_TAKERS: readonly string[] = ['cat', 'grep', 'ls', 'head', 'tail', 'wc'];
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((part) => [part, ...flat(part.inner)]);
 
 // The nodes of a tree, the ones inside `$(...)` included.
 function walk(node: ShellNode, visit: (node: ShellNode) => void): void
 {
     visit(node);
-    const words = (list: readonly ShellWord[]): void => { for (const word of list) for (const seg of word) if (seg.kind === 'sub') walk(seg.body, visit); };
-    if (node.kind !== 'list' && node.kind !== 'pipe' && node.kind !== 'cmd') words(node.redirects.map((r) => r.word ?? []));
-    if (node.kind === 'cmd') words([...node.assigns.map((a) => a.value), ...node.words, ...node.redirects.map((r) => r.word ?? [])]);
-    else if (node.kind === 'list') for (const item of node.items) walk(item.node, visit);
+    for (const body of substitutions(node)) walk(body, visit);
+    if (node.kind === 'list') for (const item of node.items) walk(item.node, visit);
     else if (node.kind === 'pipe') for (const stage of node.stages) walk(stage, visit);
-    else if (node.kind === 'sub' || node.kind === 'group') walk(node.body, visit);
-    else if (node.kind === 'for') { words(node.words); walk(node.body, visit); }
+    else if (node.kind === 'for') walk(node.body, visit);
     else if (node.kind === 'while') { walk(node.cond, visit); walk(node.body, visit); }
-    else for (const list of node.lists) walk(list, visit);
+}
+
+// The bodies of the `$(...)` in a node's own words. A loop's redirects hold none: `forms` takes /dev/null there alone.
+function substitutions(node: ShellNode): ShellNode[]
+{
+    const words = node.kind === 'cmd' ? [...node.assigns.map((a) => a.value), ...node.words, ...node.redirects.map((r) => r.word ?? [])]
+        : node.kind === 'for' ? node.words : [];
+    return words.flat().flatMap((seg) => (seg.kind === 'sub' ? [seg.body] : []));
 }
 
 const headOf = (node: ShellNode | undefined): string => (node?.kind === 'cmd' ? bareWord(node.words[0]) : '');
-const holdsCd = (node: ShellNode): boolean =>
+const quiet = (redirects: readonly ShellRedirect[]): boolean => redirects.every((r) => r.op === 'write' && bareWord(r.word ?? []) === '/dev/null');
+// The listings whose lines a loop may read.
+const listing = (node: ShellNode | undefined): boolean =>
+    ['ls', 'find'].includes(headOf(node)) || (headOf(node) === 'git' && node?.kind === 'cmd' && node.words.some((word) => bareWord(word) === 'ls-files'));
+
+// The forms the judge knows: a plain sequence of commands and pipes, a `for` loop, and a listing piped into a `while read`
+// loop, neither loop inside the other, and a `cd` at the top alone. Any other form throws.
+function forms(node: ShellNode, top: boolean): void
 {
-    let found = false;
-    walk(node, (n) => { if (headOf(n) === 'cd') found = true; });
-    return found;
-};
+    const plain = (command: ShellNode): void => { for (const body of substitutions(command)) forms(body, false); };
+    if (node.kind !== 'list') return bail('a form that is not read');
+    for (const [i, { node: step }] of node.items.entries())
+    {
+        if (headOf(step) === 'cd' && (!top || node.items[i - 1]?.op === '||')) bail('a cd that does not stand alone at the top');
+        if (step.kind === 'cmd') { plain(step); continue; }
+        if (step.kind === 'for')
+        {
+            if (!top || !quiet(step.redirects)) bail('a loop of this form');
+            plain(step);
+            forms(step.body, false);
+            continue;
+        }
+        if (step.kind !== 'pipe') bail('a while with no listing piped into it');
+        else if (step.stages.every((stage) => stage.kind === 'cmd' && headOf(stage) !== 'cd')) step.stages.forEach(plain);
+        else
+        {
+            const [first, loop] = step.stages;
+            if (!top || step.stages.length !== 2 || !listing(first) || loop?.kind !== 'while' || !readHead(loop) || !quiet(loop.redirects))
+                bail('a pipe of another form');
+            else { plain(first as ShellNode); forms(loop.body, false); }
+        }
+    }
+}
 
 // The `name=value` words of an `export`; any other form of it is not read.
 function exported(node: Cmd): Assign[]
@@ -189,6 +220,7 @@ function redirectsOf(list: readonly ShellRedirect[], st: State, inner: Part[]): 
     {
         if (one.op === 'heredoc') { fed += `${one.body ?? ''}\n`; continue; }
         const word = noStatus(expand(one.word ?? [], st, inner));
+        if (one.op !== 'herestring' && word.glob) bail('a glob as a target');
         if (one.op !== 'herestring') redirects.push({ target: word.unread ? '\0' : word.text, reads: one.op === 'read' });
         else { fed += `${word.text}\n`; if (word.unread) redirects.push({ target: '\0', reads: true }); }
     }
@@ -219,7 +251,8 @@ function assignAlone(node: Cmd, st: State, conditional: boolean): Part[]
     {
         assignable(name);
         const word = expand(value, st, inner);
-        st.vars.set(name, conditional || word.unread || word.status ? { kind: 'unread' } : { kind: 'lit', text: word.text });
+        // A value with a glob sign may be a name nobody wrote down, as one from a `for` over a glob is.
+        st.vars.set(name, conditional || word.unread || word.status || word.glob ? { kind: 'unread' } : { kind: 'lit', text: word.text });
     }
     const { redirects, fed } = redirectsOf(node.redirects, st, inner);
     return inner.length || redirects.length ? [newPart(st, { inner, redirects, fed, text: node.text })] : [];
@@ -263,7 +296,8 @@ function command(node: Cmd, st: State, conditional: boolean): Part[]
         if (!node.assigns.length) bail('a redirect with no command');
         return assignAlone(node, st, conditional);
     }
-    const head = commandName(node.words[0]);
+    const asked = askedName(node);
+    const head = asked ? headOf(node) : commandName(node.words[0]);
     if (head === 'export') return assignAlone({ ...node, assigns: exported(node), words: [] }, st, conditional);
     // `IFS=` stands before the `read` of a loop's head alone, which `definers` holds every `read` to.
     if (!(head === 'read' && emptyIfs(node.assigns)) && node.assigns.some(({ name }) => !PREFIX_NAMES.test(name))) bail('an assignment before a command');
@@ -276,6 +310,8 @@ function command(node: Cmd, st: State, conditional: boolean): Part[]
     const name = rawName.slice(rawName.lastIndexOf('/') + 1);
     const argv = words.map((word) => word.text);
     if (!STATUS_TAKERS.includes(rawName)) for (const word of [first, ...words]) noStatus(word);
+    const taker = Boolean(head) && GLOB_TAKERS.includes(name);
+    if (first.glob || words.some((word) => word.glob && (!taker || word.text.startsWith('-')))) bail('a glob outside the operands of a reader');
     builtinArgs(name, words);
     const unreadWords = words.filter((word) => word.unread);
     const { redirects, fed } = redirectsOf(node.redirects, st, inner);
@@ -287,14 +323,21 @@ function command(node: Cmd, st: State, conditional: boolean): Part[]
     });
     if (head === 'read') st.vars.set(bareWord(node.words[2]), { kind: 'unread' });
     if (REMOVES.has(name)) st.gone.count += 1;
-    if (name === 'mkdir' && argv.includes('-p')) for (const word of words) if (!word.unread && !word.text.startsWith('-')) st.made.set(path.resolve(st.cwd, word.text), st.gone.count);
     return [part];
+}
+
+// `which NAME` and `command -v NAME`, with a plain name and no path: the two forms that ask where a program is.
+function askedName(node: Cmd): boolean
+{
+    const [head, ...rest] = node.words.map(bareWord);
+    const name = head === 'which' && rest.length === 1 ? rest[0] : head === 'command' && rest.length === 2 && rest[0] === '-v' ? rest[1] : '';
+    return !node.assigns.length && /^[A-Za-z0-9_.+][A-Za-z0-9_.+-]*$/.test(name ?? '');
 }
 
 const isDir = (dir: string): boolean => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
 
-// The folder a `cd` goes to, and how sure it is: there now, or made by a `mkdir -p` before it.
-function changeDir(node: Cmd, st: State): { target: string; there: boolean; made: boolean }
+// The folder a `cd` goes to: one that is there now.
+function changeDir(node: Cmd, st: State): string
 {
     if (node.assigns.length || node.redirects.length || node.words.length !== 2) bail('a cd with no one folder');
     const inner: Part[] = [];
@@ -302,9 +345,12 @@ function changeDir(node: Cmd, st: State): { target: string; there: boolean; made
     if (inner.length || word.unread || word.glob || !word.text || word.text.startsWith('-')) bail('a cd to an unread folder');
     if (process.env.CDPATH && !/^(?:\/|\.\.?(?:\/|$))/.test(word.text)) bail('a cd while CDPATH is set');
     const target = path.resolve(st.cwd, word.text);
-    // `mkdir -p` makes each folder above its own too, and a later removal takes the proof back.
-    const made = [...st.made].some(([folder, at]) => at === st.gone.count && under(folder, target));
-    return { target, there: !st.gone.count && isDir(target), made };
+    // Where the folder is not there now, or something was removed or moved before, nobody knows where the shell ends up.
+    if (st.gone.count || !isDir(target)) bail('a cd to a folder that may not be there');
+    // The shell steps back over a `..` by the text, the system through the link in front of it.
+    if (/(?:^|\/)\.\.(?:\/|$)/.test(word.text) && fs.realpathSync.native(path.isAbsolute(word.text) ? word.text : `${st.cwd}/${word.text}`) !== fs.realpathSync.native(target))
+        bail('a cd with .. behind a link');
+    return target;
 }
 
 // Assignments of plain text and values, which cannot fail.
@@ -312,13 +358,12 @@ const valuesAlone = (node: ShellNode): boolean =>
     node.kind === 'cmd' && !node.words.length && !node.redirects.length && node.assigns.every((one) => one.value.every((seg) => seg.kind !== 'sub'));
 const isCd = (node: ShellNode): node is Cmd => headOf(node) === 'cd';
 
-// Commands in order. A `cd` holds for what `&&` joins to it; past that only where its folder is there, or it could not have failed.
+// Commands in order. A `cd` holds for what follows it where nothing that could fail stands before it in its `&&` chain.
 function list(items: { node: ShellNode; op: string }[], st: State): Part[]
 {
     const out: Part[] = [];
     let firm = true;                // every `cd` of this chain is sure past it
-    let plain = true;               // only a `mkdir -p` or a sure `cd` stands before in this chain
-    let moved = false;              // this chain holds a `cd`
+    let plain = true;               // only a `cd`, a `mkdir` or a value given alone stands before in this chain
     for (let i = 0; i < items.length; i += 1)
     {
         const { node, op } = items[i] as { node: ShellNode; op: string };
@@ -327,31 +372,26 @@ function list(items: { node: ShellNode; op: string }[], st: State): Part[]
         if (st.lost) bail('a command in an unknown folder');
         if (isCd(node))
         {
-            const { target, there, made } = changeDir(node, st);
+            const target = changeDir(node, st);
             out.push(newPart(st, { name: 'cd', rawName: 'cd', argv: [target], bare: [false], text: node.text }));
-            firm &&= before !== '||' && plain && (made || there);
-            moved = true;
+            firm &&= plain;
             st.cwd = target;
             st.linked = op === '&&';
             if (op === '||') st.lost = true;
         }
         else
         {
-            // What stands after `&&` or `||` may not run, and what stands before `&` runs in a shell of its own. After a sure
-            // `cd` or a `mkdir -p` alone, `&&` runs.
-            const unsure = (conditional && !(before === '&&' && plain && firm)) || op === '&';
+            // What stands after `&&` or `||` may not run. After a sure `cd` alone, `&&` runs.
+            const unsure = conditional && !(before === '&&' && plain && firm);
             out.push(...evaluate(node, st, unsure));
-            if (unsure) { forget(st, node); st.lost ||= holdsCd(node); }
+            if (unsure) forget(st, node);
             if (headOf(node) !== 'mkdir' && !valuesAlone(node)) plain = false;
             if (op && op !== '&&') st.linked = false;
         }
         if (op === '&&') continue;
         if (!firm) st.lost = true;
-        if (op === '&' && moved) st.lost = true;
         firm = true;
         plain = true;
-        moved = false;
-        st.made = new Map();
     }
     return out;
 }
@@ -364,13 +404,9 @@ function pipe(stages: ShellNode[], st: State): Part[]
     {
         const own = clone(st);
         const before = i ? runs[i - 1] as Part[] : [];
-        // A pipe inside a loop keeps the loop's find. A loop of its own takes its own, where no other input takes its place.
+        // A pipe inside a loop keeps the loop's find; a loop takes the one that is piped into it.
         const name = readHead(stage);
-        if (name && stage.kind === 'while')
-        {
-            const fed = stage.redirects.some((r) => r.op !== 'write');
-            own.found = !fed && before.length === 1 && before[0]?.name === 'find' ? { name, part: before[0] } : null;
-        }
+        if (name) own.found = before.length === 1 && before[0]?.name === 'find' ? { name, part: before[0] } : null;
         runs.push(evaluate(stage, own));
     }
     for (const [i, parts] of runs.entries())
@@ -378,21 +414,8 @@ function pipe(stages: ShellNode[], st: State): Part[]
         const next = flat(runs.slice(i + 1).flat());
         for (const part of flat(parts)) { part.next = [...part.next, ...next]; part.piped ||= i > 0; }
     }
-    for (const stage of stages) { forget(st, stage); if (holdsCd(stage)) st.lost = true; }
+    for (const stage of stages) forget(st, stage);
     return runs.flat();
-}
-
-// A redirect of a whole loop or group reaches every command in it.
-function redirected(node: { redirects: ShellRedirect[] }, st: State, run: () => Part[]): Part[]
-{
-    const inner: Part[] = [];
-    const { redirects, fed } = redirectsOf(node.redirects, st, inner);
-    const parts = run();
-    if (!redirects.length && !inner.length && !fed) return parts;
-    if (!parts.length) return [newPart(st, { redirects, inner, fed })];
-    for (const part of flat(parts)) part.redirects = [...part.redirects, ...redirects];
-    (parts[0] as Part).inner.push(...inner);
-    return parts;
 }
 
 function forLoop(node: Extract<ShellNode, { kind: 'for' }>, st: State): Part[]
@@ -416,29 +439,15 @@ function forLoop(node: Extract<ShellNode, { kind: 'for' }>, st: State): Part[]
 
 function evaluate(node: ShellNode, st: State, conditional = false): Part[]
 {
-    if (node.kind === 'cmd')
-    {
-        if (isCd(node)) return list([{ node, op: '' }], st);
-        return command(node, st, conditional);
-    }
+    if (node.kind === 'cmd') return command(node, st, conditional);
     if (node.kind === 'list') return list(node.items, st);
     if (node.kind === 'pipe') return pipe(node.stages, st);
-    // A subshell keeps its folder and its values to itself.
-    if (node.kind === 'sub') { const own = clone(st); return redirected(node, own, () => evaluate(node.body, own)); }
-    if (node.kind === 'group') return redirected(node, st, () => evaluate(node.body, st));
-    if (node.kind === 'for') return redirected(node, st, () => forLoop(node, st));
-    // What a loop or a branch changes holds inside it and is unsure past it.
+    if (node.kind === 'for') return forLoop(node, st);
+    // What a loop changes holds inside it and is unsure past it.
     const own = clone(st);
-    let parts: Part[];
-    if (node.kind === 'while')
-    {
-        if (holdsCd(node)) bail('a cd in a loop that runs an unknown number of times');
-        own.looped = true;
-        parts = redirected(node, own, () => [...evaluate(node.cond, own), ...evaluate(node.body, own)]);
-    }
-    else parts = redirected(node, own, () => node.lists.flatMap((one) => { const branch = clone(own); return evaluate(one, branch); }));
+    own.looped = true;
+    const parts = [...evaluate(node.cond, own), ...evaluate(node.body, own)];
     forget(st, node);
-    if (holdsCd(node)) st.lost = true;
     return parts;
 }
 
@@ -449,8 +458,9 @@ export function partsOf(commandText: string, cwd: string): Part[] | null
     {
         if (commandText.length > COMMAND_MAX || commandText.includes('\0')) return null;
         const tree = readShell(commandText);
+        forms(tree, true);
         return evaluate(tree, {
-            cwd, lost: false, linked: false, looped: false, vars: new Map(), made: new Map(), gone: { count: 0 }, found: null,
+            cwd, lost: false, linked: false, looped: false, vars: new Map(), gone: { count: 0 }, found: null,
             assigned: definers(tree), count: { parts: 0 },
         });
     }

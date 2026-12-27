@@ -54,21 +54,15 @@ const table = (rows: string[], answer: AwayVerdict['answer']): void =>
     assert.deepStrictEqual(off.map(([command, got]) => `${command} -> ${JSON.stringify(got)}`), []);
 };
 
-test('`time` before a pipeline is read as nothing', POSIX, () =>
+test('`time`, `!`, a subshell and a `cd` to a folder not there yet stop', POSIX, () =>
 {
     table([
         'cd {S}/lab && V={S}/venv/bin/python; (time $V -I scripts/a.py "{V}/data" {S}/lab/out) 2>&1 | tail -20; ls -la out',
         "mkdir -p {S}/new/pq && cd {S}/new && cat > scripts/a.py <<'EOF'\nprint(1)\nEOF\ntime python3 scripts/a.py \"{V}/data\" pq",
-    ], 'way');
-    table(['time cat {O}/src/a.ts', 'time -p cat {O}/src/a.ts | head -1', '! time cat {O}/src/a.ts', '(time -p cat {O}/src/a.ts)'], 'pass');
-    table(['time rm {O}/src/a.ts', 'time -o {O}/t cat {O}/src/a.ts', 'cat {O}/src/a.ts | time tee {O}/b', 'time cat {O}/src/a.ts > {O}/b'], 'stop');
-});
-
-test('a `cd` under a folder `mkdir -p` makes is sure, and a removal takes that back', POSIX, () =>
-{
-    const last = (command: string) => partsOf(fill(command), P)?.at(-1)?.cwd ?? null;
-    assert.strictEqual(last('mkdir -p {S}/m/pq && cd {S}/m && ls; ls'), path.join(S, 'm'));
-    assert.strictEqual(last('mkdir -p {S}/g/x && rm -r {S}/g && cd {S}/g; ls'), null);
+        'time cat {O}/src/a.ts', '! cat {O}/src/a.ts', '(cat {O}/src/a.ts)', 'mkdir -p {S}/m/pq && cd {S}/m/pq && cat {O}/src/a.ts',
+        'mkdir -p {S}/g/x && rm -r {S}/g && cd {S}/g; ls',
+    ], 'stop');
+    table(['cat {O}/src/a.ts; which node; command -v git', 'cat {O}/src/a.ts \\\n  {O}/src/a.ts'], 'pass');
 });
 
 test('a program of a system folder is as its bare name: its own path is no outside path', POSIX, () =>
@@ -96,7 +90,7 @@ test('a value given after `&&` holds where nothing before it can fail', POSIX, (
 test('a loop that reads names from a listing', POSIX, () =>
 {
     table([
-        'cd {P}; /usr/bin/grep -rn -i \'take\' CHANGELOG.md tools/a.py | cut -c1-300; ls tests | grep click; echo \'--- runs\'; ls -dt build/logs/run-* 2>/dev/null | head -12 | while read -r d; do n=$(ls $d | wc -l); c=$(ls $d | grep -c take); echo "$d files=$n take=$c"; done; find build/logs -name \'*take*\' -newermt 2026-11-27 | while read -r f; do echo "$f: $(tail -1 "$f" | cut -c1-160)"; done; find .claude ../.claude ~/.claude -maxdepth 1 -name \'settings*.json\' 2>/dev/null; pgrep -fl \'Some Desktop|com.some\' | head -3',
+        'cd {P}; /usr/bin/grep -rn -i \'take\' CHANGELOG.md tools/a.py | cut -c1-300; ls tests | grep click; echo \'--- runs\'; ls -dt build/logs/run-* 2>/dev/null | while read -r d; do n=$(ls $d | wc -l); c=$(ls $d | grep -c take); echo "$d files=$n take=$c"; done; find build/logs -name \'*take*\' -newermt 2026-11-27 | while read -r f; do echo "$f: $(tail -1 "$f" | cut -c1-160)"; done; find .claude ../.claude ~/.claude -maxdepth 1 -name \'settings*.json\' 2>/dev/null; pgrep -fl \'Some Desktop|com.some\' | head -3',
         'find {E} -name \'*.log\' | while read -r f; do echo "$(tail -1 "$f" | cut -c1-9)"; done',
     ], 'pass');
     table(['find {E} -name \'.env\' | while read -r f; do echo "$(tail -1 "$f" | cut -c1-9)"; done'], 'way');

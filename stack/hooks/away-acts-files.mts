@@ -9,6 +9,7 @@ import {
     DATA_CHUNK, DATA_WHOLE_MAX, DISCARD_BESIDE, DISCARD_BESIDE_GIT,DISCARD_COUNTED, DISCARD_FLAGS, DISCARD_GIT_WRITES, DISCARD_GLOBALS_OK,
     DISCARD_VERBS, WAY_SIZE, wayQuery,
 } from './away-acts-files-constants.mts';
+import { absOf } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { inScratch } from './away-acts-places.mts';
 import { STREAMS, SYSTEM_DIRS } from './away-acts-reads-constants.mts';
@@ -127,7 +128,8 @@ function gitOf(part: Part): Git | null
         globals.push(word);
         if (!['-C', '-c', '--git-dir', '--work-tree', '--exec-path', '--namespace'].includes(word)) continue;
         at += 1;
-        if (word === '-C') dir = path.resolve(dir, part.argv[at] ?? '');
+        // Where the system takes the path, through each link in front of a `..`; a path that cannot be read throws.
+        if (word === '-C') dir = fs.realpathSync.native(absOf(part.argv[at] ?? '', dir));
     }
     return { verb: part.argv[at] ?? '', args: part.argv.slice(at + 1), globals, dir };
 }
@@ -196,7 +198,7 @@ function callStops(argv: readonly string[], cwds: readonly string[], tools: Away
     {
         for (const cwd of cwds)
         {
-            if (!fs.statSync(path.resolve(cwd, word)).isFile()) return `${word} is no file`;
+            if (!fs.statSync(absOf(word, cwd)).isFile()) return `${word} is no file`;
             let rev = true;
             try { tools.git(cwd, ['rev-parse', '--verify', '--quiet', `${word}^{commit}`]); }
             catch { rev = false; }

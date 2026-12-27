@@ -146,6 +146,10 @@ test('a discard that reaches past the scratchpad, moves a ref or is not read in 
         // Nor may what stands after it do what is not known.
         'git -C {COPY} clean -fd; ./deploy.sh', 'git -C {COPY} clean -fd; npm run build', 'git -C {COPY} clean -fd; echo x > {P}/a.txt', 'git -C {COPY} clean -fd; $C',
         'cd {COPY} && git checkout -- a.txt && git push', '\\cd {P}; git -C {COPY} clean -fd',
+        // Nor inside a branch, behind `!`, beside `&`, through a glob or through a name a glob gave.
+        'if cd {COPY}; then git clean -fd; fi', '! git -C {COPY} clean -fd', 'git -C {COPY} clean -fd & ls', 'git -C {S}/cop* clean -fd', 'for d in {S}/cop*; do git -C $d clean -fd; done',
+        'cd {COPY} && git checkout -- *.txt', 'git -C {COPY} checkout -- a.tx?', 'if true; then echo x > {P}/a.txt; fi; git -C {COPY} clean -fd', 'ls {S}/c* & git -C {COPY} clean -fd',
+        'mkdir -p {S}/n && cd {S}/n && git clean -fd', 'git -C {S}/link/.. clean -fd',
     ], 'stop');
     table([['git -C {COPY} clean -fd; git clean -fd', 2], ['git -C {COPY} clean -fd', 2]], 'stop');
 });

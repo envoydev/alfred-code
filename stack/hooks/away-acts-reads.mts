@@ -11,7 +11,7 @@ import { partsOf } from './away-acts-parts.mts';
 import { credentialPlace, realAhead, scratchRoot } from './away-acts-places.mts';
 import {
     CODE_FLAGS, CODE_PATH, CODE_QUOTED, CONTENT_READERS, INTERPRETER_NAMES, LIST_READERS, NAMES_NOTHING, OWN_RULE, PATHLESS_OK, PIPE_OK, PROGRAM_KEY,
-    SHELL_NAMES, STREAMS, SYSTEM_DIRS, wayProgram,
+    SEARCH_PATTERN_MAX, SHELL_NAMES, STREAMS, SYSTEM_DIRS, wayProgram,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, AwayVerdict, Part, Payload, ReadCtx } from './away-acts-types.mts';
 import { regSecret, windowsWord } from './away-acts-windows.mts';
@@ -92,8 +92,22 @@ interface Call
 {
     ctx: ReadCtx; tools: AwayTools; filled: string[]; named: Set<string>; way: string; programs: Set<Part>; key: string;
     outside: boolean;       // a command of the call reached outside
-    brought: boolean;       // and what it read may have been written somewhere: only readers may follow
-    copied: string[];       // where a folder or a link was copied to, so nothing under it is read
+    brought: boolean;       // the call takes content from outside and writes it: every other command of it is a reader
+    bringer: Part | null;   // the one command that writes it, where one alone does
+    copied: string[];       // where a folder or a link is copied to, so no other command reads under it
+}
+
+// A reader with no file operand reads the folder it runs in: `ls`, and a recursive `grep`, whose first operand is its pattern.
+// `git` and `find` read from that folder whatever they name.
+function readsFolder(part: Part): boolean
+{
+    if (NAMES_NOTHING.includes(part.name)) return false;
+    if (part.name === 'git' || part.name === 'find') return true;
+    const flags = part.argv.filter((word) => word.startsWith('-'));
+    const operands = part.argv.filter((word) => !word.startsWith('-'));
+    const pattern = ['grep', 'rg', 'sed'].includes(part.name) && !flags.some((word) => word === '-e' || word === '-f') ? 1 : 0;
+    if (operands.length > pattern) return false;
+    return !part.piped || part.name === 'rg' || flags.some((word) => /^-[A-Za-z]*[rR]|^--(?:dereference-)?recursive$/.test(word));
 }
 
 const overlaps = (one: string, other: string): boolean => under(one, other) || under(other, one);
@@ -107,7 +121,7 @@ function reachesCopied(part: Part, call: Call): boolean
 {
     const words = NAMES_NOTHING.includes(part.name) ? [] : pathsOf(part, call.ctx);
     const files = [...words, ...part.redirects.filter((r) => !STREAMS.includes(r.target)).map((r) => absOf(r.target, part.cwd))];
-    if (!NAMES_NOTHING.includes(part.name) && !words.length && !part.piped) files.push(part.cwd);
+    if (readsFolder(part)) files.push(part.cwd);
     try { return files.some((file) => call.copied.some((dest) => overlaps(where(file), dest))); }
     catch { return true; }
 }
@@ -125,6 +139,17 @@ function broughtFolder(part: Part, call: Call): string | null
     const words = part.argv.filter((word) => !word.startsWith('-'));
     const sources = words.slice(0, -1).flatMap((word) => globbed(word, part.cwd, call.tools.left) ?? ['']);
     return sources.some(folderOrLink) ? where(absOf(words[words.length - 1] ?? '.', part.cwd)) : null;
+}
+
+// Whether the call takes content from outside and writes it anywhere, asked before one command is judged: the order of two
+// commands of a pipe or a loop says nothing about which runs first.
+function bringIn(all: readonly Part[], call: Call): void
+{
+    const writers = all.filter((part) => part.name === 'cp' || part.redirects.some((r) => !r.reads && !STREAMS.includes(r.target)));
+    if (!writers.length || !all.some((part) => touches(part, call))) return;
+    call.brought = true;
+    call.bringer = writers.length === 1 ? (writers[0] as Part) : null;
+    for (const part of writers) { const folder = part.name === 'cp' ? broughtFolder(part, call) : null; if (folder) call.copied.push(folder); }
 }
 
 function touches(part: Part, call: Call): boolean
@@ -182,10 +207,10 @@ function judged(part: Part, before: readonly Part[], call: Call): string | null
     }
     // It names no path, so nothing below would look at it.
     if (regSecret(part)) return 'a registry key that holds saved passwords';
-    if (call.brought && !follows(part)) return `${part.name} after content was copied in`;
-    if (call.copied.length && reachesCopied(part, call)) return 'a read under a copied folder or link';
+    if (call.brought && part !== call.bringer && !follows(part)) return `${part.name} beside content that is copied in`;
+    if (call.copied.length && part !== call.bringer && reachesCopied(part, call)) return 'a read under a copied folder or link';
     const reaches = touches(part, call);
-    // Past a copy every command is judged, the ones that reach no further than the workspace and the scratchpad included.
+    // Beside a copy every command is judged, the ones that reach no further than the workspace and the scratchpad included.
     if (!reaches && !call.brought)
     {
         // A shell's script is not in the text, so nothing says what it opens.
@@ -206,12 +231,6 @@ function judged(part: Part, before: readonly Part[], call: Call): string | null
     const writes = part.redirects.filter((r) => !r.reads && !STREAMS.includes(r.target));
     if (part.name === 'cp') call.filled.push(...fillsOf([part]).map((fill) => fill.dest));
     else for (const r of writes) call.filled.push(path.resolve(part.cwd, r.target));
-    if (call.outside && (part.name === 'cp' || writes.length))
-    {
-        call.brought = true;
-        const folder = part.name === 'cp' ? broughtFolder(part, call) : null;
-        if (folder) call.copied.push(folder);
-    }
     if (verdict === 'plain') return null;
     if (verdict !== 'other') { call.way ||= verdict.way; return null; }
     if (NEVER_PROGRAM.has(part.name) || !part.rawName) return `${part.name || 'a redirect'} is no plain read`;
@@ -226,7 +245,8 @@ function shell(command: string, cwd: string, ctx: ReadCtx, tools: AwayTools, str
     const parts = partsOf(command, cwd);
     if (!parts) return stop('a command that cannot be read in full');
     const all = flat(parts);
-    const call: Call = { ctx, tools, filled: [], named: new Set(), way: '', programs: new Set(), key: '', outside: false, brought: false, copied: [] };
+    const call: Call = { ctx, tools, filled: [], named: new Set(), way: '', programs: new Set(), key: '', outside: false, brought: false, bringer: null, copied: [] };
+    bringIn(all, call);
     for (const [i, part] of all.entries())
     {
         if (tools.left() <= 0) return stop('out of time');
@@ -245,6 +265,8 @@ function shell(command: string, cwd: string, ctx: ReadCtx, tools: AwayTools, str
 function searched(tool: string, input: Record<string, unknown>, cwd: string, ctx: ReadCtx, tools: AwayTools): AwayVerdict
 {
     const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+    // A pattern of this length is nobody's, and each search over one would take the square of it.
+    if ([input.glob, input.pattern].some((value) => text(value).length > SEARCH_PATTERN_MAX)) return stop('a pattern too long');
     if (tool === 'Glob') return { answer: 'pass' };
     const named = text(tool === 'Read' ? input.file_path : input.path);
     if (tool === 'Read' && !named) return stop('a Read of no file');

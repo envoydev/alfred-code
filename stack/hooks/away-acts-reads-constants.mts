@@ -7,6 +7,8 @@ import type { FlagRow } from './away-acts-types.mts';
 export const PARTS_MAX = 300;
 export const LOOP_VALUES_MAX = 20;
 export const GLOB_MATCHES_MAX = 200;
+// The `glob` and `pattern` of the Grep and Glob tools.
+export const SEARCH_PATTERN_MAX = 2000;
 
 // Names alone: any place.
 export const LIST_READERS: readonly string[] = ['ls', 'stat', 'du', 'df', 'lsof'];
@@ -51,6 +53,8 @@ export const GIT_VERB_FLAGS: Readonly<Record<string, RegExp>> = {
 // A format or a `pretty` that is built in or written out, with no `%G`: that one checks a signature with the program the config names,
 // and any other name is an alias the config fills in.
 export const GIT_FORMAT_VALUE = /^(?:oneline|short|medium|full|fuller|reference|raw|t?format:.*|[^%]*%(?!G).*)$/s;
+// `%G`, with one of the signs git takes between the `%` and the letter or none.
+export const GIT_SIGNATURE = /%[-+ ]?G/;
 export const GIT_OUTSIDE: readonly string[] = ['log', 'show', 'status', 'diff', 'ls-files', 'rev-parse'];
 export const GIT_PATCH_FLAG = /^(?:-[a-zA-Z]*[pu][a-zA-Z]*|-U\d*|--patch|--unified(?:=.*)?)$/;
 export const GIT_NAMES_ONLY_FLAG = /^(?:-s|--(?:stat|shortstat|numstat|name-only|name-status|summary|no-patch))$/;
@@ -94,9 +98,11 @@ export const SHELL_NAMES: readonly string[] = ['sh', 'bash', 'zsh', 'dash', 'ksh
 export const OWN_RULE: readonly string[] = ['find', 'git', 'cp', 'rm', 'mv', 'mkdir', 'touch', 'rmdir', 'tar', 'ln', 'curl', 'wget'];
 export const TEST_SIGNS = /^(?:=|==|!=|-(?:eq|ne|lt|le|gt|ge|nt|ot|ef))$/;
 export const PATHLESS_OK: readonly string[] = ['date', 'echo', 'printf', 'pwd', 'true', 'false', ':', 'read', 'test', '[', 'pgrep'];   // and `docker ps`
-export const PIPE_OK: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'tr'];                        // and every reader
+export const PIPE_OK: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'tr', 'which', 'command'];    // and every reader
 // What reads no file, so no folder a copy brought in can hide one from it.
-export const NAMES_NOTHING: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'pwd', 'date', 'pgrep', 'tr', 'cd', 'export'];
+export const NAMES_NOTHING: readonly string[] = ['echo', 'printf', 'test', '[', 'true', 'false', ':', 'read', 'pwd', 'date', 'pgrep', 'tr', 'cd', 'export', 'which', 'command'];
+// The flags of a `grep` that `find -exec` runs: none that names a file or walks by itself.
+export const EXEC_GREP_FLAGS = /^-[nivclLHhsEFGxwoqaI]+$/;
 // A `find` whose lines are not the paths it finds.
 export const FIND_PRINTS = /^-(?:printf|fprint\w*|fls|ls|print0|exec\w*|ok\w*)$/;
 export const STREAMS: readonly string[] = ['/dev/null', '/dev/stdout', '/dev/stderr'];

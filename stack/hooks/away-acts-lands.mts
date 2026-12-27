@@ -101,8 +101,12 @@ export function landsIn(abs: string, before: readonly Part[], ctx: ReadCtx): boo
 {
     try
     {
-        if (!ctx.scratch || abs.split(/[\\/]/).includes('..')) return false;
+        // A glob sign names whatever is there when the command runs, so no caller can land a write through one.
+        if (!ctx.scratch || GLOB_SIGN.test(abs) || abs.split(/[\\/]/).includes('..')) return false;
         const target = path.resolve(abs);
+        // A name a later glob would hand over as a flag, and a repository's own files, which make the next `git` there run what
+        // they name.
+        if (path.basename(target).startsWith('-') || abs.toLowerCase().split(/[\\/]/).includes('.git')) return false;
         if (broughtThere(target, before)) return false;
         try { const stat = fs.lstatSync(target); if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1)) return false; }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false; }

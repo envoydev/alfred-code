@@ -8,7 +8,7 @@ import { gitRead } from './away-acts-git.mts';
 import { absOf, fillsOf, globbed, isDir, landsIn, under, type Fill } from './away-acts-lands.mts';
 import { credentialPlace, lookThrough } from './away-acts-places.mts';
 import {
-    CONTENT_READERS, COPY_FLAGS, COPY_FOLLOWS, COPY_RECURSES, DIFF_WALK_CLUSTER, FIND_BARE, FIND_NAME_FLAG, FIND_PRINTS, FIND_VALUE, FIND_WIDENS,
+    CONTENT_READERS, COPY_FLAGS, COPY_FOLLOWS, COPY_RECURSES, DIFF_WALK_CLUSTER, EXEC_GREP_FLAGS, FIND_BARE,FIND_NAME_FLAG, FIND_PRINTS, FIND_VALUE, FIND_WIDENS,
     FLAGS_FREE, GREP_GLUED, GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK, READ_FLAGS, SED_FLAGS, SED_STEP, STREAMS, SYSTEM_DIRS, TEST_SIGNS,
     WAY_DASH, WAY_FOLDER, WAY_LOOK, wayEntry,
 } from './away-acts-reads-constants.mts';
@@ -102,11 +102,28 @@ const bySpec = (spec: typeof GREP_FLAGS, more: (word: string) => 0 | 1 | 2) => (
     return spec.long.includes(word) || spec.cluster.test(word) ? 1 : more(word);
 };
 
+// The text cut at each blank and comma that no `}` closes over, in one pass from the end.
+function outsideBraces(pattern: string): string[]
+{
+    const out: string[] = [];
+    let closing = false;
+    let end = pattern.length;
+    for (let i = pattern.length - 1; i >= 0; i -= 1)
+    {
+        const c = pattern[i] as string;
+        if (c === '}') closing = true;
+        else if (c === '{') closing = false;
+        else if (!closing && /[\s,]/.test(c)) { out.push(pattern.slice(i + 1, end)); end = i; }
+    }
+    out.push(pattern.slice(0, end));
+    return out.reverse();
+}
+
 // The pieces of a `--include` or a Grep `glob`: split at blanks and commas outside braces, the braces expanded. One `!` piece
 // makes the whole list count as none.
 export function includes(patterns: readonly string[]): string[]
 {
-    const out = patterns.flatMap((pattern) => pattern.split(/[\s,]+(?![^{}]*\})/)).filter(Boolean).flatMap((piece) =>
+    const out = patterns.flatMap(outsideBraces).filter(Boolean).flatMap((piece) =>
     {
         const m = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(piece);
         return m ? (m[2] as string).split(',').map((one) => `${m[1]}${one}${m[3]}`) : [piece];
@@ -163,7 +180,29 @@ function sed(judge: Judge): Judged
     return worst(operands.map((word) => operand(word, null, judge)));
 }
 
+// `-exec grep <listed flags> <word> {} +` or `\;`: where it starts and how many words it takes; null for any other `-exec`.
+function execGrep(argv: readonly string[]): { at: number; length: number } | null
+{
+    const at = argv.indexOf('-exec');
+    if (at < 0 || !['grep', ...SYSTEM_DIRS.map((dir) => `${dir}/grep`)].includes(argv[at + 1] ?? '')) return null;
+    let end = at + 2;
+    while (EXEC_GREP_FLAGS.test(argv[end] ?? '')) end += 1;
+    const word = argv[end] ?? '';
+    return word && !word.startsWith('-') && !word.includes(UNREAD) && argv[end + 1] === '{}' && [';', '+'].includes(argv[end + 2] ?? '')
+        ? { at, length: end + 3 - at } : null;
+}
+
+// The words of a `find` that say what it looks for; the `-exec grep` of it opens files and is judged as that walk.
 function find(judge: Judge): Judged
+{
+    const exec = execGrep(judge.part.argv);
+    if (!exec) return names(judge);
+    const found = { ...judge.part, argv: [...judge.part.argv.slice(0, exec.at), ...judge.part.argv.slice(exec.at + exec.length)] };
+    const named = names({ ...judge, part: found });
+    return named === 'plain' ? walked(judge, found) : named;
+}
+
+function names(judge: Judge): Judged
 {
     let tested = false;
     for (let i = 0; i < judge.part.argv.length; i += 1)
@@ -184,11 +223,19 @@ function listed(judge: Judge): Judged
 {
     const { part } = judge;
     const found = part.names as Part;
-    if (find({ ...judge, part: found }) !== 'plain' || found.argv.some((word) => word.includes(UNREAD) || FIND_PRINTS.test(word))) return 'other';
+    if (names({ ...judge, part: found }) !== 'plain' || found.argv.some((word) => word.includes(UNREAD) || FIND_PRINTS.test(word))) return 'other';
+    return walked(judge, found);
+}
+
+// The walk of what a `find` lists, by the names it looks for.
+function walked(judge: Judge, found: Part): Judged
+{
+    if (found.argv.some((word) => word.includes(UNREAD))) return 'other';
     const roots: string[] = [];
-    for (const word of found.argv) { if (word.startsWith('-') || /^[()!,]$/.test(word)) break; roots.push(word); }
-    const names = found.argv.some((word) => FIND_WIDENS.test(word)) ? [] : found.argv.filter((_word, i) => FIND_NAME_FLAG.test(found.argv[i - 1] ?? ''));
-    const walk: WalkFilter = { include: names, exclude: [], excludeDir: [], follow: true };
+    // `find`'s own flags stand before its folders: `find -L <folder>`.
+    for (const word of found.argv) { if (!roots.length && /^-[HLPEXdsx]+$/.test(word)) continue; if (word.startsWith('-') || /^[()!,]$/.test(word)) break; roots.push(word); }
+    const named = found.argv.some((word) => FIND_WIDENS.test(word)) ? [] : found.argv.filter((_word, i) => FIND_NAME_FLAG.test(found.argv[i - 1] ?? ''));
+    const walk: WalkFilter = { include: named, exclude: [], excludeDir: [], follow: true };
     return worst((roots.length ? roots : ['.']).map((root) =>
     {
         const paths = globbed(root, found.cwd, judge.tools.left);
@@ -238,7 +285,8 @@ function pathless(judge: Judge): Judged
 {
     const { part } = judge;
     const { name, argv } = part;
-    if (name === 'echo') return 'plain';
+    // away-acts-parts.mts takes `which NAME` and `command -v NAME` alone.
+    if (name === 'echo' || name === 'which' || name === 'command') return 'plain';
     if (name === 'printf') return argv[0]?.startsWith('-') ? 'other' : 'plain';
     if (name === 'test' || name === '[') return test(part);
     if (argv.some((word) => word.includes(UNREAD))) return 'other';

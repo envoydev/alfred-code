@@ -2126,7 +2126,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     Its shell reader (`away-acts-lex` / `-grammar` / `-parts`) lists what it knows and stops at the rest (2026-12-27, after a
     review found 15 texts it read otherwise than bash or zsh). Add a form only where both shells read it one way, with its row
     in `tests/away-acts-parts.test.mts`; the shells' builtins, reserved words and special parameters are the lists in
-    `away-acts-shell-constants.mts`.
+    `away-acts-shell-constants.mts`. The forms are a plain sequence, a `for` loop and a listing piped into `while read`, with
+    a `cd` at the top alone and a glob only in the operands of `cat`, `grep`, `ls`, `head`, `tail` and `wc` (a second review,
+    2026-12-28, found control flow, order and globs carrying acts past a judge that read each one). Content copied in holds
+    every other command of the call to the readers, whatever their order. A judged discard in a scratch clone still runs that
+    clone's own hooks, and a judged `git diff` or `log -p` can start the other repository's filters: named limits.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;

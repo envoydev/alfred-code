@@ -46,11 +46,8 @@ export type ShellNode =
     | { kind: 'cmd'; assigns: { name: string; value: ShellWord }[]; words: ShellWord[]; redirects: ShellRedirect[]; text: string }
     | { kind: 'list'; items: { node: ShellNode; op: string }[] }
     | { kind: 'pipe'; stages: ShellNode[] }
-    | { kind: 'sub'; body: ShellNode; redirects: ShellRedirect[] }
-    | { kind: 'group'; body: ShellNode; redirects: ShellRedirect[] }
     | { kind: 'for'; name: string; words: ShellWord[]; body: ShellNode; redirects: ShellRedirect[]; text: string }
-    | { kind: 'while'; cond: ShellNode; body: ShellNode; redirects: ShellRedirect[] }
-    | { kind: 'if'; lists: ShellNode[]; redirects: ShellRedirect[] };
+    | { kind: 'while'; cond: ShellNode; body: ShellNode; redirects: ShellRedirect[] };
 
 export interface Redirect { target: string; reads: boolean }
 export interface Part
