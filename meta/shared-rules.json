@@ -2131,7 +2131,7 @@
           "marker": "- **Any OS:** `node \"$TMP/repo/scripts/install/alfred-code.js\" update --source"
         },
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "- **Any OS:** `node \"$TMP/repo/scripts/install/alfred-code.js\" update --source"
         },
         {
@@ -2312,7 +2312,7 @@
           "marker": "the line is the user's to run: never attempt it"
         },
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "the line is addressed to the user, never acted on"
         },
         {
@@ -4172,7 +4172,7 @@
       },
       "sites": [
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "NAMES that scope ('enabled at USER scope - removing it removes"
         }
       ]
@@ -5358,7 +5358,7 @@
     "guided-kept-for-child-flag": {
       "_note": "How a drop line kept for a set-aside child is passed to apply-plan.js: one --kept-for-child per line, so its --drop is left off. configure step 11 and validate step 10 carry it word for word, since command bodies do not co-load.",
       "owner": {
-        "file": "setup-plugin/commands/configure.md",
+        "file": "setup-plugin/references/apply-selection.md",
         "marker": "is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off."
       },
       "sites": [
@@ -5389,7 +5389,7 @@
       },
       "sites": [
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "Fixed shape, three blocks:** (1) one verdict line - `blockers: N · warnings: N`"
         }
       ]

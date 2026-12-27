@@ -91,8 +91,10 @@ export function noTestRule(root: string): string | null {
   }
   return null;
 }
-// An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
-export const listedAct = (row: Record<string, unknown>) => (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
+// An act as the list prints it: credential values masked, line breaks joined and every other control character but a tab blanked (a
+// row an older release wrote, or a hand, may hold any of them).
+export const listedAct = (row: Record<string, unknown>) => (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(String(row.act || ''))
+  .replace(/\s*[\r\n]+\s*/g, ' ').replace(/[^\P{Cc}\t]|[\p{Zl}\p{Zp}]/gu, ' ');
 // Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at
 // or before that time go, so an act parked after the hold stays for the next close.
 export function parkedClear(input: Payload, untilMs?: number): void {
