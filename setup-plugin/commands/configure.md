@@ -27,7 +27,7 @@ but it runs only at step 11, after step 8 may have written through `variables.js
 
 ## A typed change
 
-`/alfred-code:configure add angular-material skill` is the user's whole answer: make that change and ask
+`/alfred-code:configure add angular-material skill only` is the user's whole answer: make that change and ask
 nothing they did not name. Why: such a request once stopped on the usage line, and the user was told to walk three
 asks by hand to add one skill (2026-12-08).
 

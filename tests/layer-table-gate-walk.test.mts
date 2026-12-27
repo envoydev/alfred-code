@@ -47,12 +47,12 @@ test('skipped ask: configure is judged the same way', () => {
   assert.strictEqual(runBash([...rows, ...answered('skills', 'Add to the installed skills? 40 rows are not installed.')], NEXT_RECOMPUTE).status, 0);
 });
 
-// 2026-12-08: '/alfred-code:configure add angular-material skill' is the layer's answer ('A typed change' in
+// 2026-12-08: '/alfred-code:configure add angular-material skill only' is the layer's answer ('A typed change' in
 // configure.md), so the walk puts no layer ask and the next step is not held. Only configure, and only a change verb.
 test('skipped ask: a configure run with a typed change is not held; a flag alone or init is', () => {
   const tail = [tbl('skills'), result('t-skills', 'total: 80 skills')];
   const asArgs = (args: string) => typed(`<command-message>configure</command-message>\n<command-name>/alfred-code:configure</command-name>\n<command-args>${args}</command-args>`);
-  for (const head of [typed('/alfred-code:configure add angular-material skill'), asArgs('add angular-material skill'),
+  for (const head of [typed('/alfred-code:configure add angular-material skill only'), asArgs('add angular-material skill only'),
     asArgs('--docs-versioning local drop devops-conventions rule'), asArgs('Remove the sqlite skill')])
     assert.strictEqual(runBash([head, ...tail], NEXT_RECOMPUTE).status, 0, JSON.stringify(head));
   for (const head of [typed('/alfred-code:configure'), asArgs('--docs-versioning local'), asArgs('--docs-versioning add'), asArgs('sqlite skill'),
@@ -78,7 +78,7 @@ test('skipped ask: a typed change survives a compaction; a fallback before it, o
   const summary: Row = { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'The user ran /alfred-code:configure; the walk is at the skills layer.' } };
   const tail = [summary, tbl('skills'), result('t-skills', 'total: 80 skills')];
   const area: AskInput = { questions: [{ question: 'Which areas to adjust this run?', header: 'Areas', multiSelect: true, options: [{ label: 'All six areas (Recommended)', description: 'x' }, { label: 'Hooks + Plugins', description: 'y' }] }] };
-  assert.strictEqual(runBash([typed('/alfred-code:configure add angular-material skill'), say('step 1'), ...tail], NEXT_RECOMPUTE).status, 0, 'the typed change carries');
+  assert.strictEqual(runBash([typed('/alfred-code:configure add angular-material skill only'), say('step 1'), ...tail], NEXT_RECOMPUTE).status, 0, 'the typed change carries');
   assert.strictEqual(runBash([typed('/alfred-code:configure'), say('step 1'), ...tail], NEXT_RECOMPUTE).status, 'ask', 'no change: judged');
   assert.strictEqual(runBash([typed('/alfred-code:configure add angular-materials skill'), call('a1', 'AskUserQuestion', area), { ...result('a1', 'User has answered your questions.'), toolUseResult: { answers: { 'Which areas to adjust this run?': 'All six areas (Recommended)' } } }, ...tail], NEXT_RECOMPUTE).status, 'ask', 'fell back before the summary: judged');
 });

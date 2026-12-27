@@ -60,13 +60,16 @@ test('configure: the head, and what a typed change does with each step', () =>
     ]) assert.ok(text.includes(part), part);
     assert.ok(!text.includes('against the rows of the `stack-select.js --table` call'), 'the names are the script\'s to resolve');
     assert.ok(body('references/walk.md').includes('`references/typed-change.md`'));
+    // A typed line puts no experience ask: the close names the two keys instead, in the text every command takes over.
+    const shared = flat(body('references/typed-change.md'));
+    for (const part of ['skill habits-dev-time', 'profile.js" show --root .', 'ALFRED_CODE_DEVELOPMENT_EXPERIENCE', 'ALFRED_CODE_PROJECT_EXPERIENCE']) assert.ok(shared.includes(part), part);
 });
 
 test('the run-dir gate runs each typed call of configure with no prompt, 60 names too, and no other text', () =>
 {
     const call = (words: string, more = ''): string => `${LINE} --for configure --words "${words}"${more} --installed "$TMP/installed.json" --out "$TMP/typed.json"`;
     const sixty = Array.from({ length: 60 }, (_, i) => `item-${i}`).join(' ');
-    for (const ok of ['cat "$TMP/repo/setup-plugin/references/typed-change.md"', call('add csharp skill'), call('add a, b and c skills', ' --agreed needs --refused takes'), call(`add ${sixty} skills`),
+    for (const ok of ['cat "$TMP/repo/setup-plugin/references/typed-change.md"', 'node "$TMP/repo/stack/skills/habits-dev-time/scripts/profile.js" show --root .',call('add csharp skill'), call('add a, b and c skills', ' --agreed needs --refused takes'), call(`add ${sixty} skills`),
         `${LINE} --for configure --words "drop csharp skill" --installed "$TMP/installed.json" --inherited "$TMP/parent.json" --out "$TMP/typed.json"`,
         ...[...change.matchAll(/^(?:node "\$TMP\/repo\/scripts\/workspace\.js" status|\(cd "<rel>").*$/gm)].map((m) => m[0].replace('<rel>', '..').replace('<scope>', 'project'))])
         assert.ok(approved(ok), ok.slice(0, 160));

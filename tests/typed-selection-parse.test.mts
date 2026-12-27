@@ -34,12 +34,14 @@ const LINES: [Command, string, string][] = [
     ['configure', 'add sqlite', 'add sqlite'],
     ['configure', 'ADD Sqlite, NPM Skills', 'add sqlite/skills add npm/skills'],
     ['configure', 'add  csharp\n skill', 'add csharp/skills'],
-    ['configure', 'please add just the sqlite skill', 'add sqlite/skills'],
+    ['configure', 'please add just the sqlite skill only', 'add sqlite/skills'],
+    // The example the released configure.md gives.
+    ['configure', 'add angular-material skill only', 'add angular-material/skills'],
     // A trailing full stop or colon is no part of a name.
     ['configure', 'add sqlite.', 'add sqlite'],
     ['configure', 'add: sqlite, npm skills.', 'add sqlite/skills add npm/skills'],
     // A word that turns the line stops it: read as filler or as a name, it would add or drop what the user holds back.
-    ...['keep', 'not', 'no', 'without', 'except', 'but', 'instead', 'dont', 'never', 'only'].map((w): [Command, string, string] => ['configure', `drop sqlite, ${w.toUpperCase()} typescript`, `! '${w}' is not read - a line holds names to add or drop, and nothing that limits or turns them`]),
+    ...['keep', 'not', 'no', 'without', 'except', 'but', 'instead', 'dont', 'never'].map((w): [Command, string, string] => ['configure', `drop sqlite, ${w.toUpperCase()} typescript`, `! '${w}' is not read - a line holds names to add or drop, and nothing that limits or turns them`]),
     ['update', 'add npm but not typescript', '! \'but\' is not read - a line holds names to add or drop, and nothing that limits or turns them'],
     ['uninstall', 'sqlite keep.', '! \'keep\' is not read - a line holds names to add or drop, and nothing that limits or turns them'],
     ['configure', 'drop sqlite, don\'t touch npm', '! \'dont\' is not read - a line holds names to add or drop, and nothing that limits or turns them'],
@@ -56,7 +58,7 @@ const LINES: [Command, string, string][] = [
     ['uninstall', 'sqlite remove npm', 'drop sqlite drop npm'],
     // The lines that stop.
     ['configure', 'add', '! \'add\' names no item'],
-    ['configure', 'add just', '! \'add\' names no item'],
+    ['configure', 'add only', '! \'add\' names no item'],
     ['configure', 'drop skills', '! \'skills\' names no item'],
     ['configure', 'add skills agents c', '! \'skills\' names no item'],
     ['configure', 'add a skill drop a skill', '! \'a\' stands in an add and in a drop'],
