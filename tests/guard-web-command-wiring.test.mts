@@ -101,8 +101,8 @@ test('a copy-route install refuses a critical command', POSIX_ONLY, () =>
 
 test('the hook count', () =>
 {
-    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 21);
-    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty-one hooks/);
+    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 22);
+    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty-two hooks/);
 });
 
 const SHELL_TOOLS: [string, string][] = [['windows-mcp', 'PowerShell'], ['macos-mcp', 'Shell'], ['serena', 'execute_shell_command']];
