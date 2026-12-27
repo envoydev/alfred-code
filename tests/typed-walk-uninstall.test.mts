@@ -1,4 +1,4 @@
-// uninstall with a typed selection: the head, the one confirmation the gate knows, and the two steps of configure.md it reads.
+// uninstall with a typed selection: the head, the one confirmation the gate knows, and the two steps of apply-selection.md it reads.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { askBlocks } from '../scripts/ask-blocks.mts';
@@ -37,13 +37,13 @@ test('the confirmation: only its whole option removes, for the text and for the 
     everySend({ command: 'uninstall', words: 'dotnet-wpf', question: ask.question.replace('<n>', '1'), labels: ask.options.map((o) => o.label.replace('<n>', '1')), does: ['stop', 'step'] });
 });
 
-test('every call of the section runs with no prompt, the read of configure.md included', () =>
+test('every call of the section runs with no prompt, the read of the two steps included', () =>
 {
     const calls = section.split(/^\s*```.*$/m).filter((part, i) => i % 2 === 1 && !part.includes('Remove <n>'))
         .map((part) => part.trim().replace('<scope>', 'project').replace('<rel>', '..'));
     assert.deepStrictEqual(calls.filter((c) => !approved(c)), []);
-    assert.ok(calls.includes('cat "$TMP/repo/setup-plugin/commands/configure.md"'), 'the read of the two steps');
-    const headings = body('commands/configure.md').match(/^## 1[01]\. .*$/gm);
+    assert.ok(calls.includes('cat "$TMP/repo/setup-plugin/references/apply-selection.md"'), 'the read of the two steps');
+    const headings = body('references/apply-selection.md').match(/^## 1[01]\. .*$/gm);
     assert.deepStrictEqual(headings, ['## 10. Prerequisite check', '## 11. Update + removals'], 'the two steps the text names');
 });
 
