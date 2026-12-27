@@ -175,7 +175,7 @@ const resumeLine = (text: unknown) => { const m = /^Resume:[ \t]*([^\r\n]*)/m.ex
 function relPlan(file: unknown) {
   const root = projectRoot();
   const rel = nodePath.relative(root, String(file || ''));
-  return (rel && !rel.startsWith('..') && !nodePath.isAbsolute(rel) ? rel : String(file || '')).split(nodePath.sep).join('/');
+  return (rel && rel !== '..' && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel) ? rel : String(file || '')).split(nodePath.sep).join('/');
 }
 function samePath(a: unknown, b: unknown) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;

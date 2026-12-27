@@ -69,9 +69,9 @@ test('audit.code.keep_js names every thin entry, so no conversion takes one away
 // A PROTECTIVE entry - the rm, secret and force-push guards, the shell and file dispatchers that run them, the web-command guard - loads its
 // .mts inside a try: a command file that is missing or broken must ask, and an uncaught require is an exit 1 that lets the call pass.
 const PROTECTIVE_ENTRIES = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'shell-guards', 'file-guards', 'guard-web-command', 'guard-cross-project-write'];
-// `loaded` is the marker of a whole command file (entry-command-whole.test.mts); the credential guard's still says `true`. The
+// `loaded` is the marker of a whole command file (entry-command-whole.test.mts); the credential guard's asks for `ran` as a promise. The
 // cross-project guard's command ends the process as it loads, so its entry asks whenever the load comes back.
-const GUARDED_LOAD = /^try \{ module\.exports = require\('\.\/([\w.-]+)\.mts'\); (?:loaded = (?:true|module\.exports\.LOADED_WHOLE === true); )?\}$/m;
+const GUARDED_LOAD = /^try \{ module\.exports = require\('\.\/([\w.-]+)\.mts'\); (?:loaded = (?:'ran' in module\.exports && \(typeof \(module\.exports\.ran \|\| \{\}\)\.then === 'function' \|\| \(module\.exports\.ran === undefined && require\.main !== module\)\)|module\.exports\.LOADED_WHOLE === true); )?\}$/m;
 
 test('every protective entry checks the Node floor, then the compile cache, then loads its one .mts module inside a try with an ask fallback', () =>
 {

@@ -8,7 +8,7 @@ import * as rt from './runtime.mts'; // every external command through the one W
 import * as layout from '../../stack/hooks/layout.mts';
 import { ATTRIBUTES_TEXT, MEMORY_INDEX, TRACKED_TIMEOUT_MS } from './memory-dir-constants.mts';
 import type { CopyCtx, Env, MemoryCtx, StaleLocal } from './memory-dir-types.mts';
-import { relPosix, toPosix } from '../core/paths.mts';
+import { isInside, relPosix, toPosix } from '../core/paths.mts';
 
 // The env every memoryDirsOf call here reads: the run's account, plus its own CLAUDE_CODE_PROJECT_DIR_NAME, so a renamed
 // project folder names no default place (D10) rather than the default-named one.
@@ -24,8 +24,9 @@ export function shown(abs: string, root: string, home = os.homedir()): string
     const at = layout.realpathOrSelf(abs);
     const under = (base: string): string | null =>
     {
-        const rel = path.relative(layout.realpathOrSelf(base), at);
-        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? toPosix(rel) : null;
+        const above = layout.realpathOrSelf(base);
+        const rel = path.relative(above, at);
+        return rel && isInside(above, at) ? toPosix(rel) : null;
     };
     const inProject = under(root);
     if (inProject !== null) return inProject;

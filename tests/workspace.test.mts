@@ -331,6 +331,16 @@ test('chain follows parent lines nearest first and needs the back-reference', ()
     assert.deepStrictEqual(cut.notes, [`!! workspace: parent .. in ../.alfred/${path.basename(fileOf(at('ws/api')))} ignored - ../.. does not list this folder as a child`]);
 });
 
+test('chain: a child whose name starts with two dots is a member of its root\'s chain, here and in the hooks', () =>
+{
+    const at = tree({ 'ws': { stamp: true, record: { children: ['..api'] } }, 'ws/..api': { stamp: true, record: { parent: '..' } } });
+    for (const got of [ws.chain(at('ws/..api'), { env: env0 }), layoutLib.workspaceChain(at('ws/..api'), { env: env0 })])
+    {
+        assert.deepStrictEqual(got.members.map((m) => m.rel), ['..']);
+        assert.deepStrictEqual(got.notes, []);
+    }
+});
+
 test('R062: a child named with a double space or a tab is a member of its root\'s chain', () =>
 {
     const at = tree({ 'ws': { stamp: true, record: { children: ['a  b'] } }, 'ws/a  b': { stamp: true, record: { parent: '..' } } });

@@ -20,7 +20,10 @@ if (nodeParts[0] < 22 || (nodeParts[0] === 22 && nodeParts[1] < 18) || (nodePart
 // Node's compile cache keeps the type-stripped, compiled TypeScript between runs: a hook run took 98 ms without it, 40 ms with it (2026-12-07).
 try { require('node:module').enableCompileCache(require('node:path').join(require('node:os').tmpdir(), 'alfred-v8-modules')); } catch { /* only a Node with no enableCompileCache throws here; a dir it cannot write returns status FAILED and the entry loads uncached */ }
 let loaded = false;
-try { module.exports = require('./guard-secret-value-command.mts'); loaded = true; }
+// An empty command file, or one cut before `ran`, loads with no entry to run, and one cut near its end gives `ran` a boolean:
+// each is one that did not load. A whole file gives a promise where this file is the process's entry, and `undefined` where
+// another module requires it. No `?.` here: an old Node must still parse this file to withhold the output.
+try { module.exports = require('./guard-secret-value-command.mts'); loaded = 'ran' in module.exports && (typeof (module.exports.ran || {}).then === 'function' || (module.exports.ran === undefined && require.main !== module)); }
 catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
 if (!loaded) askWithoutCommand();
 // The command's run, where this file is the process's entry: one may reject, whatever the cause. Whether it had written its
@@ -162,13 +165,18 @@ function askWithoutCommand()
 {
     const fs = require('node:fs');
     try { if (fs.realpathSync(String(process.argv[1])) !== fs.realpathSync(__filename)) return; } catch { return; }
+    // a command-line mode has no payload to read, and silence with exit 0 would read as 'nothing there'
+    if (process.argv.length > 2)
+    {
+        try { fs.writeSync(2, 'alfred-code guard-secret-value: its code did not load, so nothing was read. ' + REPAIR + '\n'); } catch { /* no stderr to write to */ }
+        process.exit(1);
+    }
     // read this way, not by payloadText: the dispatcher hands a guard it runs its payload through readFileSync(0)
     let raw = '';
     try { raw = fs.readFileSync(0, 'utf8'); } catch { /* a payload that cannot be read is withheld */ }
     const payload = payloadOf(raw);
     const event = eventOf(payload);
-    // an argument is a command-line mode, which has no output to replace
-    const post = process.argv.length <= 2 && !answersNothing(payload, raw) && (event === '' || event === 'PostToolUse');
+    const post = !answersNothing(payload, raw) && (event === '' || event === 'PostToolUse');
     if (!post && event !== 'PreToolUse') process.exit(0);
     let off = false;
     try { off = require('./hook-prelude.mts').standDown('guard-secret-value', undefined, undefined, { call: { session: payload ? payload.session_id : undefined } }); } catch { /* an install without the prelude keeps the guard running */ }

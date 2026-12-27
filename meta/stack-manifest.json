@@ -204,7 +204,7 @@
     {
       "repo": "envoydev/alfred-code",
       "name": "npm",
-      "note": "professional npm: lockfile+ci discipline, supply-chain baseline by npm -v (npm 12 allowScripts approvals / npm 11 ignore-scripts, cooldown, allow-git), audit gating, overrides vs legacy-peer-deps, exports maps + ESM-first publishing, update-bot cooldowns"
+      "note": "professional npm: lockfile+ci discipline, supply-chain baseline by npm -v (npm 12 allowScripts approvals / npm 11 ignore-scripts, cooldown, allow-git, allow-remote, allow-file), audit gating, overrides vs legacy-peer-deps, exports maps + ESM-first publishing, update-bot cooldowns"
     },
     {
       "repo": "envoydev/alfred-code",
