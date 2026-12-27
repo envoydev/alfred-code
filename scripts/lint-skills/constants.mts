@@ -269,7 +269,9 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +2: step 8's agents-route ask, one template per current route (the agents route switch, 2026-11-18).
     // +1: step 8's children-included change ask (workspace child stacks, 2026-11-25).
     // +1: step 9's git-versioning-over-ignored-docs ask, on the exit-3 line of variables.js set (kg-findings D9, 2026-12-19).
-    'setup-plugin/commands/configure.md': 17,
+    // -1: step 10's pins ask, which moved with steps 10 and 11 into a file of their own (2026-12-27).
+    'setup-plugin/commands/configure.md': 16,
+    'setup-plugin/references/apply-selection.md': 1,
     // audit 2026-10-11: update's three asks plus step 6's re-spell of the project's own AGENTS.md (session 5e550051).
     // Audit 2026-10-20 C15: update.md is a router, so a gate-refused run carries none of them - the data-root and
     // instruction-file asks ride the walk (steps 1-3), the re-spell and git-hygiene asks the close (steps 6-8).
@@ -296,7 +298,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // area pick; init's machine-install ask.
     'setup-plugin/references/update-slow-path.md': 2,
     // +1: the unedited instruction-file seed's own delete question (the user's ask of 2026-10-23).
-    'setup-plugin/commands/uninstall.md': 2,
+    // +1: the one confirmation of a line with item names (2026-12-27).
+    'setup-plugin/commands/uninstall.md': 3,
     'setup-plugin/commands/status.md': 1,
     // +2: step 4's memory and navigation asks (spec P1 + P2, 2026-10-24). +1: the account's both-instruction-files ask
     // in a joined child (workspace layering, 2026-10-26). +1: the marketplace auto-update ask, once per account (U01 of the
