@@ -3,6 +3,7 @@
 // it: `writesOf` (shell-writes-rules.mts) calls `findTargets` after its own rules and hands itself in, so the two files
 // import each other in one direction.
 import path from 'node:path';
+import { PROTECTED_DIRS, PROTECTED_FILES } from './permission-park-constants.mts';
 import { type Cmd, FOLLOWS_AND_WRITES, MAX_ALL_TARGETS, MAX_TARGETS, TOO_MANY_TARGETS, type WritesOpts, type WriteTarget } from './shell-writes-constants.mts';
 import { SHELLS } from './shell-writes-carried.mts';
 import { dequote, shellWords } from './shell-writes-quote.mts';
@@ -73,7 +74,14 @@ export function underStarts(raw: string, flavour: typeof path.posix = path): str
 // none of these endings makes a match's name into a file a guard protects.
 const BACKUP_BESIDE = /^\{\}(?:~|[._-](?:bak|orig|old|backup|save|tmp)(?:\.\d+)?~?)$/i;
 const COPY_FLAGS = /^-[finvpaRr]+$/;
-const MOVABLE_NAME = /^\*\.(?!(?:jsonc?|[cm]?[jt]s|mdc?|toml|ya?ml|sh|ps1|env|git|claude|alfred|cursor|githooks|github|husky|stamp)$)[A-Za-z0-9]+$/i;
+// An ending is never moved away in bulk where it is a code or config kind, a stack or agent name (those inside the run-made
+// patterns: run-made-constants.mts, a test compares them), or ends a name Claude Code protects (`*.gitignore` matches `.gitignore`).
+const MOVABLE_NAME = /^\*\.(?!(?:jsonc?|[cm]?[jt]s|mdc?|toml|ya?ml|sh|ps1|env|alfred|cursor|githooks|github|stamp|cursorrules|windsurfrules|codex|gemini|circleci)$)([A-Za-z0-9]+)$/i;
+const PROTECTED_ENDINGS: ReadonlySet<string> = new Set([...PROTECTED_DIRS, ...PROTECTED_FILES].map((name) => name.slice(name.lastIndexOf('.') + 1).toLowerCase()));
+function movable(glob: string): boolean {
+  const end = MOVABLE_NAME.exec(glob)?.[1];
+  return end !== undefined && !PROTECTED_ENDINGS.has(end.toLowerCase());
+}
 
 // Whether a command only renames or copies the match to a backup name beside it: `mv {} {}.bak`, `cp -p {} {}.orig`.
 function backsUp(c: Cand): boolean {
@@ -97,7 +105,7 @@ function skipsStart(owner: Cand, start: string, moves: boolean): boolean {
     const test = argv[i] as string;
     if (!TAKES_WORD.test(test)) continue;
     const value = argv[++i] ?? '';
-    if ((test !== '-name' && test !== '-iname') || !value || /[[\]\\$`]/.test(value) || (moves && !MOVABLE_NAME.test(value))) continue;
+    if ((test !== '-name' && test !== '-iname') || !value || /[[\]\\$`]/.test(value) || (moves && !movable(value))) continue;
     const glob = value.replace(/[.+^${}()|]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
     if (!new RegExp(`^${glob}$`, 'is').test(own)) return true;
   }

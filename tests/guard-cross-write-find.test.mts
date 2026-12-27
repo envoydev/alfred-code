@@ -11,6 +11,8 @@ import { putWorkspace } from './workspace-fixture.mts';
 import { hookCpuMs } from './cpu-fixture.mts';
 import { scanShell } from '../stack/hooks/shell-writes.mts';
 import { ownPath, underStarts } from '../stack/hooks/shell-writes-find.mts';
+import { PROTECTED_DIRS, PROTECTED_FILES } from '../stack/hooks/permission-park-constants.mts';
+import { ALWAYS_ASK_RE, TREE_ALWAYS_ASK_RE } from '../stack/hooks/run-made-constants.mts';
 
 isolateHookSuite({ ownTmp: true });
 
@@ -335,6 +337,9 @@ test('a backup rename or copy of each match, from the project root written out, 
     `find ${ROOT}/sub/deep -exec cp {} {}.orig \\;`,
     `find ${ROOT} -name '*.png' -exec mv {} {}.bak \\;`,
     `find ${ROOT} -name '*.txt' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -name '*.lock' -exec mv {} {}.bak \\;`,
+    // a copy leaves the match in place, so an everyday ending passes whatever it is
+    ...['md', 'ts', 'json', 'txt'].map((end) => `find ${ROOT} -name '*.${end}' -exec cp {} {}.bak \\;`),
   ];
   assert.deepStrictEqual(verdicts(commands), twice(0, commands));
 });
@@ -367,6 +372,18 @@ test('every other word beside a match, or a match that may be the root, still as
     // an ending that is a whole folder or file of its own (`*.git` matches `.git`) moves the repository or the settings away
     ...['git', 'claude', 'alfred', 'cursor', 'githooks', 'github', 'husky', 'stamp', 'GIT'].map((end) => `find ${ROOT} -name '*.${end}' -exec mv {} {}.bak \\;`),
   ];
+  assert.deepStrictEqual(verdicts(commands).filter((line) => line.startsWith('0 ')), []);
+});
+
+// `*.gitignore` matches `.gitignore`, so no ending of a protected name is moved away in bulk. The park hook's own lists are
+// read by the find reading; the names below stand only inside the run-worktree hook's patterns, so this row compares the two.
+test('a rename by the ending of a protected name asks', () => {
+  const listed = [...PROTECTED_DIRS, ...PROTECTED_FILES].map((name) => name.slice(name.lastIndexOf('.') + 1));
+  const patternOnly = ['cursorrules', 'windsurfrules', 'codex', 'gemini', 'circleci', 'githooks', 'cursor'];
+  assert.deepStrictEqual(patternOnly.filter((name) => !TREE_ALWAYS_ASK_RE.test(`.${name}`) && !ALWAYS_ASK_RE.test(`.${name}`)), []);
+  const ends = [...new Set([...listed, ...patternOnly])].filter((end) => /^\w+$/.test(end));
+  assert.ok(['gitignore', 'gitmodules', 'vscode', 'idea', 'npmrc', 'ignore', 'properties'].every((end) => ends.includes(end)), ends.join(' '));
+  const commands = ends.map((end) => `find ${ROOT} -name '*.${end}' -exec mv {} {}.bak \\;`);
   assert.deepStrictEqual(verdicts(commands).filter((line) => line.startsWith('0 ')), []);
 });
 
