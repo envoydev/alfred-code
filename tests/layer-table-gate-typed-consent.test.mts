@@ -217,3 +217,18 @@ test('a typed uninstall holds the installer however it is named', () =>
     }
     is(rows, 'git commit -m "uninstall the old hook"', 'ok');
 });
+
+test('the installer called from its own folder is held on every typed writing line, as the plain form is', () =>
+{
+    const held = 'a line with words never runs the whole uninstall';
+    for (const command of ['configure', 'update', 'init', 'validate'])
+    {
+        const rows = [head(command, 'drop sqlite skill')];
+        for (const call of ['cd "$TMP/repo/scripts/install" && node alfred-code.js uninstall --scope project', 'cd "$TMP/repo/scripts/install" && node ./alfred-code.js --scope project uninstall'])
+        {
+            is(rows, call, held, `${command}: ${call}`);
+            is([head(command, '')], call, 'ok', `${command}, no words: ${call}`);
+        }
+        is(rows, 'cd "$TMP/repo/scripts/install" && node alfred-code.js --source uninstall update --print-plan', 'ok', `${command}: an option's value is no verb`);
+    }
+});
