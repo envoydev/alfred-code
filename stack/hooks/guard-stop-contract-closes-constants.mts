@@ -136,4 +136,6 @@ export const TEST_RULE_QUALIFIER_RE = /\b(?:full|whole|entire|all the|every|each
 // `detail.answers`. A fenced span is a quoted template, never a line of the close. The one reply-line pattern of this hook.
 export const AUTO_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?\**auto\**[ \t]*:[^\n]*->/gim;
 export const AUTO_LINE_FENCE_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?(?:\1|$)/g;
-export const AUTO_LINE_NOTE = 'The close lists an `auto:` answer that the hook ledger does not hold: no auto-run answer is on record for this - say what really happened. Then send your whole last answer again, as the last text of this turn: the user sees only the new message.';
+// The fact alone joins a held Stop: that hold already says where the answer goes. The note on its own asks for it too.
+export const AUTO_LINE_FACT = 'The close lists an `auto:` answer that the hook ledger does not hold: no auto-run answer is on record for this - say what really happened.';
+export const AUTO_LINE_NOTE = `${AUTO_LINE_FACT} Then send your whole last answer again, as the last text of this turn: the user sees only the new message.`;

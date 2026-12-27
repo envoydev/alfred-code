@@ -12,7 +12,7 @@ import { CLOCK_HOURS, USER_ONLY_RE } from './guard-stop-contract-prose-ask-const
 import { openingQuestion, typedQuestion } from './guard-stop-contract-typed.mts';
 import { STATUS_QUESTION_RE } from './guard-stop-contract-typed-constants.mts';
 import { fencedPasteShown, latinShare } from './guard-stop-contract-closes.mts';
-import { AUTO_LINE_NOTE, DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE } from './guard-stop-contract-closes-constants.mts';
+import { AUTO_LINE_FACT, AUTO_LINE_NOTE, DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE } from './guard-stop-contract-closes-constants.mts';
 import { credentialTodo } from './guard-stop-contract-credentials.mts';
 import { AUTO_CONTINUE_CAP, ROTATE_RE } from './guard-stop-contract-credentials-constants.mts';
 import { missingFields, progressOf } from './guard-stop-contract-flow.mts';
@@ -250,7 +250,7 @@ export function readClose(ctx: StopContractContext): void {
           // exit 0: context the turn goes on with; exit 2: the Stop is held for another reason, so the note joins the block reason on stderr
           try {
             if (code === 0) fs.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: 'Stop', additionalContext: AUTO_LINE_NOTE } }));
-            else if (code === 2) fs.writeSync(2, `\n${AUTO_LINE_NOTE}\n`);
+            else if (code === 2) fs.writeSync(2, `\n${AUTO_LINE_FACT}\n`);
           } catch { /* a lost note costs nothing */ }
         });
       }

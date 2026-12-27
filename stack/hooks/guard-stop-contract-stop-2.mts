@@ -190,13 +190,13 @@ export function holdDoneClose(ctx: StopContractContext, autoOn: boolean): void {
   // An owed action of the model's own is done, never asked (audit 2026-10-20 C03: 5e550012 asked 'Reprint the block?').
   process.stderr.write(
     'This turn reports the step done and states the next action as pending instead of asking. Put\n' +
-    'that decision through ONE AskUserQuestion call, recommended marked. A commit waits for\n' +
+    'that decision through ONE AskUserQuestion call, the recommended option marked. A commit waits for\n' +
     'their own OK, and a commit or publish choice is\n' +
     'habits-commit-checkpoint\'s own ask, marked as its template marks it.\n' +
     'A deferred item either side still owes goes in the ask, never under \'nothing pending\' - except one deferred through\n' +
     'an ask answered this turn, on its own line opening \'Deferred by you:\'. An owed action\n' +
     'that is yours and needs no decision (a reprint, a re-run, a step a tool you hold can do) is\n' +
-    'done in this turn, never asked. Only when nothing is owed, say so after that answer and stop.\n' +
+    'done in this turn, never asked. Only when nothing is owed, say so under your whole answer and stop.\n' +
     ANSWER_BEFORE_ASK,
   );
 }
@@ -232,7 +232,7 @@ export function holdProseAsk(ctx: StopContractContext, autoOn: boolean): void {
   const pendingOwed = ((ctx.closeTail.match(PENDING_RE) || [])[0] || '').trim();
   process.stderr.write(
     'This turn ends on a decision-shaped question in prose. Per alfred-interaction.md a blocking ask\n' +
-    'goes through the tool: a prose one gets skipped.\n' +
+    'goes through the AskUserQuestion tool: a prose one gets skipped.\n' +
     'Re-emit the pending decision as ONE AskUserQuestion call with concrete options (recommended\n' +
     'one marked). ' + freshLine +
     // The restate escape let 'I can start the M2 plan ... whenever you want' come back as 'The M2 plan ... starts on

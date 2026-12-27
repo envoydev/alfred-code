@@ -85,7 +85,7 @@ test('W2.4: a row that lands right after the first read is still judged', () => 
     assert.equal(verdict, null, 'the text of the ask\'s own message is shown');
   } finally { fs.closeSync = close; }
 });
-// Audit 2026-10-11, session 5e550009:'The staged plan is ready ... Execute it stage by stage?' with no text block since the
+// Audit 2026-10-11, session 5e550009: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the
 // prompt, and 'Post this simplified comment ... as shown' after the user's edit request - both approved unseen.
 test('guard-stop-contract: an approval ask over nothing the chat showed since the typed turn is sent back once', () => {
   const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
