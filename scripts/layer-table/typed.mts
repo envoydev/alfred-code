@@ -12,7 +12,7 @@ import { installerCalls } from './installer-call.mts';
 import { selectionCalls, type SelectionCall } from './selection-call.mts';
 import { layerTableState } from './state.mts';
 import { resultText } from './transcript.mts';
-import { ACCEPTED_FLAG, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS, DROP_VALUE_RE, DROP_WORD, FOR_FLAG, KEEP_PARKED_RE, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_COUNT_RE, REMOVE_PICK, SHELL_WORD_RE, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
+import { ACCEPTED_FLAG, ASKED_COUNT_RE, NAMES_LIMIT, APPLY_FINAL_RE, APPLY_PLAN_RE, BACK_ROWS_MB, BARE_INSTALLER, CONSENT_WALKS, DROP_VALUE_RE, DROP_WORD, FOR_FLAG, KEEP_PARKED_RE, MARK_NEEDLES, NAMES_INSTALLER, NO_VALVE, PLUGIN_UNINSTALL, REMOVE_ASK, REMOVE_COUNT_RE, REMOVE_PICK, SHELL_WORD_RE, SELECTION_FLAG, UNINSTALL_WORD, WALK_END, WORDS_FLAG } from './typed-constants.mts';
 import type { Block, Row } from './types.mts';
 
 type Writer = Exclude<Command, 'status'>;
@@ -36,6 +36,8 @@ export interface TypedState
   openedAt: number;
   /** A row the user was asked about and did not agree to is still in play: the newest printed result asks it, or prints it as dropped. */
   takesOpen: boolean;
+  /** The `ask takes:` rows of the newest result that asked anything. */
+  takesAsked: string[];
   /** 'Walk the areas instead' was picked: the line and its consents are gone. */
   walked: boolean;
   /** The layers no table and no ask is owed for. */
@@ -135,9 +137,18 @@ const answered = (s: Step): boolean => s.answers !== null && !held(s) && !layerT
 /** Each answered question of a step: its text, the chosen label or typed text, and its options. */
 const picksOf = (s: Step) => (answered(s) ? s.questions.flatMap((q) => { const a = s.answers?.[q.question]; return a === undefined ? [] : [{ ...q, answer: a }]; }) : []);
 
-/** The option the newest answer to a question is, among those that are one; null with none. A text beside the options is no answer. */
-const optionPicked = (steps: Step[], question: RegExp): string | null =>
-  steps.flatMap(picksOf).filter((p) => question.test(p.question)).map((p) => optionOf(p.options, p.answer)?.label).findLast((l) => l !== undefined) ?? null;
+/** The newest answer to a question that is one of its options, with the question put; null with none. A text beside the options is no answer. */
+const pickOf = (steps: Step[], question: RegExp) =>
+  steps.flatMap(picksOf).filter((p) => question.test(p.question)).map((p) => ({ question: p.question, option: optionOf(p.options, p.answer) })).findLast((p) => Boolean(p.option)) ?? null;
+const optionPicked = (steps: Step[], question: RegExp): string | null => pickOf(steps, question)?.option?.label ?? null;
+
+/** The rows whose names stand neither in the question nor in the picked option; none where a list past the bound is told by its number. */
+function unnamedIn(rows: string[], pick: NonNullable<ReturnType<typeof pickOf>>): string[] {
+  const count = ASKED_COUNT_RE.exec(pick.question);
+  if (rows.length > NAMES_LIMIT && Number(count?.[1] ?? count?.[2]) === rows.length) return [];
+  const said = `${pick.question} ${pick.option?.label ?? ''} ${pick.option?.description ?? ''}`;
+  return rows.filter((row) => !new RegExp(`(?<![\\w-])${row.slice(row.indexOf(' ') + 1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(said));
+}
 
 // The naming asks that have an answer, each with its newest one, by the reader the walk's own call uses (typed-selection/answer.mts).
 // 'Stop here' leaves the name in the line, so its question stays open and nothing is written.
@@ -177,7 +188,7 @@ const runOf = (s: Step, call: SelectionCall, at: number): Run => {
 /** The state of a typed walk. `catalog` null is one that cannot be read: it settles no layer, and the consent hold stands all the same. */
 export function typedState(walk: TypedWalk, catalog: Catalog | null): TypedState {
   const { command, steps } = walk;
-  const out: TypedState = { command, line: null, loose: new Set(), ended: false, newest: null, openedAt: -1, takesOpen: false, walked: false, settled: new Set(), owesNoAsk: false, steps, far: walk.far === true };
+  const out: TypedState = { command, line: null, loose: new Set(), ended: false, newest: null, openedAt: -1, takesOpen: false, takesAsked: [], walked: false, settled: new Set(), owesNoAsk: false, steps, far: walk.far === true };
   const parsed = parse(walk.words, command);
   if (parsed.kind !== 'change') return out;
   const { answers, walked } = namingAnswers(steps, catalog ?? new Map());
@@ -193,7 +204,9 @@ export function typedState(walk: TypedWalk, catalog: Catalog | null): TypedState
   const asked = new Set(runs.flatMap((r) => r.asked));
   const agreed = ANSWER.takes.agreed.test(optionPicked(steps, TYPED_ASK.takes) ?? '');
   out.takesOpen = printed !== undefined && (printed.asked.length > 0 || (!agreed && printed.dropped.some((row) => asked.has(row))));
-  out.openedAt = runs.findLast((r) => (r.asks ?? 0) > 0)?.at ?? -1;
+  const opened = runs.findLast((r) => (r.asks ?? 0) > 0);
+  out.openedAt = opened?.at ?? -1;
+  out.takesAsked = opened?.asked ?? [];
   out.ended = walked || steps.flatMap(picksOf).some((p) => AREA_ASK.test(p.question)) || out.line.length === 0 || (out.newest?.asks === 0 && out.newest.settled === 'none');
   if (out.ended || !catalog) return out;
   const named = new Set(out.line.flatMap((t) => { const at = place(t, catalog); return 'placed' in at ? [at.placed.layer] : t.layer !== null ? [t.layer] : []; }));
@@ -205,8 +218,8 @@ export function typedState(walk: TypedWalk, catalog: Catalog | null): TypedState
 }
 
 const segments = (cmd: string): string[] => cmd.replace(/\\\r?\n/g, ' ').split(/&&|\|\||[;|\n]/);
-/** A command that names the installer and holds `--drop`, however its path or its verb is written. */
-export const dropsBy = (cmd: string): boolean => NAMES_INSTALLER.test(cmd) && DROP_WORD.test(cmd);
+/** A command that names the installer and holds `--drop`, however its path or its verb is written - a flag spelled in pieces included, as the shell joins it. */
+export const dropsBy = (cmd: string): boolean => NAMES_INSTALLER.test(cmd) && DROP_WORD.test(unquoted(cmd.replace(/\\\r?\n/g, '')));
 const writes = (cmd: string, command: Writer): boolean => dropsBy(cmd) || installerCalls(cmd).some((c) => c.verb !== null && !c.printPlan)
   || segments(cmd).some((s) => EMIT_RE.test(s) || APPLY_PLAN_RE.test(s) || (command === 'validate' && APPLY_FINAL_RE.test(s)));
 
@@ -241,7 +254,13 @@ export function typedStep(state: TypedState, cmd: string): Denial | null {
     const side = flag === '--agreed' ? 'agreed' : 'refused';
     const kind = KINDS.find((k) => k === value);
     if (!kind) return noAnswer(side, 'unread', true);
-    if (freed(kind, side)) continue;
+    if (freed(kind, side)) {
+      // The yes is for the rows the run printed, so the question it answered holds them.
+      const pick = kind === 'takes' && side === 'agreed' ? pickOf(steps.slice(state.openedAt + 1), TYPED_ASK.takes) : null;
+      const missing = pick ? unnamedIn(state.takesAsked, pick) : [];
+      if (missing.length > 0) return unnamedTakes(missing);
+      continue;
+    }
     const lasting = side === 'agreed' && kind === 'takes';
     if (lasting || !spent(`no answer for --${side} ${kind}`)) return noAnswer(side, kind, lasting);
   }
@@ -292,10 +311,13 @@ function unnamedDrop(since: Step[], rows: string[], cmd: string, says: RowsText)
 
 /** A typed uninstall's writing step: the yes is for the rows the newest result printed, in number, and each `--drop` is one of them. */
 function removalStep(since: Step[], newest: Run | null, cmd: string): Denial | null {
-  const picked = optionPicked(since, REMOVE_ASK) ?? '';
-  if (!REMOVE_PICK.test(picked)) return NOT_CONFIRMED;
+  const pick = pickOf(since, REMOVE_ASK);
+  const picked = pick?.option?.label ?? '';
+  if (!pick || !REMOVE_PICK.test(picked)) return NOT_CONFIRMED;
   const rows = [...(newest?.dropped ?? []), ...(newest?.taken ?? [])];
   if (Number(REMOVE_COUNT_RE.exec(picked)?.[1]) !== rows.length) return unconfirmedRows(`'${picked}' was picked and the newest result names ${rows.length}`, rows, UNINSTALL_ROWS);
+  const missing = unnamedIn(rows, pick);
+  if (missing.length > 0) return unconfirmedRows(`the question does not name ${missing.join(', ')}`, rows, UNINSTALL_ROWS);
   return unnamedDrop(since, rows, cmd, UNINSTALL_ROWS);
 }
 
@@ -337,6 +359,14 @@ function noAnswer(side: 'agreed' | 'refused', kind: Kind | 'unread', lasting: bo
       `Put that question in its fixed words and pass only what they pick. A flag of an earlier answer is not sent again: typed.json keeps it.${lasting ? ` ${NO_VALVE}` : ''}\n`,
     route: `put the question of typed-change.md again, in its fixed words, and pass the flag of the option the user picks`,
     branch: `typed ${kind}`,
+  };
+}
+function unnamedTakes(missing: string[]): Denial {
+  return {
+    text: `${MARKER}: no answer for --agreed takes - the question you put does not name ${missing.join(', ')}, which goes with the drop, so the user has not said it. ` +
+      `Put that question again with the name of each 'ask takes' row as the script prints it. ${NO_VALVE}\n`,
+    route: `put the question of typed-change.md again, naming each 'ask takes' row, and pass the flag of the option the user picks`,
+    branch: 'typed takes',
   };
 }
 const UNREADABLE: Denial = {

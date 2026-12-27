@@ -31,6 +31,10 @@ export const APPLY_FINAL_RE = /apply-plan\.js["']?\s+final\b/;
 /** The one confirmation of a typed uninstall (setup-plugin/commands/uninstall.md) and the option that agrees. */
 export const REMOVE_ASK = /^\s*Remove \d+ items? from this project\? /;
 export const REMOVE_PICK = /^Remove these\b/;
+/** Past this many rows a question holds their number, not their names: typed-change.md and uninstall.md say the same. */
+export const NAMES_LIMIT = 12;
+/** The number a question gives for its rows. */
+export const ASKED_COUNT_RE = /^\s*(?:Remove (\d+) items?|Dropping .+? takes (\d+) more)\b/;
 export const NO_VALVE = 'This hold does not give up. Only the user lifts it: an answer to the question, or `guard-layer-table` in ALFRED_CODE_HOOKS_OFF.';
 /** On a typed `uninstall` line: a command that names the installer and holds the word, however the call is written. */
 export const NAMES_INSTALLER = /alfred-code\.js\b/;

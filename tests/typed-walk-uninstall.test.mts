@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import { askBlocks } from '../scripts/ask-blocks.mts';
-import { REMOVE_ASK, REMOVE_PICK } from '../scripts/layer-table/typed-constants.mts';
+import { NAMES_LIMIT, REMOVE_ASK, REMOVE_PICK } from '../scripts/layer-table/typed-constants.mts';
 import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
 import { call, result, runBash, typed } from './layer-table-gate-fixture.mts';
 import { everySend } from './typed-walk-answers-fixture.mts';
@@ -44,6 +44,15 @@ test('an older install: the items the refresh renames are read, named in the que
 });
 
 // The pattern against what the installer really prints: a v3.10.0 holds a skill a later release renamed.
+test('the question\'s words for the rows are the ones the gate reads: each name, or the number past the bound', () =>
+{
+    assert.ok(flat(section).includes('`<the named items>` is each `drop:` and `takes:` row\'s name as the script prints it, and every one stands there'), 'uninstall');
+    assert.ok(flat(section).includes(`With more than ${NAMES_LIMIT} rows, print the rows in your message first and write 'the <n> listed above' there`), 'uninstall, a long list');
+    const change = flat(body('references/typed-change.md'));
+    assert.ok(change.includes('`<each item>` is each `ask takes:` row\'s name as the script prints it, and every one stands there'), 'takes');
+    assert.ok(change.includes(`With more than ${NAMES_LIMIT} rows, print the rows in your message first and write 'the <k> listed above' there`), 'takes, a long list');
+});
+
 test('the pattern of the read-back finds the renamed lines of a real 3.10.0 install', skipWithout('v3.10.0'), () =>
 {
     const old = releaseExport('v3.10.0') ?? '';

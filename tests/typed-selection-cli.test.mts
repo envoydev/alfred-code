@@ -319,6 +319,39 @@ test('a child whose own record cannot be parsed: a drop stops and names that fil
     assert.deepStrictEqual([added.code, added.err], [0, '!! inherited: .alfred/workspace.json is not valid JSON - no row is marked from root']);
 });
 
+// A record that reads as nothing is broken too: the child cannot be told from a project with no parent.
+test('a child whose own record is empty or names a parent that is no text: a drop stops and names that file', () =>
+{
+    const said = 'typed-selection: this project\'s record .alfred/workspace.json names no parent it can be read for (WHY), so the drop in your line is not settled - nothing was changed. Fix that file by hand and type the command again, or run it with no drop.';
+    for (const [body, why] of [['', 'it is empty'], [' \n', 'it is empty'], ['\uFEFF', 'it is empty'], ['{"parent":5}', 'its parent is no path'], ['{"parent":null}', 'its parent is no path'], ['{"parent":["..",".."]}', 'its parent is no path'], ['{"role":"standalone","parent":5}', 'its parent is no path']] as const)
+    {
+        const dir = child();
+        fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), body);
+        const r = inChild(dir, 'configure', 'drop csharp-conventions rule');
+        assert.deepStrictEqual([r.code, r.out, r.files], [1, '', []], `${body}: ${r.err}`);
+        assert.strictEqual(r.err, said.replace('WHY', why), body);
+        assert.strictEqual(inChild(dir, 'configure', 'add sqlite skill').code, 0, body);
+    }
+    // A record with no parent key at all is a project with no parent.
+    const dir = child();
+    fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), '{}');
+    assert.deepStrictEqual([inChild(dir, 'configure', 'drop sqlite skill').code], [0]);
+});
+
+test('a record that cannot be read is told by its read error, the child\'s own and the parent\'s', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+{
+    for (const [whose, rel] of [['this project\'s record', '.alfred/workspace.json'], ['the parent\'s record', '../.alfred/workspace.json']] as const)
+    {
+        const dir = child();
+        const file = path.join(dir, ...rel.split('/'));
+        fs.chmodSync(file, 0o000);
+        const r = inChild(dir, 'configure', 'drop sqlite skill');
+        fs.chmodSync(file, 0o600);
+        assert.deepStrictEqual([r.code, r.out, r.files], [1, '', []], r.err);
+        assert.strictEqual(r.err, `typed-selection: ${whose} ${rel} could not be read (EACCES), so the drop in your line is not settled - nothing was changed. Fix that file by hand and type the command again, or run it with no drop.`);
+    }
+});
+
 // Only 'not found' is no install: a stamp that cannot be looked at may be there.
 test('a parent whose stamp cannot be looked at: a drop stops', { skip: process.platform === 'win32' }, () =>
 {
