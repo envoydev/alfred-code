@@ -3,8 +3,8 @@
 // `xargs` or a `find` adds. A word nobody can read is UNKNOWN_WORD, which gitPlan and readLoss take as the whole tree.
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { BRACE_LIST_RE, BRACE_RANGE_RE, CARRIES_FILES, CD_CHAIN, FED_MAX, FILE_LISTERS, FIND_MIXED, FIND_NAME_RE, FIND_RUNS_RE, GIT_FILE_VERBS, GIT_LISTERS, GIT_OPTS, INDEXED_ITEM_RE, LITERAL_DOLLAR_RE,
-    MOVES_RE, OWN_FOLDER_RE, PATHSPEC_SPECIAL_RE, PATH_VERBS, PRINT_SPLIT_RE, QUOTED_RE, RAW_WORD_RE, UNKNOWN_WORD, VAR_NAME_RE, WHOLE_USE_RE, WORDS_MAX, XARGS_FILE_RE, XARGS_HOLE_RE, XARGS_VALUE_RE } from './guard-catastrophic-rm-constants.mts';
+import { BARE_FORMAT_RE, BRACE_LIST_RE, BRACE_RANGE_RE, CARRIES_FILES, CD_CHAIN, FED_MAX, FILE_LISTERS, FIND_MIXED, FIND_NAME_RE, FIND_RUNS_RE, GIT_FILE_VERBS, GIT_LISTERS, GIT_OPTS, GIT_READS, INDEXED_ITEM_RE, LITERAL_DOLLAR_RE,
+    MOVES_RE, OWN_FOLDER_RE, PATHSPEC_SPECIAL_RE, PATH_VERBS, PRINT_SPLIT_RE, PWD_SET_RE, QUOTED_RE, RAW_WORD_RE, SOURCES_RE, UNKNOWN_WORD, VAR_NAME_RE, WHOLE_USE_RE, WORDS_MAX, XARGS_FILE_RE, XARGS_HOLE_RE, XARGS_VALUE_RE } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, isFolder } from './guard-catastrophic-rm-effects.mts';
 import { bindingOf } from './guard-catastrophic-rm-tree-words.mts';
 import type { Carrier, GitCall, GitRead, PathWord, Refuse } from './guard-catastrophic-rm-types.mts';
@@ -39,7 +39,7 @@ function arrayItems(read: GitRead, name: string, at: number): PathWord[] | null
 {
     const { sets, lists, open } = bindingOf(read, name);
     const [only] = sets;
-    if (open || lists.length || sets.length !== 1 || !only || only.prefix || only.at >= at) return null;
+    if (open || lists.length || sets.length !== 1 || !only || only.prefix || only.at >= at || SOURCES_RE.test(read.command.slice(0, at))) return null;
     const list = String(only.raw ?? '');
     if (!list.startsWith('(') || !list.endsWith(')')) return null;
     const items = list.slice(1, -1).match(RAW_WORD_RE) ?? [];
@@ -65,7 +65,7 @@ function braced(word: string): string[]
 function ownFolder(read: GitRead, at: number): string | null
 {
     const before = read.command.slice(0, at);
-    if ((MOVES_RE.test(before) && !CD_CHAIN.test(before)) || (read.parsed?.assignEvents ?? []).some((event) => event.name === 'PWD')) return null;
+    if (PWD_SET_RE.test(before) || (MOVES_RE.test(before) && !CD_CHAIN.test(before)) || (read.parsed?.assignEvents ?? []).some((event) => event.name === 'PWD')) return null;
     return read.vars?.pwdAt(at)?.replaceAll(path.sep, '/') ?? null;
 }
 
@@ -117,8 +117,11 @@ function foundPaths(words: string[], dir: string): PathWord[] | null
     let at = words.findIndex((word) => !/^-[HLP]$/.test(word));
     if (at < 0) at = words.length;
     const end = words.findIndex((word, i) => i >= at && /^[-(!,]/.test(word));
-    const tests = end < 0 ? [] : words.slice(end);
-    if (tests.some((word) => FIND_RUNS_RE.test(word))) return null;
+    const all = end < 0 ? [] : words.slice(end);
+    if (all.some((word) => FIND_RUNS_RE.test(word))) return null;
+    // `-not -path x` and `! -path x` only narrow, so they are left out of the reading
+    const leftOut = (i: number): boolean => (all[i] === '!' || all[i] === '-not') && all[i + 1] === '-path';
+    const tests = all.filter((_, i) => !leftOut(i) && !leftOut(i - 1) && !leftOut(i - 2));
     const starts = words.slice(at, end < 0 ? words.length : end);
     const named = tests.indexOf('-name');
     const name = named < 0 || tests.some((word) => FIND_MIXED.has(word)) ? '' : tests[named + 1] ?? '';
@@ -139,6 +142,8 @@ function listedByGit(read: GitRead, feeder: Cmd, refuse: Refuse | null): PathWor
     const call = read.calls.find((one) => one.cmd === feeder);
     const flags = call && GIT_LISTERS.get(call.sub);
     if (!refuse || !call || !flags || call.via || call.config.length || call.configEnv.length || call.gitDir || call.workTree) return null;
+    // a step before the lister that may change its answer leaves it unknown
+    if (read.calls.some((one) => one.at < call.at && one.sub && !GIT_READS.has(one.sub))) return null;
     const dashes = call.argv.indexOf('--');
     if (call.sub === 'diff' && !call.argv.includes('--name-only')) return null;
     if (call.argv.some((word, i) => /[$`]|\{[^{}]*(?:,|\.\.)/.test(word) || ((dashes < 0 || i < dashes) && word.startsWith('-') && !flags.test(word)))) return null;
@@ -157,7 +162,10 @@ function printedBy(read: GitRead, call: GitCall, refuse: Refuse | null): PathWor
     if (first.name === 'git') return listedByGit(read, feeder, refuse);
     if (first.name === 'find') return foundPaths(first.argv, read.vars?.pwdAt(call.at) ?? '');
     if (first.name !== 'echo' && first.name !== 'printf') return null;
-    return first.argv.filter((word) => !/^-[neE]+$/.test(word)).flatMap((word) => word.split(PRINT_SPLIT_RE)).filter((word) => word && !/^%[-\d.]*[a-zA-Z]$/.test(word)).map((text) => ({ text, raw: text }));
+    const said = first.argv.filter((word) => !/^(?:-[neE]+|--)$/.test(word));
+    // a printf format that does more than hand its words on makes names nobody read
+    if (first.name === 'printf' && said[0]?.includes('%') && (!BARE_FORMAT_RE.test(said[0]) || (said[0] === '%s' && said.length > 2))) return null;
+    return said.flatMap((word) => word.split(PRINT_SPLIT_RE)).filter((word) => word && word !== '%s').map((text) => ({ text, raw: text }));
 }
 // Whether the pipeline starts with a list of files: only then is a word `xargs git checkout` adds, with no `--`, surely no branch.
 const startsWithFiles = (read: GitRead, call: GitCall): boolean => (call.cmd.elem?.cmds ?? []).some((cmd) => cmd.stage === 0

@@ -51,6 +51,54 @@ rows('the same text where something runs it asks', 'ask', [
     'ls x#; rm -rf .',
     'ls # x\nrm -rf .',
 ]);
+// A printed or a searched text is data only where every step of the command is one of a closed set.
+const X = 'rm -rf ~';
+rows('a text a later step can run asks', 'ask', [
+    `printf -v cmd 'cd %s && rm -rf ../../..' "$d"; eval "$cmd"`,
+    `printf -v cmd 'cd %s && rm -rf ../../..' "$d"; bash -c "$cmd"`,
+    `printf -v c 'x; ${X}' ; $c`,
+    `echo "x; ${X}"; eval "$_"`,
+    `echo "x; ${X}"; $_`,
+    `echo(){ eval "$*"; }; echo "x; ${X}"`,
+    `function echo { eval "$*"; }; echo "x; ${X}"`,
+    `alias echo=eval; echo "x; ${X}"`,
+    `echo "x; ${X}" >&2foo; sh 2foo`,
+    `git log -1 --format="format:x; ${X}" > s; sh s`,
+    `git log -1 --format="x; ${X} %n" | xargs -0 sh -c`,
+    `git log -1 --format="format:x; ${X}" --output=.git/hooks/pre-commit; git commit -m y`,
+    `echo "x; ${X}" | sort -o .git/hooks/pre-commit; git commit -m y`,
+    `echo "x; ${X}" | uniq - .git/hooks/pre-commit; git commit -m y`,
+    `rg foo src -r "true; ${X}" | while read l; do eval "$l"; done`,
+    `rg foo -r "true; ${X}" src -NI > s; . ./s`,
+    `git grep --op="x; ${X}" foo`,
+    `grep -nE "foo|${X}" f; ${X}`,
+    `echo(){ eval "$*"; }; git commit -m "x; ${X}"`,
+    `alias gh=eval; gh pr create --body "x; ${X}"`,
+]);
+rows('a printed or a searched text beside steps of the set is still data', PASS, [
+    `grep -nE "foo|${X}" f; rm -rf dist`,
+    `grep -rn "a; ${X}" docs | head -20`,
+    'rg "x|rm -rf /" stack 2>/dev/null',
+    'rg "x|rm -rf /" stack 2>&1 | head',
+    `echo "a; ${X}" >&2`,
+    `git log --grep="a; ${X}" --oneline | head -5`,
+    `cd docs && grep "a; ${X}" f | LC_ALL=C sort -u | uniq -c`,
+]);
+rows('a heredoc written where something runs it is read', 'deny', [
+    doc('cat > .git/hooks/pre-commit', '\ngit commit -m x'),
+    doc('cat > .husky/pre-push.txt'),
+    doc('cat > hooks/a.json'),
+    doc('cat > ~/.zshrc'),
+    doc('cat').replace("<<'E'", "<<'E' > ~/.zshrc"),
+    doc('tee -a ~/.profile'),
+    doc('cat >> "$HOME/.bashrc"'),
+]);
+rows('a heredoc written to a text file is prose', PASS, [
+    doc('cat > docs/a.yaml'),
+    doc('cat >> "my notes.md" 2>/dev/null'),
+    doc('tee note.txt'),
+    doc('git commit -F -'),
+]);
 rows('a delete behind a PowerShell block comment asks', 'ask', ['<# x #> Remove-Item -Recurse -Force .', 'Write-Host "<#"; Remove-Item -Recurse .; "#>"'], 'PowerShell');
 rows('a marketplace removal in a note, a message or a comment is no removal', PASS, [
     doc('cat > note.md'),

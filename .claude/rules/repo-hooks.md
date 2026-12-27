@@ -648,8 +648,10 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     read as the shell expands it where that is fixed - `${HOME:?}` / `${HOME:-x}` is `$HOME`, `$(pwd)` is `$PWD` - and a
     literal path is resolved and compared with the home directory, the project root and the cwd, or any folder holding the
     first two (audit 2026-10-20 H6: each spelling passed). A text nothing runs is no command (B14-5, B14-6, `guard-catastrophic-rm-spans.mts`):
-    a comment, a search's pattern, what `gh` sends, a line echo prints and nothing takes further, and for the marketplace gate the body of
-    a printed heredoc with no step behind it but a plain git, `gh`, `cat`, `ls` or `wc` one. A `claude plugin marketplace remove|rm` with no `--scope` - the binary by its path or inside `bash -c` too -
+    a comment; a search's pattern or a printed line only where every step is of a closed set (`SPAN_STEP_RE`, no group, substitution,
+    `$_` or redirect to a file, no pipe for the print); a commit message or what `gh` sends where no function or alias is defined; and
+    for the marketplace gate the body of a heredoc printed to the screen or to a text file outside `hooks`, `.husky` and `.git`, with no
+    step behind it but a plain git, `gh`, `cat`, `ls` or `wc` one. A `claude plugin marketplace remove|rm` with no `--scope` - the binary by its path or inside `bash -c` too -
     is denied (2.1.7): the CLI then removes the
     declaration from every scope and uninstalls every plugin installed from it, in every project. The SQL `DROP` probe is gone (complexity stage 1 B13).
     Audit 2026-10-30 HK-08..HK-11: a recursive rm of `.git`'s contents (objects, refs, a `.git/*` glob) blocks while git's

@@ -119,6 +119,26 @@ rows('$PWD and a $ somebody still fills ask', 'ask', [
     'git checkout -- "src/$slug.ts"',
     'bash -c "git checkout -- \'$f\'"',
 ]);
+rows('a list the command changes, or a form nobody reads, is the whole tree', 'ask', [
+    'files=(~/work/proj/a.txt); git checkout -- "${files[@]}"',
+    'files=(~+/a.txt); git checkout -- "${files[@]}"',
+    'files=(c.txt); . ./env.sh; git checkout -- "${files[@]}"',
+    'files=(c.txt); source ./env.sh && git checkout -- "${files[@]}"',
+    'for PWD in pkg; do git checkout -- $PWD/b.txt; done',
+    'read PWD < f; git checkout -- $PWD/c.txt',
+    'git add -A && git diff --cached --name-only | xargs git checkout HEAD --',
+    "printf '%s.txt\\n' a | xargs git checkout --",
+    "printf -- '%.1s\\n' a.txt | xargs git checkout --",
+    "printf '%s%s\\n' a .txt | xargs git checkout --",
+    "printf '%s' a .txt | xargs git checkout --",
+]);
+rows('a reading step before the lister, a bare format and a path left out keep their answer', PASS, [
+    'files=("~x.txt" c.txt); git checkout -- "${files[@]}"',
+    'git status && git diff --name-only -- docs | xargs git checkout --',
+    "printf '%s\\0' c.txt | xargs -0 git checkout --",
+    'find . -name "*.json" -not -path "./node_modules/*" | xargs git checkout --',
+    'find . -name "*.json" ! -path "./node_modules/*" -exec git checkout -- {} +',
+]);
 test('the session\'s own line reverts unasked through xargs, as it does written out', () =>
 {
     const dir = repo();

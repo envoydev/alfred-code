@@ -4,7 +4,7 @@ import { reader } from './guard-catastrophic-rm-base.mts';
 import { COMPUTED_WORD_RE, LISTERS, LIST_ITEM_RE, OPENING_SENTENCE_END, OWN_REMOVE_RE, REMOVE_VERBS, TARGET_NAME_MAX, VALUE_PARAMS, WHOLE_WORD_RE } from './guard-catastrophic-rm-constants.mts';
 import { findWipes } from './guard-catastrophic-rm-find.mts';
 import { isCatastrophic, isTopLevelDir, targetWipes, wipes } from './guard-catastrophic-rm-paths.mts';
-import { cutsQuotes, splitOutsideMessages, substitutionBodies } from './guard-catastrophic-rm-spans.mts';
+import { cutsQuotes, definesCommands, splitOutsideMessages, substitutionBodies } from './guard-catastrophic-rm-spans.mts';
 import type { GitRead } from './guard-catastrophic-rm-types.mts';
 
 // A recursive flag: --recursive (GNU takes any prefix of it), a short cluster of rm's own letters containing r/R (-r, -R,
@@ -59,7 +59,7 @@ export function isCatastrophicRm(command: string, powershell: boolean = false): 
     // Split a compound command (`a && rm -rf / ; b`) into segments so each delete is inspected on its own;
     // the separators are kept (odd indexes) so a pipe can hand its listing to the remove after it.
     // Best-effort: a target the shell computes falls through to allow.
-    const parts = splitOutsideMessages(reader().groupsAsCuts(command)); // a subshell or group's parens are cuts
+    const parts = splitOutsideMessages(reader().groupsAsCuts(command), powershell || !definesCommands(command)); // a subshell or group's parens are cuts
     const whole = !cutsQuotes(command);
     for (let k = 0; k < parts.length; k += 2)
     {
