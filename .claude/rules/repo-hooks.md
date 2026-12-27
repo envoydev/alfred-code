@@ -2020,7 +2020,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     hpp, php and dart were judged in the first build and are not: one comparison cannot read what a space means in all of
     them (the review of 2026-12-27), so a kind joins only with its own rows. Every doubt passes: an open string or comment,
     a changed number of breaks beside a comment, markup or prose in a fragment, a break that can end a statement in the js
-    family and Go, a `/` after `)` on a line with a second slash, a space CSS reads, a custom property. Class `route`,
+    family and Go, a `/` after `)` or `}` on a line with a second slash, a space CSS reads, a custom property, a CSS escape, a single quote
+    in JSON. Class `route`,
     always a deny with a way on, never an ask or a park; not protective, and every failure of its own lets the edit pass. It
     passes where the user's newest typed words name layout and do not negate it, and on the second send of the same edit
     (`alfred-layout-edit-<session>.log` in the temp dir; where that cannot be written it passes). It reads the payload and,
@@ -2028,8 +2029,10 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     judged layout-only, each one read as such.
     `habits-commit-checkpoint`'s `scripts/layout.js` names and restores such hunks at commit time with a byte-equal copy
     of the comparison (`tests/layout-check.test.mts`). `restore` writes nothing where a formatter check stands in a CI
-    workflow, a composite action, a git hook or a `package.json` script, refuses during a merge, cherry-pick, revert or
-    rebase, and keeps its copies for 30 days.
+    workflow, a composite action, a git hook or a `package.json` script (and where a hook runs a script of a project whose
+    scripts name a formatter), refuses during a merge, a squash merge with something staged, a cherry-pick, a revert or a
+    rebase, leaves a hunk under or beside a line directive, judges a `.js` file that holds markup as `.jsx`, and keeps its
+    copies for 30 days.
   - `guard-web-command.js` (2026-12-11; the user's brief on ClickFix, the fake captcha) - asks before a command a web page
     handed the model reaches the machine. Five rows, four manifest entries: the RECORD row (`@PostToolUse` on
     `WebFetch|WebSearch|mcp__.*`) reads the result and keeps its risky lines - a critical command, or a persistence step

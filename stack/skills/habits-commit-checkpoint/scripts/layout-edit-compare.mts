@@ -10,6 +10,9 @@ const KINDS: Readonly<Record<string, string>> = Object.freeze({
 // Judged in one closed form only, since their markup holds text whose spaces are content.
 const CLOSED_KINDS = new Set(['tsx', 'jsx']);
 const CLOSED_START = /^\s*(?:const|let|var|import|export|return|type|interface)(?![\w$])/;
+// These four also open a line of text, so the fragment needs a sign of code too.
+const TEXT_WORD_START = /^\s*(?:return|type|import|export)(?![\w$])/;
+const CODE_SIGN = /[;='"`]/;
 const PLAIN_JS_KINDS = new Set(['js', 'mjs', 'cjs']);
 
 export function kindOf(file: string): string | null
@@ -153,7 +156,7 @@ function lex(s: string, lang: string): Lexed | null
         }
         if (s.startsWith('*/', i)) return null;
         // a C# preprocessor line or a shebang ends where the line does
-        if (c === '#' && lineStart() && (lang === 'cs' || (lang === 'js' && i === 0 && s[1] === '!')))
+        if (c === '#' && (lang === 'cs' || (lang === 'js' && i === 0 && s[1] === '!')) && lineStart())
         {
             const end = lineEnd(s, i);
             push('line', end, s.slice(i, end).trimEnd());
@@ -166,6 +169,8 @@ function lex(s: string, lang: string): Lexed | null
             const url = /^url\(\s*(?!["'\s])[^)\n]*\)/i.exec(s.slice(i, i + 4096));
             if (url && !isWordChar(s[i - 1])) { push('str', i + url[0].length); continue; }
         }
+        // a css escape takes the space after its hex digits, and JSON has no single-quoted string to read
+        if ((lang === 'css' && c === '\\' && /[0-9a-fA-F]/.test(s[i + 1] ?? '')) || (lang === 'json' && c === '\'')) return null;
         const quote = quoteAt(s, i, lang);
         if (quote)
         {
@@ -181,8 +186,8 @@ function lex(s: string, lang: string): Lexed | null
                 const end = regexEnd(s, i);
                 if (end > 0) { push('str', end); continue; }
             }
-            // `if (x) /re/` and `(a) / b` look alike; with a second slash on the line it may be either
-            else if (tokens.at(-1)?.text === ')' && s.slice(i + 1, lineEnd(s, i)).includes('/')) return null;
+            // `if (x) /re/` and `(a) / b` look alike, and so do a block and an object before it; with a second slash on the line it may be either
+            else if ((tokens.at(-1)?.text === ')' || tokens.at(-1)?.text === '}') && s.slice(i + 1, lineEnd(s, i)).includes('/')) return null;
         }
         NUMBER_RE.lastIndex = i;
         const number = NUMBER_RE.exec(s);
@@ -215,7 +220,8 @@ function withoutTrailingCommas(tokens: Token[], lang: string): Token[]
     {
         const next = tokens[i + 1];
         const prev = tokens[i - 1];
-        if (t.text === ',' && next && CLOSERS.has(next.text) && prev && prev.text !== ',' && !OPENERS.has(prev.text))
+        // Go reads `[P *C,]` as a type parameter list and `[P *C]` as an array length
+        if (t.text === ',' && next && CLOSERS.has(next.text) && !(lang === 'go' && next.text === ']') && prev && prev.text !== ',' && !OPENERS.has(prev.text))
         {
             tokens[i + 1] = { ...next, breaks: Math.min(next.breaks + t.breaks, 2), gap: next.gap || t.gap };
             continue;
@@ -237,7 +243,7 @@ const GO_CONTINUES = new Set([')', ']', '}']);
 
 const canEnd = (t: Token): boolean => t.type === 'str' || (t.type === 'word' && !NEVER_ENDS.has(t.text)) || (t.type === 'punct' && [')', ']', '}', '++', '--', '>', '!', '?'].includes(t.text));
 const canStart = (t: Token, lang: string): boolean => (lang !== 'js' ? !GO_CONTINUES.has(t.text)
-    : t.type === 'str' || (t.type === 'word' && !JS_CONTINUES.has(t.text)) || (t.type === 'punct' && ['!', '~', '++', '--', '@', '#'].includes(t.text)));
+    : t.type === 'str' || (t.type === 'word' && !JS_CONTINUES.has(t.text)) || (t.type === 'punct' && ['!', '~', '++', '--', '@', '#', '['].includes(t.text)));
 
 // Whether a line break that one side has and the other lacks, between `a` and `b`, changes what the code says.
 function breakMatters(a: Token, b: Token, lang: string): boolean
@@ -270,8 +276,9 @@ function gapMatters(tokens: Token[], at: number, lang: string): boolean
     const b = tokens[at] as Token;
     return !CSS_LOOSE.has(a.text) && !CSS_LOOSE.has(b.text) && !(a.text === ':' && declares(tokens, at - 1));
 }
-// A custom property keeps its value's spaces as they are written.
-const CUSTOM_PROPERTY = /--[^\s:;{}]*\s*:/;
+// A custom property keeps its value's spaces as they are written. A name is read once, from its start, so a long run of dashes costs one pass.
+const PROPERTY_NAME = /(?<![^\s:;{}])([^\s:;{}]+)\s*:/g;
+const hasCustomProperty = (text: string): boolean => [...text.matchAll(PROPERTY_NAME)].some((m) => (m[1] as string).includes('--'));
 
 // Text that reads as words, not as code: it may sit inside a string or an element this fragment does not show.
 function looksLikeProse(tokens: Token[], lang: string): boolean
@@ -290,12 +297,12 @@ function looksLikeProse(tokens: Token[], lang: string): boolean
 const isBrace = (t: Token): boolean => t.text === '{' || t.text === '}';
 const STATEMENT_MARKS = new Set(['=', '(', ';', '=>']);
 
-export interface Options { whole?: boolean; edgesSeen?: boolean }
+export interface Options { whole?: boolean; edgesSeen?: boolean; asMarkup?: boolean }
 
 // True only where `after` says what `before` says and differs in line breaks, indentation, spaces between tokens, blank lines or a trailing
 // comma. `whole` says both texts are whole files, so nothing is judged by how a fragment looks. `edgesSeen` says the caller also compares the
-// whole files, so the text beside a fragment is judged there.
-export function layoutOnly(before: string, after: string, file: string, { whole = false, edgesSeen = whole }: Options = {}): boolean
+// whole files, so the text beside a fragment is judged there. `asMarkup` says the fragment's file holds markup, so it is judged as jsx is.
+export function layoutOnly(before: string, after: string, file: string, { whole = false, edgesSeen = whole, asMarkup = false }: Options = {}): boolean
 {
     const ext = kindOf(file);
     if (!ext) return false;
@@ -304,11 +311,12 @@ export function layoutOnly(before: string, after: string, file: string, { whole 
     const b = after.replace(/\r\n/g, '\n');
     // the cheap look first: a change of content is told without reading either text
     if (a === b || a.replace(/[\s,]+/g, '') !== b.replace(/[\s,]+/g, '')) return false;
-    const closed = !whole && CLOSED_KINDS.has(ext);
+    const closed = !whole && (asMarkup || CLOSED_KINDS.has(ext));
     if (closed && (!CLOSED_START.test(a) || !CLOSED_START.test(b) || (a + b).includes('<'))) return false;
+    if (closed && (TEXT_WORD_START.test(a) || TEXT_WORD_START.test(b)) && !(CODE_SIGN.test(a) && CODE_SIGN.test(b))) return false;
     // Markup beside plain code: the spaces of its text are content, and a fragment does not show where the text starts.
     if (!whole && PLAIN_JS_KINDS.has(ext) && /<\/|\/>|<>/.test(a + b)) return false;
-    if (lang === 'css' && CUSTOM_PROPERTY.test(a + b)) return false;
+    if (lang === 'css' && hasCustomProperty(a + b)) return false;
     const la = lex(a, lang);
     const lb = lex(b, lang);
     if (!la || !lb) return false;

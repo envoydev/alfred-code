@@ -432,6 +432,98 @@ test('a file that cannot be read whole, or breaks the comparison, is named as no
   assert.match(run.stdout, /not judged: b\.ts\n/);
 });
 
+const markup = (ext: string, text: string): string => `export const A = () => (\n  <p>\n${text}\n  </p>\n);\n`.concat(ext === 'mjs' ? 'export const B = () => <br />;\n' : '');
+
+test('in a .js, .mjs or .cjs file with markup, restore leaves the text of an element alone', () =>
+{
+  const rows: [string, string, string][] = [
+    ['a1.js', '    Yes,no', '    Yes, no'],
+    ['a2.mjs', '    {count} ({total})', '    {count}({total})'],
+    ['a3.js', '    ({a}) {b}', '    ({a}){b}'],
+    ['a4.js', '    {first}\n    ({last})', '    {first} ({last})'],
+    ['a5.js', '    {a} = {b}', '    {a}= {b}'],
+    ['a6.js', '    (one,two)', '    (one, two)'],
+    ['a7.js', '    a/b', '    a / b'],
+    ['a8.js', '    10:30', '    10: 30'],
+    ['a9.cjs', '    Total:(net)', '    Total: (net)'],
+  ];
+  const ext = (file: string): string => file.split('.').pop() as string;
+  const dir = repo(Object.fromEntries(rows.map(([file, before]) => [file, markup(ext(file), before)])));
+  for (const [file, , after] of rows) put(dir, file, markup(ext(file), after));
+  const names = rows.map(([file]) => file);
+  const run = restored(dir, ...names);
+  assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+  assert.doesNotMatch(run.stdout, /not judged|restored:/, run.stdout);
+  for (const [file, , after] of rows) assert.strictEqual(read(dir, file), markup(ext(file), after), file);
+  const plain = repo({ 'a.js': A });
+  put(plain, 'a.js', SPLIT);
+  restored(plain, 'a.js');
+  assert.strictEqual(read(plain, 'a.js'), A, 'a .js file with no markup is still restored');
+});
+
+test('a hunk under or beside a line directive is left alone', () =>
+{
+  const directives = ['// @ts-expect-error', '// eslint-disable-next-line no-var', '// prettier-ignore', '// @ts-ignore', '// biome-ignore lint: x'];
+  const files: Record<string, string> = Object.fromEntries(directives.map((d, i) => [`d${i}.ts`, `${d}\nrun(a, b);\n`]));
+  files['same.ts'] = 'run(a, b); //nolint\n';
+  const dir = repo(files);
+  const changed = Object.entries(files).map(([file, text]): [string, string] => [file, text.replace('run(a, b)', 'run(a,  b)')]);
+  for (const [file, text] of changed) put(dir, file, text);
+  restored(dir, ...changed.map(([file]) => file));
+  for (const [file, text] of changed) assert.strictEqual(read(dir, file), text, file);
+});
+
+test('after a squash merge restore refuses while something is staged, and a left-over SQUASH_MSG alone does not lock it', () =>
+{
+  const dir = repo({ 'a.ts': A });
+  git(dir, 'checkout', '-qb', 'side');
+  put(dir, 'b.ts', A);
+  git(dir, 'add', 'b.ts');
+  git(dir, 'commit', '-qm', 'side');
+  git(dir, 'checkout', '-q', 'feature');
+  git(dir, 'merge', '-q', '--squash', 'side');
+  put(dir, 'a.ts', SPLIT);
+  const run = restored(dir, 'a.ts');
+  assert.strictEqual(run.status, 2, run.stdout + run.stderr);
+  assert.match(run.stderr, /in progress \(SQUASH_MSG\)/);
+  assert.strictEqual(read(dir, 'a.ts'), SPLIT);
+  git(dir, 'restore', '--staged', 'b.ts');
+  assert.ok(fs.existsSync(path.join(dir, '.git', 'SQUASH_MSG')), 'git leaves the file');
+  assert.strictEqual(restored(dir, 'a.ts').status, 0);
+  assert.strictEqual(read(dir, 'a.ts'), A);
+});
+
+test('a hook that runs a package script which formats, and a check broken over two lines, are the project\'s gate', () =>
+{
+  const rows: [string, Record<string, string>, string][] = [
+    ['husky npm run', { '.husky/pre-commit': 'npm run fix\n', 'package.json': '{ "scripts": { "fix": "prettier --write ." } }\n' }, '.husky/pre-commit'],
+    ['a continued line', { '.github/workflows/ci.yml': 'steps:\n  - run: |\n      npx prettier \\\n        --check .\n' }, '.github/workflows/ci.yml'],
+  ];
+  for (const [label, files, proof] of rows)
+  {
+    const dir = repo({ 'a.ts': A, ...files });
+    put(dir, 'a.ts', SPLIT);
+    const run = restored(dir, 'a.ts');
+    assert.ok(run.stdout.includes(`${proof} formats`), `${label}: ${run.stdout}${run.stderr}`);
+    assert.strictEqual(read(dir, 'a.ts'), SPLIT, label);
+  }
+  const dir = repo({ 'a.ts': A, '.husky/pre-commit': 'npm test\n', 'package.json': '{ "scripts": { "test": "node --test" } }\n' });
+  put(dir, 'a.ts', SPLIT);
+  restored(dir, 'a.ts');
+  assert.strictEqual(read(dir, 'a.ts'), A, 'no script names a formatter');
+});
+
+test('a state folder that cannot be written is refused with its reason', () =>
+{
+  const dir = repo({ 'a.ts': A });
+  put(dir, 'a.ts', SPLIT);
+  put(dir, '.alfred/state/layout', 'in the way\n');
+  const run = restored(dir, 'a.ts');
+  assert.strictEqual(run.status, 2, run.stdout + run.stderr);
+  assert.match(run.stderr, /^layout: .*(EEXIST|ENOTDIR).*nothing written\n$/);
+  assert.strictEqual(read(dir, 'a.ts'), SPLIT);
+});
+
 test('the skill\'s comparison is byte for byte the hook\'s', () =>
 {
   assert.strictEqual(fs.readFileSync(path.join(SCRIPTS, 'layout-edit-compare.mts'), 'utf8'),

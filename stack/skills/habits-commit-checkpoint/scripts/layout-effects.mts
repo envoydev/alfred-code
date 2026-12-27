@@ -60,18 +60,27 @@ function hunksOf(ctx: Ctx, args: string[], file: string): Hunk[]
     });
 }
 
+// A directive speaks of its own line or the next, so a line under or beside one stays as it is.
+const DIRECTIVE_RE = /@ts-expect-error|@ts-ignore|eslint-disable|prettier-ignore|biome-ignore|#pragma|\/\/go:|\/\/\s*nolint/;
+// A .js file that holds markup is judged as a .jsx one: its lines may be the text of an element.
+const PLAIN_JS_RE = /\.[mc]?js$/i;
+const MARKUP_RE = /<\/|\/>/;
+
 // The layout-only hunks between HEAD's text and the other side: each one alone as a fragment, and again inside the whole file, which
 // knows whether its lines sit in a string or a comment.
 function layoutHunks(file: string, head: string, side: string, hunks: Hunk[]): Hunk[]
 {
     const oldLines = lines(head);
     const newLines = lines(side);
+    const asMarkup = PLAIN_JS_RE.test(file) && (MARKUP_RE.test(head) || MARKUP_RE.test(side));
     return hunks.filter((h) =>
     {
+        const near = [...oldLines.slice(Math.max(h.oldAt - 1, 0), h.oldAt + h.oldCount), ...newLines.slice(Math.max(h.newAt - 1, 0), h.newAt + h.newCount)];
+        if (near.some((line) => DIRECTIVE_RE.test(line))) return false;
         const before = oldLines.slice(h.oldAt, h.oldAt + h.oldCount).join('');
         const after = newLines.slice(h.newAt, h.newAt + h.newCount).join('');
         const applied = [...oldLines.slice(0, h.oldAt), ...newLines.slice(h.newAt, h.newAt + h.newCount), ...oldLines.slice(h.oldAt + h.oldCount)].join('');
-        return layoutOnly(before, after, file, { edgesSeen: true }) && layoutOnly(head, applied, file, { whole: true });
+        return layoutOnly(before, after, file, { edgesSeen: true, asMarkup }) &&layoutOnly(head, applied, file, { whole: true });
     });
 }
 
@@ -147,7 +156,10 @@ const OPEN_MARKS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-mer
 function refuseOpenOperation(ctx: Ctx): void
 {
     const marks = git(ctx, ['rev-parse', ...OPEN_MARKS.flatMap((m) => ['--git-path', m])]).toString('utf8').split('\n');
-    const open = OPEN_MARKS.find((_, i) => fs.existsSync(path.resolve(ctx.top, marks[i] ?? '')));
+    const there = (mark: string): boolean => fs.existsSync(path.resolve(ctx.top, mark));
+    // `merge --squash` leaves only SQUASH_MSG. Git keeps it after `restore --staged` too, so it counts only while something is staged.
+    const squash = there(git(ctx, ['rev-parse', '--git-path', 'SQUASH_MSG']).toString('utf8').trim()) && hasHead(ctx) && git(ctx, ['diff', '--cached', '--raw', 'HEAD']).length > 0;
+    const open = OPEN_MARKS.find((_, i) => there(marks[i] ?? '')) ?? (squash ? 'SQUASH_MSG' : undefined);
     if (open) throw new Refusal(`a merge, cherry-pick, revert or rebase is in progress (${open}) - finish or abort it first; nothing written`);
 }
 
@@ -241,13 +253,22 @@ export function applyRestore(ctx: Ctx, plans: Plan[], announce: (saved: string) 
 {
     const outcome: Outcome = { written: [], skipped: [], failed: [] };
     if (!plans.length) return outcome;
-    const saved = savedDir(ctx);
+    let saved = '';
     // every copy first: a copy that cannot be written stops the run before any file is touched
-    for (const plan of plans)
+    try
     {
-        const to = path.join(saved, `${plan.file}${plan.index ? '.index' : ''}`);
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.writeFileSync(to, plan.before);
+        saved = savedDir(ctx);
+        for (const plan of plans)
+        {
+            const to = path.join(saved, `${plan.file}${plan.index ? '.index' : ''}`);
+            fs.mkdirSync(path.dirname(to), { recursive: true });
+            fs.writeFileSync(to, plan.before);
+        }
+    }
+    catch (e)
+    {
+        if (e instanceof Refusal) throw e;
+        throw new Refusal(`the copies cannot be saved: ${reasonOf(e)} - nothing written`);
     }
     announce(saved);
     const written = new Map<string, string[]>();
@@ -297,7 +318,8 @@ const PACKAGE_KEYS = ['lint-staged', 'husky', 'simple-git-hooks'];
 
 const readText = (file: string): string => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 // A script, a workflow or a hook without its comments: a formatter named in one runs nothing.
-const uncommented = (text: string): string => text.replace(/(^|\s)#.*$/gm, '$1').replace(/^\s*\/\/.*$/gm, '');
+// A line that ends in a backslash is read with the next one, as a shell reads it.
+const uncommented = (text: string): string => text.replace(/(^|\s)#.*$/gm, '$1').replace(/^[ \t]*\/\/.*$/gm, '').replace(/\\\r?\n/g, ' ');
 const checks = (text: string): boolean => CHECK_RE.test(text) || (WRITER_RE.test(text) && DIFF_FAILS_RE.test(text));
 
 // The workflows and the composite actions under .github, and the other CI files.
@@ -326,6 +348,9 @@ export function formatProof(ctx: Ctx, paths: string[]): string | null
     const dirs = new Set(['']);
     for (const p of paths) for (let d = path.posix.dirname(relOf(ctx, p)); d !== '.' && d !== '/'; d = path.posix.dirname(d)) dirs.add(d);
     const at = (rel: string): string => path.join(ctx.top, rel);
+    // the package scripts by name, and whether any of them names a formatter: a hook that runs one may run it
+    const names: string[] = [];
+    let writes = false;
     for (const dir of dirs)
     {
         const under = (name: string): string => (dir ? `${dir}/${name}` : name);
@@ -335,12 +360,17 @@ export function formatProof(ctx: Ctx, paths: string[]): string | null
         try { manifest = JSON.parse(readText(at(under('package.json')))) || {}; } catch { /* absent or unreadable */ }
         const scripts = Object.values((manifest.scripts ?? {}) as Record<string, unknown>).map(String).join('\n');
         if (PACKAGE_KEYS.some((key) => Object.hasOwn(manifest, key)) || checks(scripts)) return under('package.json');
+        names.push(...Object.keys((manifest.scripts ?? {}) as Record<string, unknown>));
+        writes ||= HOOK_RE.test(scripts);
     }
     const ran = ciFiles(ctx).find((rel) => checks(uncommented(readText(at(rel)))));
     if (ran) return ran;
     let hooks = '';
     // core.hooksPath is honoured by --git-path
     try { hooks = git(ctx, ['rev-parse', '--git-path', 'hooks']).toString('utf8').trim(); } catch { return null; }
-    const hook = GIT_HOOKS.map((n) => path.resolve(ctx.top, hooks, n)).find((file) => HOOK_RE.test(uncommented(readText(file))));
+    const gitHooks = GIT_HOOKS.map((n) => path.resolve(ctx.top, hooks, n));
+    const runs = (text: string): boolean => names.some((name) => new RegExp(`\\b(?:npm|pnpm|yarn|bun)\\s+(?:run(?:-script)?\\s+)?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w:.-])`).test(text));
+    const gates = (file: string): boolean => { const text = uncommented(readText(file)); return HOOK_RE.test(text) || (writes && runs(text)); };
+    const hook = [...[...dirs].flatMap((dir) => HOOK_FILES.map((rel) => at(dir ? `${dir}/${rel}` : rel))), ...gitHooks].find(gates);
     return hook ? path.relative(ctx.top, hook).split(path.sep).join('/') : null;
 }

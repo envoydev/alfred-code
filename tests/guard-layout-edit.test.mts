@@ -143,6 +143,34 @@ test('what a space or a break can mean in a kind that stays', () =>
   ]);
 });
 
+test('a text line that starts with a code word, a doubted slash after a brace, and four forms of other kinds pass', () =>
+{
+  passes([
+    ['a.tsx', 'return (a,b)', 'return (a, b)', 'a text line that starts with return'],
+    ['a.tsx', 'type a,b', 'type a, b', 'with type'],
+    ['a.jsx', 'import a,b', 'import a, b', 'with import'],
+    ['a.tsx', 'export (a,b)', 'export (a, b)', 'with export'],
+    ['a.js', 'if (a) { b(); } /[,]/.test(s);', 'if (a) { b(); } /[ ,]/.test(s);', 'a regular expression after a block'],
+    ['a.css', '.\\31  a{}', '.\\31 a{}', 'a space that ends a css escape'],
+    ['a.json', '{\'a,b\': 1}', '{\'a, b\': 1}', 'a single-quoted json string'],
+    ['a.ts', 'type A = B\n[C];', 'type A = B[C];', 'a bracket that starts a line'],
+    ['a.go', 'type T[P *C,] struct{}', 'type T[P *C] struct{}', 'a Go comma that keeps a type parameter list'],
+  ]);
+  denied('a.tsx', 'return f(a,b);', 'return f(a, b);', 'a return statement with its semicolon');
+  denied('a.css', 'a::after { content: "\\f101"; }', 'a::after {\n  content: "\\f101";\n}', 'an escape inside a string');
+});
+
+test('a long run of dashes is judged in well under a second', async () =>
+{
+  const { layoutOnly } = await import(path.join(HOOKS, 'layout-edit-compare.mts')) as typeof import('../stack/hooks/layout-edit-compare.mts');
+  for (const run of ['-'.repeat(50_000), 'a--'.repeat(17_000)])
+  {
+    const start = performance.now();
+    layoutOnly(`x { y: z; }\n/* ${run} */`, `x {\n  y: z;\n}\n/* ${run} */`, 'a.css');
+    assert.ok(performance.now() - start < 1000, `${run.slice(0, 6)}: ${performance.now() - start} ms`);
+  }
+});
+
 test('a MultiEdit is denied only where every edit in it is layout alone', () =>
 {
   const file_path = path.join(project, 'm.ts');
