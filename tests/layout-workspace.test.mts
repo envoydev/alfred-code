@@ -659,6 +659,18 @@ test('A7d: settingFrom takes no key', () =>
     assert.doesNotMatch(hooks, /\bkey\b/, hooks);
 });
 
+test('settingFrom reads a settings file saved with a byte order mark', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'setting-bom-'));
+    try
+    {
+        fs.mkdirSync(path.join(dir, '.claude'));
+        fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), `\uFEFF${JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: '.notes' } })}`);
+        const env = { CLAUDE_CONFIG_DIR: path.join(dir, 'account') };
+        assert.strictEqual(layout.settingFrom({ env, projectDir: dir, suffix: 'DOCS_PATH' }), '.notes');
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 // ------------------------------------------------------------------ workspace.json (the workspace.json design, Task 3)
 

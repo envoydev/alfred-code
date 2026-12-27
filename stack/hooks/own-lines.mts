@@ -91,6 +91,17 @@ export function ownEditsOf(rows: TranscriptRow[]): Map<string, OwnNet>
     return byFile;
 }
 
+// The path a `diff --git` line names, or null when it cannot be read (a quoted one). A path with a space is read only where
+// both sides name the same file: a rename of one could be cut in two ways.
+function headerPath(line: string): string | null
+{
+    const plain = /^diff --git a\/(\S+) b\/(\S+)$/.exec(line)?.[2];
+    if (plain !== undefined) return plain;
+    const sides = line.slice('diff --git '.length);
+    const name = sides.slice('a/'.length, (sides.length - 1) / 2);
+    return name && sides === `a/${name} b/${name}` ? name : null;
+}
+
 // The `+` and `-` lines of a unified diff by file, read by hunk state (review F7: a content line opening `--` or `++`
 // is content); null when a file header cannot be read (review F8: a quoted path).
 export function diffLines(diff: unknown): Map<string, LineLists> | null
@@ -102,9 +113,7 @@ export function diffLines(diff: unknown): Map<string, LineLists> | null
     {
         if (line.startsWith('diff --git '))
         {
-            const head = /^diff --git a\/(\S+) b\/(\S+)$/.exec(line);
-            if (!head) return null;
-            file = head[2] ?? null;
+            file = headerPath(line);
             if (file === null) return null;
             inHunk = false;
             out.set(file, { added: [], removed: [] });

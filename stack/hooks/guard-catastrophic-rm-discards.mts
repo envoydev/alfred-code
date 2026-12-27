@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { ABORTS, LOSS_VERBS, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
+import { ABORTS, CD_CHAIN, CD_JOINED,DIFF_AS_READ, LOSS_VERBS, MOVES_RE, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import type { Consent, GitCall, GitRead, Group, Loss, Payload, Plan } from './guard-catastrophic-rm-types.mts';
@@ -44,7 +44,17 @@ function noteAbort(states: string[], gitCwd: string, aborted: Set<string | null>
     catch { /* no repo, no operation - nothing changes */ }
 }
 
-function lossOfCall(verb: string, argv: string[], gitCwd: string, aborted: Set<string | null>, refuse: Refuse): Loss[]
+// Whether a `.` of this call surely names the folder the guard read it in: a `-C` with no move in the shell before it, or
+// a `cd` chain joined by `&&` alone. Behind anything that can skip or fork a `cd` it is judged as the whole tree.
+function folderAlone(read: GitRead, call: GitCall): boolean
+{
+    const before = read.command.slice(0, call.at);
+    // `xargs` and `parallel` add pathspecs nobody read
+    if (call.xargs || call.via === 'runner' || call.dirs.some((dir) => /[$`]/.test(dir))) return false;
+    return CD_CHAIN.test(before) || (call.dirs.length > 0 && !MOVES_RE.test(before));
+}
+
+function lossOfCall(verb: string, argv: string[], gitCwd: string, aborted: Set<string | null>, refuse: Refuse, alone: boolean): Loss[]
 {
     const run = gitIn(gitCwd);
     const isRev = (word: string): boolean =>
@@ -57,7 +67,7 @@ function lossOfCall(verb: string, argv: string[], gitCwd: string, aborted: Set<s
     if (!plan) return [];
     // A git that cannot answer (not a repo, git absent) is no loss; one that timed out is no answer, and is refused with a retry.
     // One that printed too much, or that names too many paths to be started, is a loss nobody read.
-    try { return readLoss(plan, run, aborted.size > 0 && aborted.has(topOf(gitCwd))).map((loss) => ({ ...loss, cwd: gitCwd })); }
+    try { return readLoss(plan, run, aborted.size > 0 && aborted.has(topOf(gitCwd)), alone).map((loss) => ({ ...loss, cwd: gitCwd })); }
     catch (error) { refuse(error); const why = unreadWhy(error); return why ? [unread(why)] : []; }
 }
 
@@ -109,7 +119,13 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         if (states && (call.argv || []).includes('--abort')) { noteAbort(states, read.callDir(call), aborted); continue; }
         if (!verb || !LOSS_VERBS.has(verb)) continue; // `git add`, `git status`, `git log`: nothing to lose, no git spawned
         if (!budget.judge()) { overCap.push(call); continue; }
-        for (const item of lossOfCall(verb, argvOf(read, call), read.callDir(call), aborted, refuse)) losses.push(item);
+        const argv = argvOf(read, call);
+        const alone = folderAlone(read, call);
+        // `cd nope; git checkout -- .` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not at
+        // all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
+        const moved = read.callDir(call);
+        const gitCwd = !alone && argv.includes('.') && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
+        for (const item of lossOfCall(verb, argv, gitCwd, aborted, refuse, alone)) losses.push(item);
     }
     for (const item of overCapLosses(read, overCap, shellDir, refuse)) losses.push(item);
     return { losses, whole: overCap.length === 0 && read.unreadAt < 0 };
@@ -137,10 +153,10 @@ export function discardConsented(payload: Payload, groups: Group[], losses: Loss
                 // The index the stash saved is a third copy unless it equals the base or the tree (review F10).
                 const same = (a: string, b: string) => { try { run(['diff', '--quiet', a, b]); return true; } catch { return false; } };
                 if (!same(`${ref}^1`, `${ref}^2`) && !same(`${ref}^2`, ref)) return null;
-                return { top, diff: run(['stash', 'show', '-p', '--no-color', '--no-ext-diff', ref]) };
+                return { top, diff: run([...DIFF_AS_READ, 'stash', 'show', '-p', '--no-color', '--no-ext-diff', ref]) };
             }
             const file = (consent.TREE_ROW_RE.exec(row) as RegExpExecArray)[3];
-            return { top, diff: run(['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', `:(top)${file}`]) };
+            return { top, diff: run([...DIFF_AS_READ, 'diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', `:(top)${file}`]) };
         }
         catch { return null; }
     };

@@ -105,7 +105,7 @@ function copyRouteSettings(specs: string[])
 test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand the plugin copy down (no double run)', () => {
     const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...ownRows('guard-secret-value.js')]);
     const p = twinProject({ settings: wired, files: ['shell-guards.js', ...shellGuardsFiles, 'file-guards.js', 'guard-secret-value.js', ...secretValueFiles, ...guardFiles('guard-catastrophic-rm'), ...guardFiles('guard-protected-force-push'), ...guardFiles('guard-web-command'), 
-        ...preludeFiles, ...shellWritesFiles] });
+        ...preludeFiles, ...shellWritesFiles, 'forge-remote.mts'] });
     try
     {
         assert.strictEqual(yieldToCopiedTwin('shell-guards', p.env), true, 'the shell dispatcher yields to its copy');

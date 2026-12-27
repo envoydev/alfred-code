@@ -167,7 +167,9 @@ function envAllowOf(env: Record<string, unknown>): Set<string> {
 function namedState(text: unknown): State {
   const s = String(text || '');
   return { off: new Set(PROTECTIVE_GUARDS.filter((n) => new RegExp(`(?<![\\w-])${n}(?:\\.js)?(?![\\w-])`, 'i').test(s))),
-    all: s.includes(DISABLE_ALL_KEY) && !new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\s]*[:=]\\s*["']?false\\b`, 'i').test(s),
+    all: s.includes(DISABLE_ALL_KEY) && !new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\s]*[:=]\\s*["']?false\\b`, 'i').test(s)
+      // a script's own spelling (`d['disableAllHooks']=False`, `$j.disableAllHooks = $false`) counts where each naming of the key sets it false, the value ending right there (`False or True` is no false)
+      && s.replace(new RegExp(`${DISABLE_ALL_KEY}["'\\\\\\]\\s]*[:=]\\s*["'$]?false\\b(?=["']?[ \\t]*(?:$|[;,)\\]}\\r\\n]))`, 'gi'), '').includes(DISABLE_ALL_KEY),
     twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s), allow: new Set(), allowEnv: new Set(), allowNamed: ALLOW_NAMED.test(s) };
 }
 export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false, allow: new Set(), allowEnv: new Set(), allowNamed: false };

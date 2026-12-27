@@ -1057,13 +1057,22 @@ test('guard-catastrophic-rm: the catastrophic-target matrix', () => {
     'echo rm -rf /', 'rm -rf ./build 2>&1', 'rm -rf /usr/', 'find . -name "*.o" -delete']) {
     assert.equal(rm(c), 0, `must allow: ${c}`);
   }
-  // `/tmp/*` expands to what /tmp holds (audit 2026-10-30 HK-08..11), and on Linux os.tmpdir() IS /tmp, so this suite's
-  // own project root sits in it - a folder holding the project is caught, the H6 rule. The verdict follows the disk.
-  const real = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
-  const tmpRoot = real('/tmp');
-  const holdsProtected = [process.env.CLAUDE_PROJECT_DIR, os.homedir(), process.cwd()]
-    .some((p) => p && (real(p) + path.sep).startsWith(tmpRoot + path.sep));
-  assert.equal(rm('rm -rf /tmp/*'), holdsProtected ? 'ask' : 0, `rm -rf /tmp/* ${holdsProtected ? 'holds the project, the home dir or the cwd' : 'holds none of them'}`);
+  // `/tmp/*` expands to what /tmp holds (audit 2026-10-30 HK-08..11): a folder holding the project or the home dir is
+  // caught, the H6 rule. Each case names both itself, so where this checkout lies decides nothing.
+  const outside = path.join(path.parse(HOOKS).root, 'rm-matrix-nowhere');
+  const root = path.parse(HOOKS).root;
+  const fire = (project: string, home: string) => verdictOf(hookSpawn([path.join(HOOKS, 'guard-catastrophic-rm.js')], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /tmp/*' }, cwd: root }),
+    encoding: 'utf8', cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: project, HOME: home, USERPROFILE: home },
+  }));
+  assert.equal(fire(outside, outside), 0, 'rm -rf /tmp/* holds neither');
+  if (process.platform === 'win32') return; // no /tmp to hold anything
+  const held = fs.mkdtempSync('/tmp/rm-matrix-');
+  try {
+    assert.equal(fire(held, outside), 'ask', 'rm -rf /tmp/* holds the project');
+    assert.equal(fire(outside, held), 'ask', 'rm -rf /tmp/* holds the home dir');
+  }
+  finally { fs.rmSync(held, { recursive: true, force: true }); }
 });
 
 // 2.1.6 audit (guards:S3): a repository's .git holds the unpushed commits, the stashes and the reflog - nothing recovers them.
@@ -1671,6 +1680,24 @@ test('guard-catastrophic-rm: git clean -x / -X is judged on the ignored files it
   }
   for (const c of ['git clean -fd', 'git clean -n -fdx', 'git clean -fdx --dry-run', 'git clean -fdx -e .env -e .claude -e .alfred'])
     assert.equal(rm(c).status, 0, `the ignored file stays: ${c}`);
+});
+
+test('guard-catastrophic-rm: a git clean is a dry run only where git reads one', () => {
+  // git takes the last of -n, --dry-run and --no-dry-run, cut short too, and -e eats the rest of its cluster or the next word
+  const dir = cleanRepo();
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.claude/\n.alfred/\n');
+  fs.writeFileSync(path.join(dir, 'new.txt'), 'untracked\n');
+  const rm = rmAt(dir);
+  for (const c of ['git clean -nfd --no-dry-run', 'git clean -f --dry-run --no-dry-run', 'git clean -n --no-dry -f', 'git clean -n --no-d -f',
+    'git clean -fd -en', 'git clean -f -e -n', 'git clean -f --exclude -n', 'git clean -f -n $X', 'git clean -f --dry-run "$FLAG"',
+    'git clean -fn *.txt --no-dry-run', 'git clean -fn new.txt `cat flag`', 'git clean -fn new.txt {--no-dry-run,x}', 'git clean -f -n -e x{,y}'])
+    assert.equal(rm(c).status, 'ask', `it deletes: ${c}`);
+  // a glob names paths and patterns: it ends no dry run, quoted or not
+  for (const c of ['git clean -fn *.txt', "git clean -fn '*.txt'", 'git clean -fdn ne?.txt', 'git clean -fn [n]ew.txt', 'git clean -f -n -e *.env'])
+    assert.equal(rm(c).status, 0, `a glob it only lists: ${c}`);
+  for (const c of ['git clean -nfd', 'git clean -fdn', 'git clean -f --dry', 'git clean -f --no-dry-run -n', 'git clean -f --no-dry-run --dry-run',
+    'git clean -fnex', 'git clean -f -n -e x', "git clean -f -n -e '*.env'", "git clean -f -n --exclude='*.env'", 'git clean -f -n -- "$dir"'])
+    assert.equal(rm(c).status, 0, `it only lists: ${c}`);
 });
 
 test('guard-catastrophic-rm: the discard spellings are read from the git argv, flags anywhere', () => {
@@ -2383,6 +2410,7 @@ test('guard-unapproved-dispatch: the caller and definition shapes need a code na
   // the replayed false positives - plain words after the shape
   assert.equal(disp('Explore', 'find the definition of done in the CONTRIBUTING docs'), 0, 'definition of a plain word');
   assert.equal(disp('Explore', 'locate the component responsible for the page header'), 0, 'a kind word before prose');
+  assert.equal(disp('Explore', 'Locate the component\nReturn the paths', { session_id: 'disp-lines' }), 0, 'the next line opens a sentence of its own');
   assert.equal(disp('Explore', 'list the call sites of the deprecated logger'), 0, 'call sites of plain words');
   assert.equal(disp('Explore', 'who calls the nightly job and when'), 0, 'who calls plain words');
   // a real symbol hunt in each shape still blocks
@@ -5913,6 +5941,11 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
     'git checkout other && git push -f',
     'echo "git switch main && git push -f"',
   ]) allows(c, 'HK-12 twin');
+  // a dry run sends nothing; the last word on it decides, and a push option holds no flag
+  for (const c of ['git push --dry-run --force origin main', 'git push -nf origin main', 'git push --delete -n origin main', 'git push --mirror --dry-run origin']) allows(c, 'a dry run');
+  for (const c of ['git push --dry-run --no-dry-run -f origin main', 'git push -f -onotify origin main', 'git push -f -o --dry-run origin main', 'git push -n origin main; git push -f origin main',
+    'git push -fo --dry-run origin main', 'git push --rep --dry-run -f origin main', 'git push --dry-run --no-dry -f origin main', 'git push --dry-run $EXTRA -f origin main',
+    'git push -n {--no-dry-run,origin} main -f', 'git push -n --exec=./run.sh -f origin main', 'git push --dry -f origin main']) blocks(c, 'no dry run');
   // HK-15: a forced refspec from config, and the other force routes
   for (const c of [
     'git -c remote.origin.push=+HEAD:main push',
@@ -5951,6 +5984,14 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
   for (const c of ['git push --all origin', 'git push --branches origin', 'git push --prune origin feature', 'gh api -i repos/o/r/git/refs/heads/main', 'gh api -iX DELETE repos/o/r/git/refs/heads/feature']) allows(c, 'another spelling');
   // from a checkout of main, switching away first leaves nothing protected
   git('checkout', '-q', 'main');
+  for (const c of ['git rebase main feature && git push --force-with-lease', 'git rebase --onto trunk main feature && git push -f']) allows(c, 'a rebase of a feature branch, from main');
+  for (const c of ['git rebase main feature; git push -f', 'git rebase main feature || git push -f', 'git rebase main feature && npm test; git push -f', 'true || git rebase main feature && git push -f',
+    '! git rebase main feature && git push -f', 'git rebase main nosuch && git push -f', 'git rebase feature main && git push -f']) blocks(c, 'a rebase that may leave HEAD on main');
+  for (const c of ['git rebase --help main feature && git push -f', 'git rebase -h main feature && git push -f', 'git rebase --exec "git checkout main" main feature && git push -f',
+    "git rebase -x 'git checkout main' main feature && git push -f", 'git rebase main feature && git branch -M main && git push -f',
+    'git rebase main feature && git symbolic-ref HEAD refs/heads/main && git push -f']) blocks(c, 'a rebase that may not leave HEAD on the feature');
+  // only the text reaches the hook: no push runs
+  for (const c of ['cat f | xargs git push -nf origin main', 'xargs git push --dry-run --force origin main < f', 'cat f | parallel git push -nf origin main']) blocks(c, 'a carried push gets words nobody read');
   allows('git switch feature && git push --force', 'HK-12 twin from main');
   blocks('git push --force', 'control: a bare force on main');
   // a rebase that names its branch leaves HEAD on it

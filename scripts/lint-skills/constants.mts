@@ -334,7 +334,7 @@ export const REALPATH_PINS = {
     'tests/docs-fixture.mts': 1,
     'tests/docs-versioning-rule.test.mts': 1,
     'tests/guard-commit-gate.test.mts': 1,
-    'tests/guard-hooks.test.mts': 6,
+    'tests/guard-hooks.test.mts': 5,
     'tests/guard-read-write.test.mts': 7,
     'tests/guard-secret-value.test.mts': 3,
     'tests/guard-sensitive-data.test.mts': 2,

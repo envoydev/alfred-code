@@ -252,6 +252,8 @@ test('trustedAdditionalDirs reads only the account file and resolves each entry'
         put(path.join(account, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['~/notes', 'sib', ' ', 7] } }));
         put(path.join(root, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/etc'] } }));
         assert.deepStrictEqual(layout.trustedAdditionalDirs(root, { env: { CLAUDE_CONFIG_DIR: account }, home }), [path.join(home, 'notes'), path.resolve(root, 'sib')]);
+        put(path.join(account, 'settings.json'), `\uFEFF${JSON.stringify({ permissions: { additionalDirectories: ['~/notes'] } })}`);
+        assert.deepStrictEqual(layout.trustedAdditionalDirs(root, { env: { CLAUDE_CONFIG_DIR: account }, home }), [path.join(home, 'notes')], 'a file saved with a byte order mark reads the same');
         put(path.join(account, 'settings.json'), JSON.stringify({ permissions: 'all' }));
         assert.deepStrictEqual(layout.trustedAdditionalDirs(root, { env: { CLAUDE_CONFIG_DIR: account }, home }), [], 'a permissions value that is no object grants nothing');
         assert.deepStrictEqual(layout.trustedAdditionalDirs(root, { env: { CLAUDE_CONFIG_DIR: path.join(dir, 'none') }, home }), [], 'no account file grants nothing');

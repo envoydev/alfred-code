@@ -61,6 +61,15 @@ export const CREDENTIAL_MASKED = 'A credential is masked here';
 // The seats that only observe (shell-guards-seat.mts), and the git calls beside gitMutates that move a repository.
 export const READ_ONLY_SEAT = /^(?:alfred-code:)?(?:[a-z][\w-]*-verifier|[a-z][\w-]*-solution-designer|integration-reviewer|security-auditor|evidence-gatherer|[a-z][\w-]*-analyzer|issue-diagnoser-[a-z][\w-]*)$/;
 export const SEAT_GIT_WRITES = new Set(['update-index', 'update-ref', 'symbolic-ref', 'worktree', 'gc', 'prune', 'notes', 'replace', 'filter-branch', 'read-tree', 'checkout-index']);
+// The verbs whose dry run writes nothing (a push's and a clean's have readers of their own, `pushDryRun` and `cleanDryRun`), its short spelling (no such flag on `commit`,
+// where `-n` is --no-verify), what takes it back - git takes `--no-dry-run` cut as short as `--no-d` on every verb here - and the flags that take no next word.
+export const DRY_RUN_VERBS = new Set(['add', 'commit', 'mv', 'prune', 'rm', 'worktree']);
+export const SHORT_DRY_RUN = /^-[aAdfqruvxX]*n[aAdfqruvxX]*$/;
+export const DRY_RUN_OFF = /^--no-d/;
+export const FLAG_WITHOUT_VALUE = /^-[aAdfnqruvxX]+$|^--(?:all|cached|force|quiet|verbose)$/;
+// A word the shell rewrites before git sees it: it may turn into any other word.
+export const SHELL_BUILT = /[$`{}*?[\]]/;
+export const SYMBOLIC_REF_READ_FLAG = /^(?:-q|--quiet|--short|--(?:no-)?recurse)$/;
 
 // The shells whose name the Bash tool's shell is read by.
 export const BASH_TOOL_SHELLS = new Set(['bash', 'zsh']);
