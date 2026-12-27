@@ -124,6 +124,10 @@ test('a command passes a broken install only where it is one plain command that 
         { tool_name: 'Glob', tool_input: { path: '.', pattern: '../../*' } },
         { tool_name: 'mcp__fs__move_file', tool_input: { source: 'a', destination: slash(path.join(fx.other, 'a')) } }])
         assert.strictEqual(verdict(call), 'ask', JSON.stringify(call));
+    const powershell = (command: string): Call => ({ tool_name: 'PowerShell', tool_input: { command } });
+    // a `:` names a drive or a provider (`Env:`), or gives a flag its path
+    for (const command of ['cat -Path:link.md', 'ls Env:', 'cat a,b']) assert.strictEqual(verdict(powershell(command)), 'ask', command);
+    assert.strictEqual(verdict(powershell('cat a.txt')), '0', 'a PowerShell read inside');
     fs.symlinkSync(path.join(fx.other, 'none'), path.join(fx.proj, 'dangling'), 'junction');
     assert.strictEqual(verdict(write(path.join(fx.proj, 'dangling'))), 'ask', 'a link to nothing');
     assert.strictEqual(verdict({ tool_name: 'Grep', tool_input: { pattern: 'a', path: '.' } }), '0', 'a Grep inside');

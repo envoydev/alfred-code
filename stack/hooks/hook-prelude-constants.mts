@@ -62,8 +62,9 @@ export const GUARD_LEVEL_WORDS = Object.freeze(['high', 'medium', 'low']);   // 
 // The switch typed as a plain message (route A): the mode's name, then only words its command takes, on one line. Read as the command,
 // or as no switch.
 export const PLAIN_SWITCH_RE = /^\s*(auto[- ]run|auto-compact|scoring|guard-level)((?:[ \t]+[\w-]+)+)[ \t]*\.?\s*$/i;
-// A typed command's row opens with its own tags; the same tags further down are text the user pasted.
-export const OPENS_COMMAND_RE = /^<command-(?:message|name)>/;
+// A typed command's row is its own tags and nothing else; tags with words around them are text the user pasted.
+// Limit: a paste of the bare row alone reads as the command.
+export const WHOLE_COMMAND_RE = /^<command-(?:message|name)>[\s\S]*<\/command-(?:message|name|args)>\s*$/;
 export const PRESENCE_WORDS: readonly string[] = Object.freeze(['present', 'away']);   // the word auto-run takes after `on`
 export const WINDOW_WORD_RE = /^\d+[km]?$/i;   // auto-compact's one extra word after on or off: a window size, as 400k, 1m or 400000
 export const COMMAND_TOKEN_RE = /^\/[A-Za-z0-9:_-]+$/;

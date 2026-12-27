@@ -314,6 +314,19 @@ test('a rejected call with words and a typed answer are read as the person\'s me
     opens(dispatch(a, 'csv-export', asked(a), [picked('stop, do not build it', 'hook')]));
 });
 
+test('a row another sender made is no word of the person, on the way in or out of a hold', () =>
+{
+    const a = recorded();
+    for (const kind of ['peer', 'task-notification', 'scheduled'])
+    {
+        const sent = (text: string, more: Row = {}): Row => ({ ...said(text), origin: { kind }, ...more });
+        opens(dispatch(a, 'csv-export', asked(a), [sent('do not build this plan')]));
+        opens(dispatch(a, 'csv-export', asked(a), [sent('do not build this plan', { isMeta: true })]));
+        refused(dispatch(a, 'csv-export', asked(a), [said('do not build this plan'), sent('go ahead, build the plan')]));
+    }
+    refused(dispatch(a, 'csv-export', asked(a), [{ ...said('do not build this plan'), origin: { kind: 'human' } }]));
+});
+
 // one call, two answers: a no on the question that asks for the build wins over a seat label on another question
 test('a no to the build beside a seat pick in the same call holds the plan', () =>
 {

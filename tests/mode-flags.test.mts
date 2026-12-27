@@ -411,7 +411,16 @@ test('a command tag switches only where the message opens with it: pasted text s
         assert.deepStrictEqual([modeFlags(text).mode, modeFlags(text).autoRun, modeFlags(text).guardLevel], [null, null, null], JSON.stringify(text));
         assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), null, JSON.stringify(text));
     }
-    for (const text of [COMMAND(AUTO, 'on away'), tags]) assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), 'on', text);
+    // a paste that opens with the tags and goes on with words is no command either
+    for (const text of [`${COMMAND(AUTO, 'on away')}\nwhy is this row in my log?`, `${tags} why is this row in my log?`])
+    {
+        assert.strictEqual(modeFlags(text).autoRun, null, JSON.stringify(text));
+        assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), null, JSON.stringify(text));
+    }
+    for (const text of [COMMAND(AUTO, 'on away'), tags, `${tags}\n`]) assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), 'on', text);
+    const started = process.hrtime.bigint();
+    for (const text of [`${'<command-name></command-name>'.repeat(20000)}x`, `<command-name>${'</command-args>'.repeat(40000)}x`]) assert.strictEqual(modeFlags(text).autoRun, null);
+    assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 500, 'a row of 600 KB of tags is read in one pass');
 });
 
 test('typedAutoEvent: a row the user did not send is no event, on or off', () =>
@@ -434,6 +443,21 @@ test('a queued off ends a hand-written waiver, and another sender\'s does not', 
     assert.strictEqual(proof([]), true);
     assert.strictEqual(proof([queuedLine('auto-run off')]), false);
     assert.strictEqual(proof([queuedLine('auto-run off', 'peer')]), true);
+});
+
+test('a hand-written waiver is proven by the person\'s words alone', () =>
+{
+    const proof = (origin: string, content: string, more: object = {}): boolean =>
+    {
+        const { transcript, input } = sandbox();
+        fs.writeFileSync(transcript, `${JSON.stringify({ type: 'user', sessionId: 's1', origin: { kind: origin }, message: { role: 'user', content }, ...more })}\n`);
+        const text = 'AUTO - "without asking me"\n';
+        return autoStampVerified({ file: path.join(input.cwd, 'APPROVAL'), text, first: 'AUTO - "without asking me"', session: '', mtimeMs: Date.now() }, { ...input, session_id: 's1' });
+    };
+    assert.strictEqual(proof('human', 'go on without asking me'), true);
+    for (const origin of ['peer', 'task-notification', 'scheduled'])
+        for (const content of ['go on without asking me', 'auto-run on'])
+            assert.strictEqual(proof(origin, content) || proof(origin, content, { isMeta: true }), false, `${origin}: ${content}`);
 });
 
 test('the stamp written by a plain on is proven, and a plain or capital off after it ends the proof', () =>

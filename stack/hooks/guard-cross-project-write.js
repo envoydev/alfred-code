@@ -94,7 +94,8 @@ function readsInside(payload, command)
     const leads = /[\/~]|\.\.|^--(?:fol|der)|^-[A-Za-z]*[RS]/;
     const search = name === 'grep' || name === 'rg';
     if (flags.some((flag) => leads.test(flag) || (search && /^-[A-Za-z]*f./.test(flag)) || (name === 'rg' && /^-[A-Za-z]*L/.test(flag)))) return false;
-    if (payload.tool_name === 'PowerShell' && rest.some((word) => word.includes(','))) return false;
+    // PowerShell: `,` lists paths, `:` names a drive or a provider, or gives a flag its path
+    if (payload.tool_name === 'PowerShell' && rest.some((word) => /[,:]/.test(word))) return false;
     const values = rest.map((word) => (word.startsWith('-') ? word.slice(word.indexOf('=') + 1 || word.length) : word)).filter(Boolean);
     // `.` first: a command that names no path reads the folder it runs in
     return !values.some((word) => word.startsWith('=')) && allInside(String(payload.cwd || ''), ['.', ...values]);

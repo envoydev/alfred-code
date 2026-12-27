@@ -13,6 +13,12 @@ export const autoEventOf = (text: string): string | null => { const f = modeFlag
 export const answerSource = (row: Row | null | undefined): string => { const s = row && row.permissionDecision && row.permissionDecision.source; return typeof s === 'string' ? s : ''; };
 // Whether a person gave an answer row's answer (D25): the source opens `user`, never `hook`.
 export const byUser = (row: Row | null | undefined): boolean => answerSource(row).startsWith('user');
+// Whether a row may be the user's by its origin: a peer's, a task's or a schedule's row is not (queuedText asks the same of a queued one).
+export function fromUser(row: Row | null | undefined): boolean
+{
+    const kind = isPlainObject(row?.origin) ? row.origin.kind : undefined;
+    return kind === undefined || kind === 'human';
+}
 // 'on' / 'off' when a transcript line is the user's row switching auto-run - typed, or queued while a turn ran - else null: the
 // one read every judge of auto-run shares. With `session`, a row naming another session is none.
 export function typedAutoEvent(line: Buffer | string, session?: string): string | null
@@ -20,9 +26,7 @@ export function typedAutoEvent(line: Buffer | string, session?: string): string 
     if (!holdsAutoWord(line) || !(isTypedCandidate(line) || line.includes('"queued_command"'))) return null;
     const row = rowOf(line);
     if (!row || (session && row.sessionId && row.sessionId !== session)) return null;
-    // a peer's, a task's or a schedule's row is not the user's, for an on or an off (queuedText asks the same of a queued one)
-    const origin = isPlainObject(row.origin) ? row.origin.kind : undefined;
-    return autoEventOf((origin === undefined || origin === 'human' ? typedRowText(row) : '') || queuedText(row));
+    return autoEventOf((fromUser(row) ? typedRowText(row) : '') || queuedText(row));
 }
 // An answer is the user's only as the result of an AskUserQuestion call (the final review of 2026-10-30 FA-4: an
 // `answers`-shaped result under another tool's id counted as one). The ids of the AskUserQuestion calls an assistant row

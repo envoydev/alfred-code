@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { AUTO_NEAR, AUTO_WINDOW, AUTO_WORDS_MIN } from './hook-prelude-constants.mts';
 import type { Payload, Stamp } from './hook-prelude-types.mts';
-import { askCallIds, autoEventOf, byUser, queuedText, resultIds, typedAutoEvent } from './hook-prelude-answers.mts';
+import { askCallIds, autoEventOf, byUser, fromUser, queuedText, resultIds, typedAutoEvent } from './hook-prelude-answers.mts';
 import { answerLabelsOf, fromTail, isTypedCandidate, linesWith, lowered, rowOf, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
 import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_SPELLINGS } from './hook-prelude-transcript-constants.mts';
 
@@ -117,7 +117,8 @@ function typedWordsOrStart(file: string, words: string): boolean
         if (line.includes('"queued_command"') && typedAutoEvent(line, '') === 'off') { auto = found = false; return; }
         if (isTypedCandidate(line))
         {
-            const text = typedRowText(rowOf(line));
+            const row = rowOf(line);
+            const text = fromUser(row) ? typedRowText(row) : '';
             if (!text) return;
             const ev = autoEventOf(text);
             if (ev) auto = ev === 'on';

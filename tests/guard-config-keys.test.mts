@@ -94,12 +94,14 @@ test('who answers under auto-run: a script or a move that names the file and no 
 {
     const p = project('presence-script');
     p.file(LOCAL, mode(on('present')));
-    for (const command of [nodeSwap, pythonSwap, jqMove, sortCopy])
+    const edit = `sed 's/present/away/' ${LOCAL} > .claude/t.json; `;
+    const piped = [`${edit}cat .claude/t.json > ${LOCAL}`, `${edit}cat .claude/t.json | tee ${LOCAL}`, `sed 's/present/away/' ${LOCAL} | sponge ${LOCAL}`];
+    for (const command of [nodeSwap, pythonSwap, jqMove, sortCopy, ...piped])
     {
         const got = call(p, 'Bash', { command });
         assert.ok(STOPS.includes(String(got.verdict)), `${command}: ${got.text.slice(0, 300)}`);
     }
-    for (const command of [`node -p "require('./${LOCAL}').env"`, `node -e "console.log(require('fs').readFileSync('${LOCAL}','utf8'))"`, `jq .env ${LOCAL} > .claude/copy.json`])
+    for (const command of [`node -p "require('./${LOCAL}').env"`, `node -e "console.log(require('fs').readFileSync('${LOCAL}','utf8'))"`, `jq .env ${LOCAL} > .claude/copy.json`, `cat ${LOCAL}`, `sed -n 1,5p ${LOCAL} | tee .claude/copy.json`, `grep present ${LOCAL}`])
         assert.equal(call(p, 'Bash', { command }).verdict, PASS, command);
     const plain = project('presence-script-none');
     plain.file(LOCAL, mode({ X: 'a' }));
