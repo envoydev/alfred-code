@@ -1550,3 +1550,36 @@ test('parts: a start with limit 1 is not packed a second time', () =>
     assert.strictEqual(out.length, 1);
     assert.deepStrictEqual(unsent, ['.alfred/stack/rules/b.md']);
 });
+
+// 2026-12-27: a cut inside a code fence, and a rule of which only a part arrives.
+const fenced = (name: string, lines: number): RuleText =>
+    ({ name, rel: `.alfred/stack/rules/${name}.md`, text: `intro\n\`\`\`bash\n${`${'y'.repeat(79)}\n`.repeat(lines)}\`\`\`\noutro` });
+
+test('parts: a cut inside a code fence closes it and opens it again in the next chunk', () =>
+{
+    for (const rules of [[fenced('long', 200)], [...projectRules(22, 800), ...shippedPathless(), fenced('mid', 60)]])
+    {
+        const { parts: out } = loader().parts(rules);
+        for (const p of out)
+        {
+            assert.ok(p.length <= 9900, String(p.length));
+            assert.strictEqual(p.split('\n').filter((line) => line.startsWith('```')).length % 2, 0, p.slice(0, 400));
+        }
+        assert.ok(out.join('\n').includes('```bash\n'));
+    }
+    const chunks = loader().parts([fenced('long', 200)]).parts;
+    assert.ok(chunks.length > 1);
+    assert.match(nth(chunks, 1), /## long [^\n]* - continued\n```bash\n/);
+});
+
+test('parts: a rule of which only a part arrives is named as cut, never as unsent', () =>
+{
+    const { parts: out, unsent } = loader().parts([rule('huge', 60000)]);
+    const all = out.join('\n');
+    assert.strictEqual(out.length, 5);
+    assert.ok(all.includes('## huge ('));
+    assert.deepStrictEqual(unsent, []);
+    assert.ok(nth(out, 4).includes('Cut off at part 5: .alfred/stack/rules/huge.md'), nth(out, 4).slice(-200));
+    assert.ok(!all.includes('Not sent'));
+    for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+});
