@@ -1347,6 +1347,9 @@
           "--child": [
             true
           ],
+          "--experience": [
+            true
+          ],
           "--root": [
             {
               "kind": "cwdPath"
@@ -1364,6 +1367,7 @@
       },
       "set": {
         "positionals": [
+          [],
           [
             {
               "kind": "word",
@@ -1374,6 +1378,12 @@
         "flags": {
           "--anyway": [
             true
+          ],
+          "--from": [
+            {
+              "kind": "runDir",
+              "suffix": "experience.json"
+            }
           ],
           "--mine": [
             true
@@ -1834,6 +1844,60 @@
         },
         "required": [
           "--project"
+        ]
+      }
+    },
+    "stack/skills/habits-dev-time/scripts/profile.js": {
+      "remove": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      },
+      "save": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--from": [
+            {
+              "kind": "runDir",
+              "suffix": "experience.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--from",
+          "--root"
+        ]
+      },
+      "show": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
         ]
       }
     }

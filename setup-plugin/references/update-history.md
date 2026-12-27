@@ -1898,3 +1898,18 @@ agents answer (`--agents`), or its saved `Agents`, names `cursor`. A default is 
 
 What you do after the update: nothing, unless the line shows. Then do what the line names. The flags it names are the
 installer's own `update`, not `/alfred-code:update`.
+
+## after 3.28.0 - time estimates for your own work, made for your experience
+
+**A new library skill, `habits-dev-time`.** `/habits-dev-time`, or words such as 'estimate my work', asks one round of four questions and prints
+the hours the work would have taken you: a table per ticket without AI help and with 25%, 50% and 75%, a dev-log, and a commit message where
+asked. It writes to no tracker and commits nothing. `/alfred-code:update` offers it once with the other new items.
+
+- It estimates for you by two lines of free text, `ALFRED_CODE_DEVELOPMENT_EXPERIENCE` and `ALFRED_CODE_PROJECT_EXPERIENCE`. The skill asks once,
+  at its first use, and a skip is kept as `unknown`. `/alfred-code:init` and `/alfred-code:configure` ask too.
+- Your own values stand in `.claude/settings.local.json`, at every scope, and no update moves them. A team can keep its values in
+  `.alfred/variables.json`. `status`, `validate` and `variables.js show` print the length of a value, never the text.
+- The time with a project is that project's alone: a joined child never reads its parent's.
+- `dev-log-convert` makes no estimate from a repository any more. It takes the notes of an estimate as they are.
+
+What you do after the update: nothing. Pick the skill in the update's ask, or later with `/alfred-code:configure`.
