@@ -152,7 +152,7 @@ const CARDS = ['4111111111111111', '5555555555554444', '378282246310005'];
 
 test('the digits after a decimal point are a fraction, never a card', () => {
   for (const card of CARDS) {
-    for (const text of [`0.${card}`, `ratio 12.${card}00`, `v1.${card}`, `[-0.${card}, 1.${card}]`]) assert.equal(piiCounts(text).cards, 0, text);
+    for (const text of [`0.${card}`, `ratio 12.${card}00`, `[-0.${card}, 1.${card}]`, `${card.slice(0, 1)}.${card}, 0.${card}`, `0.${card} 0.${card}`, `-0.${card}-0.5`]) assert.equal(piiCounts(text).cards, 0, text);
   }
   const fractions = JSON.stringify(Array.from({ length: 40 }, (_, i) => Number(`0.${CARDS[i % 3]}`)));
   assert.equal(dumpVerdict({ base: 'study.json', ext: '.json', bytes: fractions.length, tracked: false, head: fractions }), null);
@@ -163,6 +163,19 @@ test('a card is still found, after a full stop and a space too', () => {
     for (const text of [card, `card:${card}`, `No. ${card}`, `Paid. ${card}.`, `12,${card}`]) assert.equal(piiCounts(text).cards, 1, text);
   }
   assert.equal(piiCounts('4111 1111 1111 1111').cards, 1);
+});
+
+// A number and a point before a card are a fraction only where the run has no separators and the number before it is a plain one.
+test('a card written after a number and a point is still counted', () => {
+  const card = '4539148803436467';
+  for (const text of [`7.${'4539 1488 0343 6467'}`, `7.4539-1488-0343-6467`, `acct7.${card}`, `12.50.${card}`, `v1.${card}`]) assert.equal(piiCounts(text).cards, 1, text);
+  for (const [ext, row] of [['.csv', (n: number) => `${n},7.4539 1488 0343 6467,u${n}@acme-mail.io`], ['.txt', (n: number) => `acct7.${card} u${n}@acme-mail.io`],
+    ['.jsonl', (n: number) => JSON.stringify({ n, ref: `12.50.${card}`, mail: `u${n}@acme-mail.io` })]] as const) {
+    const head = Array.from({ length: 25 }, (_, i) => row(i)).join('\n') + '\n';
+    assert.notEqual(dumpVerdict({ base: `export${ext}`, ext, bytes: head.length, tracked: false, head }), null, ext);
+  }
+  // the limit: one plain number, a point and the bare run read as a fraction
+  assert.equal(piiCounts(`7.${card}`).cards, 0);
 });
 
 test('parseSensitivePaths ignores comments and blanks and splits cleared lines', () => {
