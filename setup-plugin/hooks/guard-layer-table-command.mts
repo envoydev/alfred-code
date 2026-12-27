@@ -115,8 +115,11 @@ function printTable(cmd: string) {
   if (!layerTableState.ownId || !resp || resp.is_error) return;
   const raw = typeof resp === 'string' ? resp : typeof resp.stdout === 'string' ? resp.stdout : '';
   const text = raw.replace(/\r\n/g, '\n');
-  if (!text.trim() || !tableCall(cmd)) return;
-  const spec = tableSpec(cmd, text);
+  // Only a command word runs a table script: a heredoc body that names one is text. A throw prints nothing.
+  const { blankHeredocs } = require('../../stack/hooks/shell-writes-quote.mts') as typeof import('../../stack/hooks/shell-writes-quote.mts');
+  const run = blankHeredocs(cmd);
+  if (!text.trim() || !tableCall(run)) return;
+  const spec = tableSpec(run, text);
   if (!spec || !spec.proof || !spec.proof.test(text)) return;
   const shown = tableAlone(text, spec);
   if (!shown || shown.length > PRINT_MAX || partOff('print') || !markPrinted(session, layerTableState.ownId)) return;

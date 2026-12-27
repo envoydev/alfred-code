@@ -131,6 +131,17 @@ test('print: nothing for a non-table call, a table with no proof, an over-long t
   assert.deepStrictEqual([off.status, off.stdout], [0, ''], 'guard-layer-table:print switches the print off');
 });
 
+test('print: a table script named only inside a heredoc body is no table call', () => {
+  const inBody = ['cat <<\'EOF\'', TABLE_CMD('rules'), RULES_OUT, 'EOF'].join('\n');
+  const none = runPrint(inBody, RULES_OUT);
+  assert.deepStrictEqual([none.status, none.stdout], [0, ''], none.stdout);
+  assert.deepStrictEqual(runPrint(`cat > notes.md <<EOF\n${TABLE_CMD('rules')}\nEOF`, RULES_OUT).stdout, '');
+  // the call itself, with a heredoc beside it or a redirect after it, still prints
+  assert.ok(runPrint(`${TABLE_CMD('rules')}\ncat <<'EOF'\ndone\nEOF`, RULES_OUT).out);
+  assert.ok(runPrint(`cat <<'EOF' > "$TMP/raw.json"\n{}\nEOF\n${TABLE_CMD('rules')}`, RULES_OUT).out);
+  assert.ok(runPrint(`${TABLE_CMD('rules')} && echo "<<EOF"`, RULES_OUT).out);
+});
+
 test('print: CRLF output and a string tool_response print; an empty response prints nothing', () => {
   const crlf = runPrint(TABLE_CMD('rules'), RULES_OUT.replace(/\n/g, '\r\n'));
   assert.ok(crlf.out, crlf.stdout);
