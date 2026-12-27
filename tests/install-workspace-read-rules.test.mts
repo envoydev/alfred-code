@@ -14,23 +14,30 @@ import { allowRow, grantOf, secretRows, spelledOf, type Grant } from './install-
 
 const ROOT = path.join(import.meta.dirname, '..');
 
-// ancestorAccess on a bare tree: `<work>/ws` the root, `api` the child; `files` are the root's settings files by name.
-function accessOf(files: Record<string, unknown> = {}, { env = {} as Record<string, string> } = {})
+// ancestorAccess on a bare tree: `<work>/ws` the root, `child` under it; `files` are the root's settings files by name,
+// `mid` those of the folder `<work>/ws/mid`.
+type Files = Record<string, unknown>;
+function writeSettings(folder: string, files: Files): void
+{
+    fs.mkdirSync(path.join(folder, '.claude'), { recursive: true });
+    for (const [name, value] of Object.entries(files))
+    {
+        const file = path.join(folder, '.claude', name);
+        if (value === null) fs.mkdirSync(file);                     // there, and not readable as a file
+        else fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+}
+function accessOf(files: Files = {}, { env = {} as Record<string, string>, child = 'api', mid = {} as Files } = {})
 {
     const work = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-rules-')));
     try
     {
         const ws = path.join(work, 'ws');
-        fs.mkdirSync(path.join(ws, 'api'), { recursive: true });
-        fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
-        for (const [name, value] of Object.entries(files))
-        {
-            const file = path.join(ws, '.claude', name);
-            if (value === null) fs.mkdirSync(file);                     // there, and not readable as a file
-            else fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
-        }
+        fs.mkdirSync(path.join(ws, child), { recursive: true });
+        writeSettings(ws, files);
+        if (Object.keys(mid).length) writeSettings(path.join(ws, 'mid'), mid);
         const home = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, path.join(work, v)]));
-        const access = wsLib.ancestorAccess({ projectRoot: path.join(ws, 'api'), env: { CLAUDE_CONFIG_DIR: path.join(work, 'acct'), ...home } },
+        const access = wsLib.ancestorAccess({ projectRoot: path.join(ws, child), env: { CLAUDE_CONFIG_DIR: path.join(work, 'acct'), ...home } },
             { ignores: [], members: [{ root: ws, dataRoot: '.alfred', view: { ignores: [] } }] });
         return { work, ws, access };
     }
@@ -292,3 +299,129 @@ test('dropReadGrant says what stands: a stamp it cannot write, rows it cannot re
     });
     assert.match(frozen.said.join('\n'), /rows stay in .*ALFRED_CODE_WORKSPACE is 0/);
 });
+
+// ------------------------------------------------------------------ a deny that touches the child's own folder
+
+test('a deny that lies wholly inside the child\'s folder is not carried, and the row stands', () =>
+{
+    const inside = ['api/private/**', './api/s.txt', '/api/private/**', 'api/**/*.pem', 'api/*.md', '/api/sub/'];
+    const { ws, access } = accessOf({ 'settings.json': deny(...inside.map((p) => `Read(${p})`), 'Read(web/x.txt)') });
+    const at = spelledOf(ws);
+    assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why);
+    assert.deepStrictEqual([...access.reads].sort(), [...secretRows(at), `Read(${at}/web/x.txt)`].sort());
+});
+
+test('no read row where a deny covers the child\'s folder whole or reaches into it from outside', () =>
+{
+    for (const rule of ['api/**', 'api', 'api/', '/api', 'api/*', '/api/**/*', './api', '**/api/**', '//**/ws/**', '/*', '*/private/**', '/a*/x.txt', '/{api,web}/x'])
+    {
+        const { access } = accessOf({ 'settings.json': deny(`Read(${rule})`) });
+        assert.deepStrictEqual([access.allow, access.reads], [[], []], rule);
+        assert.ok(String(access.why).includes(`Read(${rule})`), `${rule}: ${access.why}`);
+        assert.match(String(access.why), /this project's own folder/, rule);
+    }
+});
+
+test('an any-depth deny names a kind of file and is carried', () =>
+{
+    const { ws, access } = accessOf({ 'settings.json': deny('Read(**/*.pem)', 'Read(./private)', 'Read(dd/**)') });
+    const at = spelledOf(ws);
+    assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why);
+    for (const tail of ['**/*.pem', '**/private', '**/dd/**']) assert.ok(access.reads.includes(`Read(${at}/${tail})`), tail);
+});
+
+// ------------------------------------------------------------------ every folder above the child
+
+const NEST = { child: 'mid/api' };
+
+test('a folder between the child and the topmost root carries its own denies, anchored to it', () =>
+{
+    const { ws, access } = accessOf({ 'settings.json': deny('Read(top.txt)') },
+        { ...NEST, mid: { 'settings.json': deny('Read(a/b.txt)', 'Read(/s.txt)', 'Read(hidden/**)', 'Read(api/own/**)') } });
+    const at = spelledOf(ws);
+    assert.deepStrictEqual(access.allow, [allowRow(ws)], access.why);
+    assert.deepStrictEqual([...access.reads].sort(), [...secretRows(at), `Read(${at}/**/top.txt)`,
+        `Read(${at}/mid/a/b.txt)`, `Read(${at}/mid/s.txt)`, `Read(${at}/mid/**/hidden/**)`].sort());
+});
+
+for (const [what, mid, named] of [
+    ['does not parse', { 'settings.local.json': '{ not json' }, /mid.*settings\.local\.json/],
+    ['covers the child', { 'settings.json': deny('Read(api/**)') }, /mid.*settings\.json.*Read\(api\/\*\*\)/],
+    ['asks for a Read', { 'settings.json': { permissions: { ask: ['Read(x)'] } } }, /mid.*permissions\.ask/],
+] as const)
+{
+    test(`no read row where a middle folder's settings file ${what}`, () =>
+    {
+        const { access } = accessOf({}, { ...NEST, mid });
+        assert.deepStrictEqual([access.allow, access.reads], [[], []]);
+        assert.match(String(access.why), named);
+    });
+}
+
+// ------------------------------------------------------------------ over the rows the earlier build wrote
+
+const childLocal = (work: string, rel: string) => path.join(at(work, rel), '.claude', 'settings.local.json');
+// A ledgered deny as c1b989cb3 wrote it: in the settings file and in the stamp.
+function plant(work: string, rel: string, row: string): void
+{
+    const data = json(childLocal(work, rel)) as { permissions: { deny: string[] } };
+    data.permissions.deny.push(row);
+    fs.writeFileSync(childLocal(work, rel), `${JSON.stringify(data, null, 2)}\n`);
+    const stamp = path.join(at(work, rel), '.claude', 'alfred-code.stamp');
+    const ledger = present(stampLib.readLedger(stamp), 'a ledger');
+    const hash = stampLib.valueHash(row);
+    stampLib.markLine(stamp, 'managed-settings', stampLib.settingsLine({ ...ledger.settings,
+        'settings.local.json': { ...ledger.settings?.['settings.local.json'], [`permissions.deny[r${hash}]`]: hash } }));
+}
+const ledgeredReads = (work: string, rel = 'api'): string[] => Object.entries(present(stampLib.readLedger(path.join(at(work, rel), '.claude', 'alfred-code.stamp')), 'a ledger')
+    .settings?.['settings.local.json'] || {}).filter(([key]) => key.startsWith('permissions.deny[r')).map(([, hash]) => String(hash)).sort();
+const ledgerAndGrant = (work: string) => ({ ...childGrant(work), ledger: ledgeredReads(work) });
+// No duplicate row, and the ledger names exactly the rows that stand.
+function assertExact(got: { grant: Grant, ledger: string[] }, out: string): void
+{
+    assert.strictEqual(new Set(got.grant.reads).size, got.grant.reads.length, out);
+    assert.deepStrictEqual(got.ledger, got.grant.reads.map((row) => stampLib.valueHash(row)).sort(), out);
+}
+
+for (const scope of ['project', 'local'])
+{
+    for (const [rule, carriedTail, keeps] of [['api/private/**', 'api/private/**', true], ['api/**', '**/api/**', false]] as const)
+    {
+        test(`${scope} scope: the update takes back the carried Read(${rule}) row`, POSIX_ONLY, () =>
+        {
+            const args = ['--scope', scope];
+            let old = '';
+            const r = scenario([
+                { at: '.', args, after: (work: string) => join(work, 'api') },
+                { at: 'api', args },
+                update('api', { args, before: (work: string) =>
+                {
+                    rootDeny(work, [`Read(${rule})`]);
+                    old = `Read(${spelledOf(realLong(at(work)))}/${carriedTail})`;
+                    plant(work, 'api', old);
+                }, after: ledgerAndGrant }),
+            ]);
+            const got = present(stepAt(r.steps, 2), 'the update');
+            assert.ok(!got.grant.reads.includes(old), outAt(r.outs, 2));
+            assert.strictEqual(got.grant.allow.length, keeps ? 1 : 0, outAt(r.outs, 2));
+            if (!keeps) assert.match(outAt(r.outs, 2), /no read row.*this project's own folder/);
+            assertExact(got, outAt(r.outs, 2));
+        });
+    }
+
+    test(`${scope} scope: a middle folder's deny reaches the grandchild at its update`, POSIX_ONLY, () =>
+    {
+        const args = ['--scope', scope];
+        const r = scenario([
+            { at: '.', args, after: (work: string) => join(work, 'api') },
+            { at: 'api', args, after: (work: string) => join(work, 'api/tool', { parent: 'api' }) },
+            { at: 'api/tool', args },
+            update('api/tool', { args, before: (work: string) =>
+                fs.writeFileSync(path.join(at(work, 'api'), '.claude', 'settings.json'), JSON.stringify(deny('Read(a/b.txt)'))),
+            after: (work: string) => ({ grant: grantOf(at(work, 'api/tool')), root: realLong(at(work)), ledger: ledgeredReads(work, 'api/tool') }) }),
+        ]);
+        const got = present(stepAt(r.steps, 3), 'the update');
+        assert.ok(got.grant.reads.includes(`Read(${spelledOf(got.root)}/api/a/b.txt)`), outAt(r.outs, 3));
+        assertExact(got, outAt(r.outs, 3));
+    });
+}

@@ -22,26 +22,37 @@ export function editDenyRule(p: string, platform: NodeJS.Platform = process.plat
     return `Edit(${rulePath(p, platform)}/**)`;
 }
 
-// The root's project settings files. One that is not there says nothing; an empty one holds no rule.
-function rootSettings(root: string): RootSettings[]
+// A folder's project settings files. One that is not there says nothing; an empty one holds no rule.
+function folderSettings(dir: string): RootSettings[]
 {
     return SETTINGS_FILES.flatMap((name): RootSettings[] =>
     {
-        const file = path.join(root, '.claude', name);
+        const file = path.join(dir, '.claude', name);
         try
         {
             const text = fs.readFileSync(file, 'utf8');
             const data = text.trim() ? parseJson(text) : {};
-            return [{ file, data: isPlainObject(data) ? data : null }];
+            return [{ file, dir, data: isPlainObject(data) ? data : null }];
         }
-        catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : [{ file, data: null }]; }
+        catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : [{ file, dir, data: null }]; }
     });
 }
 
+// Every folder above the child that the read row of `top` opens, nearest first: each folder from the child's parent up to
+// `top`, linked or not, and each linked member's real root.
+function foldersAbove(child: string, top: string, members: NonNullable<AccessView['members']>): string[]
+{
+    const out: string[] = [];
+    const topKey = realKey(top);
+    for (let dir = path.dirname(child); isBelow(topKey, realKey(dir)); dir = path.dirname(dir)) out.push(dir);
+    for (const member of members) out.push(fs.realpathSync.native(member.root));
+    return [...new Map(out.map((dir) => [realKey(dir), dir])).values()];
+}
+
 // The read rules of the workspace root, the topmost linked member (`members` is nearest first). Nothing where there is
-// none, where it is or holds the home folder or the account folder, or where it cannot be resolved: each leaves Claude
-// Code's own prompt. Nothing either where its own settings end the grant (rootDenies).
-function rootReadRules(members: NonNullable<AccessView['members']>, env: Env): ReadRules
+// none, where it is or holds the home folder or the account folder, or where a folder cannot be resolved: each leaves
+// Claude Code's own prompt. Nothing either where the settings of a folder above the child end the grant (parentDenies).
+function rootReadRules(project: string, members: NonNullable<AccessView['members']>, env: Env): ReadRules
 {
     const none: ReadRules = { allow: [], deny: [] };
     const top = members.at(-1);
@@ -52,7 +63,9 @@ function rootReadRules(members: NonNullable<AccessView['members']>, env: Env): R
         const key = realKey(real);
         const kept = [os.homedir(), env.HOME, env.USERPROFILE, env.CLAUDE_CONFIG_DIR].filter((folder): folder is string => Boolean(folder));
         if (path.parse(real).root === real || kept.some((folder) => isAtOrBelow(key, realKey(folder)))) return none;
-        return readRules(real, process.platform, rootSettings(real));
+        const child = fs.realpathSync.native(project);
+        return readRules(real, process.platform, foldersAbove(child, real, members).flatMap(folderSettings),
+            { child, home: env.HOME || os.homedir(), platform: process.platform });
     }
     catch { return none; }
 }
@@ -90,7 +103,7 @@ export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: AccessV
         if (docsRootIgnored(m.view && m.view.ignores)) dropped = true;
     }
     dirs.push(...stores);
-    const read = rootReadRules(w.members || [], ctx.env);
+    const read = rootReadRules(ctx.projectRoot, w.members || [], ctx.env);
     const deny = [...[...dirs, ...memory].map((p) => editDenyRule(p)), ...read.deny];
     return { dirs, allow: read.allow, deny, reads: read.deny, ...(read.why ? { why: read.why } : {}) };
 }

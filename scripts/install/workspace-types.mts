@@ -46,10 +46,12 @@ export type Prepared = { on: boolean, parent: Member | null, members: Member[], 
 export type PrepareOptions = { projectRoot: string, env?: Env, args: { action?: string, printPlan?: boolean, parentPlan?: string }, sourceDir: string, rt?: typeof runtime, log?: Log, note?: Log, tmpDir?: string, dataRoot?: string | null | undefined, manifest?: { renamed?: Parameters<typeof inheritKept>[2], retired?: Parameters<typeof inheritKept>[3] } };
 export type RecordWordOptions = { projectRoot: string, dataRoot?: string | null | undefined, parentLines: string[], ignores?: Ignore[], drops?: string[], adds?: string[], log?: Log };
 // the workspace root's read row and the secret denies that go with it
-// `why`: the root's own settings file and rule that left no read row
+// `why`: the settings file and rule above the child that left no read row
 export type ReadRules = { allow: string[], deny: string[], why?: string };
-// one settings file of the root, parsed; null where it is there and cannot be read or parsed
-export type RootSettings = { file: string, data: Record<string, unknown> | null };
+// one settings file of a folder above the child (`dir`), parsed; null where it is there and cannot be read or parsed
+export type RootSettings = { file: string, data: Record<string, unknown> | null, dir?: string };
+// the child folder the read rows are built for, and what a `~/` rule starts at
+export type ReadPlace = { child: string, home: string, platform: NodeJS.Platform };
 // what the access rows read of the workspace
 export type AccessView = { ignores?: Ignore[] | undefined, members?: (Pick<Member, 'root' | 'dataRoot'> & { view?: { ignores?: Ignore[] | undefined } | undefined })[] | undefined };
 // the account file's local-scope entry of one folder, and its user-scope servers
