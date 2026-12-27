@@ -1,5 +1,6 @@
 ---
 description: "SHOW what an Alfred Code install holds in THIS project and whether it runs - read-only, no download, no changes: general info (version, stamp, scope, docs root), what is enabled, a health column per plugin from the CLI's own error fields, env values with credentials by presence only, which installed skills, agents and plugins this project's sessions used and never used, and the generated docs with their capture dates; the user picks which areas or all. NOT for changing anything - adding/dropping is configure, refreshing is update, project reconcile is validate."
+argument-hint: "[<layer>|environment|usage|docs|<1-8>|all|<name> ...]"
 disable-model-invocation: true
 ---
 
@@ -47,6 +48,16 @@ that file the SCOPE FILE below. A key an older install left in `settings.json` (
 the stack wrote it) still applies under it, as Claude Code lays the two files, so the env reads below
 use the STACK VIEW: `settings.json`'s `env` with the local `env` laid over it.
 
+**Words after the command's name** - `/alfred-code:status skills agents`, `status 1,2`, `status sqlite` - name the areas, so
+step 3's question is not put. Read them now, with ONE call:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/typed-selection.js" --for status --words "<the words>"
+```
+
+It prints one line, `areas: 1,2`. Run step 2, then step 4 with those numbers. Exit 2 prints the usage line and what was wrong: paste it and end the turn. Words with a quote, a `$`, a backtick or a backslash
+never go into a command: print `usage: /alfred-code:status [<layer>|environment|usage|docs|<1-8>|all|<name> ...]` and end.
+
 ## 2. General info - always, before the question
 
 One table, no ask - eight rows, and every other area reads against it. Run ONE call, and paste its output as printed, before the question:
@@ -57,7 +68,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas general
 
 ## 3. One question - what else to show
 
-One AskUserQuestion multi-select (the tool caps a question at four options, so the areas ship in
+With a typed `areas:` line this step is skipped. One AskUserQuestion multi-select (the tool caps a question at four options, so the areas ship in
 this FIXED grouping; AskUserQuestion has no pre-selection, and Claude Code reads a submit
 with nothing ticked as unanswered, so showing every area is its own first option); a typed answer names single
 area numbers:
