@@ -344,3 +344,9 @@ test('mode-auto-run: what Claude Code refused stays refused, a found weakness is
     assert.match(text, /A weakness found inside the asked scope is fixed, not deferred/);
     assert.match(text, /Never mark Recommended an option that needs the user to type a command/);
 });
+
+// the user who types a level is told once that it is a target, and the word that makes it a minimum
+test('mode:scoring: a level typed without floor is said to be a target', () =>
+{
+    assert.match(squash(read('setup-plugin/commands/mode/scoring.md')), /with a level and without `floor` - then say 'The level is a target: auto-run may release under it\. End the line with floor to make it a minimum\.'/);
+});

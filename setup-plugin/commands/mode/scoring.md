@@ -6,7 +6,9 @@ disable-model-invocation: true
 
 The user typed `/alfred-code:mode:scoring $ARGUMENTS`.
 
-- A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop.
+- A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. One case
+  adds a second line: the arguments turn scoring on with a level and without `floor` - then say 'The level is a target:
+  auto-run may release under it. End the line with floor to make it a minimum.'
 - No such line (the hooks are off, or this host runs none): say in one line that scoring is
   on, or off, by the user's word alone, and that no hook holds the mode here, so it holds for this conversation only and a
   new session starts without it; then hold to it until they say otherwise:
