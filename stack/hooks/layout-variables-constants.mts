@@ -89,8 +89,9 @@ export const ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE = 'AllowWriteOutside is ignored: git
 // An item is absolute or `~`-rooted on some platform: a `~`, `/`, a drive letter or a UNC prefix. The guard narrows it by platform.
 export const ALLOW_OUTSIDE_ITEM = /^(?:~(?:[\\/]|$)|\/|[A-Za-z]:[\\/]|\\\\)/;
 export const ALLOW_OUTSIDE_SHOWN = 80;
-// A control character (NUL and a tab included), DEL, and the Unicode line breaks NEL, LS and PS: none stands in a one-line folder path.
-export const CONTROL_CHAR = /[\x00-\x1f\x7f\u0085\u2028\u2029]/;
+// C0 (NUL and a tab included), DEL, C1, the Unicode line breaks LS and PS, and the bidirectional controls, which turn the text a reader
+// sees: none stands in a one-line folder path or experience text.
+export const CONTROL_CHAR = /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/;
 export const ALLOW_REFUSED_ROOT = 'a filesystem root';
 export const ALLOW_REFUSED_HOME = 'the home folder or a folder above it';
 export const ALLOW_REFUSED_ACCOUNT = 'a Claude account folder or a folder that holds one';

@@ -959,12 +959,12 @@ test('AllowWriteOutside: the refusal rule reads a Windows entry as Windows on an
 
 test('AllowWriteOutside: an item with a control or a Unicode line character drops the key', () =>
 {
-    for (const bad of ['/b\u2028c', '/b\u2029c', '/b\u0085c', '/b\0c', '/b\tc', '/b\x7fc', '/b\x1bc'])
+    for (const bad of ['/b\u2028c', '/b\u2029c', '/b\u0085c', '/b\0c', '/b\tc', '/b\x7fc', '/b\x1bc', '/b\x9bc', '/b\u202ac', '/b\u202ec', '/b\u2066c', '/b\u2069c'])
     {
         const read = layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a', bad] });
         assert.deepStrictEqual(read.entries, [], JSON.stringify(bad));
         assert.match(String(read.problem), /item 2 holds a control or line-break character/, JSON.stringify(bad));
-        assert.ok(!/[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(String(read.problem)), `the problem echoes none: ${JSON.stringify(bad)}`);
+        assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(String(read.problem)), `the problem echoes none: ${JSON.stringify(bad)}`);
     }
     assert.strictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a b', '/caf\u00e9'] }).entries.length, 2, 'a space and a letter pass');
 });

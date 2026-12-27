@@ -47,7 +47,8 @@ test('experience: the bound is one line of 1 to 200 characters, counted by chara
     for (const ok of ['x', 'y'.repeat(200), '\u{1F600}'.repeat(200), 'unknown', SHELL_TEXT]) assert.strictEqual(layout.experienceProblem(ok), null, ok);
     assert.strictEqual(layout.experienceProblem('y'.repeat(201)), 'it has 201 characters, over 200');
     for (const empty of ['', '   ', 7, null]) assert.strictEqual(layout.experienceProblem(empty), 'it holds no text');
-    for (const control of ['a\nb', 'a\tb', 'a\u0007b']) assert.strictEqual(layout.experienceProblem(control), 'it holds a line break or a control character');
+    for (const control of ['a\nb', 'a\tb', 'a\u0007b', 'a\x9bb', 'a\u202ab', 'a\u202eb', 'a\u2066b', 'a\u2069b']) assert.strictEqual(layout.experienceProblem(control), 'it holds a line break or a control character', JSON.stringify(control));
+    assert.strictEqual(layout.experienceProblem('a\u200db \u202f c'), null, 'a joiner and a narrow space are text');
 });
 
 test('experience: a report shows a length, unknown or absent', () =>
