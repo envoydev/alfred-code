@@ -5,7 +5,7 @@ import pathMod from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
-import type { Payload, ShellEntry, ShortLink, ToolInput } from './guard-secret-value-types.mts';
+import type { ParsedShell, Payload, ShellEntry, ShortLink, ToolInput } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { appendRow } from './guard-secret-value-collect.mts';
 import { anchorDirs, candidatePaths, expandBraces, realOf, shellFiles } from './guard-secret-value-paths.mts';
@@ -71,10 +71,33 @@ export function shellEntries(command: string, cwd: string): ShellEntry[] {
   } catch { /* what was read stands */ }
   return out;
 }
+type Cd = ParsedShell['cds'][number] & { 1?: string | undefined, end?: number | undefined, popd?: boolean | undefined };
+// The cds of one text, each target as the shell would spell it: a variable the text sets, `~`, a `cd` with no target
+export function spelledCds(P: ParsedShell, from: string, project: string): Cd[] {
+  const vars = guardSecretValueState.shellWrites.shellVars(P, { cwd: from, home: guardSecretValueState.HOME, project });
+  const bare: Map<number, Cd> = new Map();
+  for (const cmd of P.cmds) for (const c of cmd.cands) {
+    if (c.name.toLowerCase() !== 'cd' || (c.argv.length && c.argv[0] !== '--')) continue;
+    const index = (cmd.words[c.at] as { s: number }).s;
+    bare.set(index, { 1: String(c.argv[1] ?? '~'), index, end: cmd.end });
+  }
+  const cds = (P.cds as Cd[]).filter((c) => !bare.has(c.index)).concat([...bare.values()]).sort((a, b) => a.index - b.index);
+  return cds.map((c) => {
+    if (c.popd || !/[$`~%*?[{]/.test(String(c[1]))) return c;
+    const text = vars.expand(String(c[1]), c.index);
+    return { ...c, 1: candidatePaths(text)[0] ?? text };
+  });
+}
 // The directory an earlier `cd` / `pushd` of the same text leaves at this command word; a cd it cannot follow
-// (`cd -`, an unexpanded variable) is no anchor, so the judgement stays where it was.
+// (`cd -`, a variable the text does not set) is no anchor, so the judgement stays where it was.
+const spelled: WeakMap<ShellEntry['sh'], Cd[]> = new WeakMap();
 function anchorFor(entry: ShellEntry, cwd: string): string | null {
-  try { const a = guardSecretValueState.shellWrites.anchorAt(entry.sh.P.cds, entry.at, entry.sh.cwd) || entry.sh.cwd; return a && a !== cwd ? a : null; } catch { return null; }
+  try {
+    let cds = spelled.get(entry.sh);
+    if (!cds) spelled.set(entry.sh, (cds = spelledCds(entry.sh.P as ParsedShell, entry.sh.cwd, process.env.CLAUDE_PROJECT_DIR || cwd)));
+    const a = guardSecretValueState.shellWrites.anchorAt(cds, entry.at, entry.sh.cwd) || entry.sh.cwd;
+    return a && a !== cwd ? a : null;
+  } catch { return null; }
 }
 // The credential files one command word's own words name: each argv word (an option's `=value` side and a `rev:path`'s path too) and each
 // input redirect's target, resolved through candidatePaths at the default anchors and the cd's. `seen` holds what each
