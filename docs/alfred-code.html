@@ -341,7 +341,7 @@
     <b>How it works</b>, then open the catalog tabs to look anything up.
   </p>
   <div class="stat-row">
-    <div class="stat"><b>87</b><span>house skills</span></div>
+    <div class="stat"><b>88</b><span>house skills</span></div>
     <div class="stat"><b>45</b><span>agents</span></div>
     <div class="stat"><b>18</b><span>rules</span></div>
     <div class="stat"><b>18</b><span>hooks</span></div>
@@ -400,7 +400,7 @@
     <table>
       <thead><tr><th style="width:16%">Part</th><th style="width:9%">Count</th><th>What it is</th><th style="width:28%">Where it lives</th></tr></thead>
       <tbody>
-        <tr><td><span class="name">Skills</span></td><td>87</td><td class="desc">House conventions per language and framework, and the workflows you start by name (<code>/task-solve</code>, <code>/issue-diagnoser</code>, the captures and loops). Open the <b>Skills</b> tab.</td><td><code>.alfred/stack/skills/</code>, a link per pick in <code>.claude/skills/</code></td></tr>
+        <tr><td><span class="name">Skills</span></td><td>88</td><td class="desc">House conventions per language and framework, and the workflows you start by name (<code>/task-solve</code>, <code>/issue-diagnoser</code>, the captures and loops). Open the <b>Skills</b> tab.</td><td><code>.alfred/stack/skills/</code>, a link per pick in <code>.claude/skills/</code></td></tr>
         <tr><td><span class="name">Agents</span></td><td>45</td><td class="desc">Designers, implementers and verifiers for ten domains, plus diagnosers, resolvers, analyzers and reviewers. Open the <b>Agents</b> tab.</td><td>a library: each seat the project picks is stored in <code>.alfred/stack/agents</code> and linked into <code>.claude/agents</code></td></tr>
         <tr><td><span class="name">Rules</span></td><td>18</td><td class="desc">Six always-on house basics and twelve path-scoped rules that attach a skill when a matching file is touched. Open the <b>Rules</b> tab.</td><td>a library: each picked rule is stored in <code>.alfred/stack/rules/</code> and copied into <code>.claude/rules/</code>, which Claude Code loads itself</td></tr>
         <tr><td><span class="name">Hooks</span></td><td>22</td><td class="desc">The guards, plus the hooks that load the rules, the docs, the preferences and the session history. Open the <b>Hooks</b> tab.</td><td>the core <code>alfred-code</code> plugin</td></tr>
@@ -1124,7 +1124,7 @@ claude plugin install alfred-code@envoydev --scope local
       shared by every catalog tab, and each tab's count shows its matches.
     </p>
     <div class="controls" style="margin-top:18px"><input type="search" class="inv-q" placeholder="Filter the skills by name, area or description..." aria-label="Filter the skills"></div>
-    <div class="counts"><div><strong id="c-house">87</strong> house</div><div><strong id="c-bi">14</strong> built-in</div></div>
+    <div class="counts"><div><strong id="c-house">88</strong> house</div><div><strong id="c-bi">14</strong> built-in</div></div>
     <div class="inv" id="content-skills"></div>
     <div class="inv-sources">
       Sources: <code>built-in</code> ships with Claude Code CLI &middot; <code>house</code> published to <code>envoydev/alfred-code</code>, every skill pick copied into the project as a library copy - once, into <code>.alfred/stack/skills</code>, and linked into <code>.claude/skills</code> where git ignores that folder - and every subagent carried by the core <code>alfred-code</code> plugin, each one the project did not pick denied (<code>node scripts/install/alfred-code.js install --skills-only</code>, or the <code>alfred-code</code> plugin) &middot; <code>plugins</code> installed via <code>/plugin install &lt;name&gt;@&lt;marketplace&gt;</code> &middot; <code>repository</code> (plugin-bundled commands) installs with its plugin, no separate step.
@@ -1226,6 +1226,7 @@ const house = {
   rows: [
     ["habits-create-ticket","Tickets / tracker","Generate a bug, user story, epic, or technical task ticket in English from a raw description (input in any language). Detects the type and routes to a per-type template (references/{bug,story,epic,task}.md). Tracker-agnostic Markdown (Jira, Azure DevOps, GitHub, GitLab, YouTrack); offers to file via a connected tracker MCP. Each ticket is also saved to &lt;docs root&gt;/tickets/&lt;slug&gt;.md (Status: draft, then filed &lt;ID or URL&gt;), named on a Saved: line below the chat block."],
     ["dev-log-convert","Logs / docs","Convert daily raw work logs (any language, or mixed) into structured form. Trigger: literal 'dev-log'."],
+    ["habits-dev-time","Logs / docs","Estimate the hours one developer would need for finished work: one round of four questions, a table per ticket in four shares of AI help, a dev-log and, where asked, a commit message. Keeps the developer's experience in a setting."],
     ["habits-explain-topic","Learning / explain","Explain any topic on a depth ask ('teach me', 'ELI5', 'in detail', 'step by step', 'walk me through') like a patient senior engineer. This project's code - a bug, a concept or an approach trade-off - gets the real-file walkthrough: one everyday analogy fit to the mechanism, numbered steps with short snippets quoted from the real files, a marked break-point / key insight / trade-off verdict, the real fix or recommendation, and a one-line takeaway. Any other topic gets the layered answer: the short answer, an analogy and where it breaks, numbered steps, a worked example, real-life uses, the common mix-ups refuted, a recap, check-yourself questions with the answers after, and a glossary - and every run saves the walkthrough beside an offline page under &lt;docs root&gt;/explanations/ - the steps, a diagram when the topic has a shape (inline SVG, no CDN, light and dark, WCAG contrast) and click-to-check questions with no script. Adjustable depth (child/ELI5/intermediate/expert); answers in the user's language."],
     ["angular-conventions","Frontend / Angular","Angular 17+: signals, RxJS, OnPush, new control flow templates, a11y, performance, feature-boundary decoupling. TS/JS language baseline -> typescript.","model-only"],
     ["angular-testing","Frontend / Angular","Angular testing hub - practices and tooling only, no coverage numbers (the % bar is user-set via capture-quality's coverage part): TestBed + component-harness patterns for standalone components, per-role test strategy, runner routing (whichever the workspace runs - detect, never install), HttpTestingController, fakeAsync timing, the TestBed-masking smoke spec, the Angular exclusion catalog. Ionic shares it. .NET -> dotnet-testing."],
