@@ -4,7 +4,8 @@
 import { isPlainObject } from './hook-prelude-constants.mts';
 import type { Env, Payload } from './hook-prelude-types.mts';
 import { envOf } from './hook-prelude-gates.mts';
-import { awayNow, classOf, cursorHost, guardLevel, printMode } from './hook-prelude-host.mts';
+import { classOf, cursorHost, guardLevel, printMode } from './hook-prelude-host.mts';
+import { awayNow } from './hook-prelude-presence.mts';
 import { autoRunFor } from './hook-prelude-modes.mts';
 import { pluginWalkNow } from './hook-prelude-flow.mts';
 import { parkedBefore } from './hook-prelude-park.mts';

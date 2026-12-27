@@ -4937,7 +4937,7 @@ test('coldFloor: no reply in the first 8MB gives null', () => {
 
 test('fresh-session engine: both hooks run silent when the engine file is missing', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'no-engine-'));
-  for (const f of [...fs.readdirSync(HOOKS).filter((name) => /^guard-stop-contract(?:-[a-z0-9-]+\.mts|\.js)$/.test(name)), 'guard-fresh-session-start.js', ...fs.readdirSync(HOOKS).filter((name) => /^guard-fresh-session-start-[a-z-]+\.mts$/.test(name)), ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude') || name === 'quality-args.mts'), 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of [...fs.readdirSync(HOOKS).filter((name) => /^guard-stop-contract(?:-[a-z0-9-]+\.mts|\.js)$/.test(name)), 'guard-fresh-session-start.js', ...fs.readdirSync(HOOKS).filter((name) => /^guard-fresh-session-start-[a-z-]+\.mts$/.test(name)), ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude') || name === 'quality-args.mts' || name === 'mode-words-constants.mts'), 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const tp = transcript('no-engine', [{ type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 1, cache_read_input_tokens: 900000 } } }]);
   const go = (hook: string, payload: Payload) => hookSpawn([path.join(dir, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   const stop = go('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: 'Done.' });

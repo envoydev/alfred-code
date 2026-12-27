@@ -82,11 +82,11 @@ test('planPageOn: only 0 after a trim is off', () =>
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'false' }), true);
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'off' }), true);
 });
-test('MODE_KEYS: the nine, AUTO_RUN outside VARIABLE_KEYS, the other eight inside', () =>
+test('MODE_KEYS: the ten, AUTO_RUN and AUTO_RUN_PRESENCE outside VARIABLE_KEYS, the other eight inside', () =>
 {
-    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('SCORING_FLOOR'), K('GUARD_LEVEL')]);
-    assert.ok(!layout.VARIABLE_KEYS.includes(K('AUTO_RUN')));
-    for (const k of layout.MODE_KEYS.slice(1)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
+    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_RUN_PRESENCE'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('SCORING_FLOOR'), K('GUARD_LEVEL')]);
+    for (const k of layout.MODE_KEYS.slice(0, 2)) assert.ok(!layout.VARIABLE_KEYS.includes(k) && !(k in layout.VARIABLE_JSON_NAMES), k);
+    for (const k of layout.MODE_KEYS.slice(2)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
 });
 test('a same-repository child reads the three modes from the top file, over its own local file and its .variables', { skip: process.platform === 'win32' }, () =>
 {
@@ -109,9 +109,9 @@ test('the scoring rounds: the mode file outranks a child\'s own .variables, and 
     assert.deepStrictEqual([old.values[K('SCORING_ROUNDS')], old.from[K('SCORING_ROUNDS')]], ['4', 'own'], 'an install with no mode-file rounds reads .variables');
 });
 
-test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-run mode key, in the catalog\'s order', () =>
+test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the two auto-run mode keys, in the catalog\'s order', () =>
 {
-    const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN'));
+    const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN') && k !== K('AUTO_RUN_PRESENCE'));
     assert.deepStrictEqual([...layout.VARIABLE_KEYS], catalog, 'the writer\'s default order is the catalog\'s: a converted file reads in the same order as a fresh one');
 });
 

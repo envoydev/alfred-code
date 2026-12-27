@@ -412,7 +412,7 @@ MISSING `ALFRED_CODE_DOCS_VERSIONING` row is the one exception: never fold it in
 `variables.js set` - write it by running `node "$TMP/repo/scripts/stamp-docs-root.js" <project root> --seed-versioning`
 (it reads and writes the stamp's scope file, as the installer does), which re-probes at the write instead of trusting the
 table's preview a step stale, and report its printed line. Every other accepted row still goes
-through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`,
+through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_RUN_PRESENCE`, `ALFRED_CODE_AUTO_COMPACT`,
 `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_SCORING_END`, `ALFRED_CODE_SCORING_STALL`, `ALFRED_CODE_SCORING_FLOOR`, `ALFRED_CODE_GUARD_LEVEL`) is a mode, never in that `variables.js set`:
 step 8 named its command, and the user types it.
 

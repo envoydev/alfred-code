@@ -83,7 +83,7 @@ test('validate view: a mode key is no row; it is reported under the table with i
 {
     const out = validateView(view([row('ALFRED_CODE_HISTORY', 'introduced', { value: '3', source: 'default', fix: '3' }), row('ALFRED_CODE_AUTO_RUN', 'mode', { detail: '/alfred-code:mode:auto-run', value: '', source: 'default' }),
         row('ALFRED_CODE_GUARD_LEVEL', 'mode', { detail: '/alfred-code:mode:guard-level', value: 'high', source: 'settings.local.json' })]));
-    assert.match(out, /^mode: ALFRED_CODE_AUTO_RUN = unset - \/alfred-code:mode:auto-run on\|off$/m);
+    assert.match(out, /^mode: ALFRED_CODE_AUTO_RUN = unset - \/alfred-code:mode:auto-run on \[present\|away\]\|off$/m);
     assert.match(out, /^mode: ALFRED_CODE_GUARD_LEVEL = high - \/alfred-code:mode:guard-level high\|medium\|low$/m);
     assert.match(out, /^total: 1 environment/m, 'a mode key is not counted');
     assert.strictEqual(validateView(view([row('ALFRED_CODE_AUTO_RUN', 'mode', { detail: '/alfred-code:mode:auto-run' })])).split('\n')[0], 'environment: nothing to reconcile');
@@ -193,7 +193,7 @@ test('configure view: no-seed, retired, leftover and other rows are neither aske
 test('configure view: a mode key is reported with its state and command, a secret by presence', () =>
 {
     const out = configureView(view([row('ALFRED_CODE_AUTO_RUN', 'mode', { detail: '/alfred-code:mode:auto-run', value: '1', source: 'settings.local.json' }), row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'set (12 chars)' })]));
-    assert.match(out, /ALFRED_CODE_AUTO_RUN\s+\| mode 1 - type \/alfred-code:mode:auto-run on\|off, alone on its line; nothing is written/);
+    assert.match(out, /ALFRED_CODE_AUTO_RUN\s+\| mode 1 - type \/alfred-code:mode:auto-run on \[present\|away\]\|off, alone on its line; nothing is written/);
     assert.match(out, /ALFRED_CODE_FETCH_TOKEN\s+\| set \(12 chars\)/);
     assert.match(out, /^asks: 0 in 0 calls/m);
 });

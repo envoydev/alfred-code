@@ -2295,8 +2295,8 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
 });
 
 // variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
-// command in step 8 (the view prints it), and where step 10 builds the one set call names the nine MODE keys and keeps each out of it (configure.md does the same).
-test('validate: the nine mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
+// command in step 8 (the view prints it), and where step 10 builds the one set call names the ten MODE keys and keeps each out of it (configure.md does the same).
+test('validate: the ten mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');
@@ -2305,7 +2305,7 @@ test('validate: the nine mode keys are reported as modes with their command and 
     const modes = MODE_KEYS.map((key) => ({ key, state: 'mode', detail: `/alfred-code:mode:${/GUARD_LEVEL/.test(key) ? 'guard-level' : /AUTO_COMPACT/.test(key) ? 'auto-compact' : /AUTO_RUN/.test(key) ? 'auto-run' : 'scoring'}`, value: '1', source: 'own', ridesWith: '-', what: 'w' }) satisfies EnvRow);
     const printed = validateView({ rows: [{ key: 'K', state: 'introduced', detail: '', value: '1', source: 'default', ridesWith: '-', what: 'w', fix: '1' }, ...modes], notes: [] });
     for (const key of MODE_KEYS) assert.match(printed, new RegExp(`^mode: ${key} = 1 - `, 'm'), `the view reports ${key} as a mode`);
-    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]', '/alfred-code:mode:guard-level high|medium|low'])
+    for (const command of ['/alfred-code:mode:auto-run on [present|away]|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]', '/alfred-code:mode:guard-level high|medium|low'])
         assert.ok(printed.includes(command), `the view names ${command}`);
     assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');

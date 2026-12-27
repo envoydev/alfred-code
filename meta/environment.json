@@ -432,6 +432,20 @@
           "1"
         ]
       }
+    },
+    {
+      "key": "ALFRED_CODE_AUTO_RUN_PRESENCE",
+      "default": "",
+      "ask": false,
+      "seed": false,
+      "what": "who answers under auto-run - set only by typing auto-run on present or auto-run on away; read only beside an auto-run 1 that counts, from the same file; absent means the 10-minute clock",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "present",
+          "away"
+        ]
+      }
     }
   ]
 }

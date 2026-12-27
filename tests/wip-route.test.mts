@@ -385,3 +385,22 @@ test('a fail with a wip branch lists the changed paths of the tree once', () =>
     const listings = fs.readFileSync(trace, 'utf8').split('\n').filter((line) => /built-in: git status --porcelain/.test(line));
     assert.strictEqual(listings.length, 1, listings.join('\n'));
 });
+
+// The wip commit passes for a user who is away: a saved `present` keeps the gate asking over an old prompt, a saved `away` passes it
+// over a new one.
+for (const [word, minutes, passes] of [['present', 11, false], ['away', 1, true]] as const)
+    test(`a wip commit of a failed task under auto-run with ${word}: ${passes ? 'passes' : 'is asked'}`, () =>
+    {
+        const w = repo();
+        const [, , file] = CARDS[0]!;
+        startTask(w, '1');
+        put(w, file, body('one'));
+        assert.strictEqual(engineIn(w, 'fail', `why: ${NOTE}\n`, '--task', '1', '--wip-branch', 'wip/demo-t1').status, 0, 'fail');
+        git(w, 'switch', '-c', 'wip/demo-t1');
+        git(w, 'add', '--', file);
+        fs.mkdirSync(path.join(w.dir, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(w.dir, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: word } }));
+        fs.appendFileSync(w.transcript, `${JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - minutes * 60000).toISOString(), message: { role: 'user', content: 'go on' } })}\n`);
+        const verdict = gate(w, "git commit -m 'wip: task 1 - failed' -m 'next, read the export test'");
+        assert.strictEqual(verdict.status === 0, passes, verdict.stderr);
+    });

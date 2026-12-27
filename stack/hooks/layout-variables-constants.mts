@@ -57,8 +57,10 @@ export const HOOKS_OFF_JSON_KEY = 'hooksoff';
 export const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
 // The auto-run mode key, no variable (the loader never reads it) - the one home of its name.
 export const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
-// The nine keys the mode commands switch, kept in the mode file (modeFile).
-export const MODE_KEYS = Object.freeze([AUTO_RUN_KEY, 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS',
+// Who answers under auto-run, `present` or `away`: a mode key as AUTO_RUN is, so no variable either.
+export const AUTO_RUN_PRESENCE_KEY = 'ALFRED_CODE_AUTO_RUN_PRESENCE';
+// The ten keys the mode commands switch, kept in the mode file (modeFile).
+export const MODE_KEYS = Object.freeze([AUTO_RUN_KEY, AUTO_RUN_PRESENCE_KEY, 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS',
     'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR', 'ALFRED_CODE_GUARD_LEVEL']);
 // ---- the agents the stack serves (agent targets) ----
 // ALFRED_CODE_AGENTS: `claude`, `cursor` or `claude,cursor` - canonical spellings only, so the catalog enum, this reader, the
