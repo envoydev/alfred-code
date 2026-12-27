@@ -20,29 +20,34 @@ const prelude = (): Prelude => require('./hook-prelude.mts') as Prelude;
 const stop = (why: string): AwayVerdict => ({ answer: 'stop', why });
 
 // The judge's own proof that the transcript shows the user gone. The readers under it take no reading for 'away', which here would mean
-// pass. A torn row counts as somebody who may just have typed. Under a typed word a readable row is enough; under the clock the newest
-// typed row is old, or the window read, shorter than the file, starts that long ago.
+// pass. A torn row counts as somebody who may just have typed, and a row later than now says the clock was set back. Under a typed word
+// a readable widest window is enough, so a walk whose own row is torn far back is seen; under the clock the newest typed row is old, or
+// the window read, shorter than the file, starts that long ago.
 function shownGone(payload: Payload, byClock: boolean, now = Date.now()): boolean
 {
     const file = typeof payload.transcript_path === 'string' ? payload.transcript_path : '';
     const stat = fs.statSync(file);
     if (!stat.isFile()) return false;
     const old = (row: Row | null): boolean => { const at = tsOfRow(row); return at > 0 && now - at >= AWAY_AFTER_MS; };
-    for (const span of TRANSCRIPT_WINDOWS)
+    for (const span of byClock ? TRANSCRIPT_WINDOWS : [WIDEST_WINDOW])
     {
         const start = Math.max(0, stat.size - span);
         const lines = readSpan(file, start, stat.size - start).toString('utf8').split('\n');
         if (start) lines.shift();
         let first: Row | null = null;
+        let typed: Row | null = null;
         for (let i = lines.length - 1; i >= 0; i -= 1)
         {
             const line = lines[i] ?? '';
             if (!line.trim()) continue;
             const row = rowOf(line);
-            if (!isPlainObject(row)) return false;
-            if (byClock && typedRowText(row)) return old(row);
+            // A row torn before the newest typed one says nothing newer than it.
+            if (!isPlainObject(row)) { if (typed) continue; return false; }
+            if (tsOfRow(row) > now) return false;
+            if (byClock && !typed && typedRowText(row)) typed = row;
             first = row;
         }
+        if (typed) return old(typed);
         if (first && !byClock) return true;
         if (!start) return false;
         if (span === WIDEST_WINDOW) return old(first);

@@ -12,7 +12,7 @@ export const LOOK_MS = 1000;
 export const PRESET_STOPS = /^(?:COMPOSE_|DOCKER_|GIT_(?!(?:EDITOR|SEQUENCE_EDITOR|PAGER|TERMINAL_PROMPT)$|AUTHOR_|COMMITTER_)|TAR_OPTIONS$|CURL_HOME$|WGETRC$|(?:https?|all|ftp)_proxy$)/i;
 export const AWAY_DONE_PREFIX = 'AWAY-DONE-';
 export const AWAY_WAYS_PREFIX = 'AWAY-WAYS-';
-export const DONE_LINES_MAX = 10;
+export const DONE_LINES_MAX = 40;
 export const DONE_LEAD = 'Done alone while you were away:';
 export const WAY_OUT = 'To be asked instead: type auto-run on present.';
 // A line that still belongs to the done list under its label: an item of it, or a blank line. A label ends the list, unless the line
@@ -35,8 +35,8 @@ export const PLACE_RUNS: readonly (readonly string[])[] = [['.config', 'gh'], ['
     ['library', 'containers', 'com.apple.safari'], ['library', 'containers', 'com.apple.mail'], ['1password'], ['bitwarden'], ['keepassxc']];
 export const PLACE_ROOTS: readonly string[] = ['/proc', '/dev', '/etc/shadow'];
 export const PLACE_ROOTS_OK: readonly string[] = ['/dev/null'];
-// `.env` and `.env.<name>`, and a `<name>.env`.
-export const DOTENV_RE = /^\.env(?:\.(?!example$|sample$|template$|dist$).+)?$|.\.env$/i;
+// `.env` and `.env.<name>`, and a `<name>.env`; the example, sample and template ones are none.
+export const DOTENV_RE = /^\.env(?:\.(?!example$|sample$|template$|dist$).+)?$|^(?!(?:example|sample|template)\.env$).+\.env$/i;
 export const CREDENTIAL_NAME_RE = /credential/i;
 export const HISTORY_RE = /^\.\w*_history$/i;
 export const KEY_FILE_RE = /\.(?:pem|pfx|p12|key|jks|kdbx|keychain|keychain-db)$/i;

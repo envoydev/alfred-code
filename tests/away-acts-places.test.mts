@@ -48,6 +48,13 @@ for (const rel of PLACES)
     });
 }
 
+test('an example, sample or template env file is no credential place; a named env file is', () =>
+{
+    for (const rel of ['p/example.env', 'p/sample.env', 'p/Template.env']) assert.strictEqual(places.credentialPlace(put(rel), NEVER), false, rel);
+    assert.strictEqual(places.credentialPlace(put('p/prod.example.env'), NEVER), true);
+    assert.deepStrictEqual(look(tree(['a/example.env'])), CLEAN);
+});
+
 test('system places are credential places', { skip: !POSIX }, () =>
 {
     for (const file of ['/etc/shadow', '/proc/1/environ', '/dev/disk0']) assert.strictEqual(places.credentialPlace(file, NEVER), true, file);

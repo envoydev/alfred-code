@@ -132,6 +132,28 @@ test('the clock: a message queued a minute ago says the user is there', () =>
     assert.strictEqual(judged(callOf(input)).answer, 'stop');
 });
 
+const later = (row: object): object => ({ ...row, timestamp: new Date(Date.now() + 60 * 60000).toISOString() });
+const queuedRow = { type: 'attachment', entrypoint: 'cli', attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: 'wait' } };
+for (const [mode, root] of [['a typed away', away_], ['the clock', () => W.project(saved())]] as [string, () => string][])
+{
+    for (const [name, rows] of [['a message queued mid-turn', [typedRow(11), later(queuedRow)]], ['an assistant row', [typedRow(11), later(assistantRow)]], ['a typed row', [later(typedRow(1)), typedRow(11)]]] as [string, object[]][])
+    {
+        test(`a clock set back stops under ${mode}: ${name} later than now`, () =>
+        {
+            assert.strictEqual(judged(callOf(callInput(root(), W.transcript(rows)))).answer, 'stop');
+        });
+    }
+}
+
+test('under a typed away a setup walk whose own row is torn far back stops', () =>
+{
+    const filler = Array.from({ length: 50 }, () => JSON.stringify({ ...assistantRow, pad: 'x'.repeat(10_000) }));
+    const body = [JSON.stringify(walkRow).slice(0, -3), ...filler].join('\n');
+    assert.ok(body.length > 500_000);
+    assert.strictEqual(judged(callOf(callInput(away_(), written(`${body}\n`)))).answer, 'stop');
+    assert.strictEqual(judged(callOf(callInput(away_(), written(`${filler.join('\n')}\n`)))).answer, 'pass', 'the control');
+});
+
 test('the preset names that stop an act', () =>
 {
     for (const name of ['GIT_DIR', 'GIT_CONFIG_GLOBAL', 'DOCKER_HOST', 'COMPOSE_FILE', 'TAR_OPTIONS', 'CURL_HOME', 'WGETRC', 'https_proxy', 'ALL_PROXY'])
@@ -449,12 +471,51 @@ test('a close with done rows and no list is held with them', () =>
     assert.ok(!text.includes(parkedWords.PARKED_LEAD), text);
 });
 
-test('12 done rows -> 10 lines and a count', () =>
+test('45 done rows -> one hold of 40 lines and a count', () =>
 {
-    const run = runOf('away', Array.from({ length: 12 }, (_v, i) => row(`ls ../other-app/${i}`, { tool_use_id: `t${i}` })));
+    const run = runOf('away', Array.from({ length: 45 }, (_v, i) => row(`ls ../other-app/${i}`, { tool_use_id: `t${i}` })));
     const text = run.hold();
-    assert.strictEqual(text.split('\n').filter((line) => line.startsWith('- ls ')).length, 10, text);
-    assert.ok(text.includes('\n- and 2 more'), text);
+    assert.strictEqual(text.split('\n').filter((line) => line.startsWith('- ls ')).length, 40, text);
+    assert.ok(text.includes('\n- and 5 more'), text);
+});
+
+// Two acts whose first 80 characters are the same: a line names the one it holds whole.
+const DEEP = `cat ../other-app/${'d'.repeat(86)}`;
+const listOf = (...acts: string[]): string => `${PLAIN}\n\n${away.DONE_LEAD}\n${acts.map((act) => `- ${act} (${GUARD})`).join('\n')}`;
+for (const [name, first, second] of [['the longer second', `${DEEP}/a.ts`, `${DEEP}/second-file.ts`], ['the shorter second', `${DEEP}/second-file.ts`, `${DEEP}/a.ts`]] as const)
+{
+    test(`two long acts, ${name}: the first list word for word leaves the second listed`, () =>
+    {
+        const run = runOf('away', [row(first, { tool_use_id: 'a' })]);
+        assert.ok(run.hold().includes(first));
+        fs.appendFileSync(doneFile(run.input), `${JSON.stringify(row(second, { tool_use_id: 'b' }))}\n`);
+        const text = run.hold(listOf(first));
+        assert.ok(text.includes(`- ${second} (${GUARD})`) && !text.includes(`- ${first} (`), text);
+        assert.deepStrictEqual(run.named(), [second]);
+    });
+}
+
+test('a long act cut short in the close is named only where one act fits the cut', () =>
+{
+    const one = runOf('away', [row(`${DEEP}/a.ts`)]);
+    assert.strictEqual(one.hold(listOf(`${DEEP}...`)), '');
+    const two = runOf('away', [row(`${DEEP}/a.ts`, { tool_use_id: 'a' }), row(`${DEEP}/b.ts`, { tool_use_id: 'b' })]);
+    assert.ok(two.hold(listOf(`${DEEP}...`)).includes(`${DEEP}/a.ts`));
+    assert.deepStrictEqual(two.named(), [`${DEEP}/a.ts`, `${DEEP}/b.ts`]);
+});
+
+test('a second guard\'s line of one long act names no other act', () =>
+{
+    const run = runOf('away', [row(`${DEEP}/long-name.ts`, { tool_use_id: 'a' }), row(`${DEEP}/b.ts`, { tool_use_id: 'b' })]);
+    run.hold(listOf(`${DEEP}/long-name.ts`, `${DEEP}/long-name.ts`));
+    assert.deepStrictEqual(run.named(), [`${DEEP}/b.ts`]);
+});
+
+test('two long acts with one listed text are one line, and that line clears both', () =>
+{
+    const run = runOf('away', [row(`${DEEP}/a.ts`, { tool_use_id: 'a' }), row(`${DEEP}/a.ts`, { tool_use_id: 'b' })]);
+    assert.strictEqual(run.hold(listOf(`${DEEP}/a.ts`) + ' - 2 times'), '');
+    assert.ok(!fs.existsSync(doneFile(run.input)));
 });
 
 test('a close that names every done act is not asked, and clears its rows', () =>

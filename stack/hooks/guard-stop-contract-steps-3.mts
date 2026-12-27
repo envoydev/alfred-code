@@ -14,7 +14,7 @@ import { isTypedTurn, resultText, rowText } from './guard-stop-contract-rows.mts
 import { ANSWER_RESULT_RE, CLASSIFIER_DENIAL_KIND, CLASSIFIER_DENIAL_RE, CLASSIFIER_TAIL_BYTES, STOP_FEEDBACK_RE } from './guard-stop-contract-rows-constants.mts';
 import type { DoneRow } from './away-acts-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { actNamed, closeRead, emptyValue, leftForYouOf, leftIsOwn } from './guard-stop-contract-left.mts';
+import { actNamed, closeRead, emptyValue, leftForYouOf, leftIsOwn, plainAct } from './guard-stop-contract-left.mts';
 import { isRunStamp } from './guard-stop-contract-prompts.mts';
 import { loadPrelude, logDir, projectRoot } from './guard-stop-contract-state.mts';
 import { ledgerRow, stoppedCalls } from './guard-stop-contract-ledger.mts';
@@ -141,14 +141,16 @@ function doneSplit(body: string, acts: string[]): { list: string[]; rest: string
   }
   return { list, rest };
 }
-// The done acts the list names: each of its lines names the longest act it holds that no line above it named, so an act whose text
-// opens another's is not named by the other's line.
+// The done acts the list names. A line names the longest act it holds whole, as printed first, so an act whose text opens another's is
+// not named by the other's line. A line that holds none whole names by the first characters (actNamed) only where one act fits.
 function namedDone(body: string, acts: string[]): Set<string> {
   const named = new Set<string>();
   const longest = [...new Set(acts)].sort((a, b) => b.length - a.length);
   for (const line of doneSplit(body, acts).list) {
-    const hit = longest.find((act) => !named.has(act) && actNamed(line, '', act, []));
-    if (hit !== undefined) named.add(hit);
+    const plain = plainAct(line);
+    const whole = longest.find((act) => line.includes(act)) ?? longest.find((act) => plain.includes(plainAct(act)));
+    const fits = whole === undefined ? longest.filter((act) => actNamed(line, '', act, [])) : [whole];
+    if (fits.length === 1) named.add(fits[0] as string);
   }
   return named;
 }
