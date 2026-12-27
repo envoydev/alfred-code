@@ -41,4 +41,4 @@ export function today()
 export const runBookOf = (docsDir: string): string => RUN_BOOK_NAMES.find((n) => statOf(path.join(docsDir, AWARENESS_DIR, n))) || RUN_BOOK_NAMES[0];
 // Where AGENTS-AWARENESS.md lives, from the docs root as the settings name it (relative or absolute).
 export const agentsDocPath = (projectRoot: string, docs: unknown): string => path.resolve(projectRoot, String(docs), AWARENESS_DIR, AGENTS_DOC);
-export const docLabel = (projectRoot: string, file: string): string => { const rel = relTo(projectRoot, file); return rel.startsWith('..') ? slash(file) : rel; };
+export const docLabel = (projectRoot: string, file: string): string => { const rel = relTo(projectRoot, file); return rel === '..' || rel.startsWith('../') ? slash(file) : rel; };

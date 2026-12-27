@@ -137,7 +137,7 @@ const STATE_FILES = new Set(['docs-log.jsonl']);
 export function sweepStrandedRoot(root: string): number | null {
   const from = path.resolve(root, LEGACY_DOCS_ROOT);
   const to = path.resolve(root, docsRootEnv());
-  const inside = (a: string, b: string): boolean => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+  const inside = (a: string, b: string): boolean => { const rel = path.relative(a, b); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
   if (inside(from, to) || inside(to, from)) return null;
   let entries;
   try { entries = fs.readdirSync(from, { withFileTypes: true }); } catch { return null; }

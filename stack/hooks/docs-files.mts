@@ -230,7 +230,7 @@ export function captureStamp(ctx: DocsCtx, covers: string[]) {
 }
 function addedSince(ctx: DocsCtx, sha: string) {
   if (!ctx.ADDED.has(sha)) {
-    const own = [ctx.DOCS_ROOT, path.dirname(ctx.DOCS_ROOT)].map((d) => path.relative(ctx.ROOT, d).split(path.sep).join('/')).filter((d) => d && !d.startsWith('..'));
+    const own = [ctx.DOCS_ROOT, path.dirname(ctx.DOCS_ROOT)].map((d) => path.relative(ctx.ROOT, d).split(path.sep).join('/')).filter((d) => d && d !== '..' && !d.startsWith('../'));
     const out = git(ctx, ['diff', '--name-only', '--relative', '--diff-filter=A', sha, 'HEAD'], { timeout: ADDED_DIFF_MS });
     const tree = out === null ? null : git(ctx, ['ls-tree', '--name-only', sha], { timeout: STAMP_TREE_MS });
     const had = new Set(tree === null ? [] : tree.split('\n').filter(Boolean));

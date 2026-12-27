@@ -5,7 +5,7 @@ import path from 'node:path';
 import { BUDGET_MS, CS_ERROR_LINE, CS_FILE, GIT_TIMEOUT_MS, MAX_BUFFER_BYTES, MAX_LINES, NOT_BUILT_LINE, NOT_RESTORED_LINE, NO_OWN_FILES, OWN_INCLUDE, OWN_REFERENCES, REFERENCE_FILE, TIMESTAMP_FIELD, TRANSCRIPT_HEAD_BYTES, TS_ERROR_LINE, TS_FILE, WIN } from './check-turn-build-constants.mts';
 import type { Outcome, Root, Spawn } from './check-turn-build-types.mts';
 
-const inside = (file: string, root: string): boolean => { const rel = path.relative(root, file); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+const inside = (file: string, root: string): boolean => { const rel = path.relative(root, file); return !!rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
 
 // The nearest directory at or above `dir`, and not above `root`, that `has` a match.
 function nearestUp<T>(dir: string, root: string, has: (dir: string) => T | null): T | null

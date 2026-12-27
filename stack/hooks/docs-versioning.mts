@@ -170,7 +170,8 @@ export function docFiles(ctx: DocsCtx) {
 // every one passes a file that came from docFiles/domainFiles, from findFile, or composed under
 // domainDir, so it is already inside a domain. Kept rather than deleted because the alternative for a
 // file from somewhere else is relKey measuring from undefined - a wrong path instead of a legacy one.
-export const fileDomain = (ctx: DocsCtx, file: string) => domains(ctx).find((d) => !path.relative(domainDir(ctx, d), file).startsWith('..')) || mapDomain(ctx);
+const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`);
+export const fileDomain = (ctx: DocsCtx, file: string) => domains(ctx).find((d) => !climbsOut(path.relative(domainDir(ctx, d), file))) || mapDomain(ctx);
 const fileDomainDir = (ctx: DocsCtx, file: string) => domainDir(ctx, fileDomain(ctx, file));
 export const relKey = (ctx: DocsCtx, file: string) => path.relative(fileDomainDir(ctx, file), file).replace(/\.md$/, '').split(path.sep).join('/');
 // The map's own files, at either home: the map, its ORIENTATION, the legacy BRANCH-DELTA and its references/ and history/.
@@ -216,7 +217,7 @@ function stripDocsRoot(ctx: DocsCtx, ref: unknown) {
   const s = path.sep === '\\' ? String(ref).replace(/\\/g, '/') : String(ref);
   const abs = ctx.DOCS_ROOT.split(path.sep).join('/');
   const rel = path.relative(ctx.ROOT, ctx.DOCS_ROOT).split(path.sep).join('/');
-  for (const prefix of [`${abs}/`, ...(rel && !rel.startsWith('..') ? [`${rel}/`, `./${rel}/`] : [])]) {
+  for (const prefix of [`${abs}/`, ...(rel && rel !== '..' && !rel.startsWith('../') ? [`${rel}/`, `./${rel}/`] : [])]) {
     if (s.startsWith(prefix)) return s.slice(prefix.length);
   }
   return String(ref);

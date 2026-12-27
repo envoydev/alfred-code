@@ -9,7 +9,8 @@ export const isRecomputedRef = (docs: Docs, ref: string): boolean => { try { ret
 export const durableOf = (docs: Docs): string[] => (typeof docs.durableDomains === 'function' ? docs.durableDomains() : docs.domains());
 export function durableDocFiles(docs: Docs): string[] {
   const dirs = durableOf(docs).map((d) => docs.domainDir(d));
-  return docs.docFiles().filter((f) => dirs.some((d) => !path.relative(d, f).startsWith('..')));
+  const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`);
+  return docs.docFiles().filter((f) => dirs.some((d) => !climbsOut(path.relative(d, f))));
 }
 // No domain declares a watch entry or a new-module rule, so no change can hit one: watchHits() would return nothing.
 export function noWatch(docs: Docs): boolean {

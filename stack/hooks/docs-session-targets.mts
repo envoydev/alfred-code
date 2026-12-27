@@ -43,7 +43,7 @@ export function toolPaths(input: HookInput, root: string): string[] {
       out.push(word, ...(at ? [path.resolve(at, word)] : []));
     }
   }
-  return [...new Set(out.map((p) => toPosix(path.relative(root, path.resolve(root, p)))).filter((p) => p && !p.startsWith('..')))];
+  return [...new Set(out.map((p) => toPosix(path.relative(root, path.resolve(root, p)))).filter((p) => p && p !== '..' && !p.startsWith('../')))];
 }
 // The paths a shell command WRITES, not every path it mentions: shell-writes.mts's own reading (redirects, tee, in-place
 // sed/perl, cp/mv, rm/mkdir/touch, an interpreter's script), so this hook and the guards never disagree on what a write is,
@@ -184,4 +184,4 @@ export function interpreterPathWords(command: string): string[] {
   }
   return words;
 }
-export const relative = (root: string, paths: string[]): string[] => [...new Set(paths.map((p) => toPosix(path.relative(root, path.resolve(root, p.replace(/^['"]|['"]$/g, ''))))).filter((p) => p && !p.startsWith('..')))];
+export const relative = (root: string, paths: string[]): string[] => [...new Set(paths.map((p) => toPosix(path.relative(root, path.resolve(root, p.replace(/^['"]|['"]$/g, ''))))).filter((p) => p && p !== '..' && !p.startsWith('../')))];

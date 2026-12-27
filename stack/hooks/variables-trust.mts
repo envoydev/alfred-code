@@ -76,7 +76,8 @@ function linkOnTheWay(file: string, root: string | undefined): boolean
     if (isLink(given) || fs.lstatSync(path.dirname(given)).isSymbolicLink()) return true;
     if (!root) return false;
     const top = path.resolve(root);
-    if (path.relative(top, given).startsWith('..') || path.relative(top, given) === '') return false;
+    const rel = path.relative(top, given);
+    if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`)) return false;
     for (let dir = path.dirname(given); dir !== top && path.dirname(dir) !== dir; dir = path.dirname(dir)) if (isLink(dir)) return true;
     return false;
 }

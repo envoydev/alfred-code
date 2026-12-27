@@ -68,7 +68,7 @@ export function recordUntracked(input: HookInput, root: string): string {
         { cwd: root, timeout: gitTimeout() || 1, maxBuffer: UNTRACKED_OUTPUT_MAX, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
       // The stack's own files are never the change: the docs root, and the data root's state/ and statistics/.
       const own = [docsRootEnv(), ...(layout ? ['state', 'statistics'].map((d) => path.join(layout!.dataRoot(), d)) : [])]
-        .map((d) => toPosix(path.relative(root, path.resolve(root, d)))).filter((d) => d && !d.startsWith('..'));
+        .map((d) => toPosix(path.relative(root, path.resolve(root, d)))).filter((d) => d && d !== '..' && !d.startsWith('../'));
       const inDocs = (f: string): boolean => own.some((d) => f === d || f.startsWith(`${d}/`));
       list = out.split('\0').filter((f) => f && !f.includes('\n') && !inDocs(f)).slice(0, UNTRACKED_CAP);
       fs.mkdirSync(path.dirname(file), { recursive: true });

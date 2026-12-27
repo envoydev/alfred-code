@@ -71,7 +71,7 @@ export function memoryRowHash(value: unknown, root: string): string
 {
     const v = String(value);
     const rel = path.relative(realpathOrSelf(path.resolve(root)), realpathOrSelf(path.resolve(v)));
-    return memoryRowText(rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `<project>/${rel.split(path.sep).join('/')}` : v);
+    return memoryRowText(rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? `<project>/${rel.split(path.sep).join('/')}` : v);
 }
 // Whether a value is the one a row was recorded for: its absolute form (a row outside the project, or one an earlier
 // build recorded), else any trailing part of it as a place under the project - so a moved folder, a data-root move
@@ -124,7 +124,7 @@ export function memberOf(file: string, start: string, { env = process.env }: { e
     for (; ; at = path.dirname(at))
     {
         const rel = path.relative(top, dirKey(at));
-        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+        if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
         if (holdsRecord(at)) break;
     }
     if (own.includes(dirKey(at))) return null;

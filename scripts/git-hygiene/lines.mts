@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { OLD_VARIABLES_FILE, VARIABLES_FILE } from '../../stack/hooks/layout-variables.mts';
 import type { Line } from '../core/ignore-file-types.mts';
+import { isInside } from '../core/paths.mts';
 import { OWN_COMMENT } from './constants.mts';
 import type { DocsFacts, OwnShape, Verdict } from './types.mts';
 
@@ -10,8 +11,8 @@ export const trimmedLines = (text: string): Set<string> => new Set(text.split(/\
 // Whether the data root is offered, once git neither ignores nor tracks it: what its docs are decides.
 export function docsVerdict({ root, docsPath, versioning, fromWorkspace, child }: DocsFacts): Verdict
 {
-    const rel = path.posix.relative(root, docsPath.replace(/\\/g, '/').replace(/^\.\//, ''));
-    const docsInside = rel && !rel.startsWith('..') && !path.posix.isAbsolute(rel);
+    const docs = docsPath.replace(/\\/g, '/').replace(/^\.\//, '');
+    const docsInside = path.posix.relative(root, docs) !== '' && isInside(root, docs, path.posix);
     // A value the workspace hands on is no choice of this project: hiding the root would hide `variables.json` and pin the project to it.
     if (fromWorkspace) return { offer: false, why: 'the docs versioning comes from the workspace - the root stays as the install wrote it' };
     if (!docsInside) return { offer: true, why: `the docs root is ${docsPath}, outside it - everything under ${root}/ is machine state` };

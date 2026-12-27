@@ -77,7 +77,7 @@ export function workspaceChain(projectRoot: string, { env = process.env, maxDept
         const label = wsRel(start, parent) || '.';
         if (!wsIsDir(parent)) { refuse(`${label} is missing`); break; }
         const up = path.relative(keyOf(parent), keyOf(current));
-        if (!up || up.startsWith('..') || path.isAbsolute(up)) { refuse(`${label} is not a folder above this one`); break; }
+        if (!up || up === '..' || up.startsWith(`..${path.sep}`) || path.isAbsolute(up)) { refuse(`${label} is not a folder above this one`); break; }
         if (!fs.existsSync(path.join(parent, '.claude', 'alfred-code.stamp'))) { refuse(`${label} holds no Alfred install`); break; }
         const parentData = dataRootOf(parent);
         const { file: parentFile, state: parentState, view: parentView } = wsRead(path.join(parent, ...parentData.split('/')));

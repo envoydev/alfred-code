@@ -103,7 +103,7 @@ function realOr(abs: string): string
 export function notWork(top: string, ctx: Ctx, plan: PlanRef): (rel: string) => boolean
 {
     const rel = (abs: string): string => path.relative(top, realOr(abs)).split(path.sep).join('/');
-    const inside = (p: string): boolean => p !== '' && !p.startsWith('..') && !path.isAbsolute(p);
+    const inside = (p: string): boolean => p !== '' && p !== '..' && !p.startsWith('../') && !path.isAbsolute(p);
     const own = WIP_NOT_WORK.map((k) => path.resolve(ctx.root, layout.dataRoot(ctx.env), k));
     const roots = layout.planDirs(ctx.root, ctx.env);
     const folders = [...own, ...roots.map((dir) => path.join(dir, plan.id)), plan.dir].map(rel).filter(inside);
