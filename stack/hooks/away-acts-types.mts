@@ -33,9 +33,10 @@ export interface WalkFilter
 // One line of AWAY-DONE: an act the judge let pass. It says that the judge passed the act, not that the act ran.
 export interface DoneRow { ts: string; guard: string; kind: AwayKind; agent: string; act: string; tool_use_id: string }   // agent and tool_use_id '' where the call has none
 
-// One piece of a word as away-acts-lex.mts reads it: text, a variable or a `$(...)`.
+// One piece of a word as away-acts-lex.mts reads it: text, a variable, `$?` or a `$(...)`.
 export type Segment =
     | { kind: 'lit'; text: string; quoted: boolean }
+    | { kind: 'status'; quoted: boolean }
     | { kind: 'var'; name: string; quoted: boolean }
     | { kind: 'sub'; body: ShellNode; quoted: boolean };
 export type ShellWord = Segment[];

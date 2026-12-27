@@ -234,10 +234,12 @@ export abstract class Scanner
             this.at += m[0].length;
             return;
         }
-        const name = NAME.exec(this.text.slice(this.at + 1, this.at + 300)) ?? bail('a $ that is not read');
-        this.at += 1 + name[0].length;
+        // `$?` is the last exit code, a number; a name character after it would read on as another word than the text shows.
+        const name = next === '?' && !/\w/.test(this.text[this.at + 2] ?? '') ? '?'
+            : NAME.exec(this.text.slice(this.at + 1, this.at + 300))?.[0] ?? bail('a $ that is not read');
+        this.at += 1 + name.length;
         // zsh reads `$name:h` as a change of the value and `$name[1]` as a part of it, quotes or none.
         if (/^(?::[a-zA-Z&]|\[)/.test(this.text.slice(this.at, this.at + 2))) bail('a zsh form of a value');
-        segs.push({ kind: 'var', name: name[0], quoted });
+        segs.push(name === '?' ? { kind: 'status', quoted } : { kind: 'var', name, quoted });
     }
 }

@@ -68,10 +68,26 @@ test('a locale, a time zone and NO_COLOR alone may stand before a command', POSI
 {
     for (const command of ['LANG=C sort', 'LC_ALL=C sort', 'TZ=UTC date', 'NO_COLOR=1 ls']) assert.strictEqual(of(command).length, 1, command);
     assert.strictEqual(of('LANG=$(x) head O/a')[0]?.inner[0]?.name, 'x');
-    for (const command of ['PATH=/x head O/a', 'FOO=1 head O/a', 'IFS= head O/a', 'POSIXLY_CORRECT=1 grep x a', 'while IFS= read -r f; do ls; done'])
+    for (const command of ['PATH=/x head O/a', 'FOO=1 head O/a', 'IFS= head O/a', 'POSIXLY_CORRECT=1 grep x a'])
     {
         assert.strictEqual(parts(command), null, command);
     }
+});
+
+test('`$?` is a number, and `IFS=` may stand before the `read` of a loop', POSIX, () =>
+{
+    assert.deepStrictEqual(of('ls; echo $? "exit=$?" "$? left"').map(words), ['ls', 'echo 0 exit=0 0 left']);
+    assert.strictEqual(of('[ $? -eq 0 ] && echo ok')[0]?.name, '[');
+    assert.strictEqual(words(of('rc=$?; echo "$rc"')[0]), 'echo \0');
+    for (const command of ["printf '%d\\n' $?", 'test "$?" = 0', 'while IFS= read -r f; do echo "$f"; done', "find O | while IFS= read -r f; do cat \"$f\"; done"]) assert.ok(parts(command), command);
+    const none = [
+        'echo $?x', 'echo $?1', 'echo $?_', 'echo $?:h', 'echo $?[1]', 'echo ${?}', 'echo $#', 'echo $!', 'cat $?', 'cat "log$?"', 'ls > "$?"', 'cat <<< $?', 'cd $?; ls', 'for f in $?; do ls; done',
+        'C=ls; $C $?', '$? a',
+        'IFS=x read -r f', 'IFS= cat a', 'IFS=; ls', 'IFS= read -r f', 'while IFS=x read -r f; do ls; done', 'while IFS="" read -r f; do ls; done', 'while IFS= IFS= read -r f; do ls; done',
+        'while LANG=C IFS= read -r f; do ls; done', 'while IFS= read f; do ls; done', 'while IFS= read -r a b; do ls; done', 'while IFS= read -r -d x f; do ls; done',
+        'while ls; do IFS= read -r f; done',
+    ];
+    for (const command of none) assert.strictEqual(parts(command), null, command);
 });
 
 test('the reader knows a small part of the shell and stops at the rest', POSIX, () =>
@@ -86,7 +102,7 @@ test('the reader knows a small part of the shell and stops at the rest', POSIX, 
         // a backslash
         '\\ls', 'ls a\\ b', 'ls "a\\$b"', 'ls "a\\"b"', 'ls "a\\\\b"', 'ls \\\n-l', 'ls a\\(', "find . -name \\*",
         // words
-        'cat {a,b}', 'cat {x,"$HOME/.n"}', 'cat a}', 'ls a[1]', 'ls [ab]', 'ls a!b', 'ls a#b', 'ls a^b', 'cat $=HOME/a', 'cat $^HOME', 'cat $~HOME', 'echo $?', 'echo $1',
+        'cat {a,b}', 'cat {x,"$HOME/.n"}', 'cat a}', 'ls a[1]', 'ls [ab]', 'ls a!b', 'ls a#b', 'ls a^b', 'cat $=HOME/a', 'cat $^HOME', 'cat $~HOME', 'echo $1',
         'echo $$', 'echo "${HOME:-x}"', 'echo ${#HOME}', 'echo =ls', 'echo ==', 'ls --x=~/a', 'ls a:~', 'echo `date`', 'echo "`date`"',
         // a command name
         "'cd' a", '"ls"', 'c""d a', 'C=cd; $C a', './cd', 'bin/tool','/tmp/ls', 'chdir; ls', 'repeat 1 ls', 'exit', 'command ls', 'type ls', 'builtin ls', 'noglob ls',

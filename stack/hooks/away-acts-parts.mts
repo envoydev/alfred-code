@@ -27,7 +27,10 @@ interface State
     assigned: ReadonlySet<string>;          // each name the command gives a value anywhere
     count: { parts: number };
 }
-interface Expanded { text: string; unread: boolean; bare: boolean; glob: boolean; from: string; empty: boolean }
+interface Expanded { text: string; unread: boolean; bare: boolean; glob: boolean; from: string; empty: boolean; status: boolean }
+// The commands that open nothing a word names, so a word with `$?` may stand in them: elsewhere it could name a file.
+const STATUS_TAKERS: readonly string[] = ['echo', 'printf', 'test', '['];
+const noStatus = (word: Expanded): Expanded => (word.status ? bail('$? in a word that can name a file') : word);
 type Cmd = Extract<ShellNode, { kind: 'cmd' }>;
 type Assign = Cmd['assigns'][number];
 
@@ -76,12 +79,14 @@ function exported(node: Cmd): Assign[]
     });
 }
 
-// `while read -r NAME` is the one form of `read` that is taken: the name, else ''.
+const emptyIfs = (assigns: readonly Assign[]): boolean => assigns.length === 1 && assigns[0]?.name === 'IFS' && !assigns[0].value.length;
+
+// `while read -r NAME`, with `IFS=` before it or nothing, is the one form of `read` that is taken: the name, else ''.
 function readHead(node: ShellNode): string
 {
     if (node.kind !== 'while' || node.cond.kind !== 'list' || node.cond.items.length !== 1) return '';
     const cmd = node.cond.items[0]?.node;
-    if (cmd?.kind !== 'cmd' || cmd.assigns.length || cmd.redirects.length || cmd.words.length !== 3) return '';
+    if (cmd?.kind !== 'cmd' || (cmd.assigns.length && !emptyIfs(cmd.assigns)) || cmd.redirects.length || cmd.words.length !== 3) return '';
     const [read, flag, name] = cmd.words.map(bareWord);
     return read === 'read' && flag === '-r' && /^[A-Za-z_]\w*$/.test(name ?? '') ? name as string : '';
 }
@@ -147,7 +152,7 @@ function lookup(st: State, name: string): Value
 // One word as the shell hands it over; the commands of each `$(...)` in it go to `inner`. `\0` stands for what nobody knows.
 function expand(word: ShellWord, st: State, inner: Part[]): Expanded
 {
-    const out: Expanded = { text: '', unread: false, bare: false, glob: false, from: '', empty: false };
+    const out: Expanded = { text: '', unread: false, bare: false, glob: false, from: '', empty: false, status: false };
     const unread = (quoted: boolean): void => { out.text += '\0'; out.unread = true; out.bare ||= !quoted; };
     let quotedSome = false;
     // The quotes around a variable leave an empty text beside it.
@@ -157,6 +162,8 @@ function expand(word: ShellWord, st: State, inner: Part[]): Expanded
         if (seg.kind !== 'sub' && seg.quoted) quotedSome = true;
         if (seg.kind === 'lit') { out.text += seg.text; out.glob ||= !seg.quoted && /[*?]/.test(seg.text); }
         else if (seg.kind === 'sub') { inner.push(...evaluate(seg.body, clone(st))); unread(seg.quoted); }
+        // Some number: 0 stands for it.
+        else if (seg.kind === 'status') { out.text += '0'; out.status = true; }
         else
         {
             const value = lookup(st, seg.name);
@@ -181,7 +188,7 @@ function redirectsOf(list: readonly ShellRedirect[], st: State, inner: Part[]): 
     for (const one of list)
     {
         if (one.op === 'heredoc') { fed += `${one.body ?? ''}\n`; continue; }
-        const word = expand(one.word ?? [], st, inner);
+        const word = noStatus(expand(one.word ?? [], st, inner));
         if (one.op !== 'herestring') redirects.push({ target: word.unread ? '\0' : word.text, reads: one.op === 'read' });
         else { fed += `${word.text}\n`; if (word.unread) redirects.push({ target: '\0', reads: true }); }
     }
@@ -212,7 +219,7 @@ function assignAlone(node: Cmd, st: State, conditional: boolean): Part[]
     {
         assignable(name);
         const word = expand(value, st, inner);
-        st.vars.set(name, conditional || word.unread ? { kind: 'unread' } : { kind: 'lit', text: word.text });
+        st.vars.set(name, conditional || word.unread || word.status ? { kind: 'unread' } : { kind: 'lit', text: word.text });
     }
     const { redirects, fed } = redirectsOf(node.redirects, st, inner);
     return inner.length || redirects.length ? [newPart(st, { inner, redirects, fed, text: node.text })] : [];
@@ -258,7 +265,8 @@ function command(node: Cmd, st: State, conditional: boolean): Part[]
     }
     const head = commandName(node.words[0]);
     if (head === 'export') return assignAlone({ ...node, assigns: exported(node), words: [] }, st, conditional);
-    if (node.assigns.some(({ name }) => !PREFIX_NAMES.test(name))) bail('an assignment before a command');
+    // `IFS=` stands before the `read` of a loop's head alone, which `definers` holds every `read` to.
+    if (!(head === 'read' && emptyIfs(node.assigns)) && node.assigns.some(({ name }) => !PREFIX_NAMES.test(name))) bail('an assignment before a command');
     const inner: Part[] = [];
     // An assignment before a command is not filled in; only what runs inside it is read.
     for (const { value } of node.assigns) for (const seg of value) if (seg.kind === 'sub') inner.push(...evaluate(seg.body, clone(st)));
@@ -267,6 +275,7 @@ function command(node: Cmd, st: State, conditional: boolean): Part[]
     const rawName = head ? first.text : byValue(first);
     const name = rawName.slice(rawName.lastIndexOf('/') + 1);
     const argv = words.map((word) => word.text);
+    if (!STATUS_TAKERS.includes(rawName)) for (const word of [first, ...words]) noStatus(word);
     builtinArgs(name, words);
     const unreadWords = words.filter((word) => word.unread);
     const { redirects, fed } = redirectsOf(node.redirects, st, inner);
@@ -289,7 +298,7 @@ function changeDir(node: Cmd, st: State): { target: string; there: boolean; made
 {
     if (node.assigns.length || node.redirects.length || node.words.length !== 2) bail('a cd with no one folder');
     const inner: Part[] = [];
-    const word = expand(node.words[1] as ShellWord, st, inner);
+    const word = noStatus(expand(node.words[1] as ShellWord, st, inner));
     if (inner.length || word.unread || word.glob || !word.text || word.text.startsWith('-')) bail('a cd to an unread folder');
     if (process.env.CDPATH && !/^(?:\/|\.\.?(?:\/|$))/.test(word.text)) bail('a cd while CDPATH is set');
     const target = path.resolve(st.cwd, word.text);
@@ -389,7 +398,7 @@ function redirected(node: { redirects: ShellRedirect[] }, st: State, run: () => 
 function forLoop(node: Extract<ShellNode, { kind: 'for' }>, st: State): Part[]
 {
     const inner: Part[] = [];
-    const values: Value[] = node.words.map((word) => expand(word, st, inner)).filter((word) => !word.empty)
+    const values: Value[] = node.words.map((word) => noStatus(expand(word, st, inner))).filter((word) => !word.empty)
         .map((word): Value => (word.unread ? { kind: 'unread' } : { kind: word.glob ? 'glob' : 'lit', text: word.text }));
     if (values.length > LOOP_VALUES_MAX) bail('a loop over too many values');
     const out: Part[] = inner.length ? [newPart(st, { inner, text: node.text })] : [];
