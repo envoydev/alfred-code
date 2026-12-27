@@ -60,8 +60,8 @@ test('configure: the head, and what a typed change does with each step', () =>
     ]) assert.ok(text.includes(part), part);
     assert.ok(!text.includes('against the rows of the `stack-select.js --table` call'), 'the names are the script\'s to resolve');
     assert.ok(body('references/walk.md').includes('`references/typed-change.md`'));
-    // A word nothing is close to, in a line that drops: the marked option stops, so the rest of the line is not carried out unasked.
-    for (const part of ['With a `drop` in the line and no row after `closest:`, \'Stop here (Recommended)\' comes first', 'usage: /alfred-code:<command> [add|drop <names> [<layer>] ...]'])
+    // An unknown name of a drop group: the marked option stops, so no close row is removed that nobody named.
+    for (const part of ['`ask unknown: <name> (drop) - closest: ...`', '\'Stop here (Recommended)\' comes first, with a close row or with none, and the close rows follow unmarked','usage: /alfred-code:<command> [add|drop <names> [<layer>] ...]'])
         assert.ok(flat(body('references/typed-change.md')).includes(part), part);
     // A typed line puts no experience ask: the close names the two keys instead, in the text every command takes over.
     const shared = flat(body('references/typed-change.md'));

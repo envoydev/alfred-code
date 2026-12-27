@@ -48,8 +48,10 @@ const LINES: [Exclude<Command, 'status'>, string, Selection, string[]][] = [
     ['configure', 'add sharp skill', HELD, ['settled: skills', 'already: skill sharp', 'asks: 0']],
     ['configure', 'drop store skill', HELD, ['settled: skills', 'already: skill store', 'asks: 0']],
     ['configure', 'add checker skill', HELD, ['moved: checker - agent, not skill', 'settled: agents', 'add: agent checker', 'ask needs: skill quality - agent checker', 'asks: 1']],
-    ['configure', 'add sharpp skill', HELD, ['ask unknown: sharpp - closest: sharp (skill), sharp-lsp (plugin)', 'asks: 1']],
-    ['configure', 'add zzzzzz', HELD, ['ask unknown: zzzzzz - closest: none', 'asks: 1']],
+    ['configure', 'add sharpp skill', HELD, ['ask unknown: sharpp (add) - closest: sharp (skill), sharp-lsp (plugin)', 'asks: 1']],
+    ['configure', 'drop sharpp skill', HELD, ['ask unknown: sharpp (drop) - closest: sharp (skill), sharp-lsp (plugin)', 'asks: 1']],
+    ['uninstall', 'sharpp', HELD, ['ask unknown: sharpp (drop) - closest: sharp (skill), sharp-lsp (plugin)', 'asks: 1']],
+    ['configure', 'add zzzzzz', HELD, ['ask unknown: zzzzzz (add) - closest: none', 'asks: 1']],
     ['configure', 'add twin', HELD, ['ask two-layers: twin - rules, skills', 'asks: 1']],
     ['configure', 'drop web skill', HELD, ['settled: skills', 'drop: skill web', 'ask takes: agent builder - requires skill web', 'asks: 1']],
     ['configure', 'drop base-rule', HELD, ['settled: rules', 'locked: rule base-rule - every install carries it', 'asks: 0']],
@@ -63,7 +65,7 @@ for (const [command, text, base, expected] of LINES) test(`${command} ${text}`, 
 test('a drop whose layer word does not hold the name asks, and drops nothing', () =>
 {
     const made = run('configure', 'drop sharp rule', HELD);
-    assert.match(made.lines[0] ?? '', /^ask unknown: sharp - closest: sharp \(skill\)/);
+    assert.match(made.lines[0] ?? '', /^ask unknown: sharp \(drop\) - closest: sharp \(skill\)/);
     assert.deepStrictEqual([made.lines.at(-1), made.asks, made.drops], ['asks: 1', 1, []]);
     assert.deepStrictEqual(place({ verb: 'drop', name: 'sharp', layer: 'rules' }, catalogOf(GRAPH)), { unknown: true });
     assert.deepStrictEqual(place({ verb: 'drop', name: 'sharp', layer: 'skills' }, catalogOf(GRAPH)), { placed: { verb: 'drop', name: 'sharp', layer: 'skills' }, moved: false });
