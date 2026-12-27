@@ -175,3 +175,15 @@ test('the start line is printed only where the project\'s engine has find', () =
   write(root, '.claude/hooks/history-find.mts', '\n');
   assert.match(blockOf(root), /^Search what is saved: /);
 });
+
+// ---- the rule
+test('the interaction rule sends the look before a proposal and before agreeing with a doubt, in 420 characters', () => {
+  const rule = fs.readFileSync(path.join(HOOKS, '..', 'rules', 'alfred-interaction.md'), 'utf8');
+  const style = rule.slice(rule.indexOf('## Communication style'), rule.indexOf('## Asking the user'));
+  const lines = style.split('\n');
+  const bullet = lines.find((line) => line.includes('history.js find')) ?? '';
+  assert.match(bullet, /^- Before you propose research, a plan, a prompt or new work, or call something not done, run `node \.claude\/hooks\/history\.js find <its words>` and open what it names\./);
+  assert.match(bullet, /When the user doubts or corrects you, check that point first\. Say which part is right and which is wrong, with the file\. Never agree without the check\. A plain question needs no look\.$/);
+  assert.ok(bullet.length <= 420, String(bullet.length));
+  assert.match(lines[lines.indexOf(bullet) + 1] ?? '', /^- Recommendation first, then why/);
+});

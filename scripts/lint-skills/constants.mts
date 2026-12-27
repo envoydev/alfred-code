@@ -35,8 +35,10 @@ export const SKILL_DESC_LIMIT = 160;
 export const SEED_DECISIONS = ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HOOKS_OFF'];
 // The AskUserQuestion tool caps a call at four questions, and init's environment screen goes in two calls (check 58).
 export const MAX_ENV_QUESTIONS = 8;
-// The rule loader's five parts leave the shipped pathless rules three (check 73).
-export const MAX_SHIPPED_RULE_PARTS = 3;
+// The rule loader's five parts hold 5 x 9,900 characters; the shipped pathless rules take about 29,800 of them, in at most
+// four parts, and what the fourth leaves open is filled by a project's own rules - parts() cuts one at a line end rather
+// than leave it out (check 73).
+export const MAX_SHIPPED_RULE_PARTS = 4;
 // 41. A reference over this many lines opens with its table of contents, inside the head.
 export const LONG_REFERENCE_LINES = 100;
 export const REFERENCE_HEAD_LINES = 15;

@@ -190,12 +190,12 @@ test('parts: every part ends with its closing line and counts it', () =>
     });
 });
 
-test('parts: the six shipped rules fit three parts', () =>
+test('parts: the six shipped rules fit four parts', () =>
 {
     const rules = shippedPathless();
     assert.strictEqual(rules.length, 6, rules.map((r) => r.name).join());
     const { parts: out, unsent } = loader().parts(rules, { natives: ['alfred-rules'] });   // an install's part 1 carries the canary's line
-    assert.strictEqual(out.length, 3);
+    assert.strictEqual(out.length, 4);
     assert.deepStrictEqual(unsent, []);
     for (const r of rules) assert.strictEqual(out.join('\n').split(`${heading(r)}\n`).length - 1, 1, r.name);
 });
@@ -1484,4 +1484,69 @@ test('mdFiles: each real folder is read once, the project\'s own before a linked
     fs.mkdirSync(path.join(root, 'many'));
     for (let k = 0; k < 2010; k++) fs.writeFileSync(path.join(root, 'many', `f${k}.md`), 'x');
     assert.strictEqual(mdFiles(path.join(root, 'many')).length, 2000, 'the end on files');
+});
+
+// 2026-12-27 (no project rule pays for the stack's growth, the user's ruling): where first fit leaves a rule unsent, the
+// rules are packed once more in name order, a block cut at a line end where a part is full.
+const projectRules = (count: number, size: number) => Array.from({ length: count }, (_, i) => rule(`p${String(i).padStart(2, '0')}`, size));
+const bodyOf = (out: string[], name: string): string => out.flatMap((p) => p.split(/\n{2,}/))   // a chunk cut at a blank line ends in one
+    .filter((block) => block.startsWith(`## ${name} (`)).map((block) => block.slice(block.indexOf('\n') + 1)).join('\n');
+
+// The counts that arrived whole before the look-before-answer sentence joined the shipped rules.
+for (const [size, count] of [[800, 22], [1500, 12], [2500, 6], [4000, 4], [6000, 3]] as const)
+{
+    test(`parts: beside the shipped rules ${count} project rules of ${size} characters all arrive`, () =>
+    {
+        const mine = projectRules(count, size);
+        const { parts: out, unsent } = loader().parts([...shippedPathless(), ...mine]);   // as a Cursor start sends them
+        assert.deepStrictEqual(unsent, []);
+        assert.ok(out.length <= 5);
+        for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+        for (const r of mine) assert.strictEqual(bodyOf(out, r.name), r.text, r.name);
+    });
+}
+
+test('parts: a rule cut over two parts has its heading in both, the second marked as continued', () =>
+{
+    const mine = projectRules(22, 800);
+    const { parts: out } = loader().parts([...shippedPathless(), ...mine]);
+    const split = mine.filter((r) => out.filter((p) => p.includes(`## ${r.name} (${r.rel})`)).length > 1);
+    assert.ok(split.length > 0, 'at least one rule is cut');
+    for (const r of split)
+    {
+        const held = out.filter((p) => p.includes(`## ${r.name} (${r.rel})`));
+        assert.strictEqual(held.filter((p) => p.includes(`## ${r.name} (${r.rel}) - continued\n`)).length, held.length - 1, r.name);
+        assert.ok(held[0]?.includes(`## ${r.name} (${r.rel})\n`), r.name);
+    }
+});
+
+test('parts: past the room a rule is named on the unsent line and none arrives in half, index and natives line included', () =>
+{
+    const mine = projectRules(30, 2500);
+    const index = `Members:\n${'- child\n'.repeat(40)}`.trimEnd();
+    const { parts: out, unsent } = loader().parts([...shippedPathless(), ...mine], { natives: ['alfred-rules'], index });
+    assert.strictEqual(out.length, 5);
+    assert.ok(nth(out, 0).includes('loaded natively: alfred-rules') && nth(out, 0).includes(index));
+    assert.ok(unsent.length > 0);
+    assert.ok(nth(out, 4).includes(`Not sent - past part 5: ${unsent.join(', ')}`), nth(out, 4).slice(-300));
+    for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+    for (const r of mine) assert.strictEqual(bodyOf(out, r.name), unsent.includes(r.rel) ? '' : r.text, r.name);
+});
+
+test('parts: where first fit sends everything the bytes are first fit\'s', () =>
+{
+    const [a, b, c] = [rule('a', 5000), rule('b', 5000), rule('c', 3000)] as const;
+    const block = (r: RuleText) => `${heading(r)}\n${r.text}`;
+    assert.deepStrictEqual(loader().parts([b, c, a], { natives: ['n'], index: 'I' }).parts, [
+        [OPEN(1, 2), 'loaded natively: n', 'I', block(a), block(c), CLOSE(1, 2)].join('\n\n'),
+        [OPEN(2, 2), block(b), CLOSE(2, 2)].join('\n\n'),
+    ]);
+});
+
+// Claude Code takes one part, and reads a cut rule nowhere else.
+test('parts: a start with limit 1 is not packed a second time', () =>
+{
+    const { parts: out, unsent } = loader().parts([rule('a', 6000), rule('b', 6000)], { limit: 1 });
+    assert.strictEqual(out.length, 1);
+    assert.deepStrictEqual(unsent, ['.alfred/stack/rules/b.md']);
 });
