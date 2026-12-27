@@ -1,7 +1,7 @@
 // The mode commands' one parser. Pure: a typed line in, its flags out.
 // A part of hook-prelude.mts.
 
-import { COMMAND_GROUP_MAX, COMMAND_TOKEN_RE, FLOW_FAMILY_RE, GUARD_LEVEL_WORDS, MODE_COMMAND_RE, MODE_FIELD, MODE_LIKE_RE, PLAIN_SWITCH_RE, PRESENCE_WORDS, WINDOW_WORD_RE } from './hook-prelude-constants.mts';
+import { COMMAND_GROUP_MAX, COMMAND_TOKEN_RE, FLOW_FAMILY_RE, GUARD_LEVEL_WORDS, MODE_COMMAND_RE, MODE_FIELD, MODE_LIKE_RE, OPENS_COMMAND_RE, PLAIN_SWITCH_RE, PRESENCE_WORDS, WINDOW_WORD_RE } from './hook-prelude-constants.mts';
 import type { ModeFlags, ScoringTail } from './hook-prelude-types.mts';
 import { bareSkill } from './hook-prelude-words.mts';
 
@@ -56,7 +56,7 @@ export function modeFlags(text: unknown): ModeFlags
     if (typeof text !== 'string') return flags;
     const plain = plainFlags(text);
     if (plain) return plain;
-    const tagged = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text);
+    const tagged = OPENS_COMMAND_RE.test(text) ? /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text) : null;
     const line = tagged ? `/${tagged[1]} ${(/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(text) || [])[1] || ''}` : text;
     const tokens = [...line.matchAll(/\S+/g)];
     const wordAt = (at: number): string => tokens[at]?.[0] ?? '';

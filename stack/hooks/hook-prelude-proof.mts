@@ -49,8 +49,7 @@ export function userHeardAt(file: string, skip: (text: string) => boolean = () =
 // must appear in a turn the user typed in this session, letter case aside, or the user answered 'Start AUTO here' to an
 // AskUserQuestion with auto-run off - never a Skill call alone (the 2026-10-14 ruling 'narrow to a typed user turn'). No
 // transcript: the time rule alone, as before. A proof is kept per stamp and transcript size within one process.
-// 200MB measured: the positioned read 5ms, the off read from an on-row at the start about 95ms (paid only while a
-// session-named stamp is live), the hand-written scan 125ms.
+// 100MB measured: the search 167 to 217ms, the whole proof 415 to 685ms (paid only while a session-named stamp is live).
 const autoProofs = new Map<string, boolean>();
 const normWords = (s: unknown): string => String(s).replace(/\s+/g, ' ').trim().replace(/"/g, "'");
 // Whether a typed row turns auto-run off anywhere in `file` from byte `from` (a line's first byte) on.
@@ -111,9 +110,11 @@ function typedWordsOrStart(file: string, words: string): boolean
     const asks = new Set<string>();
     // E1-1 (inventory A): read to the end - a typed off flag after the words or the answer ends the waiver, as it ends the
     // hook's own stamp, and the words typed again after it start it again.
-    linesWith(file, ['"type":"user"', ANSWER_NEEDLE, ASK_NEEDLE], (line) =>
+    linesWith(file, ['"type":"user"', '"queued_command"', ANSWER_NEEDLE, ASK_NEEDLE], (line) =>
     {
         if (line.includes(ASK_NEEDLE)) for (const id of askCallIds(rowOf(line))) asks.add(id);
+        // an off queued while a turn ran ends the waiver as a typed one does
+        if (line.includes('"queued_command"') && typedAutoEvent(line, '') === 'off') { auto = found = false; return; }
         if (isTypedCandidate(line))
         {
             const text = typedRowText(rowOf(line));

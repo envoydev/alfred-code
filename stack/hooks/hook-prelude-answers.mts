@@ -20,7 +20,9 @@ export function typedAutoEvent(line: Buffer | string, session?: string): string 
     if (!holdsAutoWord(line) || !(isTypedCandidate(line) || line.includes('"queued_command"'))) return null;
     const row = rowOf(line);
     if (!row || (session && row.sessionId && row.sessionId !== session)) return null;
-    return autoEventOf(typedRowText(row) || queuedText(row));
+    // a peer's, a task's or a schedule's row is not the user's, for an on or an off (queuedText asks the same of a queued one)
+    const origin = isPlainObject(row.origin) ? row.origin.kind : undefined;
+    return autoEventOf((origin === undefined || origin === 'human' ? typedRowText(row) : '') || queuedText(row));
 }
 // An answer is the user's only as the result of an AskUserQuestion call (the final review of 2026-10-30 FA-4: an
 // `answers`-shaped result under another tool's id counted as one). The ids of the AskUserQuestion calls an assistant row
