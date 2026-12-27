@@ -7,7 +7,7 @@ import { AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH
 import { recommendsLoss } from './guard-stop-contract-loss.mts';
 import { gradeUnderPass } from './guard-stop-contract-machine.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { AUTO_HELD_CLAUSE_RE, AUTO_OUTWARD_RE, COMMIT_CONSENT_WHY, DEV_TIME_HEADERS, GENERIC_WORDS_RE, HAS_GENERIC_WORD_RE, LOSS_WHY, PASSIVE_COMMIT_AHEAD_RE, PROJECT_ASK_RE } from './guard-stop-contract-auto-ask-constants.mts';
+import { AUTO_HELD_CLAUSE_RE, AUTO_OUTWARD_RE, COMMIT_CONSENT_WHY, DEV_TIME_ASKS,GENERIC_WORDS_RE, HAS_GENERIC_WORD_RE, LOSS_WHY, PASSIVE_COMMIT_AHEAD_RE, PROJECT_ASK_RE } from './guard-stop-contract-auto-ask-constants.mts';
 import { RECOMMENDED_RE } from './guard-stop-contract-turn-constants.mts';
 const require = createRequire(import.meta.url);
 
@@ -109,9 +109,14 @@ export const isProjectAsk = (questions: unknown, joined: () => readonly string[]
       return !/\s/.test(label) || joined().includes(label.replace(/^'(.*)'$/, '$1'));
     }));
 
-// The asks of the time-estimate skill (habits-dev-time), by the first question's header alone, as written: they ask who the user is and what
-// they want estimated, so a present user answers them.
-export const isDevTimeAsk = (questions: unknown): boolean => Array.isArray(questions) && DEV_TIME_HEADERS.has(questions[0]?.header);
+// The asks of the time-estimate skill (habits-dev-time), by the first question's header and opening words, as written: they ask who the user is
+// and what they want estimated, so a present user answers them.
+export const isDevTimeAsk = (questions: unknown): boolean =>
+{
+  if (!Array.isArray(questions)) return false;
+  const texts = DEV_TIME_ASKS.get(questions[0]?.header);
+  return texts !== undefined && texts.some((text) => String(questions[0].question).startsWith(text));
+};
 
 // The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of
 // its own, so the question is read with it, as outwardAsk reads it: only a commit word in the question makes it a consent. A hold-lead label is

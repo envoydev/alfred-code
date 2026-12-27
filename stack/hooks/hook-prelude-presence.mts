@@ -21,7 +21,7 @@ type Typed = '' | 'present' | 'away';
 const known = new Map<string, Typed>();
 export function forgetPresence(): void { known.clear(); }
 
-const nobodyCanAnswer = (input: Payload | null | undefined, env: Env): boolean =>
+export const nobodyCanAnswer = (input: Payload | null | undefined, env: Env = process.env): boolean =>
     String(env.ALFRED_CODE_UNATTENDED || '').trim() === '1' || printMode(input, env);
 
 function readTyped(root: string, input: Payload | null | undefined, env: Env): Typed

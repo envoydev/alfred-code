@@ -61,7 +61,7 @@ The log holds every author's commits. From here on only the user's commits count
 With no `user.` line, say that git has no name for the user here. Print the authors above the ask, numbered, by name, and ask this alone first, with the header `Dev time`. Never guess one:
 
 ```ask
-Git has no name for you in this repository. Which of the authors above are you? Several go in as free text, by number.
+Git has no name for you in this repository. Which of the listed authors are you? Several go in as free text, by number.
 - 'None of them (Recommended)' - only the uncommitted changes and this session count
 - 'Author 1' - <its count>
 - 'Author 2' - <its count>
@@ -174,12 +174,12 @@ Which tickets? Also found, as free text: <the ids of the others found>.
 - '<the next ticket>' - <its count>
 ```
 
-**Commit message.** With a clean tree 'No' comes first and is marked; with changes in the tree 'Yes' does.
+**Commit message.** With a clean tree 'No message' comes first and is marked; with changes in the tree 'Write the message' does. The labels stand as written: a bare 'Yes' here would read as the user's word to commit.
 
 ```ask
 Do you need a commit message for this work?
-- 'No (Recommended)' - the tree is clean
-- 'Yes' - plain text, one sentence on each line
+- 'No message (Recommended)' - the tree is clean
+- 'Write the message' - plain text, one sentence on each line
 ```
 
 **The dev-log's estimate.**
