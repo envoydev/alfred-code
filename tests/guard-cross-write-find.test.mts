@@ -333,6 +333,8 @@ test('a backup rename or copy of each match, from the project root written out, 
     `find ${ROOT} -maxdepth 3 -name '*.json' -exec cp {} {}.backup.1 \\;`,
     `find ${ROOT}/sub -name '*.JPG' -exec mv {} {}.bak \\;`,
     `find ${ROOT}/sub/deep -exec cp {} {}.orig \\;`,
+    `find ${ROOT} -name '*.png' -exec mv {} {}.bak \\;`,
+    `find ${ROOT} -name '*.txt' -exec mv {} {}.bak \\;`,
   ];
   assert.deepStrictEqual(verdicts(commands), twice(0, commands));
 });
@@ -362,6 +364,8 @@ test('every other word beside a match, or a match that may be the root, still as
     `find ${ROOT} -name settings.json -exec mv {} {}.bak \\;`,
     `find ${ROOT} -name '*.json' -exec mv {} {}.bak \\;`,
     `find ${ROOT} -name '*.JPG' -exec sudo mv {} {}.bak \\;`,
+    // an ending that is a whole folder or file of its own (`*.git` matches `.git`) moves the repository or the settings away
+    ...['git', 'claude', 'alfred', 'cursor', 'githooks', 'github', 'husky', 'stamp', 'GIT'].map((end) => `find ${ROOT} -name '*.${end}' -exec mv {} {}.bak \\;`),
   ];
   assert.deepStrictEqual(verdicts(commands).filter((line) => line.startsWith('0 ')), []);
 });

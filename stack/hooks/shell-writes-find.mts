@@ -73,7 +73,7 @@ export function underStarts(raw: string, flavour: typeof path.posix = path): str
 // none of these endings makes a match's name into a file a guard protects.
 const BACKUP_BESIDE = /^\{\}(?:~|[._-](?:bak|orig|old|backup|save|tmp)(?:\.\d+)?~?)$/i;
 const COPY_FLAGS = /^-[finvpaRr]+$/;
-const MOVABLE_NAME = /^\*\.(?!(?:jsonc?|[cm]?[jt]s|mdc?|toml|ya?ml|sh|ps1|env)$)[A-Za-z0-9]+$/i;
+const MOVABLE_NAME = /^\*\.(?!(?:jsonc?|[cm]?[jt]s|mdc?|toml|ya?ml|sh|ps1|env|git|claude|alfred|cursor|githooks|github|husky|stamp)$)[A-Za-z0-9]+$/i;
 
 // Whether a command only renames or copies the match to a backup name beside it: `mv {} {}.bak`, `cp -p {} {}.orig`.
 function backsUp(c: Cand): boolean {
