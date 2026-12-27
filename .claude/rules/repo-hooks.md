@@ -481,7 +481,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   and every guard judges the fixed command (`updatedInput`, a guard's own rewrite of it wins; zsh aborts the whole
   command on either - 44 aborted scans in one session; in `auto` permission mode a call with
   `dangerouslyDisableSandbox` cannot be changed: the session's first is denied at every guard level and the command
-  given back quoted, later ones run as written); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
+  given back quoted, later ones run as written - the refusal comes a single time per `session_id`); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
   `tail -f` / `-F` / `--follow`, unless the command puts that group, loop, `nohup`, shell or tail behind a `&` with no
   later `wait` or `fg` (`backgroundJobs`) - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
   `Get-Content -Wait`, read with its strings and comments blanked, a sleep counted between the loop's own brackets alone, and no bound (hooks audit 2026-11-29 B13-RG1) - is
@@ -615,7 +615,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     literal `find <target> -delete` / `-exec rm` with no filter test before the action in its `-o` branch, or a piped `Get-ChildItem <target> | Remove-Item`
     with `-Recurse` on either side - 2.1.5 M1; read past any wrapper of shell-writes.mts's list, an `if` / `do` body, a subshell
     or group (`(cd d && rm -rf x)`, `{ ...; }`, `! rm`, whose parens `groupsAsCuts` reads as cuts), `bash -c`,
-    a heredoc into a shell and `eval`; `xargs rm` fed a listing and `find -exec sh -c` stay out of model; a folder on the user's outside list and a workspace
+    a heredoc into a shell and `eval`; a member's script under `pnpm -r` too, whose `**` walk stops at 2,000 folders
+    without a word; `xargs rm` fed a listing and `find -exec sh -c` stay out of model; a folder on the user's outside list and a workspace
     member are such a target as the project is, whole or `/*` only, never a delete inside one or a folder that only holds one. Both
     are read lazily, for a target the home, project and cwd anchors did not settle (`isOutsideFolder`), and on macOS and Linux a link
     named by itself is no match - it goes as a link, while `link/`, `link/*`, `link/.`, `link/x/..`, a piped listing of the link
