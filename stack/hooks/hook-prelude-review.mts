@@ -74,8 +74,11 @@ export function briefTargets(prompt: unknown, base?: string): string[] | null
     const out = new Set<string>();
     for (const m of text.matchAll(/\bgit(?:\s+-C\s+\S+)?\s+diff\b([^\n;&|)`]*)/g))
     {
-        // the command ends where its sentence does: 'Run git diff. Then report.'
-        const words = ((m[1] ?? '').split(/[.,:!?](?=\s|$)/)[0] ?? '').trim().split(/\s+/).filter(Boolean);
+        // the command ends where its sentence does: 'Run git diff. Then report.' - not in a brief that may narrow the diff (a
+        // negation before it, or 'only', 'just' or 'limit' with a path behind it): there the words behind it still count
+        const narrowed = /(?:\b(?:no|not|never|without|avoid|skip)\b|n't\b)[^.!?\n]*$/i.test(text.slice(0, m.index))
+            || /\b(?:only|just|limit(?:ed)?)\b[^\n]*?(?:[\w*.-]\/[\w*.-]|[\w-]+\.[A-Za-z]\w{0,7}\b)/i.test(text.slice(m.index));
+        const words = ((narrowed ? m[1] ?? '' : (m[1] ?? '').split(/[.,:!?](?=\s|$)/)[0]) ?? '').trim().split(/\s+/).filter(Boolean);
         if (words.includes('--') || words.includes('--no-index') || words.some((w) => w.includes('..'))) continue;
         const given = words.filter((w) => !w.startsWith('-'));
         if (given.length > 1) continue;

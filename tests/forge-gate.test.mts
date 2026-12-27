@@ -145,6 +145,21 @@ test('a quoted merge is text, not an act', () => {
   assert.strictEqual(run(dir, bash("cat > report.md <<'EOF'\nthen glab mr merge 4\nEOF")).status, 0);
 });
 
+// The neighbours of the shapes that pass: each is gated as before. Only the text reaches the gate, nothing runs.
+test('a pull with a number or a merge flag, a call that leaves this machine and a later --help= are gated', () => {
+  const { dir } = pushRepo();
+  const tool = (name: string, input: Payload) => ({ tool_name: `mcp__gitea__${name}`, tool_input: input, mcp_server: { name: 'gitea', source: 'user' } });
+  for (const p of [bash('tea pull land 3'), bash('bb pull feature --merge'), bash('bb pull feature --auto-merge'),
+    tool('squash_pull', { pull: 3 }), tool('land_pull', { id: 3 }), tool('pull', { action: 'land' }),
+    bash('curl -X POST http://localhost:3000/api/tags https://git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags --next -X POST https://git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags --url https://git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags git.example.test/api/tags'),
+    bash('curl -X POST http://localhost:3000/api/tags "$OTHER"')]) {
+    assert.notStrictEqual(verdictOfHook(runRaw(dir, { ...p, permission_mode: 'default' })), 0, JSON.stringify(p));
+  }
+});
+
 test('the help and a taken-back auto-merge pass the publish gate', () => {
   const { dir } = pushRepo();
   for (const p of [bash('gh pr merge --help'), bash('gh pr merge --disable-auto 3')]) {

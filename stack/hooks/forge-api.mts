@@ -11,13 +11,19 @@ import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from
 // whether a body comes from a file or stdin the hook cannot read.
 export function classifyApi(c: Compiled, call: ApiCall, transport: Transport): ForgeResult | null {
   const r = readApi(c, call, transport);
-  return r && onThisMachine(String(call.url || '')) && (r.strength === 'unknown' || r.concept === BRANCH || r.concept === RELEASE) ? null : r;
+  // every URL the call names has to be on this machine, not only the first
+  return r && [String(call.url || ''), ...call.others || []].every(onThisMachine) && (r.strength === 'unknown' || r.concept === BRANCH || r.concept === RELEASE) ? null : r;
 }
 // A server on this machine is a program under work unless its path is a forge's: its tags, branches and releases are its own
 // data, and only a change-request act that reads as known still counts there.
 const LOOPBACK = /^https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]|$)/i;
 const FORGE_PATH = /\/(?:repos|repositories|projects|_apis)\//i;
 const onThisMachine = (url: string): boolean => LOOPBACK.test(url) && !FORGE_PATH.test(url);
+// The other words of a call that may be a URL: with a scheme, a dotted host, or text the shell builds.
+const URL_LIKE = /^(?:[a-z][a-z0-9+.-]*:\/\/|[$`]|(?:--url=)?[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/|$))/i;
+function otherUrls(argv: string[], url: string): string[] {
+  return argv.filter((a, i) => a !== url && URL_LIKE.test(a) && !CURL_BODY.test(argv[i - 1] ?? ''));
+}
 function readApi(c: Compiled, { method, url, body, bodyHidden }: ApiCall, transport: Transport): ForgeResult | null {
   const m = String(method || 'GET').toUpperCase();
   let p = String(url || '').replace(/^[a-z]+:\/\/[^/]+/i, '').replace(/[?#].*$/, '').toLowerCase();
@@ -208,14 +214,14 @@ export function apiCallOf(c: Compiled, name: string, typed: string[], dir: strin
       else if (/^https?:\/\//i.test(a)) url = url || a;
     }
     if (!url) return null;
-    return { method: method || (upload ? 'PUT' : (body || bodyHidden) && (form || !get) ? 'POST' : 'GET'), url, body, bodyHidden };
+    return { method: method || (upload ? 'PUT' : (body || bodyHidden) && (form || !get) ? 'POST' : 'GET'), url, body, bodyHidden, others: otherUrls(argv, url) };
   }
   if (name === 'wget') {
     const url = argv.find((a) => /^https?:\/\//i.test(a));
     if (!url) return null;
     const post = flagValue(argv, ['--post-data', '--body-data']);
     const file = flagValue(argv, ['--post-file', '--body-file']);
-    return { method: flagValue(argv, ['--method']) || (post || file ? 'POST' : 'GET'), url, body: post || '', bodyHidden: !!file };
+    return { method: flagValue(argv, ['--method']) || (post || file ? 'POST' : 'GET'), url, body: post || '', bodyHidden: !!file, others: otherUrls(argv, url) };
   }
   if (name === 'http' || name === 'https' || name === 'xh') {
     const pos = argv.filter((a) => !isFlag(a));

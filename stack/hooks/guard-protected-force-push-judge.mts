@@ -57,7 +57,8 @@ export function protectedPushRoute(command: string, cwd: string, shell: ShellWri
             continue;
         }
         const gitCwd = read.callDir(call);
-        if (!sendPack && pushDryRun(call.argv))
+        // a push `xargs` or `parallel` carries gets words nobody read, `--no-dry-run` among them
+        if (!sendPack && !call.xargs && call.via !== 'runner' && pushDryRun(call.argv))
         {
             continue;
         }

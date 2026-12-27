@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Compiled, Dict, ForgeResult, McpOptions, ToolAdapters } from './forge-types.mts';
-import { BRANCH, MERGE, METHODS, PIPELINE, RELEASE, WATCH } from './forge-constants.mts';
+import { BRANCH, DOWNLOAD_WORDS, MERGE, METHODS, NUMBER_RE, PIPELINE, RELEASE, WATCH } from './forge-constants.mts';
 import { baseLexicon } from './forge-lexicon.mts';
 import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 import { classifyApi } from './forge-api.mts';
@@ -113,7 +113,9 @@ export function classifyMcp(c: Compiled, toolName: string, input: unknown, serve
     return null;
   }
   // A bare 'pull' downloads ('git_pull', 'pull_image') where nothing else names a change request.
-  const downloads = nouns.change === 'pull' && extra.change === null && ![...toolWords, ...selectorWords].some((w) => w !== 'pull' && c.nounOf.get(w) === 'change');
+  // A selector, a number in any input or a tool word of its own may name a change: it is judged.
+  const downloads = nouns.change === 'pull' && extra.change === null && !selectorWords.length && toolWords.every((w) => DOWNLOAD_WORDS.has(w))
+    && !Object.values(inp).some((v) => typeof v === 'number' || (typeof v === 'string' && NUMBER_RE.test(v)));
   if (!verb) return done(unknownOf(downloads ? { ...nouns, change: undefined } : nouns, 'mcp', `${label}: names a forge object but no known verb`, extra));
   const concept = conceptOf(verb.cls, nouns, true);
   return concept ? done(result(concept, 'known', 'mcp', label, extra)) : null;

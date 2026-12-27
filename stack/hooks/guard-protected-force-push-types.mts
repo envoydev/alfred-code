@@ -1,6 +1,6 @@
 // guard-protected-force-push-types.mts - the types of guard-protected-force-push-command.mts and its parts.
 export type GitOptions = import('child_process').ExecFileSyncOptionsWithStringEncoding;
-export type GitCall = { at: number, argv: string[], sub: string, config: string[], dirs: unknown[], gh?: boolean };
+export type GitCall = { at: number, argv: string[], sub: string, config: string[], dirs: unknown[], gh?: boolean, xargs?: boolean, via?: string | null };
 /** Where HEAD stands while the switches before a push are replayed. */
 export type Cursor = { kind: string, unsure?: boolean, name?: string | undefined };
 /** The branch HEAD names, and whether a switch nobody could read may have moved it. */

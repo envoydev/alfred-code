@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import type { Compiled, Fed, ForgeResult, Nouns, ShellCmd, ShellRead, ShellResults, ShellWord, Verb } from './forge-types.mts';
 import { apiCallOf, baseName, branchSelector, changeFromArgs, classifyApi, flagValue, interpreterCalls, isFlag } from './forge-api.mts';
-import { MERGE, NUMBER_RE, READ, RELEASE, VERB_ORDER, WATCH } from './forge-constants.mts';
+import { MERGE, NUMBERED_WORD, NUMBER_RE, READ, RELEASE, VERB_ORDER, WATCH } from './forge-constants.mts';
 import { armedBy, bestVerb, conceptOf, rankOf, result, tokens } from './forge-vocab.mts';
 const require = createRequire(import.meta.url);
 
@@ -71,7 +71,10 @@ function classifyCli(c: Compiled, name: string, typed: string[]): ForgeResult | 
   const flagsAt = argv.findIndex((a) => isFlag(a));
   const lead = flagsAt < 0 ? argv : argv.slice(0, flagsAt);
   const object = objectOf(c, lead);
-  if (!object.nouns.length || downloads(c, object.nouns, lead[object.next])) return null;
+  // A number in any later word, or a merge flag, may name a change after all.
+  const later = [...lead.slice(object.next + 1), ...argv.slice(lead.length)];
+  const named = (): boolean => later.some((w) => NUMBERED_WORD.test(w)) || mergesByFlags(c, argv, later.filter(isFlag).map((f) => f.replace(/=.*$/, '')));
+  if (!object.nouns.length || (downloads(c, object.nouns, lead[object.next]) && !named())) return null;
   const at = verbSlot(c, object.nouns, lead, object.next);
   const { verb, word, nouns } = readVerb(c, object.nouns, lead[at]);
   const classes: Nouns = {};
