@@ -1,7 +1,7 @@
 // Leaving local scope, removing the managed rows, and the move to the local file.
 import fs from 'node:fs';
 import path from 'node:path';
-import { formatOf, parseJson, stringifyLike } from './json-file.mts';
+import { dropEmptied, formatOf, parseJson, stringifyLike, unwrittenLine } from './json-file.mts';
 import { stackSeat } from '../derive-state-command.mts';
 import { valueHash } from './stamp-command.mts';
 import { removeRowKey } from './settings-key-rows.mts';
@@ -60,7 +60,8 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
         lifted.push(key);
         changed = true;
     }
-    if (lifted.length && variablesFile) say(`${lifted.join(', ')} moved here from ${path.basename(path.dirname(variablesFile))}/${heldName} - git tracks that file from here on, and a value of yours stays this machine's own`);
+    const done: string[] = []; // what moved or left, said once the file is written
+    if (lifted.length && variablesFile) done.push(`${lifted.join(', ')} moved here from ${path.basename(path.dirname(variablesFile))}/${heldName} - git tracks that file from here on, and a value of yours stays this machine's own`);
     const env = isPlainObject(local.env) ? local.env : null;
     // C18 (R98): the seeds leave as ONE line - a count and the keys - not a line per key.
     const seedsGone = [];
@@ -72,14 +73,17 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     }
     if (env && !Object.keys(env).length) delete local.env;
     if (seedsGone.length)
-        say(`${seedsGone.length} stack variable${seedsGone.length === 1 ? '' : 's'} removed - each held the stack's own seed, `
+        done.push(`${seedsGone.length} stack variable${seedsGone.length === 1 ? '' : 's'} removed - each held the stack's own seed, `
             + `so ${heldName.endsWith('s') ? `${heldName}'` : `${heldName}'s`} value or its seed applies from here on: ${seedsGone.join(', ')}`);
     if (!changed) return { moved: false };
-    putFile(localFile, stringifyLike(local, formatOf(localText)));
+    try { putFile(localFile, stringifyLike(local, formatOf(localText))); }
+    catch (err) { throw new Error(`scope move: ${unwrittenLine(localFile, err)}`); }
+    for (const line of done) say(line);
     if (lifted.length && vars && variablesFile)
     {
-        const done = vars.write(variablesFile, Object.fromEntries(lifted.map((key) => [key, null])));
-        if (done.why) say(`!! ${lifted.join(', ')} still in ${heldName} too (${variables.whyWords(done.why)}) - settings.local.json reads over it; run the update again`);
+        const wrote = vars.write(variablesFile, Object.fromEntries(lifted.map((key) => [key, null])));
+        // thrown, so the stamp stays local and the next run takes them out
+        if (wrote.why) throw new Error(`scope move: ${lifted.join(', ')} could not be taken out of ${heldName} (${variables.whyWords(wrote.why)}) - settings.local.json holds the same and reads over it; free that file and run this again`);
     }
     return { moved: true };
 }
@@ -157,6 +161,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         try { ({ data, text: fileText } = readSettings(file)); }
         catch (err) { note(`${(err as Error).message} - nothing of the stack's was removed from it`); continue; }
         let changed = false;
+        const before = removed;
         if (isPlainObject(data.env))
         {
             // O1: a file holding the hooks-off record writes back only the names the user typed, the record emptied - every
@@ -164,10 +169,10 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
             const typed = only || scope === 'user' ? null : typedEntries({ stored: data.env[HOOKS_OFF_KEY], byStack: data.env[BY_STACK_KEY] });
             if (typed)
             {
-                const before = [data.env[HOOKS_OFF_KEY], data.env[BY_STACK_KEY]];
+                const held = [data.env[HOOKS_OFF_KEY], data.env[BY_STACK_KEY]];
                 if (typed.length) { data.env[HOOKS_OFF_KEY] = typed.join(','); data.env[BY_STACK_KEY] = ''; }
                 else { delete data.env[HOOKS_OFF_KEY]; delete data.env[BY_STACK_KEY]; }
-                if (before[0] !== data.env[HOOKS_OFF_KEY] || before[1] !== data.env[BY_STACK_KEY]) { changed = true; removed += 1; }
+                if (held[0] !== data.env[HOOKS_OFF_KEY] || held[1] !== data.env[BY_STACK_KEY]) { changed = true; removed += 1; }
             }
             for (const [key, hash] of Object.entries(keys))
             {
@@ -247,8 +252,10 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         for (const [key, empty] of empties)
             if (Object.hasOwn(data, key) && empty(data[key])) { delete data[key]; changed = true; }
         if (!changed) continue;
-        if (named && !Object.keys(data).length) { fs.rmSync(file, { force: true }); log(`  ${name} removed - it held nothing but the stack's entries`); }
-        else { putFile(file, stringifyLike(data, formatOf(fileText))); log(`  ${name}: the stack's env keys, deny entries, hook wirings and attribution / worktree / auto-compact / memory keys removed`); }
+        if (named && !Object.keys(data).length) { if (!dropEmptied(file, "the stack's entries", { log, note })) removed = before; continue; }
+        try { putFile(file, stringifyLike(data, formatOf(fileText))); }
+        catch (err) { if (only) throw err; note(unwrittenLine(file, err)); removed = before; continue; } // the move's caller says it in its own words
+        log(`  ${name}: the stack's env keys, deny entries, hook wirings and attribution / worktree / auto-compact / memory keys removed`);
     }
     if (!only) removeManagedVariables({ file: variablesFile, rows: (ledger.env || {})[layout.VARIABLES_LEDGER] || {}, scope, log, note });
     if (keptOff.length)

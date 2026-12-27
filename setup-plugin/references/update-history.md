@@ -1847,3 +1847,23 @@ Answer the ask: yes only where you want every guard off. A `disable` and an `ena
 `&&`, still pass, and so does a reinstall at one scope.
 
 Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - the guards see what they missed, and a linked settings file stays a link
+
+**Some commands that passed with no word now ask, or are denied, as their plain spelling already was:**
+
+- a push in a Makefile of up to 1,000 targets (256 before), and a recipe that deletes `$(HOME)` or a folder in it. A
+  recipe that writes there (`cp x $(HOME)/.local/bin/x`) asks as `~/.local/bin/x` does;
+- a `printf` of more than 1,000 words into a shell or into a script that then runs, and text behind a `\c`;
+- a release or merge call by `curl` with `--data-ascii`, `--url-query`, `--proxy`, `--preproxy` or `--referer`;
+- while you are away, an edit of the file your `settings.json` links to.
+
+**Some settings now work as written:** a `watch.json` source root spelled `.`, `./` or `./src`, a server name with
+capitals in `.alfred/forge-lexicon.json`, and a settings file saved with a byte order mark.
+
+**The update and the uninstall keep a `settings.json`, `settings.local.json`, `variables.json` or `.mcp.json` that is a
+link,** and write to the file behind it. A file they cannot write is named. A move from `local` to `project` scope that
+cannot write one of its files now stops and says which; free the file and run it again to finish the move.
+
+Nothing to do in an installed project beyond the update. A link an earlier update replaced with a file does not come back:
+make it again by hand.

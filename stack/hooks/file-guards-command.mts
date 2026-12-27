@@ -48,7 +48,7 @@ interface ShellGuards
     exitWithVerdict: (verdict: Verdict) => void;
 }
 interface WiringRow { file?: string; matcher?: string; args?: string }
-interface ToolPayload { tool_name?: unknown; session_id?: unknown; agent_id?: unknown }
+interface ToolPayload { tool_name?: unknown; tool_input?: unknown; session_id?: unknown; agent_id?: unknown }
 
 // [guard, the tools its own manifest row matches], in the manifest's order.
 export const GUARDS: [string, string[]][] = [
@@ -125,11 +125,23 @@ function stoodDown(guard: string): boolean
     catch { return false; }
 }
 
+// Whether an edit's file can switch a guard off: the entry's own list (file-guards.js askWithoutCommand), which stands there too since that
+// one runs where this file did not load.
+const WATCHED = /(?:^|[\\/])(?:\.(?:claude|cursor)[\\/](?:settings(?:\.local)?\.json$|hooks(?:\.json$|[\\/]))|managed-settings(?:\.json$|\.d[\\/])|\.alfred[\\/](?:\.?variables|workspace\.json$|\.sensitive-paths$|stack(?:[\\/]rules(?:[\\/]|$)|$)))/i;
+function switchesGuards(call: ToolPayload): boolean
+{
+    const input = (call.tool_input && typeof call.tool_input === 'object' ? call.tool_input : {}) as { file_path?: unknown; notebook_path?: unknown };
+    const file = String(input.file_path || input.notebook_path || '');
+    const account = process.env.CLAUDE_CONFIG_DIR;
+    return WATCHED.test(file) || Boolean(account && path.resolve(file) === path.resolve(account, 'settings.json'));
+}
+
 // The runtime the guards run on (shell-guards-command.mts) did not load, so nothing judged the call. A call a PROTECTIVE guard
-// judges asks (a seat's is denied); any other call passes, as a crashed hook's does. Never returns.
+// judges asks (a seat's is denied), and so does an edit of a file that can switch a guard off, the config guard's matter under every
+// stand-down; any other call passes, as a crashed hook's does. Never returns.
 function askWithoutRuntime(call: ToolPayload, guards: string[]): never
 {
-    const protectedGuard = guards.find((g) => PROTECTIVE.has(g) && !stoodDown(g));
+    const protectedGuard = guards.find((g) => (g === 'guard-config-protection' ? switchesGuards(call) : PROTECTIVE.has(g) && !stoodDown(g)));
     let code = 0;
     if (protectedGuard !== undefined)
     {

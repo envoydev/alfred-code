@@ -201,7 +201,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     return;
   }
   if (!isWrite) return;
-  const inRoots = (p: string): boolean => roots.some((x) => p === x || p.startsWith(`${x}/`));
+  const inRoots = (p: string): boolean => roots.some((x) => (x === '.' ? !/^(?:\.\.(?:\/|$)|\/|[A-Za-z]:|\.(?:alfred|claude|cursor)\/)/.test(p) : p === x || p.startsWith(`${x}/`)));
   let targets = wrote.map(unWorktree).filter(inRoots).filter((p) => !pluginStateOnly([p], root));
   // A run artifact is no source change (audit 2026-10-11 SD09, session 5e550021: `rm -f` of a git-ignored `.trx` under
   // a test project's TestResults/ was held and a 3,606-char section pasted beside it). A path git ignores, or one under a

@@ -255,7 +255,7 @@ export function smallLiteralLoop(list: string): boolean {
     if (!/[*?[]/.test(p)) { const at = resolvedPath(p); if (at) files.push(at); else if (guardReadWholeFileState.unfollowedCd) return false; continue; }
     const matched = globFiles(p);
     if (!matched) return false; // a glob the guard cannot expand cannot be sized
-    files.push(...matched);
+    for (const file of matched) files.push(file);
   }
   return smallFiles(files);
 }

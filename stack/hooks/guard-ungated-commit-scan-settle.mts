@@ -127,12 +127,12 @@ function proveRuns(ctx: UngatedCommitContext, calls: ScanCall[], lines: Readonly
     proved = true;
     const own = judged.map((k) => k.ts).filter((ts) => ts > 0 && ts <= run.takenAt);
     // A take with no readable time proves no order: Infinity makes a pick be measured against what changed since it.
-    starts.push(own.length ? Math.max(...own) : run.takenAt || Infinity);
+    starts.push(own.length ? own.reduce((a, b) => Math.max(a, b), -Infinity) : run.takenAt || Infinity);
   }
   // The consent order and the snapshots take the time the review started, as for every other loop: its call's.
   if (proved) {
-    ctx._scan.reviews.push(...starts);
-    ctx._scan.typedDone.push(...judged.filter((k) => k.loop?.typed).map((k) => k.ts));
+    for (const start of starts) ctx._scan.reviews.push(start);
+    for (const k of judged) if (k.loop?.typed) ctx._scan.typedDone.push(k.ts);
     for (const k of judged) if (k.id) ctx._scan.done.add(k.id);
   }
   if (!held && counted.length) {

@@ -304,6 +304,16 @@ test('the sed note counts the file of the folder a cd moved to', () => {
   for (const c of ["cd pkg && sed -i 's/foo/bar/' a.md", "(cd pkg && sed -i 's/foo/bar/' a.md)", 'cd "$SOMEWHERE" && sed -i \'s/foo/bar/\' a.md']) assert.equal(note(c), '', c);
   assert.match(note("cd pkg && sed -i 's/foo/bar/' b.md"), /matches 2 lines of b\.md \(lines 2, 3\)/);
   for (const c of ["(cd pkg; ls); sed -i 's/foo/bar/' a.md", "cd pkg; cd ..; sed -i 's/foo/bar/' a.md", "sed -i 's/foo/bar/' a.md && cd pkg"]) assert.match(note(c), /matches 2 lines of a\.md \(lines 1, 3\)/, c);
+  fs.mkdirSync(path.join(dir, 'lib'));
+  fs.writeFileSync(path.join(dir, 'lib', 'b.md'), 'foo\nfoo\nfoo\n');
+  const inPkg = "cd pkg && sed -i 's/foo/bar/' b.md";
+  const inLib = "cd ../lib && sed -i 's/foo/bar/' b.md";
+  assert.match(note(`${inPkg}; ${inLib}`), /matches 2 lines of b\.md/, 'the first call, in pkg');
+  assert.match(note(`cd lib && sed -i 's/foo/bar/' b.md; cd ../pkg && sed -i 's/foo/bar/' b.md`), /matches 3 lines of b\.md/, 'the first call, in lib');
+  assert.match(note(`cd pkg && sed -i 's/foo/bar/' a.md; ${inLib}`), /matches 3 lines of b\.md/, 'the second call, in lib');
+  const many = process.hrtime.bigint();
+  assert.equal(own(dir, "cd pkg; sed -i s/a/b/ absent.txt; cd ..;".repeat(1500)).status, 0);
+  assert.ok(Number(process.hrtime.bigint() - many) / 1e6 < 60_000, 'one folder reader for all of them');
   const start = process.hrtime.bigint();
   own(dir, "sed -i s/a/b/ absent.txt;".repeat(3000));
   assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 6000, 'one scan for all of them');

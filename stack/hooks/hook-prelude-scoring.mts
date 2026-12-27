@@ -54,7 +54,7 @@ export function skillCopyState(root: string, name: string, env: Env = process.en
     for (const f of [path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), path.join(cfg, 'settings.json')])
     {
         let o: Record<string, unknown> | null | undefined;
-        try { o = JSON.parse(fs.readFileSync(f, 'utf8')).skillOverrides; } catch { continue; }
+        try { o = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')).skillOverrides; } catch { continue; }
         if (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, name))
         {
             const v = String(o[name]);

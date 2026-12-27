@@ -118,7 +118,7 @@ function filesOf(view: ShellView, seg: string, hseg: string, gcSpans: SpanFile[]
   const subM = unquotedMatch(seg, hseg, /\b(?:echo|printf)\b[^;&|\n]{0,200}?(?:\$\(|`)\s*(?:cat|nl|tac)\s+(?:-\w+\s+)*("[^"]+"|'[^']+'|[^\s;&|<>)`]+)/);
   if (subM) files.push((subM[1] as string).replace(/^["']|["']$/g, ''));
   gcFilesOf(gcM, files, gcSpans);
-  files.push(...wholeFiles(seg, view.filled, hseg));
+  for (const file of wholeFiles(seg, view.filled, hseg)) files.push(file);
   return files;
 }
 

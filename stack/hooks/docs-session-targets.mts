@@ -62,7 +62,7 @@ function projectWrites(command: string): string[] {
   for (const w of docsSessionState.shellReader.commandWords(command)) {
     if (w.name === 'dotnet' && w.argv[0] === 'new') out.push(flagged(w.argv, '-o', '--output'));
     else if (w.name === 'dotnet' && w.argv[0] === 'ef' && w.argv[1] === 'migrations' && /^(add|remove)$/.test(w.argv[2] || '')) out.push(flagged(w.argv, '-p', '--project'));
-    else if (w.name === 'dd') out.push(...w.argv.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)));
+    else if (w.name === 'dd') { for (const a of w.argv) if (a.startsWith('of=')) out.push(a.slice(3)); }
   }
   return out;
 }
@@ -156,7 +156,7 @@ export function scratchOnly(command: string, root: string, cwd: string | undefin
     for (const m of script.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
       if (pathy((m[2] as string)) && !(m[2] as string).includes('${') && !/\+\s*$/.test(script.slice(0, m.index))) words.push((m[2] as string));
     }
-    words.push(...w.argv.slice(at + 2).filter((a) => !a.startsWith('-') && pathy(a)));
+    for (const a of w.argv.slice(at + 2)) if (!a.startsWith('-') && pathy(a)) words.push(a);
   }
   if (!words.length || words.some((x) => x.includes('$'))) return false;   // a shell `$` word: its value is unknown here
   return words.map(real).every((p) => !under(p, project) && temps.some((d) => under(p, d)));
@@ -177,8 +177,10 @@ export function interpreterPathWords(command: string): string[] {
   for (const w of docsSessionState.shellReader.commandWords(command)) {
     if (w.argv.some((a) => INLINE_FLAG.test(a))) return [];
     // L1-17: a `--name=value` flag names its value as the next word would
-    words.push(...w.argv.map((a) => (a.startsWith('--') ? a.replace(/^--[^=\s]*=/, '') : a))
-      .filter((a) => !a.startsWith('-') && /[\\/]/.test(a) && !/^[a-z][\w+.-]*:\/\//i.test(a)));
+    for (const word of w.argv) {
+      const a = word.startsWith('--') ? word.replace(/^--[^=\s]*=/, '') : word;
+      if (!a.startsWith('-') && /[\\/]/.test(a) && !/^[a-z][\w+.-]*:\/\//i.test(a)) words.push(a);
+    }
   }
   return words;
 }

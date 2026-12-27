@@ -138,7 +138,7 @@ export function wholeFiles(seg: string, command: string, hseg: string = seg): st
     const vals: Array<[string, string | null | undefined]> = [];
     for (let i = 0; i < args.length; i++) {
       const w = unq(args[i]);
-      if (w === '--') { ops.push(...args.slice(i + 1).map(unq)); break; }
+      if (w === '--') { for (const arg of args.slice(i + 1)) ops.push(unq(arg)); break; }
       if (w === '-' || !w.startsWith('-') || /^-\d/.test(w)) { ops.push(w); continue; }
       if (w.startsWith('--')) { const eq = w.indexOf('='); const n = eq < 0 ? w : w.slice(0, eq); vals.push([n, eq >= 0 ? w.slice(eq + 1) : long.test(n) ? unq(args[++i]) : null]); continue; }
       for (let j = 1; j < w.length; j++) {
@@ -170,7 +170,7 @@ export function wholeFiles(seg: string, command: string, hseg: string = seg): st
       if (/^\d*>/.test(w) || /^&>/.test(w)) { if (/^(?:\d*>+&?|&>+)$/.test(w)) i++; continue; }
       args.push(w);
     }
-    const files = (list: Array<string | null | undefined>) => out.push(...(list.filter((x) => x && x !== '-') as string[]));
+    const files = (list: Array<string | null | undefined>) => { for (const x of list) if (x && x !== '-') out.push(x); };
     if (verb === 'cat' || verb === 'tee') { files(stdin); continue; }
     if (verb === 'done') { if (readLoopEchoes(command)) files(stdin); continue; }
     if (verb === 'git') { files(gitPrinted(args.map(unq))); continue; }

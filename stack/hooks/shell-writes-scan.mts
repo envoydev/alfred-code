@@ -146,7 +146,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
     for (const t of own) targets.push(t);
   }
   const runtimes = runtimeScriptsOf(raw, P, heredocs);
-  targets.push(...interpreterTargets(raw, P, heredocs, runtimes));
+  for (const t of interpreterTargets(raw, P, heredocs, runtimes)) targets.push(t);
   // the PowerShell tool's own command calling .NET's file API (a quoted one is text, or a runtime's script read above)
   if (/IO\.(?:File|Directory)\]::/i.test(command)) {
     for (const m of command.matchAll(PS_FILE_CALL)) {
@@ -183,7 +183,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
         if (own !== t.raw) targets.push({ ...t, raw: own });
       }
       for (const c of inner.cds) cds.push({ 0: c[0], 1: c[1], index: place(c.index), end: c.end === undefined ? closes : place(c.end), pushd: c.pushd, popd: c.popd });
-      gitWrites.push(...inner.gitWrites.map(place));
+      for (const w of inner.gitWrites) gitWrites.push(place(w));
     }
   }
   if (cds !== P.cds) cds.sort((a, b) => a.index - b.index);

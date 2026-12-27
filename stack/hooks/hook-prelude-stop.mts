@@ -9,6 +9,12 @@ import { readSpan } from './hook-prelude-bytes.mts';
 import { layout } from './hook-prelude-layout.mts';
 import { baseName, envOf } from './hook-prelude-gates.mts';
 
+// A Stop or SubagentStop hold is exit 2 with its reason on stderr. Claude Code takes one with a blank stdout for a missing script, and
+// lets the stop through, where the reason holds 'No such file' or 'can't open' in any case (code.claude.com/docs/en/hooks, 'Exit
+// code output'). A JSON object on stdout keeps it a hold: this is that object for such a reason, '' for any other.
+const READS_AS_MISSING_SCRIPT = /no such file|can't open/i;
+export const stopHoldOut = (reason: string): string => (READS_AS_MISSING_SCRIPT.test(reason) ? '{}\n' : '');
+
 // THE STOP CHAIN (hooks audit 2026-10-08, S1). Three hooks can block a Stop (the stop contract,
 // docs-session, the turn build check; answer length did until 2026-10-20), and `stop_hook_active` is true whenever Claude Code continues because ANY of
 // them blocked ('true when Claude Code is already continuing as a result of a stop hook' - code.claude.com/docs/en/

@@ -32,6 +32,7 @@ export interface ParkFacts
     dataRoot: string;               // absolute real path (layout.dataRoot, ALFRED_CODE_DATA_PATH honoured)
     awarenessDir: string | null;    // <docs root>/awareness, real path, when outside dataRoot
     accountSkills: string;          // <config dir>/skills, real path
+    settingsTargets: readonly string[]; // the settings files, real paths: a link's target is where the settings are
     scripts: Record<string, string> | null;   // root package.json scripts; null missing or unparseable
     runBook: string[][];            // allowed run book commands, each [name, ...argv]
     credential: (abs: string) => boolean;     // the secret guard's by-name test

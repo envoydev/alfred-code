@@ -28,7 +28,7 @@ export function withoutExclusions(text: string): { rest: string, excluded: strin
     if (!ends && (committed !== undefined || NOUN_AFTER.test(after))) return hit;
     const paths = list.split(EXCLUSION_SPLIT).map(exclusionPath);
     if (paths.some((p) => p === null)) return hit;
-    excluded.push(...(paths as string[]).filter(Boolean));
+    for (const p of paths as string[]) if (p) excluded.push(p);
     return ends ? ' '.repeat(hit.length) : hit;
   });
   const rest = blanked.split(SENTENCE_KEEP).map((sentence) => (textRule(sentence) ? blankNoun(sentence) : sentence)).join('');

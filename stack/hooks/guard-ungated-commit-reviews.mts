@@ -28,7 +28,7 @@ export function timedCodeReviews(ctx: UngatedCommitContext): CodeReview[] {
 // When the newest review of the code in this session started (ms) - 0 when none carries a time, which judges nothing.
 export function lastCodeReviewMs(ctx: UngatedCommitContext): number {
   const times = timedCodeReviews(ctx).map((r) => r.ts);
-  return times.length ? Math.max(...times) : 0;
+  return times.length ? times.reduce((a, b) => Math.max(a, b), -Infinity) : 0;
 }
 
 // A time of the day as a refusal names it: hours and minutes, local time.

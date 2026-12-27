@@ -134,8 +134,9 @@ if (ctx.cursorOff) process.exit(0);
 // telemetry never changes the verdict and never throws.
 (() => {
   let last = '';
+  let said = ''; // every word the hold writes, for stopHoldOut
   const w = process.stderr.write.bind(process.stderr) as unknown as (chunk: string | Uint8Array, ...rest: unknown[]) => boolean;
-  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => { last = String(chunk); return w(chunk, ...rest); }) as unknown as typeof process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => { last = String(chunk); said += last; return w(chunk, ...rest); }) as unknown as typeof process.stderr.write;
   const exit: typeof process.exit = process.exit.bind(process);
   process.exit = (code) => {
     // A Stop this hook holds is marked, so its own continuation stands down and a sibling's is judged (S1).
@@ -173,7 +174,10 @@ if (ctx.cursorOff) process.exit(0);
     // A main-session Stop hold that is a close also asks for the run's parked acts (parkedHoldText); written past the ledger row
     // and by the pipe's own writer, so the row's reason stays the hold's first line. The list hold wrote its own text already.
     if (code === 2 && ctx.payload.hook_event_name === 'Stop' && !global.PARKED_WRITTEN) {
-      try { const extra = parkedHoldText(ctx, ctx.payload, ctx.payload.last_assistant_message); if (extra) w(`\n${extra}\n`); } catch { /* the list waits for the next Stop */ }
+      try { const extra = parkedHoldText(ctx, ctx.payload, ctx.payload.last_assistant_message); if (extra) { said += extra; w(`\n${extra}\n`); } } catch { /* the list waits for the next Stop */ }
+    }
+    if (code === 2 && /^(?:Stop|SubagentStop)$/.test(String(ctx.payload.hook_event_name))) {
+      try { process.stdout.write((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).stopHoldOut(said)); } catch { /* no prelude: the hold alone */ }
     }
     exit(code);
   };

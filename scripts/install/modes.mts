@@ -6,7 +6,7 @@ import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
 import { WHY, said, writeModes } from '../../stack/hooks/mode-settings.mts';
 import type { WriteResult } from '../../stack/hooks/mode-settings.mts';
-import { readJson } from './json-file.mts';
+import { dropEmptied, readJson } from './json-file.mts';
 import type { Plain, PutBack, SettingsFile } from './modes-types.mts';
 import { isPlainObject } from '../core/values.mts';
 
@@ -103,10 +103,7 @@ export function remove({ projectRoot, log }: { projectRoot: string; log: (line: 
     if (r.why) { log(`  !! modes: the mode block was left - ${WHY[r.why]}`); return r; }
     const left = readJson(file);
     if (isPlainObject(left) && !Object.keys(left).length)
-    {
-        fs.rmSync(file, { force: true });
-        log('  settings.local.json removed - it held nothing but the mode block');
-    }
+        dropEmptied(file, 'the mode block', { log, note: (line) => log(`  !! ${line}`) });
     else log(`  settings.local.json: the mode block removed (${keys.join(', ')})`);
     return r;
 }

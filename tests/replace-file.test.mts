@@ -65,3 +65,26 @@ test('a conversion whose empty variables.json cannot be renamed into place leave
     assert.deepStrictEqual(fs.readdirSync(dataDir), ['.variables']);
     assert.strictEqual(fs.readFileSync(old, 'utf8'), '# only a comment\n', 'the old file stands');
 });
+
+test('the replaced file keeps the mode it had, whatever the umask', { skip: process.platform === 'win32' && 'modes need posix' }, () =>
+{
+    const file = path.join(fs.mkdtempSync(path.join(TMP, 'mode-')), 'a');
+    for (const mode of [0o600, 0o664])
+    {
+        fs.writeFileSync(file, 'old');
+        fs.chmodSync(file, mode);
+        replaceFile(file, 'new');
+        assert.strictEqual(fs.statSync(file).mode & 0o777, mode);
+    }
+});
+
+test('a volume with no modes refuses the chmod, and the write still lands', (t) =>
+{
+    const file = path.join(fs.mkdtempSync(path.join(TMP, 'modeless-')), 'a');
+    fs.writeFileSync(file, 'old');
+    t.mock.method(fs, 'chmodSync', refuse('ENOTSUP'));
+    replaceFile(file, 'new');
+    t.mock.restoreAll();
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'new');
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), ['a']);
+});

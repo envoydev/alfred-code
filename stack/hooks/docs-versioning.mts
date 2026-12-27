@@ -34,7 +34,7 @@ function watchOfUncached(ctx: DocsCtx, domain: string): DomainWatch {
     if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== 'string' || !x)) { problems.push(`${domain}/watch.json ${what} must be a non-empty list of strings`); return null; }
     return v;
   };
-  const sourceRoots = (strings(j.sourceRoots, 'sourceRoots') || []).map((r) => r.replace(/\/+$/, ''));
+  const sourceRoots = (strings(j.sourceRoots, 'sourceRoots') || []).map((r) => r.replace(/\/+$/, '').replace(/^(?:\.\/+)+/, ''));
   const watch: WatchEntry[] = [];
   if (j.watch !== undefined && !Array.isArray(j.watch)) problems.push(`${domain}/watch.json watch must be a list`);
   for (const [i, e] of (Array.isArray(j.watch) ? j.watch : []).entries()) {

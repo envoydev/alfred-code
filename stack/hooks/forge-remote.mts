@@ -151,7 +151,7 @@ export function pushWouldMove(argv: unknown[] | null | undefined, cwd: string): 
   const asked: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const w = words[i] as string;
-    if (w === '--' || w === '--end-of-options') { asked.push(...words.slice(i)); break; }
+    if (w === '--' || w === '--end-of-options') { for (const word of words.slice(i)) asked.push(word); break; }
     if (w === '--push-option') { i++; continue; }
     if (w.startsWith('--push-option=')) continue;
     if (/^-[^-]/.test(w) && w.includes('o')) {

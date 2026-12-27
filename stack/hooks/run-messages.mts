@@ -35,7 +35,7 @@ function resultWords(row: AnyRow, blocks: Block[]): Said[]
         else if (!given.length && ANSWER_RE.test(text))
         {
             const read = [...text.matchAll(ANSWER_PAIR_RE)].map((m) => m[1] ?? '');
-            out.push(...(read.length ? read : [null]));
+            for (const item of read.length ? read : [null]) out.push(item);
         }
     }
     return out;

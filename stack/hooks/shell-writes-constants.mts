@@ -112,8 +112,8 @@ export const STDERR_FILES = new Set(['/dev/stderr', '/dev/fd/2', '/proc/self/fd/
 // ---- make, blocks and loops ----
 // How far a Makefile is followed: includes in includes, targets, prerequisites of prerequisites, and a variable in a variable's value.
 export const MAKE_INCLUDES = 3;
-export const MAKE_TARGETS = 256;
-export const MAKE_DEPTH = 32;
+export const MAKE_TARGETS = 1000;
+export const MAKE_DEPTH = 1000;
 export const MAKE_EXPANSIONS = 5;
 export const MAKEFILES: readonly string[] = ['GNUmakefile', 'makefile', 'Makefile'];
 // The words that open and close a block whose output is one stream: a group, a loop, an if, a case

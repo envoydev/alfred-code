@@ -70,7 +70,7 @@ export function staleReviewRefusal(ctx: UngatedCommitContext, receipt: Receipt):
   if (!late.length) return null;
   const one = late.length === 1;
   const shown = late.slice(0, 5).map((file) => file.rel).join(', ') + (late.length > 5 ? `, and ${late.length - 5} more` : '');
-  const at = Math.max(...late.map((file) => file.at));
+  const at = late.reduce((newest, file) => Math.max(newest, file.at), 0);
   const why = at ? `changed after the last review of the code covering ${one ? 'it' : 'them'} started (${clockTime(at)})`
     : `${one ? 'is' : 'are'} in no review of the code this session ran (the last, at ${clockTime(last)}, was pointed at other paths, or was a seat whose brief named none of ${one ? 'it' : 'them'} and no \`git diff\` of the whole change)`;
   // for a loop-quality unit: whose verdict the files are measured against, and why a later one does not count

@@ -176,7 +176,7 @@ export function stashMoves(command: string, base: string, root: string): string[
     } else if (verb === 'push' || verb === 'save') {
       const spec = verb === 'push' ? pushPaths(rest) : [];
       files = lines(dir, ['diff', '--name-only', '--relative', 'HEAD', '--', ...spec]);
-      if (rest.some((w) => /^(?:-u|--include-untracked|-a|--all)$/.test(w))) files.push(...lines(dir, ['ls-files', '--others', '--exclude-standard', '--', ...spec]));
+      if (rest.some((w) => /^(?:-u|--include-untracked|-a|--all)$/.test(w))) for (const f of lines(dir, ['ls-files', '--others', '--exclude-standard', '--', ...spec])) files.push(f);
     }
     for (const f of files) out.add(toPosix(path.relative(root, path.resolve(dir, f))));
   }

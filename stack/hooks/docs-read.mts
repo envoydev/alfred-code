@@ -98,21 +98,22 @@ function withSectionOverrides(ctx: DocsCtx, file: string, raw: string, dir: stri
   const ranges: OverrideRange[] = [];
   let at = 0;
   for (const { s, id } of chosen) {
-    out.push(...lines.slice(at, s.start));
+    for (const line of lines.slice(at, s.start)) out.push(line);
     const served = servedText(ctx, (dir as string), file, id, s.text, (over.get(id) as string));
     const body = ensureHeadingAndId(served.text, id, (lines[s.start] as string));
     ranges.push({ start: out.length, end: out.length + body.length, id, path: over.get(id), conflict: served.conflict });
-    out.push(...body, ...Array(trailingBlanks(lines.slice(s.start, s.end))).fill(''));
+    for (const line of body) out.push(line);
+    for (let n = trailingBlanks(lines.slice(s.start, s.end)); n > 0; n -= 1) out.push('');
     at = s.end;
   }
-  out.push(...lines.slice(at));
+  for (const line of lines.slice(at)) out.push(line);
   for (const [id, p] of over) {
     if (seen.has(id)) continue;
     const orphan = Boolean(norm(baseText(ctx, (dir as string), file, id)));
     const body = ensureHeadingAndId(fs.readFileSync(p, 'utf8'), id, `## ${id}`);
     if (out.length && out[out.length - 1] !== '') out.push('');
     ranges.push({ start: out.length, end: out.length + body.length, id, path: p, orphan, added: !orphan });
-    out.push(...body);
+    for (const line of body) out.push(line);
   }
   return { raw: out.join('\n'), ranges };
 }

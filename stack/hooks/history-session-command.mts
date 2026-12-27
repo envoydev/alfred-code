@@ -18,7 +18,7 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 const require = createRequire(import.meta.url);
 
 // The members of hook-prelude.mts this file reads.
-type Prelude = Pick<typeof import('./hook-prelude.mts'), 'envOf' | 'standDown' | 'cursorStandDown'>;
+type Prelude = Pick<typeof import('./hook-prelude.mts'), 'envOf' | 'standDown' | 'cursorStandDown' | 'stopHoldOut'>;
 type HistoryModule = typeof import('./history-command.mts');
 type StatusModule = typeof import('./session-status.mts');
 type TurnCheckModule = typeof import('./check-turn-build-command.mts');
@@ -140,7 +140,11 @@ export async function main(): Promise<number> {
     ...(block ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: block } } : {}) }));
   if ((payload.hook_event_name || '') !== 'Stop') return 0;
   const r = turnCheck(payload);
-  if (r.code === 2 && r.stderr) { process.stderr.write(r.stderr); return 2; }
+  if (r.code === 2 && r.stderr) {
+    if (!block && !line) try { process.stdout.write((require('./hook-prelude.mts') as Prelude).stopHoldOut(r.stderr)); } catch { /* no prelude: the hold alone */ }
+    process.stderr.write(r.stderr);
+    return 2;
+  }
   return 0;
 }
 

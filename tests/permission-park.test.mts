@@ -34,7 +34,7 @@ function facts(over: Partial<ParkFacts> = {}): ParkFacts
 {
     return {
         mode: 'default', tool: 'Read', input: { file_path: at('src', 'a.ts') }, cwd: R, agent: false, autoRun: true, away: true, level: 'medium', walk: false,
-        askRule: false, root: R, pluginFolder: false, dataRoot: at('.alfred'), awarenessDir: null, accountSkills: path.join(ACCOUNT, 'skills'),
+        askRule: false, root: R, pluginFolder: false, dataRoot: at('.alfred'), awarenessDir: null, settingsTargets: [], accountSkills: path.join(ACCOUNT, 'skills'),
         scripts: { test: 'node --test', lint: 'eslint .', pretest: 'tsc', release: 'npm publish' }, runBook: [], credential: credentialByName,
         real: (p) => p, localBranch: (name) => ['develop', 'wip/demo-t1'].includes(name), isDir: (p) => [R, at('src'), at('docs')].includes(p), ...over,
     };

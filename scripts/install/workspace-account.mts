@@ -6,7 +6,7 @@ import * as layout from '../../stack/hooks/layout.mts';
 import * as rulesSession from '../../stack/hooks/rules-session-command.mts';
 import type { WorkspaceRecord } from '../../stack/hooks/workspace-file.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
-import { replaceFile } from './replace-file.mts';
+import { linkTarget, replaceFile } from './replace-file.mts';
 import * as stamp from './stamp-command.mts';
 import { INSTRUCTION_IDS, INSTRUCTION_VALUE } from './workspace-constants.mts';
 import { carryModes } from './workspace-modes.mts';
@@ -126,22 +126,6 @@ export function instructionsBothLine(state: string): string | null
     if (state === 'ask') return 'instructions-both: ask';
     if (state === 'unreadable') return "instructions-both: not asked - the account's settings.json or .claude.json could not be read";
     return null;
-}
-
-// The file a write through `file` lands on: `file` itself, or the end of its chain of links, each link read from its own
-// folder's REAL place as the OS reads it (a relative `..` under a linked folder) - a dangling end included, which the
-// write then makes. A loop throws ELOOP before anything is written.
-function linkTarget(file: string): string
-{
-    let at = file;
-    for (let hop = 0; hop < 40; hop++)
-    {
-        let st;
-        try { st = fs.lstatSync(at); } catch { return at; }
-        if (!st.isSymbolicLink()) return at;
-        at = path.resolve(fs.realpathSync(path.dirname(at)), fs.readlinkSync(at));
-    }
-    throw Object.assign(new Error(`${file}: too many levels of symbolic links`), { code: 'ELOOP' });
 }
 
 // The file written back in its own shape (json-file.mts formatOf: its BOM, line ends and indent) - through a

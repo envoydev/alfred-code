@@ -56,17 +56,9 @@ export function unescapeAnsi(str: string): string {
   const nul = out.indexOf('\0');
   return nul < 0 ? out : out.slice(0, nul); // a NUL ends the word in every shell (review 15: `$'git\0x' push`)
 }
-// `$'...'`: bash's and zsh's C-style string, opening at `src[i]`, its escapes read (\c ends it): its text and the index of its closing quote
+// `$'...'`: bash's and zsh's C-style string, opening at `src[i]`, its escapes read (`\cX` is a control character): its text and the index of its closing quote
 export function ansiC(src: string, i: number): { text: string; end: number } {
   let j = i + 2;
   while (j < src.length && src[j] !== "'") j += src[j] === '\\' ? 2 : 1;
-  let text = '';
-  for (let k = i + 2; k < Math.min(j, src.length);) {
-    if (src[k] !== '\\') { text += src[k]; k++; continue; }
-    const e = escapeAt(src, k, true);
-    if (e.stop) break;
-    text += e.text;
-    k += e.len;
-  }
-  return { text, end: j };
+  return { text: unescapeAnsi(src.slice(i + 2, Math.min(j, src.length))), end: j };
 }

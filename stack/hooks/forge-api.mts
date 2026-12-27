@@ -126,14 +126,15 @@ export function readCurlConfig(file: string | null | undefined, dir?: string): C
 // The short options of curl that take a value (curl --help all). One closes a cluster: its value is the rest of the word, else the next word.
 const CURL_VALUED = 'AbCcDdEeFHKmoPQrTtUuwXxYyz';
 const CURL_FORM = /^(?:-F|--form|--form-string)$/; // a form is a POST under -G too
-const CURL_BODY = /^(?:-d|--data|--data-raw|--data-binary|--data-urlencode|--json|-F|--form|--form-string)$/;
+const CURL_BODY = /^(?:-d|--data|--data-ascii|--data-raw|--data-binary|--data-urlencode|--json|-F|--form|--form-string)$/;
 const CURL_LONG_VALUED = /^--(?:request|config|url|upload-file)$/;
+const CURL_LONG_SKIPPED = /^--(?:url-query|proxy|preproxy|referer)$/; // the value may be a URL, and is not the call's
 // curl's argv with each short option, and a value joined to one, as a word of its own ('-sXPUT', '-d<body>').
 function curlWords(argv: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
-    if (CURL_BODY.test(a) || CURL_LONG_VALUED.test(a)) { out.push(a, ...argv.slice(++i, i + 1)); continue; }
+    if (CURL_BODY.test(a) || CURL_LONG_VALUED.test(a) || CURL_LONG_SKIPPED.test(a)) { out.push(a, ...argv.slice(++i, i + 1)); continue; }
     if (!/^-[^-]/.test(a)) { out.push(a); continue; }
     for (let k = 1; k < a.length; k++) {
       out.push(`-${a[k]}`);
@@ -175,11 +176,11 @@ export function apiCallOf(c: Compiled, name: string, typed: string[], dir: strin
       let file: string | null | undefined = null;
       if (a === '-K' || a === '--config') { file = argv[i + 1]; i++; }
       else if (a.startsWith('--config=')) file = a.slice(9);
-      else { own.push(a); if (CURL_BODY.test(a) || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) own.push(...argv.slice(++i, i + 1)); continue; }
+      else { own.push(a); if (CURL_BODY.test(a) || CURL_LONG_SKIPPED.test(a) || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) own.push(...argv.slice(++i, i + 1)); continue; }
       if (depth >= 2) return { unread: 'a curl config nested past two levels' };
       const read = readCurlConfig(file, dir);
       if (!read.words) return { unread: `curl's config file (${read.why})` };
-      extra.push(...read.words);
+      for (const word of read.words) extra.push(word);
     }
     if (extra.length) return apiCallOf(c, name, [...own, ...extra], dir, depth + 1);
     let method: string | null | undefined = null, url: string | null | undefined = null, body = '', bodyHidden = false, upload = false, get = false, form = false;
@@ -194,7 +195,7 @@ export function apiCallOf(c: Compiled, name: string, typed: string[], dir: strin
       } else if (a === '-T' || a === '--upload-file') { upload = true; i++; }
       else if (a === '-G' || a === '--get') get = true;
       else if (a === '--url') { url = next; i++; }
-      else if (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string)) i++;
+      else if (CURL_LONG_SKIPPED.test(a) || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) i++;
       else if (/^https?:\/\//i.test(a)) url = url || a;
     }
     if (!url) return null;

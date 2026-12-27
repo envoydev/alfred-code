@@ -65,6 +65,7 @@ function noteOf({ scripts, files, isExtended }: SedCall, folder: string): string
 export function sedNote({ command, cwd, sw }: Pick<OwnCall, 'command' | 'cwd' | 'sw'>, words: Word[]): string | null
 {
     let cds: ReturnType<ShellWrites['scanShell']>['cds'] | null | undefined; // read once for the command: one scan for each sed took 9 s over 2,000
+    const norm = pathWord(sw); // one function: the anchor cache is keyed by it
     for (const w of words)
     {
         if (w.name !== 'sed' || !w.argv.some((a) => /^(?:-[A-Za-z]*i|--in-place)/.test(a))) continue;
@@ -75,7 +76,7 @@ export function sedNote({ command, cwd, sw }: Pick<OwnCall, 'command' | 'cwd' | 
         try
         {
             if (cds === undefined) { cds = null; cds = sw.scanShell(command, { cwd }).cds; }
-            if (cds) folder = sw.anchorAt(cds, w.at, cwd, pathWord(sw));
+            if (cds) folder = sw.anchorAt(cds, w.at, cwd, norm);
         }
         catch { /* not counted */ }
         const note = folder === null ? null : noteOf(call, folder);

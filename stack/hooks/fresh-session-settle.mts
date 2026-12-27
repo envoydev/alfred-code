@@ -31,7 +31,7 @@ export function compactWindowIgnored(): IgnoredWindow | null {
     const mine = (r: Point) => sid && r.session === sid && (c.mtimeMs == null || (sessionStartedAt() || 0) >= c.mtimeMs) && launched(r);
     const after = (r: Point) => c.mtimeMs != null && Date.parse(r.started || '') >= c.mtimeMs && launched(r);
     const over = truePoints().filter((r) => r.model === id && Number(r.tokens) > c.n * IGNORED_SLACK && (mine(r) || after(r)));
-    if (over.length) freshSessionState._ignored = { configured: c.n, seen: Math.max(...over.map((r) => Number(r.tokens))), source: c.source };
+    if (over.length) freshSessionState._ignored = { configured: c.n, seen: over.reduce((top, r) => Math.max(top, Number(r.tokens)), -Infinity), source: c.source };
   } catch { /* unreadable - the key stands */ }
   return freshSessionState._ignored;
 }
@@ -216,7 +216,7 @@ function observedCompaction(): number | null {
   if (!id) return null;
   const cut = Date.now() - COMPACT_POINTS_DAYS * 86400000;
   const seen = truePoints().filter((r) => r.model === id && Date.parse(r.at as string) >= cut).map((r) => Number(r.tokens));
-  return seen.length ? Math.min(...seen) : null;
+  return seen.length ? seen.reduce((a, b) => Math.min(a, b), Infinity) : null;
 }
 export function knownWindow(): number | null {
   if (freshSessionState._knownWindow === undefined) {

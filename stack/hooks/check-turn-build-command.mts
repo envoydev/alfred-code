@@ -29,7 +29,7 @@ const require = createRequire(import.meta.url);
 // hook-prelude.mts and layout.mts load inside a try, so an install without them runs the check unchanged; a prelude
 // older than this hook may lack every member but the four it calls outright, so the other four are feature-detected.
 type PreludeModule = typeof import('./hook-prelude.mts');
-type Prelude = Pick<PreludeModule, 'envOf' | 'markStopHeld' | 'standDown' | 'cursorStandDown'>
+type Prelude = Pick<PreludeModule, 'envOf' | 'markStopHeld' | 'standDown' | 'cursorStandDown' | 'stopHoldOut'>
   & Partial<Pick<PreludeModule, 'stopHeldThisCycle' | 'switchOn' | 'yieldToCopiedTwin' | 'sweepStale'>>;
 type Layout = Pick<typeof import('./layout.mts'), 'statePath' | 'findState' | 'statsPath' | 'dataRootOf' | 'variablesName'>;
 interface Gates
@@ -208,6 +208,7 @@ if (IS_MAIN)
   let payload: unknown = null;
   try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
   const r = stopCheck(payload);
+  if (r.code === 2) try { process.stdout.write((require('./hook-prelude.mts') as Prelude).stopHoldOut(r.stderr)); } catch { /* no prelude: the hold alone */ }
   if (r.stderr) process.stderr.write(r.stderr);
   process.exit(r.code);
 }

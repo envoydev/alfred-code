@@ -132,4 +132,5 @@ export interface Removal
 }
 // `managedFile` replaces the whole managed tier with that file and its drop-ins (a test's seam). `policy` also reads the
 // MDM domain and the registry, which start a process: the installer asks for it, while a hook's gate keeps to files.
-export type ManagedOptions = { managedFile?: string | undefined; policy?: boolean | undefined };
+// `unread`: takes the name of each registry key whose read gave no answer (a timeout, no start), for a caller that must not read it as absent.
+export type ManagedOptions = { managedFile?: string | undefined; policy?: boolean | undefined; unread?: string[] | undefined };

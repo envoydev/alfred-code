@@ -90,10 +90,10 @@ export function printfPrint(words: string[]): PrintRead {
         out += pad(sign + digits, flags, width);
       } else return { text: out, odd: true };
     }
-    if (!used || i >= args.length) break;
+    if (!used || i >= args.length) return { text: out, odd: false };
     if (out.length > PRINT_CAP) return { text: '', odd: true }; // cycling a long format: not modelled (the twelfth review)
   }
-  return { text: out, odd: false };
+  return { text: out, odd: true }; // arguments are left that this did not print
 }
 export const echoOut = (words: string[]): string => echoPrint(words).text;
 export const printfOut = (words: string[]): string => printfPrint(words).text;

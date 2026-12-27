@@ -215,10 +215,10 @@ export function readArgs(skill: Skill, raw: string, place: Place): ArgsResult
     {
         const self = [place.fold(place.self), place.fold(baseOf(place.self))];
         const own = (t: Token): boolean => isAll(t) || (!here(t) && self.includes(place.fold(clean(t.text))));
-        if (!list.items.every(own)) targets.push(...list.items.map((t) => t.text));
+        if (!list.items.every(own)) for (const t of list.items) targets.push(t.text);
         found.add('');
     }
-    targets.push(...words.slice(list.next).filter((t) => !t.join).map((t) => t.text));
+    for (const t of words.slice(list.next)) if (!t.join) targets.push(t.text);
     // A mode word counts directly behind the types alone: further on it is refused with the command in that order.
     const lateAt = words.findIndex((t, i) => i >= at && !t.quoted && /^(?:DELEGATED|INLINE)$/.test(t.text) && !here(t));
     if (!read.mode && lateAt >= 0)

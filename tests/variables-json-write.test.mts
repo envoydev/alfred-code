@@ -246,3 +246,20 @@ test('a re-route whose new lock is held returns locked and leaves both locks as 
     assert.ok(exists(`${next}.lock`), 'the other run\'s lock stays');
     assert.deepStrictEqual(json(next), { Agents: ['claude'] }, 'nothing was written');
 });
+
+test('a linked variables file keeps its target\'s mode, and a read-only target is left and named', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'links and modes need posix, without root' }, () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'linked-'));
+    const file = path.join(root, '.alfred', 'variables.json'), target = path.join(root, 'own.json');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(target, '{}\n');
+    fs.chmodSync(target, 0o600);
+    fs.symlinkSync(target, file);
+    assert.deepStrictEqual(variables.write(file, { [K('HISTORY')]: '5' }), { changed: true });
+    assert.strictEqual(fs.statSync(target).mode & 0o777, 0o600);
+    fs.chmodSync(target, 0o444);
+    const before = fs.readFileSync(target, 'utf8');
+    assert.deepStrictEqual(variables.write(file, { [K('HISTORY')]: '4' }), { changed: false, why: 'unwritable' });
+    assert.strictEqual(fs.readFileSync(target, 'utf8'), before);
+    assert.strictEqual(fs.lstatSync(file).isSymbolicLink(), true);
+});

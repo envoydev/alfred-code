@@ -19,7 +19,7 @@ import { dataRootOf } from '../../stack/mcp/data-root.mts';
 import { takeLock } from './file-lock.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
 import { LOCK_RETRY_MS, STALE_LOCK_MS } from './lock-constants.mts';
-import { renameBusy, replaceFile } from './replace-file.mts';
+import { linkTarget, renameBusy, replaceFile } from './replace-file.mts';
 import * as stamp from './stamp-command.mts';
 import { ENV_UNUSABLE, FILE, KEY_NAME, LOCAL_SETTINGS as LOCAL, LOCK_WAIT_BUDGETS, SETTINGS_KEYS } from './variables-constants.mts';
 import { applyDotenv, renderDotenv } from './variables-dotenv.mts';
@@ -160,7 +160,12 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
             if (JSON.stringify(next) === JSON.stringify(before)) return done(false);
             after = stringifyLike(next, formatOf(current.text));
         }
-        try { replaceFile(target, after, (from, to) => renameBusy(from, to, { rename, now, sleep, retryMs })); }
+        try
+        {
+            const end = linkTarget(target);
+            if (end !== target && fs.existsSync(end)) fs.accessSync(end, fs.constants.W_OK); // a read-only file behind a link is the user's
+            replaceFile(end, after, (from, to) => renameBusy(from, to, { rename, now, sleep, retryMs }));
+        }
         catch { return done(false, 'unwritable'); }
         return done(true);
     }

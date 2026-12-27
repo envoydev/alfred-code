@@ -58,11 +58,11 @@ export const stdinTexts = (ctx: CarriedContext, cmd: Cmd, el: Elem, at: number):
     if (!prev) break;
     const pargs = prev.argv.filter((a: string) => !a.startsWith('-'));
     if (prev.name === 'tee' || (prev.name === 'cat' && !pargs.length)) continue;
-    texts.push(...printedBy(ctx, [(stages[j] as Cmd)], at));
+    for (const text of printedBy(ctx, [(stages[j] as Cmd)], at)) texts.push(text);
     break;
   }
   const p = feedOf(ctx, cmd);
-  if (p >= 0) texts.push(...printedBy(ctx, producersAt(ctx, p), at));
+  if (p >= 0) for (const text of printedBy(ctx, producersAt(ctx, p), at)) texts.push(text);
   const seen = new Set<string>();
   return texts.filter((t) => !seen.has(t.text) && seen.add(t.text));
 };
@@ -197,7 +197,7 @@ const argsOne = (ctx: CarriedContext, st: SetEntry): PosArgs => {
   for (const t of st.words) {
     if (!/[$`]/.test(t.raw)) { list.push(dequote(t.raw)); continue; }
     const y = expandWord(ctx, t, t.s, st.frame);
-    if (y && y.fields) list.push(...y.fields);
+    if (y && y.fields) { for (const field of y.fields) list.push(field); }
     else if (y && y.unknown) { unknown = { unknown: true, git: y.git || gitWord(t.raw) }; break; }
     else list.push(dequote(t.raw));
   }

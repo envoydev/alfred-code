@@ -5,6 +5,7 @@ import { valueHash } from './stamp-command.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import * as variables from './variables.mts';
 import type { Env, CatalogRow, Rows, Log } from './settings-types.mts';
+import { dropEmptied } from './json-file.mts';
 import { toPosix } from '../core/paths.mts';
 import { isPlainObject } from '../core/values.mts';
 
@@ -121,6 +122,7 @@ export function removeManagedVariables({ file, rows, scope, log, note }: { file:
     const done = variables.write(held, drop, { refuseTracked: scope === 'local' });
     if (done.why) { note(`${variables.writeFailure(path.basename(done.file ?? held), done.why)} - the stack's keys stay in it`); return; }
     const left = variables.read(held);
-    const empty = name === layout.OLD_VARIABLES_FILE ? !fs.readFileSync(held, 'utf8').trim() : left.data !== null && !Object.keys(left.data).length;
-    if (empty) fs.rmSync(held);
+    const old = name === layout.OLD_VARIABLES_FILE; // no JSON: emptied, it holds no text
+    const empty = old ? !fs.readFileSync(held, 'utf8').trim() : left.data !== null && !Object.keys(left.data).length;
+    if (empty) dropEmptied(held, "the stack's keys", { log, note, ...(old ? { empty: '' } : {}) });
 }

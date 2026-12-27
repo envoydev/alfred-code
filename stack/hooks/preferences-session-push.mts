@@ -120,7 +120,8 @@ export function toolsText(ctx: Context, seat: Seat | null): string {
     const none = seat === null && lib.memoryMode({ projectRoot: ctx.home, env: process.env }) === 'custom'
       && !lib.jobOrder({ projectRoot: ctx.home, env: process.env, job: 'memory' }).ranks.length;
     // Docs memory not in effect here: the main session is told, a seat is not. It is judged at the session's own
-    // checkout - a linked worktree reads its docs from the main checkout (`home`), but its memory setting where it stands. A library copy of tools.js older than this hook (the copy route) has no such line.
+    // checkout - a linked worktree reads its docs from the main checkout (`home`), but its memory setting where it stands.
+    // A library copy of tools.js older than this hook (the copy route) has no such line.
     const docs = seat === null && typeof lib.memoryStartLine === 'function' ? lib.memoryStartLine({ projectRoot: sessionCheckout(ctx), env: process.env }) : '';
     return [line, none ? MEMORY_NONE : '', docs].filter(Boolean).join('\n');
   } catch { return ''; }

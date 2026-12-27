@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as variables from './variables.mts';
 import * as layout from '../../stack/hooks/layout.mts';
-import { parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { dropEmptied, parseJson, formatOf, stringifyLike, unwrittenLine } from './json-file.mts';
 import { managedFiles } from './managed-files.mts';
 import { KEY, LOCAL } from './memory-dir-constants.mts';
 import { shown, memoryEnv, copyStep, attributesStep } from './memory-dir-steps.mts';
@@ -59,20 +59,25 @@ function writeLocal(file: string, data: unknown, text: string | null = null): vo
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, stringifyLike(data, formatOf(text)));
 }
+function tryWriteLocal(ctx: MemoryCtx, file: string, data: SettingsData, text: string | null): boolean
+{
+    try { writeLocal(file, data, text); return true; }
+    catch (err) { ctx.note(unwrittenLine(file, err)); return false; }
+}
 // Takes the row out; a file left with nothing goes, as writeSettings says it.
-function removeRow(ctx: MemoryCtx, file: string, data: SettingsData, text: string | null = null): void
+// False where the file could not be written: the row is still there, so the stamp keeps it for the next run.
+function removeRow(ctx: MemoryCtx, file: string, data: SettingsData, text: string | null = null): boolean
 {
     delete data[KEY];
-    if (Object.keys(data).length) { writeLocal(file, data, text); return; }
+    if (Object.keys(data).length) return tryWriteLocal(ctx, file, data, text);
     // R163 (burn-down 2026-11-04): a tracked file stays, as {} - its deletion would reach every teammate with the next commit.
     if (variables.tracked(file))
     {
-        writeLocal(file, data, text);
+        if (!tryWriteLocal(ctx, file, data, text)) return false;
         ctx.log(`  ${LOCAL} kept as {} - git tracks it, so deleting it would reach every teammate with the next commit`);
-        return;
+        return true;
     }
-    fs.rmSync(file, { force: true });
-    ctx.log(`  ${LOCAL} removed - it held nothing but the stack's entries`);
+    return dropEmptied(file, "the stack's entries", { log: (line) => ctx.log(line), note: (line) => ctx.note(line) });
 }
 
 // The managed value, read where Claude Code reads it first: the drop-ins (the last in name order wins), then the file.
@@ -164,8 +169,7 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
     const share = mode === 'docs' ? layout.docsMemoryShare(root, { env }) : null;
     if (share)
     {
-        if (isOurs) removeRow(ctx, file, read.data, read.text);
-        ctx.memoryDirRow = null;
+        ctx.memoryDirRow = isOurs && !removeRow(ctx, file, read.data, read.text) ? prior : null;
         if (ctx.memoryAsked || isOurs) say(`memory: docs - shares ${share.member}'s docs memory (${shown(share.dir, root)}/), so nothing is written here`);
         return { mode, share };
     }
@@ -174,8 +178,8 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
         if (read.state === 'garbage') return { mode };
         if (isOurs)
         {
+            if (!removeRow(ctx, file, read.data, read.text)) { ctx.memoryDirRow = prior; return { mode }; }
             say(`${LOCAL}: autoMemoryDirectory removed - ALFRED_CODE_MEMORY is no longer docs, so Claude's own memory is back at its default place`);
-            removeRow(ctx, file, read.data, read.text);
         }
         else if (has && prior !== undefined) say(`${LOCAL}: autoMemoryDirectory kept - changed since the stack wrote it, so it is yours`);
         ctx.memoryDirRow = null;
@@ -188,9 +192,9 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
     {
         if (isOurs)
         {
-            say(`${LOCAL}: autoMemoryDirectory removed - ${refusal.text}`);
-            removeRow(ctx, file, read.data, read.text);
-            ctx.memoryDirRow = null;
+            const gone = removeRow(ctx, file, read.data, read.text);
+            if (gone) say(`${LOCAL}: autoMemoryDirectory removed - ${refusal.text}`);
+            ctx.memoryDirRow = gone ? null : prior;
             return { mode, refusal };
         }
         if (read.state !== 'garbage') ctx.memoryDirRow = null;

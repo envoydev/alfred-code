@@ -123,9 +123,10 @@ function shellScan(): { command: string, scan: Scan } | null {
   try { scanned = shell && command.trim() ? { command, scan: shell.scanShell(command, { cwd: guardConfigProtectionState.CWD, landing: true }) } : null; } catch { scanned = null; }
   return scanned;
 }
+const cdNorm = (w: string): string => guardConfigProtectionState.nativePath(reader().unquote(w)); // one function: the anchor cache is keyed by it
 // The folder the shell stands in where target t stands, `cwd` moved by every cd before it; null when a cd the shell computes hides it.
 function anchorOf(scan: Scan, t: ScanTarget, cwd: string): string | null {
-  const anchor = reader().anchorAt(scan.cds, t.index, cwd, (w: string) => guardConfigProtectionState.nativePath(reader().unquote(w)));
+  const anchor = reader().anchorAt(scan.cds, t.index, cwd, cdNorm);
   return anchor === null ? null : path.resolve(anchor || cwd);
 }
 // A word as the shell expands it where target t stands, not yet joined to a folder; null when the shell computes it.

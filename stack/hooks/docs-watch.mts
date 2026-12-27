@@ -190,7 +190,7 @@ export function notOwnedOverride(ctx: DocsCtx, dir: string, over: string) {
 // literal head - the text before its first wildcard - and `<root>/` share a prefix either way.
 export function watchesSourceRoot(ctx: DocsCtx) {
   const w = loadWatch(ctx);
-  const roots = w.sourceRoots.map((r) => `${String(r).replace(/^\.\//, '').replace(/\/+$/, '')}/`);
+  const roots = w.sourceRoots.map((r) => String(r).replace(/\/+$/, '').replace(/^(?:\.\/+)+/, '')).map((r) => (r === '.' ? '' : `${r}/`)); // '.' is the whole project
   const reaches = (g: unknown) => { const head = (String(g).replace(/^\.\//, '').split(/[*?[{]/)[0] as string); return roots.some((r) => head.startsWith(r) || r.startsWith(head)); };
   const answers = (d: string) => !COVERLESS_DOMAINS.has(d) && !recomputed(ctx, d);
   if ([...w.watch, ...w.newModule].some((e) => answers(e.domain) && e.globs.some(reaches))) return true;

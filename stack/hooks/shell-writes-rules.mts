@@ -38,7 +38,7 @@ export function gitMutates(sub: string | null, argv: string[]): boolean {
 function psTargets(words: string[]): string[] {
   const out: string[] = [];
   // a comma list (`-Path a,b`) is an array of paths: each member is a target, and the word whole stays one too (a quoted name may hold a comma)
-  const add = (v: string) => { out.push(v); if (v.includes(',')) out.push(...v.split(',').filter(Boolean)); };
+  const add = (v: string) => { out.push(v); if (v.includes(',')) for (const part of v.split(',')) if (part) out.push(part); };
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
     if (!w) continue;

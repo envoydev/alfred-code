@@ -199,7 +199,7 @@ export function printedFiles(verb: string, argv: readonly unknown[] | null | und
   const words = (argv || []).map(String);
   for (let i = 0; i < words.length; i++) {
     const w = words[i] as string;
-    if (w === '--') { ops.push(...words.slice(i + 1)); break; }
+    if (w === '--') { for (const word of words.slice(i + 1)) ops.push(word); break; }
     if (w === '-' || !w.startsWith('-') || (/^-\d/.test(w) && !spec.digits && !spec.levels)) { ops.push(w); continue; }
     if (w.startsWith('--')) {
       const eq = w.indexOf('=');

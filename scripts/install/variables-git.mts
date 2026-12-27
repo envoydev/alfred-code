@@ -5,6 +5,7 @@ import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
 import { DATA_IGNORE_HEAD } from '../../stack/mcp/data-root.mts';
 import { isStackText } from './agent-folders/plan.mts';
+import { linkTarget } from './replace-file.mts';
 import * as rt from './runtime.mts'; // every external command through the one Windows-safe spawn (M6)
 import { GIT_CODE, GIT_TIMEOUT_MS } from './variables-constants.mts';
 import type { IgnoreVerdict, TrackedState } from './variables-types.mts';
@@ -37,7 +38,13 @@ export function trackedState(file: string): TrackedState
 // WRITES on 'not tracked' uses `heldByGit` instead.
 export const tracked = (file: string): boolean => trackedState(file) === 'tracked';
 // The file is the team's, or git did not say it is not: a caller that would write over a shared file must refuse on this.
-export const heldByGit = (file: string): boolean => trackedState(file) !== 'untracked';
+// A link is judged at its end too, since a write goes through it.
+export const heldByGit = (file: string): boolean => [...new Set([file, linkEnd(file)])].some((at) => trackedState(at) !== 'untracked');
+function linkEnd(file: string): string
+{
+    try { return linkTarget(file); }
+    catch { return file; }
+}
 
 // A `check-ignore` that exited with neither 0 (ignored) nor 1 (not ignored) did not answer. With no `.git` entry (a file or a
 // folder) at the project or above it there is no repository, which is the documented 'not ignored'. Anywhere a `.git` entry

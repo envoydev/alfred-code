@@ -66,7 +66,7 @@ export function pushPositionals(argv: string[]): string[]
     for (let i = 0; i < argv.length; i++)
     {
         const a = String(argv[i]);
-        if (a === END_OF_OPTIONS) { words.push(...argv.slice(i + 1).map(String)); break; }
+        if (a === END_OF_OPTIONS) { for (const word of argv.slice(i + 1)) words.push(String(word)); break; }
         if (PUSH_VALUE_OPT.has(a)) { i++; continue; }
         if (SHORT_CLUSTER_RE.test(a)) { if (readShortCluster(a).takesNext) i++; continue; }
         if (!a.startsWith('-')) words.push(a);

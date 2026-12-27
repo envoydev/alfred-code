@@ -10,7 +10,7 @@ import { readRetiredPlugins } from '../plugin-placement.mts';
 import * as stampLayer from './stamp-command.mts';
 import * as variables from './variables.mts';
 import * as layout from '../../stack/hooks/layout.mts';
-import { readJson, formatOf, stringifyLike } from './json-file.mts';
+import { dropEmptied, readJson, formatOf, stringifyLike } from './json-file.mts';
 import { BRAND } from './brand.mts';
 import { MCP_ABSENT, MEMORY_SERVER } from './alfred-code-lists.mts';
 import type { Ctx, StoodDownRow, McpEntryArg, LiftOptions } from './alfred-code-types.mts';
@@ -256,7 +256,7 @@ function liftMcpDenied(ctx: Ctx): void
             const at = holder(row);
             if (!at) { lift.push(row.name); continue; }
             kept.push(row);
-            ctx.log(`  ${path.basename(file)}: deniedMcpServers keeps ${row.name} - a ${at}-scope registration of it is still there, and this entry keeps it off in this project until it goes`);
+            ctx.log(`  ${path.basename(file)}: deniedMcpServers keeps ${row.name} - a ${at}-scope registration of it is still there; Claude Code blocks a server by the denied list of your user settings, so this project entry may not keep it off - add it there or remove the registration`);
         }
         if (lift.length && !settings.applyMcpDeny({ file, lift, why: `the stack ships no MCP server since ${retiredSince(ctx)}`, log: ctx.log, note: ctx.note }))
             kept.push(...rows.filter((row) => lift.includes(row.name)));
@@ -281,14 +281,13 @@ export function serversRetireDue(ctx: Ctx): boolean
 
 // Removes a .mcp.json the prune just emptied. Another top-level key, or a server left in it, keeps the file - judged by the file
 // as the run found it, since `claude mcp remove` writes back mcpServers alone and keepMcpOrder puts the rest back last.
-function dropEmptiedMcpJson(ctx: Ctx, before: ReturnType<typeof mcp.snapshotMcp>): void
+export function dropEmptiedMcpJson(ctx: Ctx, before: ReturnType<typeof mcp.snapshotMcp>): void
 {
     if (!ctx.retiredServers.projectPruned) return;
     if (!before || !before.data || typeof before.data !== 'object' || Object.keys(before.data).some((k) => k !== 'mcpServers')) return;
     const now = mcp.snapshotMcp(ctx.mcpFile);
     if (!now || !isDeepStrictEqual(now.data, { mcpServers: {} })) return;
-    fs.rmSync(ctx.mcpFile, { force: true });
-    ctx.log('  .mcp.json removed - it held nothing but the stack\'s registrations');
+    dropEmptied(ctx.mcpFile, 'the stack\'s registrations', { log: (line) => ctx.log(line), note: (line) => ctx.note(line) });
 }
 
 // What a retired server left in place, named in the block and never moved or deleted. ALFRED_CODE_MEMORY_DB is read here before

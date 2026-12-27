@@ -86,7 +86,7 @@ function readSaid(transcript: string, records: Recorded[], planId: string): Said
   const ask = asks.at(-1);
   if (!first || !ask) return null;
   // a message queued before the first call counts from the first record
-  const since = Math.min(...records.map((r) => Date.parse(String(r.at))).filter(Number.isFinite));
+  const since = records.map((r) => Date.parse(String(r.at))).filter(Number.isFinite).reduce((a, b) => Math.min(a, b), Infinity);
   let approved: number | null = null;
   let held: Kind = '';
   let by = '';

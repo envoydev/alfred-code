@@ -20,7 +20,7 @@ function sedRanges(argv: string[]): PrintedRange[] | null {
   let script: string | null = null;
   for (let i = 0; i < argv.length; i++) {
     const a = String(argv[i]);
-    if (a === '--') { files.push(...argv.slice(i + 1)); break; }
+    if (a === '--') { for (const file of argv.slice(i + 1)) files.push(file); break; }
     if (a === '--quiet' || a === '--silent') quiet = true;
     else if (a === '--regexp-extended' || a === '--posix' || a === '--unbuffered') continue;
     else if (a === '--expression' || /^--expression=/.test(a)) script = `${script === null ? '' : `${script}\n`}${a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i] || ''}`;
@@ -48,7 +48,7 @@ function endRanges(argv: string[], isHead: boolean, lines: (file: string) => num
   let fromStart = false;
   for (let i = 0; i < argv.length; i++) {
     const a = String(argv[i]);
-    if (a === '--') { files.push(...argv.slice(i + 1)); break; }
+    if (a === '--') { for (const file of argv.slice(i + 1)) files.push(file); break; }
     const v = a === '-n' ? argv[++i] : (/^(?:-n|--lines=)(.+)$/.exec(a) || /^-(\d+)$/.exec(a) || [])[1];
     if (v !== undefined) {
       const m = /^(\+)?(\d+)$/.exec(String(v));
@@ -119,7 +119,9 @@ export function shellMarks(ctx: Context, command: string, targets: string[], cwd
     return !(fd && fd[1] !== '1') && !(r.target && r.target.raw === '/dev/stderr');
   });
   const piped = (w: ShellWord) => {
-    const end = Math.max(...((w.cmd && w.cmd.words) || []).map((t) => t.e), ...redirsOf(w).map((r) => (r.target ? r.target.e : r.at + 1)), 0);
+    let end = 0;
+    for (const t of (w.cmd && w.cmd.words) || []) end = Math.max(end, t.e);
+    for (const r of redirsOf(w)) end = Math.max(end, r.target ? r.target.e : r.at + 1);
     return /^[ \t]*\|(?!\|)/.test(textOf(w).slice(end));
   };
   // printed where the model reads it: no pipe on to another stage, no redirect to a file
@@ -147,7 +149,7 @@ export function shellMarks(ctx: Context, command: string, targets: string[], cwd
       const d = docAt(f);
       if (!d || written(d) || !ranges.length) continue;
       const s = spans.get(d.key) || { d, ranges: [] };
-      s.ranges.push(...ranges);
+      for (const range of ranges) s.ranges.push(range);
       spans.set(d.key, s);
     }
   }

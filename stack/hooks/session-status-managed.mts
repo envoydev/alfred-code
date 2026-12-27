@@ -48,8 +48,10 @@ export function registrySettings(listing: string): Record<string, unknown> | nul
   if (!m) return null;
   try { return objectOf(JSON.parse(m[1] as string)); } catch { return null; }
 }
-function registryTier(d: Deps, key: string): Record<string, unknown> | null {
-  try { return registrySettings(run(d, 'reg', ['query', key, '/v', POLICY_VALUE])); } catch { return null; }
+// reg ends with a status where the key is not there; a read with no status (a timeout, no start) said nothing, and `unread` names it.
+function registryTier(d: Deps, key: string, unread?: string[]): Record<string, unknown> | null {
+  try { return registrySettings(run(d, 'reg', ['query', key, '/v', POLICY_VALUE])); }
+  catch (error) { if (typeof (error as { status?: unknown }).status !== 'number') unread?.push(key); return null; }
 }
 // The macOS MDM domain: the machine's profile, then the user's, read through plutil.
 function mdmTier(d: Deps): Record<string, unknown> | null {
@@ -86,10 +88,10 @@ export function managedSources(env: Env, d: Deps, opts: ManagedOptions): { sourc
     sources: [
       remoteTier(env, d),
       policy && process.platform === 'darwin' ? mdmTier(d) : null,
-      policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.machine) : null,
+      policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.machine, opts.unread) : null,
       managedFileTier(layoutOf(d).managedSettingsFile()),
     ],
-    user: policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user) : null,
+    user: policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user, opts.unread) : null,
   };
 }
 // The options the plugin-list reader hands `managedSources`: the policy tiers go off when `env` holds the test switch and no

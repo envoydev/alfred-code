@@ -828,13 +828,13 @@ test('leaveLocalScope: a lifted value whose file cannot be written back says it 
         const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
         const hook = `registerHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`;
         const script = path.join(TMP, `leave-stand-in-${seq++}.mjs`);
-        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\n${hook}const { leaveLocalScope } = await import(process.argv[2]);\nconst lines = [];\nleaveLocalScope({ claudeDir: process.argv[3], variablesFile: process.argv[4], log: (l) => lines.push(l) });\nconsole.log(JSON.stringify(lines));\n`);
+        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\n${hook}const { leaveLocalScope } = await import(process.argv[2]);\nconst lines = [];\ntry { leaveLocalScope({ claudeDir: process.argv[3], variablesFile: process.argv[4], log: (l) => lines.push(l) }); }\ncatch (e) { lines.push(e.message); }\nconsole.log(JSON.stringify(lines));\n`);
         fs.writeFileSync(path.join(dir, 'settings.local.json'), '{}');
         return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'settings-leave.mts')).href, dir, variablesFile], { encoding: 'utf8' })) as string[];
     };
-    const still = (lines: string[]) => lines.find((l) => /still in/.test(l));
-    assert.match(still(run('unreadable')) ?? '', /ALFRED_CODE_HISTORY still in \.?variables\S* too \(cannot be read\) - settings\.local\.json reads over it/);
-    assert.match(still(run('locked')) ?? '', /still in \S+ too \(locked\) - /, 'another reason keeps its word');
+    const failed = (lines: string[]) => lines.find((l) => /could not be taken out/.test(l));
+    assert.match(failed(run('unreadable')) ?? '', /^scope move: ALFRED_CODE_HISTORY could not be taken out of \.?variables\S* \(cannot be read\) - settings\.local\.json holds the same and reads over it/);
+    assert.match(failed(run('locked')) ?? '', /could not be taken out of \S+ \(locked\) - /, 'another reason keeps its word');
 });
 
 // Mode v2 stage 2 (Task 6): settings.json is not read, so a malformed one stops nothing; a malformed local file moves nothing.
@@ -1561,7 +1561,7 @@ test('stage 1 B9 over a held variables.json: a retired key leaves it, named, and
     assert.ok(!fs.existsSync(path.join(path.dirname(varsAt), layout.OLD_VARIABLES_FILE)), 'no .variables is made beside it');
 });
 // leaveLocalScope over a held variables.json: the four lines name it.
-test('leaveLocalScope: over a held variables.json the moved, stays, removed and still-in lines name it', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+test('leaveLocalScope: over a held variables.json the moved, stays, removed and not-taken-out lines name it', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
 {
     const dir = path.join(TMP, `leave-json-${seq++}`, '.claude');
     fs.mkdirSync(dir, { recursive: true });
@@ -1580,14 +1580,13 @@ test('leaveLocalScope: over a held variables.json the moved, stays, removed and 
     assert.match(text, /^  settings\.local\.json: 1 stack variable removed - each held the stack's own seed, so variables\.json's value or its seed applies from here on: ALFRED_CODE_INSTRUMENT$/m);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'settings.local.json'), 'utf8')).env.ALFRED_CODE_HISTORY, own.ALFRED_CODE_HISTORY, 'the user\'s value is lifted into the local file');
     assert.ok(!Object.hasOwn(heldValues(path.dirname(variablesFile)), 'ALFRED_CODE_HISTORY'), 'and leaves the file git tracks');
-    // A file that cannot be written keeps the lifted key in it, and the line says so.
+    // A file that cannot be written keeps the lifted key in it, and the move fails and says so.
     fs.writeFileSync(variablesFile, `${JSON.stringify({ [name('ALFRED_CODE_HISTORY')]: '4' }, null, 2)}\n`);
     fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_INSTRUMENT: '0' } }));
     fs.chmodSync(path.dirname(variablesFile), 0o555);
     const stuck: string[] = [];
-    try { leaveLocalScope({ claudeDir: dir, seeds, variablesFile, log: (m: string) => stuck.push(m) }); }
+    try { assert.throws(() => leaveLocalScope({ claudeDir: dir, seeds, variablesFile, log: (m: string) => stuck.push(m) }), /^Error: scope move: ALFRED_CODE_HISTORY could not be taken out of variables\.json \((?:locked|unwritable)\) - settings\.local\.json holds the same and reads over it; free that file and run this again$/); }
     finally { fs.chmodSync(path.dirname(variablesFile), 0o755); }
-    assert.ok(stuck.some((m) => /^  settings\.local\.json: !! ALFRED_CODE_HISTORY still in variables\.json too \((locked|unwritable)\) - settings\.local\.json reads over it; run the update again$/.test(m)), stuck.join('\n'));
 });
 test('the scoring catalog rows: seed 1 and designer-plan; the old seeds are reseeds, not former_defaults', () =>
 {

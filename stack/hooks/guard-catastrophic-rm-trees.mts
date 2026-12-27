@@ -171,14 +171,14 @@ function removedByRm(read: GitRead, cwd: string, known: Map<string, string[] | n
         {
             const found = c.name === 'find' ? findStarts(c.argv, c.name) : null;
             if (!found && (c.name !== 'rm' || !c.argv.some((w: string) => RECURSIVE_RE.test(w)))) continue;
-            if (found && !found.length) out.push(...takenBy(read, '.', (c.args[0] as { s: number } | undefined)?.s ?? 0, cwd, known, judged));
+            if (found && !found.length) for (const item of takenBy(read, '.', (c.args[0] as { s: number } | undefined)?.s ?? 0, cwd, known, judged)) out.push(item);
             for (let i = 0; i < c.argv.length; i++)
             {
                 const word = c.argv[i] as string;
                 if (found ? !found.includes(i) : NOT_AN_OPERAND_RE.test(word) || (i === 0 && word === c.name)) continue;
                 const at = (c.args[i] as { s: number }).s;
                 const written = String(read.vars?.expand(word, at) ?? word);
-                if (written) out.push(...takenBy(read, written, at, cwd, known, judged));
+                if (written) for (const item of takenBy(read, written, at, cwd, known, judged)) out.push(item);
             }
         }
     }
@@ -219,11 +219,11 @@ function removedByGit(read: GitRead, argvOf: (call: GitCall) => string[], known:
                 if (plain && isLinkedTree(dir)) { out.dirs.push(dir); continue; }
                 const listed = listedIn(at, known);
                 if (!listed) { out.unread.push(at); continue; }
-                if (!plain) { out.dirs.push(...listed); continue; }
+                if (!plain) { for (const dir of listed) out.dirs.push(dir); continue; }
                 // git also takes a worktree by the end of its path, where one alone ends in it.
                 const end = `/${path.posix.normalize(one.replace(/\\/g, '/')).replace(/\/$/, '')}`;
                 const fits = listed.filter((tree) => tree.replace(/\\/g, '/').endsWith(end));
-                out.dirs.push(...(/[\\/]/.test(one) || fits.length === 1 ? fits : listed));
+                for (const dir of /[\\/]/.test(one) || fits.length === 1 ? fits : listed) out.dirs.push(dir);
             }
         }
     }

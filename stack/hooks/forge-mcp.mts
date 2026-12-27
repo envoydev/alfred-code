@@ -69,8 +69,8 @@ export function classifyMcp(c: Compiled, toolName: string, input: unknown, serve
   const selectorWords: string[] = [];
   const flagWords: string[] = [];
   for (const k of Object.keys(inp)) {
-    if (c.selectors.has(k) && typeof inp[k] === 'string') selectorWords.push(...tokens(inp[k]));
-    else if (inp[k] === true) flagWords.push(...tokens(k), k.toLowerCase());
+    if (c.selectors.has(k) && typeof inp[k] === 'string') { for (const word of tokens(inp[k])) selectorWords.push(word); }
+    else if (inp[k] === true) { for (const word of tokens(k)) flagWords.push(word); flagWords.push(k.toLowerCase()); }
   }
   // Every result leaves through here: a ref or release act needs a forge-shaped server; a release is read by its tag, a
   // merge that lands later is armed.

@@ -20,7 +20,7 @@ export function managedSettingsFile(platform: string = process.platform, env: En
 const accountOf = (env: Env, home: string): string => env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
 const readObject = (file: string): Record<string, unknown> | null =>
 {
-    try { const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8')); return isPlainObject(data) ? data : null; }
+    try { const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); return isPlainObject(data) ? data : null; }
     catch { return null; }
 };
 // The folder an `autoMemoryDirectory` value names, or null: Claude Code takes an absolute path or one starting `~/` alone (memory docs), so

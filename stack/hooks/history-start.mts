@@ -19,7 +19,7 @@ export function lastForBranch(root: string, branch: string | undefined, n: numbe
     let files: string[] = [];
     try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { continue; }
     const out: HistoryEntry[] = [];
-    for (const f of files.map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.m - a.m)) {
+    for (const f of files.map((f) => ({ f, m: fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => b.m - a.m)) {
       let e: HistoryEntry | null; try { e = JSON.parse(fs.readFileSync(path.join(dir, f.f), 'utf8')); } catch { continue; }
       if (!e || e.session === excludeSession || e.branch !== branch || emptyEntry(e)) continue;
       out.push(e);

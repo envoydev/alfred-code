@@ -125,7 +125,7 @@ export { COMPACT_SAID } from './hook-prelude-constants.mts';
 export { flowEndStep, pluginWalkOf, runMarkerSkill } from './hook-prelude-walk.mts';
 export { actOf, runIdOf, parkedFile, parkAct, parkedRows, parkedHeldFile, clearParked } from './hook-prelude-park.mts';
 export { verdictFields, blockVerdict, askOrBlock, blockExitCode, cursorStandDown, standDown } from './hook-prelude-verdict.mts';
-export { stopMarkerFile, stopHeldThisCycle, markStopHeld, STALE_MS, SWEEP_EVERY_MS, sweepStamp, leavesProject, sweepStale, capLog } from './hook-prelude-stop.mts';
+export { stopHoldOut, stopMarkerFile, stopHeldThisCycle, markStopHeld, STALE_MS, SWEEP_EVERY_MS, sweepStamp, leavesProject, sweepStale, capLog } from './hook-prelude-stop.mts';
 export { reviewTargets, reviewCovers, briefTargets, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview } from './hook-prelude-review.mts';
 export { SCAN_LIMITS, REVIEW_SKILL, REVIEW_SEAT, REVIEW_PROOF, HOUSE_DASH } from './hook-prelude-constants.mts';
 export { tempRoots, gitSafe, askTimeoutMarker } from './hook-prelude-git.mts';

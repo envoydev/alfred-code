@@ -44,9 +44,9 @@ export function verbDestinations(verb: string, argv: string[]): string[] {
   } else if (verb === 'dd') {
     for (const a of argv) if (a.startsWith('of=')) take(a.slice(3));
   } else if (TAR_VERBS.has(verb)) {
-    out.push(...tarDestinations(argv));
+    for (const dest of tarDestinations(argv)) out.push(dest);
   } else if (verb === 'patch') {
-    out.push(...patchDestinations(argv));
+    for (const dest of patchDestinations(argv)) out.push(dest);
   } else if (verb === 'sort') {
     // `-o <file>`, alone or ending a cluster of sort's own flags (`-uo`)
     walk((i) => longValue(argv, i, ['--output']) || flagValue(argv, i, 'o', SORT_FLAGS));
@@ -70,7 +70,7 @@ export function verbDestinations(verb: string, argv: string[]): string[] {
 function tarDestinations(argv: string[]): string[] {
   const { mode, archive, dirs } = tarPlan(argv);
   const out: string[] = [];
-  if (mode === 'x') out.push(...dirs.filter(Boolean));
+  if (mode === 'x') for (const dir of dirs) if (dir) out.push(dir);
   if ('cru'.includes(mode) && mode && archive && archive !== '-') out.push(archive);
   return out;
 }
@@ -202,12 +202,12 @@ export function psCopyPlan(verb: unknown, words: string[]): CopyPlan {
     const name = (colon === -1 ? w.slice(1) : w.slice(1, colon)).toLowerCase();
     const value = colon === -1 ? null : w.slice(colon + 1);
     const take = () => (value !== null ? value : words[++i]);
-    if (['path', 'literalpath', 'lp', 'pspath'].includes(name)) sources.push(...String(take() || '').split(',').filter(Boolean));
+    if (['path', 'literalpath', 'lp', 'pspath'].includes(name)) { for (const part of String(take() || '').split(',')) if (part) sources.push(part); }
     else if (name === 'destination') dest = take() || null;
     else if (name === 'recurse') recursive = true;
     else if (PS_VALUE_PARAMS.has(name) && value === null) i++;
   }
-  if (!sources.length && positional.length) sources.push(...String(positional.shift()).split(',').filter(Boolean));
+  if (!sources.length && positional.length) for (const part of String(positional.shift()).split(',')) if (part) sources.push(part);
   if (dest === null && positional.length) dest = positional.shift();
   return { sources, dest, intoDir: false, fileDest: false, recursive, parents: false, symbolic: false };
 }
@@ -220,7 +220,7 @@ function patchDestinations(argv: string[]): string[] {
     const a = argv[i] as string;
     const lv = longValue(argv, i, ['--output', '--reject-file', '--directory', '--input', '--strip', '--fuzz', '--ifdef', '--prefix', '--basename-prefix', '--suffix', '--version-control', '--get']);
     if (lv) { if (/^--(?:output|reject-file|directory)/.test(a)) out.push(lv.value); i += lv.skip; continue; }
-    if (a === '--') { positional.push(...argv.slice(i + 1)); break; }
+    if (a === '--') { for (const word of argv.slice(i + 1)) positional.push(word); break; }
     if (a.startsWith('--')) continue;
     if (a.length > 1 && a[0] === '-') {
       for (let k = 1; k < a.length; k++) {
@@ -284,7 +284,7 @@ export function gitDestinations(call: GitCall): string[] {
     const pos = [];
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i] as string;
-      if (a === '--') { pos.push(...argv.slice(i + 1)); break; }
+      if (a === '--') { for (const word of argv.slice(i + 1)) pos.push(word); break; }
       if (values.has(a)) { if (a === '--separate-git-dir') out.push(argv[i + 1]); i++; continue; }
       if (a.startsWith('--separate-git-dir=')) { out.push(a.slice(19)); continue; }
       if (a.startsWith('-')) continue;

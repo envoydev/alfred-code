@@ -141,7 +141,7 @@ export function receiptMayOpen(scan: Scan, takesExcluded: (excluded: string[]) =
       continue;
     }
     const read = withoutExclusions(turn.said);
-    excluded.push(...(i < held ? read.excluded.filter((p) => !named.has(p.toLowerCase())) : read.excluded));
+    for (const p of read.excluded) if (i >= held || !named.has(p.toLowerCase())) excluded.push(p);
     if (i < start) continue;
     const refusal: { refused?: boolean } = {};
     if (i === held) for (const part of read.rest.split(SENTENCE_END)) consentIn(normQuote(part), 'COMMIT-GATE', refusal);

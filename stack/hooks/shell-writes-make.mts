@@ -105,13 +105,14 @@ export function makeRun(run: Run, argv: string[], cwd: string): ScriptCwd[] | Un
           if (k === 'MAKE' || k === 'MAKE_COMMAND') return 'make';
           if (k === 'CURDIR') return mf.dir;
           if (given.has(k)) return given.get(k) as string;
-          return mf.vars.has(k) ? (mf.vars.get(k) as string) : m;
+          // the environment gives a variable the file does not set, and HOME always stands there: the shell's own form, which each guard reads
+          return mf.vars.has(k) ? (mf.vars.get(k) as string) : k === 'HOME' && !set.has(k) ? '${HOME}' : m;
         });
     }
     return t.replace(/\u0000/g, '$');
   };
   const walk = (target: string, d: number): void => {
-    if (seen.has(target) || seen.size > MAKE_TARGETS || d > MAKE_DEPTH) return;
+    if (seen.has(target) || seen.size >= MAKE_TARGETS || d > MAKE_DEPTH) return;
     seen.add(target);
     const rule = mf.rules.get(target);
     if (!rule) { if (mf.includesUnread) missing = true; return; }

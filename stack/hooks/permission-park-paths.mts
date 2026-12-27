@@ -125,6 +125,7 @@ export function writeTargetOk(abs: string, f: ParkFacts, fold: boolean = FOLD_DE
                 if (protectedParts(rel)) return false;
                 if (protectedName(rel[rel.length - 1] as string)) return false;
             }
+            if (f.settingsTargets.some((file) => within(file, p, true, true))) return false; // a settings link's target (code.claude.com/docs/en/permission-modes, 'Protected paths')
             if (within(f.dataRoot, p, true, true)) return false;
             if (f.awarenessDir && within(f.awarenessDir, p, true, true)) return false;
         }

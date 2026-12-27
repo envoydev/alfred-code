@@ -30,7 +30,7 @@ export function pushNamesOtherRefs(ctx: UngatedCommitContext, argv: unknown[]): 
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = String(argv[i]);
-    if (a === '--') { positional.push(...argv.slice(i + 1).map(String)); break; }
+    if (a === '--') { for (const word of argv.slice(i + 1)) positional.push(String(word)); break; }
     if (PUSH_SET_FLAG.test(a)) return true;
     if (PUSH_VALUE_OPT.has(a)) { i++; continue; }
     if (!a.startsWith('-')) positional.push(a);

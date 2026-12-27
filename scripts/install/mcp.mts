@@ -12,7 +12,7 @@
 //     key order (keepMcpOrder).
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { parseJson, formatOf, stringifyLike, stripBom } from './json-file.mts';
+import { dropEmptied, parseJson, formatOf, stringifyLike, stripBom, unwrittenLine } from './json-file.mts';
 import { entryHash } from './stamp-command.mts';
 import ORIGINAL_MCPS from '../../stack/mcp/original-mcps.json' with { type: 'json' };
 import { ENGINES as PW_ENGINES, engineServer } from '../../stack/mcp/data-root.mts';
@@ -195,6 +195,7 @@ export function managedMcp({ servers = {}, prior = null, written = [], adopt = (
 export function removeManagedMcp({ mcpFile, managed = {}, log = () => {}, note = () => {} }: { mcpFile: string, managed?: Record<string, string>, log?: (line: string) => void, note?: (line: string) => void }): { removed: string[] }
 {
     const removed: string[] = [];
+    const done: string[] = []; // said once the file is written
     if (!Object.keys(managed).length || !fs.existsSync(mcpFile)) return { removed };
     let raw;
     try { raw = fs.readFileSync(mcpFile, 'utf8'); }
@@ -210,11 +211,19 @@ export function removeManagedMcp({ mcpFile, managed = {}, log = () => {}, note =
         if (entryHash(servers[name]) !== hash) { log(`  mcp ${name}: kept - changed since the stack registered it, so it is yours`); continue; }
         delete servers[name];
         removed.push(name);
-        log(`  mcp removed: ${name} (.mcp.json)`);
+        done.push(`  mcp removed: ${name} (.mcp.json)`);
     }
     if (!removed.length) return { removed };
-    if (!Object.keys(servers).length && Object.keys(data).length === 1) { fs.rmSync(mcpFile, { force: true }); log('  .mcp.json removed - it held nothing but the stack\'s servers'); }
-    else fs.writeFileSync(mcpFile, stringifyLike(data, formatOf(raw)));
+    if (!Object.keys(servers).length && Object.keys(data).length === 1)
+    {
+        if (!dropEmptied(mcpFile, 'the stack\'s servers', { log: (line) => done.push(line), note })) return { removed: [] };
+    }
+    else
+    {
+        try { fs.writeFileSync(mcpFile, stringifyLike(data, formatOf(raw))); }
+        catch (err) { note(unwrittenLine(mcpFile, err)); return { removed: [] }; }
+    }
+    for (const line of done) log(line);
     return { removed };
 }
 

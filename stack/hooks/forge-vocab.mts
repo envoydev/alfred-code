@@ -20,7 +20,7 @@ export function compile(lex: Lexicon): Compiled {
     groups: new Set(lex.groups || []), selectors: new Set(lex.selectors || []), watchFlags: new Set(lex.watchFlags || []),
     mergeFlags: new Set(lex.mergeFlags || []), armWords: new Set(lex.armWords || []), apiCommands: new Set(lex.apiCommands || []), interpreters: new Set(lex.interpreters || []),
     requestCall: new RegExp(`(?:^|[^a-z0-9_])(?:${(lex.requestCalls || []).map((w) => String(w).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)'})`, 'i'),
-    forgeServer: new RegExp(`(?:^|[^a-z])(?:${(lex.forgeServerWords || ['git']).map((w) => w.replace(/[^a-z0-9]/g, '')).join('|')})`, 'i'),
+    forgeServer: new RegExp(`(?:^|[^a-z])(?:${(lex.forgeServerWords || ['git']).map((w) => String(w).toLowerCase().replace(/[^a-z0-9]/g, '')).filter(Boolean).join('|') || '(?!)'})`, 'i'),
   };
   compiled.set(lex, c);
   return c;
