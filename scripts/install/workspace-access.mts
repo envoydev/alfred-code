@@ -1,21 +1,80 @@
-// What a child may read of its linked members, and the deny rows that keep its edit tools out of them.
+// What a child may read of its linked members and workspace root, and the deny rows that bound it.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
+import { parseJson } from './json-file.mts';
 import * as links from './links.mts';
+import { SETTINGS_FILES } from './workspace-constants.mts';
+import { readRules, rulePath } from './workspace-read-rules.mts';
 import { realKey } from './workspace-record.mts';
-import type { AccessView, Ctx, Ignore } from './workspace-types.mts';
+import type { AccessView, Ctx, Env, Ignore, ReadRules, RootSettings } from './workspace-types.mts';
 import { isDirectory } from '../core/disk-reads.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // Whether one folder key (realKey) lies under another.
 const isBelow = (parentKey: string, key: string): boolean => key.startsWith(`${parentKey.replace(/\/$/, '')}/`);
 const isAtOrBelow = (parentKey: string, key: string): boolean => key === parentKey || isBelow(parentKey, key);
 
-// The rule that stops Claude's own edit tools under `p` - permissions docs, 'Read and Edit': `//` is the filesystem root,
-// and Windows paths match in POSIX form, `C:\x` as `/c/x`.
+// The rule that stops Claude's own edit tools under `p`.
 export function editDenyRule(p: string, platform: NodeJS.Platform = process.platform): string
 {
-    let posix = String(p).replace(/[\\/]+$/, '');
-    if (platform === 'win32') posix = posix.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`);
-    return `Edit(/${posix}/**)`;
+    return `Edit(${rulePath(p, platform)}/**)`;
+}
+
+// A folder's project settings files. One that is not there says nothing; an empty one holds no rule.
+function folderSettings(dir: string): RootSettings[]
+{
+    return SETTINGS_FILES.flatMap((name): RootSettings[] =>
+    {
+        const file = path.join(dir, '.claude', name);
+        try
+        {
+            const text = fs.readFileSync(file, 'utf8');
+            const data = text.trim() ? parseJson(text) : {};
+            return [{ file, dir, data: isPlainObject(data) ? data : null }];
+        }
+        catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : [{ file, dir, data: null }]; }
+    });
+}
+
+// A folder by its real path, or as given where it cannot be resolved.
+function realFolder(dir: string): string
+{
+    try { return fs.realpathSync.native(dir); }
+    catch { return dir; }
+}
+
+// Every folder above the child that the read row of `top` opens, nearest first: each folder from the child's parent up to
+// `top`, linked or not, and each linked member's real root.
+function foldersAbove(child: string, top: string, members: NonNullable<AccessView['members']>): string[]
+{
+    const out: string[] = [];
+    const topKey = realKey(top);
+    for (let dir = path.dirname(child); isBelow(topKey, realKey(dir)); dir = path.dirname(dir)) out.push(dir);
+    for (const member of members) out.push(fs.realpathSync.native(member.root));
+    return [...new Map(out.map((dir) => [realKey(dir), dir])).values()];
+}
+
+// The read rules of the workspace root, the topmost linked member (`members` is nearest first). Nothing where there is
+// none, where it is or holds the home folder or the account folder, or where a folder cannot be resolved: each leaves
+// Claude Code's own prompt. Nothing either where the settings of a folder above the child end the grant (parentDenies).
+function rootReadRules(project: string, members: NonNullable<AccessView['members']>, env: Env): ReadRules
+{
+    const none: ReadRules = { allow: [], deny: [] };
+    const top = members.at(-1);
+    if (!top) return none;
+    try
+    {
+        const real = fs.realpathSync.native(top.root);
+        const key = realKey(real);
+        const kept = [os.homedir(), env.HOME, env.USERPROFILE, env.CLAUDE_CONFIG_DIR].filter((folder): folder is string => Boolean(folder));
+        if (path.parse(real).root === real || kept.some((folder) => isAtOrBelow(key, realKey(folder)))) return none;
+        const child = fs.realpathSync.native(project);
+        return readRules(real, process.platform, foldersAbove(child, real, members).flatMap(folderSettings),
+            { child, home: realFolder(env.HOME || os.homedir()), platform: process.platform });
+    }
+    catch { return none; }
 }
 
 // Release 3 (R1, R2, R8): what a child reads of its linked members and what it may never write. Each member's docs root
@@ -29,7 +88,9 @@ export function editDenyRule(p: string, platform: NodeJS.Platform = process.plat
 // edits them. One is skipped where it is missing, a stat of it throws, is no folder, sits inside this project, or its
 // real place lies outside its member (a link out of the workspace is never granted): each of those fails closed, to the
 // prompt that was there before.
-export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: AccessView): { dirs: string[], deny: string[] }
+// `allow` is the one read row of the workspace root, for any file under it, and its secret denies close `deny`
+// (rootReadRules). `ignore docs root` does not narrow it: it grants a read, never an edit.
+export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: AccessView): { dirs: string[], allow: string[], deny: string[], reads: string[], why?: string }
 {
     const docsRootIgnored = (ignores: Ignore[] | undefined) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
     const ownMemory = layout.memoryDirsOf(ctx.projectRoot, { env: ctx.env });
@@ -49,7 +110,9 @@ export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: AccessV
         if (docsRootIgnored(m.view && m.view.ignores)) dropped = true;
     }
     dirs.push(...stores);
-    return { dirs, deny: [...dirs, ...memory].map((p) => editDenyRule(p)) };
+    const read = rootReadRules(ctx.projectRoot, w.members || [], ctx.env);
+    const deny = [...[...dirs, ...memory].map((p) => editDenyRule(p)), ...read.deny];
+    return { dirs, allow: read.allow, deny, reads: read.deny, ...(read.why ? { why: read.why } : {}) };
 }
 
 // A folder of `memberRoot` that may be granted to `project`: a folder, outside the project, really inside the member's own

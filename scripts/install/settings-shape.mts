@@ -29,7 +29,7 @@ export function dropSetting(data: Record<string, unknown>, at: string): void
 }
 
 // Workspace layering (spec 2.3): the stack's rows in a settings ARRAY - `claudeMdExcludes`, and in later releases
-// `permissions.additionalDirectories` and `disabledMcpjsonServers` - one ledger row per MEMBER, keyed by the member's
+// `permissions.additionalDirectories`, `permissions.deny`, `permissions.allow` and `disabledMcpjsonServers` - one ledger row per MEMBER, keyed by the member's
 // own hash, so each is taken back alone and a member the user put there (no row) is never claimed or removed.
 export const memberRow = (arrayPath: string, value: unknown): string => `${arrayPath}[${valueHash(value)}]`;
 

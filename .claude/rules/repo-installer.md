@@ -301,7 +301,22 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   it through a link) and over every member's
   memory folder that is not the child's own (`ancestorAccess`, `editDenyRule`, `//c/...` on Windows; release 3 - such a
   deny matches the requested path or the file it resolves to, and on macOS and Linux one written through a symlinked
-  folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4); then
+  folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4). Those rows open
+  the linked folders alone, so it also syncs `permissions.allow` to ONE row, `Read(//<workspace root>/**)` for the
+  topmost linked member, any file under it read with no prompt, and `permissions.deny` to a
+  `Read(//<root>/**/<pattern>)` row per `SECRET_DENY` pattern (`readRules`; a project's own secret rows reach no folder
+  above it), plus the `Read` denies of every folder above the child up to that root, linked or not, each spelled from
+  its own folder (`parentDenies`, `workspace-read-rules.mts`; the forms were measured, the file says how). The rule:
+  the row adds reading outside the child's folder, takes nothing from what the child reads inside it, and opens nothing
+  a folder above denies - so a deny wholly inside the child is left out, one that covers the child or reaches into it
+  from above ends the grant, and an any-depth one is carried. Never the root as an additional directory: in acceptEdits mode that writes
+  there unasked. No row where there is no linked member, the root is a file system root or is or holds the home folder or
+  `CLAUDE_CONFIG_DIR`, its path holds `*?[]{}()!` (or a `\` outside Windows), it cannot be resolved, or the settings
+  of a folder above end the grant (a `Read` ask, a deny not carried, a file not read). Order in: the denies, then the allow row, only beside
+  them. Order out: a recorded allow row no longer wanted, or of another root, leaves first with its denies in one write
+  (`dropReadGrant`, `workspace-read-grant.mts`), as when a child leaves, moves or is ignored. The grant's denies are
+  ledgered `permissions.deny[r<hash>]`, a label 3.28.0 drops, so a downgrade leaves them beside the row. A whole set
+  standing with no record is ledgered again by the next update (`unrecordedGrant`). Then
   `mcpHint` prints one `mcp <name>:` line per member's local-scope server this project cannot see - a hint, never a
   copy (D8; an earlier release's copies stay as the user's registrations, only their record goes). Joining prunes
   the child's own seeds a member answers, and every installer run in a joined child that writes `variables.json` (and the
