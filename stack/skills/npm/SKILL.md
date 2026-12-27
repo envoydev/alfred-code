@@ -20,7 +20,7 @@ Not for language-level TypeScript style or a framework's own conventions - those
 - **Commit `package-lock.json`; install with `npm ci` in every non-interactive context** - CI, Docker, reproducible local resets. `npm ci` installs strictly from the lockfile and fails on package.json drift; `npm install` is only for intentionally changing dependencies. Lockfile merge conflict: resolve package.json, regenerate with `npm install` (or `--package-lock-only`) - never hand-edit, never delete-and-regenerate blindly (that discards the pinned integrity hashes).
 - **Project `.npmrc` baseline** (committed, non-secret). Read `npm -v` first: npm 12 moved dependency install scripts behind an approval list, so the baseline branches on the major.
 
-  **npm >= 12** - dependency install scripts are blocked by default unless the root package.json's `allowScripts` approves them, and `allow-git=none` / `allow-remote=none` are already the defaults. `allow-file` is not: without the line a dependency from a local tarball still installs.
+  **npm >= 12** - dependency install scripts are blocked by default unless the root package.json's `allowScripts` approves them, and `allow-git=none` / `allow-remote=none` are already the defaults. `allow-file` is not: without the line a dependency from a local tarball still installs. That `allow-remote=none` also stops two installs that name no URL, both with `EALLOWREMOTE`: a registry whose tarballs sit on another host or port, and `npm ci` with a lockfile whose `resolved` names another registry host. Fix the lockfile's host, or set `allow-remote=all` and say why.
 
   ```ini
   min-release-age=7
