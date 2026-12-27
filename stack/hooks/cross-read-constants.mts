@@ -35,6 +35,25 @@ export const QUIET_VERBS = new Set(['echo', 'printf', 'pwd', 'true', ':']);
 export const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
 // A word `echo` prints as it stands: no glob, variable, redirect or substitution in it.
 export const PLAIN_TEXT = /^[^*?[\]{}()$`<>\\'"~]+$/;
+// A step back up from a folder the command named (namedFolders). Text that can skip, repeat or nest a command, `${L}` apart:
+export const BLOCK_SYNTAX = /(?:^|[\s;&|])(?:if|then|else|for|while|until|do|done|case|esac|function|select|trap)(?=$|[\s;&|])|[(){}`]/;
+export const BRACED_NAME = /\$\{[A-Za-z_]\w*\}/g;
+// the verbs that set a variable or move the shell where this reading does not see it
+export const UNSEEN_VERBS = new Set(['.', 'source', 'eval', 'unset', 'read', 'mapfile', 'readarray', 'getopts', 'popd', 'pushd']);
+// what may stand after the named `cd`: verbs that only read, their input redirects, /dev/null and fd copies
+export const READING_VERBS = new Set(['cd', 'ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'stat', 'diff', 'cmp', 'cut', 'tr', 'echo', 'printf', 'pwd', 'true', ':', 'test', '[']);
+export const INPUT_REDIRECT = /^<(?!>)/;
+export const FD_WORD = /^[12-]$/;
+export const NO_LINE_END = /[&|\\]$/;
+export const ENDS_ALONE = /^[ \t]*(?:$|[;\r\n]|&&)/;
+export const PWD_WORD = /^("?)\$(?:PWD|\{PWD\})\1$/;
+// a single-quoted word, a double-quoted one with no expansion or escape, or a bare one with nothing the shell reads
+export const LITERAL_VALUE = /^(?:'([^']*)'|"((?:[^"$`\\]|\\(?![$`"\\\n]))*)"|([^\s$`'"\\*?[\]{}~;&|<>()]+))$/;
+export const ABSOLUTE_VALUE = /^(?:\/|[A-Za-z]:[\\/])/;
+// `cd "$L/sub"`, `cd $L/sub`, `cd "${L}/sub"`: the quote, the name and the literal rest
+export const CD_NAMED = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})(\/[^"'$`\\*?[\]{}\s]*|\/[^"$`\\*?[\]{}]*(?="))\1$/;
+// what an unquoted expansion would split or glob
+export const SPLITS = /[\s*?[\]]/;
 // `${name=word}` and `${name:=word}`, which give the name a value.
 export const DEFAULT_ASSIGNS = /\$\{([A-Za-z_]\w*):?=/g;
 // `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand

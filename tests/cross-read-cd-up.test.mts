@@ -84,3 +84,73 @@ test('an echo of plain words after the step back reads nothing', withFixture((fx
 test('the read ask says that /add-dir does not open this guard', withFixture((fx) => {
   assert.match(blockText(asks(fx, read(fx.other), {}, 'a sibling project')), /`\/add-dir` does not open this guard/);
 }));
+
+// The project with a `scripts` folder, and another project beside it.
+const named = (fx: Parameters<Parameters<typeof withFixture>[0]>[0]) => {
+  fx.put('work/proj/scripts/a.txt');
+  fx.put('work/proj/package.json', '{}');
+  fx.put('work/proj/my lab/scripts/a.txt');
+  fx.put('work/other-app/notes.md');
+  fx.put('work/other-app/a/x');
+  return { proj: fx.proj, other: fx.at('work', 'other-app') };
+};
+
+test('a step back up from a folder the command named is read from where it stands', withFixture((fx) => {
+  const { proj } = named(fx);
+  for (const command of [
+    'L="$PWD"; cd "$L/scripts"; ls; cd ..; ls',
+    'L=$PWD; cd $L/scripts; cd ..; ls my\\ lab',
+    `L="${proj}"; cd "$L/scripts" && cat a.txt; cd ..; cat package.json`,
+    `L='${proj}/my lab'\ncd "\${L}/scripts"\nls\ncd ..\nls scripts`,
+  ]) passes(fx, bash(command), {}, command);
+}));
+
+test('a named folder that is another project still asks, and so does what is read past the project after the step', withFixture((fx) => {
+  const { proj, other } = named(fx);
+  const first = `L="${other}"; cd "$L/a"; cd ..; cat notes.md`;
+  assert.match(blockText(asks(fx, bash(first), {}, first)), /other-app/);
+  for (const command of [
+    `L="${proj}"; cd "$L/scripts"; cd ..; cat ../other-app/notes.md`,
+    `L="${proj}"; cd "$L/scripts"; cd ..; cd ..; ls`,
+    `L="${proj}"; cd "$L/scripts"; cd ..; echo x > ../other-app/notes.md`,
+    `L="${proj}"; cd "$L/scripts"; cd ..; rm -rf ../other-app`,
+    `L="${proj}"; cd "$L/../other-app"; cd ..; ls`,
+  ]) asks(fx, bash(command), {}, command);
+}));
+
+test('a command that can write after the named cd is followed nowhere: the write half cannot place its target', withFixture((fx) => {
+  const { proj } = named(fx);
+  const step = `L="${proj}"; cd "$L/scripts"; cd ..;`;
+  for (const after of [
+    'cp package.json ../other-app/new.txt', 'ls > ../other-app/new.txt', 'ls >> ../other-app/new.txt', 'ls | tee ../other-app/new.txt',
+    'mv package.json ../other-app/', 'python3 run.py', 'git status', 'find . -name a.txt', 'sed -n 1p package.json', 'ls | xargs cat',
+    'rg --pre ./run.sh x', 'printf -v L x', '> ../other-app/new.txt', 'ls; >> ../other-app/notes.md',
+    // a command named by a variable, a path, a quote or behind a prefix word
+    ...['$C', '"$C"', '${C}', '\\cp', '"cp"', "c''p", '/bin/cp', './run.sh', 'time cp', '! cp', 'X=1 cp', 'command cp', 'env cp'].map((verb) => `${verb} package.json ../other-app/new.txt`),
+    'ls; X=1 $C ../other-app/new.txt', '[ -f a ] && $C ../other-app/new.txt',
+  ]) asks(fx, bash(`${step} ${after}`), {}, after);
+  for (const after of ['grep -v x package.json', 'ls -la 2>/dev/null', 'cat package.json 2>&1 | head -3', 'wc -l < package.json']) passes(fx, bash(`${step} ${after}`), {}, after);
+}));
+
+test('a folder the command may not have set, or a cd that may not have moved, is followed nowhere', withFixture((fx) => {
+  const { proj, other } = named(fx);
+  for (const command of [
+    `L="${proj}"; L="${other}"; cd "$L/a"; cd ..; ls`,
+    `if true; then L="${proj}"; fi; cd "$L/scripts"; cd ..; ls`,
+    `L="${proj}"; false && cd "$L/scripts"; cd ..; ls`,
+    `L="${proj}"; false &&\ncd "$L/scripts"; cd ..; ls`,
+    `L="${proj}"; cd "$L/nowhere"; cd ..; ls`,
+    `L="${proj}"; cd "$L/package.json"; cd ..; ls`,
+    `L="${proj}"; cd "$L/scripts" | cat; cd ..; ls`,
+    `L="${proj}"; cd "$L/scripts" & cd ..; ls`,
+    `L="${proj}"; (cd "$L/scripts"); cd ..; ls`,
+    `L="${proj}" cd "$L/scripts"; cd ..; ls`,
+    `L="${proj}"; cd "$L/scripts"; false && cd ..; cd ..; ls`,
+    `L="${proj}"; read L; cd "$L/scripts"; cd ..; ls`,
+    `L="${proj}"; . ./env.sh; cd "$L/scripts"; cd ..; ls`,
+    `L="${proj}"; unset L; cd "$L/scripts"; cd ..; ls`,
+    `cd scripts; L="$PWD"; cd "$L/x"; cd ..; cd ..; ls`,
+    `for L in a b; do cd "$L/scripts"; cd ..; ls; done`,
+    `L="${proj}"; cd "$L/scripts"; cd -; cd ..; ls`,
+  ]) asks(fx, bash(command), {}, command);
+}));

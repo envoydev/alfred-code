@@ -188,6 +188,17 @@ function inReadZone(absAsWritten: string): boolean {
   if (account ? !foreignProjectFolder(t, account) : crossReader().firstSegmentApart(path.relative(guardCrossProjectWriteState.HOME_REAL, t).split(path.sep), process.platform)) return false;
   return !(sameRepoWorktree(t) || ownMemory(t) || trustedReadMemory(t) || (!account && grantedDirs().some((d) => inside(t, d))));
 }
+// macOS keeps a person's own apps in ~/Applications, and a tool's command (/usr/local/bin/docker) links into one: a file inside a
+// `<name>.app` there is an installed program, as under /Applications. For a read alone - toolOwnedPath keeps inReadZone's answer.
+function userAppFile(absAsWritten: string): boolean {
+  if (process.platform !== 'darwin' || !guardCrossProjectWriteState.HOME_REAL) return false;
+  const t = realish(resolveTarget(String(absAsWritten), guardCrossProjectWriteState.ROOT));
+  const apps = path.join(guardCrossProjectWriteState.HOME_REAL, 'Applications');
+  if (!inside(t, apps)) return false;
+  const [app, ...rest] = path.relative(apps, t).split(path.sep);
+  return /\.app$/i.test(app || '') && rest.length > 0;
+}
+const readsProject = (abs: string): boolean => inReadZone(abs) && !userAppFile(abs);
 // HOME or any folder above it, or a folder that holds an account dir's `projects/` (the account dir itself, or a folder
 // above it under HOME): a search from there reaches every other project's memory.
 function searchRootInZone(abs: string): boolean {
@@ -215,7 +226,7 @@ export function readHitsOf(): ReadHit[] {
   const hits: ReadHit[] = [];
   for (const abs of new Set(roots)) {
     const search = guardCrossProjectWriteState.tool !== 'Read' && searchRootInZone(abs);
-    if (search || inReadZone(abs)) hits.push({ tool: guardCrossProjectWriteState.tool, path: abs, search });
+    if (search || readsProject(abs)) hits.push({ tool: guardCrossProjectWriteState.tool, path: abs, search });
   }
   return hits;
 }
@@ -250,7 +261,8 @@ export function shellReadHits() {
   return crossReader().shellReadHits(units, {
     dequote: guardCrossProjectWriteState.shell.dequote, isVar: guardCrossProjectWriteState.isVar, platform: process.platform, tool: guardCrossProjectWriteState.tool, root: guardCrossProjectWriteState.ROOT, cwd: guardCrossProjectWriteState.SHELL_CWD,
     resolve: (word, base) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
-    inZone: inReadZone, searchZone: searchRootInZone,
+    isDir: (dir: string) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } },
+    inZone: readsProject, searchZone: searchRootInZone,
   });
 }
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no

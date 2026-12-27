@@ -9,6 +9,7 @@ import {
     PLAIN_TEXT, PLAIN_VAR, POWERSHELL_LISTING_VERB, POWERSHELL_RECURSE_FLAG, POWERSHELL_TOOL, PROSE_FLAGS, PROSE_VERBS, QUIET_VERBS, QUOTED_PATH, QUOTED_TILDE,
     QUOTED_WORD, READ_ALSO, READ_GLOB_CHAR, READ_NEXT_STEP, READ_PATHS_SHOWN, READ_SEAT_STEP, RECURSE_FLAG, ROOT_VERBS, SCRIPT_TEXT, SCRIPT_VERB, SHELL_PATHS_MAX,
     SHELL_SCRIPTS_MAX, SHELL_WORDS_MAX, SHORT_CLUSTER, SHORT_FLAG, STDIN_WORD, STEP_UP, TOOLCHAIN_SEGMENTS, WIN_ABS_PATH,
+    ABSOLUTE_VALUE, BLOCK_SYNTAX, BRACED_NAME, CD_NAMED, ENDS_ALONE, FD_WORD, INPUT_REDIRECT, LITERAL_VALUE, NO_LINE_END, PWD_WORD, READING_VERBS, SPLITS, UNSEEN_VERBS,
 } from './cross-read-constants.mts';
 import type {
     ArgEntry, CarryingUnit, Dequote, FlagSpec, PathCandidate, ReadEnv, ReadHit, ReadTextOptions, ScanUnit, ShellCommand, ShellWord,
@@ -145,6 +146,73 @@ function assignedNames(cmds: readonly ShellCommand[], dequote: Dequote): Set<str
   }
   return names;
 }
+// Whether a command from `from` to `to` of its source surely runs, and moves this shell: it starts the text or follows `;` or a line
+// end (never `&&`, `||`, `|` or `&`), and ends the text or is followed by `;`, a line end or `&&`.
+function runsAlone(src: string, from: number, to: number): boolean {
+  const before = src.slice(0, from);
+  const said = before.trimEnd();
+  const opens = said === '' || said.endsWith(';') || (before.slice(said.length).includes('\n') && !NO_LINE_END.test(said));
+  return opens && ENDS_ALONE.test(src.slice(to));
+}
+// The value a plain `L=<literal>` gives, `cwd` for `L="$PWD"` with no `cd` before it, or null where the word is anything else.
+function namedValue(value: string, cwd: string, moved: boolean): string | null {
+  if (PWD_WORD.test(value)) return moved ? null : cwd;
+  const literal = LITERAL_VALUE.exec(value);
+  const text = literal ? literal[1] ?? literal[2] ?? literal[3] ?? '' : '';
+  return ABSOLUTE_VALUE.test(text) ? text : null;
+}
+// Whether a command only reads: the write half cannot place a relative target past such a step, so anything else keeps today's ask.
+function onlyReads(cmd: ShellCommand): boolean {
+  const kept = (redir: ShellCommand['redirs'][number]) => INPUT_REDIRECT.test(redir.op) || redir.target.raw === '/dev/null'
+    || (redir.op.endsWith('>&') && FD_WORD.test(redir.target.raw));
+  // `rg --pre` runs a program, `printf -v` sets a variable
+  const acts = cmd.words.some((word) => word.raw.startsWith('--pre')) || (cmd.cands.some((cand) => cand.name === 'printf') && cmd.words.some((word) => word.raw === '-v'));
+  return cmd.redirs.every(kept) && cmd.cands.every((cand) => READING_VERBS.has(cand.name)) && !acts;
+}
+// The folders a unit stands in after `cd "$L/sub"`, where the command itself set L once, to a literal folder, before it (A8: a
+// later `cd ..` was read from the project folder, so it named the project's parent). Each entry holds from the `cd` at `at`; a
+// null folder hands the rest back to the unit's own anchor. A command with a block, a subshell or a verb that can set a variable
+// or move the shell unseen follows nothing.
+function namedFolders(cmds: readonly ShellCommand[], env: ReadEnv): Array<{ at: number; folder: string | null }> {
+  const out: Array<{ at: number; folder: string | null }> = [];
+  const first = cmds.find((cmd) => cmd.words.length)?.words[0];
+  const src = first?.src;
+  if (src === undefined || !env.isDir || BLOCK_SYNTAX.test(src.replace(BRACED_NAME, ''))) return out;
+  if (cmds.some((cmd) => cmd.cands.some((cand) => UNSEEN_VERBS.has(cand.name.toLowerCase())))) return out;
+  const words = cmds.flatMap((cmd) => cmd.words.map((word) => word.raw));
+  const sets = (name: string) => words.filter((raw) => ASSIGNS_NAME.exec(raw)?.[1] === name || raw.includes(`\${${name}=`) || raw.includes(`\${${name}:=`)).length;
+  const values = new Map<string, string>();
+  let stand: string | null = null;
+  let moved = false;
+  for (const cmd of [...cmds].filter((c) => c.words.length).sort((a, b) => (a.words[0] as ShellWord).s - (b.words[0] as ShellWord).s)) {
+    if (out.length && !onlyReads(cmd)) return [];
+    const [head, operand] = cmd.words as [ShellWord, ShellWord?];
+    const alone = cmd.end === undefined && cmd.redirs.length === 0 && runsAlone(src, head.s, (cmd.words[cmd.words.length - 1] as ShellWord).e ?? src.length);
+    const move = cmd.cands.find((cand) => CD_VERBS.has(cand.name.toLowerCase()));
+    if (!move) {
+      const set = ASSIGNS_NAME.exec(head.raw);
+      const value = set && alone && cmd.words.length === 1 && cmd.cands.length === 0 && sets(set[1] as string) === 1
+        ? namedValue(head.raw.slice(set[0].length), env.cwd, moved) : null;
+      if (set && value !== null && !head.raw.startsWith(`${set[1]}+`)) values.set(set[1] as string, value);
+      continue;
+    }
+    moved = true;
+    let folder: string | null = null;
+    if (alone && cmd.words.length === 2 && operand && head.raw === 'cd') {
+      const into = CD_NAMED.exec(operand.raw);
+      const value = into ? values.get((into[2] || into[3]) as string) : undefined;
+      const suffix = into?.[4] ?? '';
+      if (value !== undefined && !suffix.split('/').includes('..') && (into?.[1] || !SPLITS.test(value))) folder = env.resolve(value + suffix, env.cwd);
+      else if (stand !== null && STEP_UP.test(operand.raw)) folder = env.resolve('..', stand);
+      if (folder !== null && !env.isDir(folder)) folder = null;
+    }
+    stand = folder;
+    out.push({ at: (cmd.words[move.at] as ShellWord).s, folder });
+  }
+  // a redirect with no command word (`> file`) writes too, and the walk above does not see it
+  if (out.length && cmds.some((cmd) => !cmd.words.length && !onlyReads(cmd))) return [];
+  return out;
+}
 // Where each `cd ..` that only steps back out stands (the position of its verb): it undoes one earlier `cd` into a plain
 // variable in the same subshell, and after it the unit holds nothing that could use the folder it lands in - loop words,
 // further such pairs, `echo` and its like with options and quoted text (`echo` and `printf` with plain words too), `ls`
@@ -230,11 +298,13 @@ export function shellReadHits(units: readonly ScanUnit[], env: ReadEnv): ReadHit
     const cands: PathCandidate[] = shellCandidates(unit.cmds, env.dequote, POWERSHELL_TOOL.test(String(env.tool || '')));
     for (const body of unit.texts || []) for (const found of pathsIn(body.text)) cands.push({ text: found, index: body.index, search: false, scanned: true });
     const back = stepsBack(unit.cmds, env.dequote);
+    const followed = namedFolders(unit.cmds, env);
     for (const cand of cands) {
       if (existing >= SHELL_PATHS_MAX) return hits;
       const word = unit.expandVars(cand.text, cand.index);
       if (env.isVar(word)) continue;
-      const base = unit.anchorAt(cand.index);
+      // a `cd`'s own operand is read from the folder before it, so the entry at its verb does not hold for it yet
+      const base = followed.findLast((step) => step.at < cand.index)?.folder ?? unit.anchorAt(cand.index);
       // A step back up from a folder nobody knows (`cd $r; ls; cd ..`) moves the shell and reads nothing.
       if (!base && cand.moves && back.has(cand.index)) continue;
       if (!cand.scanned && !isExplicitPath(word, env.platform) && (!base || base === env.root)) continue;

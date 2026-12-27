@@ -1,6 +1,7 @@
 // The shapes the read half of guard-cross-project-write.js works on: a command as the shell reader gives it, a named path, and what
 // the guard hands in. A part of cross-read.mts.
-export interface ShellWord { raw: string; s: number }
+// `src` is the whole text the word stands in, from `s` to `e`.
+export interface ShellWord { raw: string; s: number; e?: number; src?: string }
 interface ShellRedirect { op: string; target: ShellWord }
 interface ShellCandidateWord { name: string; at: number; chain: readonly string[] }
 export interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[]; end?: number | undefined }
@@ -18,6 +19,7 @@ export interface ReadEnv {
   cwd: string;
   resolve: (word: string, base: string) => string;
   exists: (path: string) => boolean;
+  isDir?: (path: string) => boolean;
   key: (path: string) => string;
   inZone: (path: string) => boolean;
   searchZone: (path: string) => boolean;
