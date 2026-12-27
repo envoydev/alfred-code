@@ -138,7 +138,14 @@ export const GIT_LISTERS: ReadonlyMap<string | null, RegExp> = new Map([
 ]);
 export const GIT_FILE_VERBS: ReadonlySet<string | null> = new Set(['diff', 'ls-files', 'status']);
 // The git steps that leave the files of a later list as they are.
-export const GIT_READS: ReadonlySet<string | null> = new Set(['status', 'log', 'show', 'diff', 'ls-files', 'rev-parse', 'grep']);
+export const GIT_READS: ReadonlySet<string | null> = new Set(['status', 'log', 'show', 'diff', 'ls-files', 'rev-parse', 'grep', 'fetch', 'branch']);
+// A list of unmerged files (`U`), or of deleted ones (`D`), by its filter; and the words of an `ls-files` of deleted files alone.
+export const DIFF_FILTER_RE = /^--diff-filter=/;
+export const UNMERGED_FILTER_RE = /^--diff-filter=[UD]+$/;
+export const DELETED_FILTER_RE = /^--diff-filter=D+$/;
+export const DELETED_LIST_RE = /^(?:-d|-dz|-zd|--deleted)$/;
+export const DELETED_BESIDE_RE = /^(?:-z|--full-name|--exclude-standard)$/;
+export const SIDE_FLAGS: ReadonlySet<string> = new Set(['--ours', '--theirs']);
 // A printf format that hands on each word as it is given: `%s` with a separator behind it, or alone for one word.
 export const BARE_FORMAT_RE = /^(?:\\[n0]|\s)*(?:%s(?:\\[n0]|\s)+)+$|^%s$/;
 export const FILE_LISTERS: ReadonlySet<string> = new Set(['find', 'gfind', 'fd', 'fdfind']);
@@ -164,17 +171,25 @@ export const FIND_NAME_RE = /^(?=.*\w)[\w.*? +@-]+$/;
 export const SEARCH_SPAN_PREFIX = /^\s*(?:[ef]?grep|rg|git\s+(?:-C\s+\S+\s+)*(?:grep|log))\s(?![\s\S]*(?:--pre|--hostname-bin|--op|-[A-Za-z]*O))[\s\S]*$/;
 export const GH_SPAN_PREFIX = /^\s*gh\s+(?:pr|issue|release)\s[\s\S]*\s(?:--(?:body|title|notes|comment)(?:=|\s+)|-[btnc]\s*)$/;
 export const PRINT_SPAN_PREFIX = /^\s*(?:echo|printf)\s/;
+// A search's text is its pattern only as a word of its own, or behind `=` of one of these options, and never an option.
+export const PATTERN_WORD_RE = /(?:\s|(?:^|\s)(?:-e|--regexp|--grep|--format)=)$/;
+export const OPTION_TEXT_RE = /^(?:'-|"[-$])/;
 // A printed or a searched text is data only where every step of the command is one of this set, by its first words, with no
-// word before it but a plain `NAME=word`. `rm` and `rmdir` run no text, and their step is judged as it stands.
-export const SPAN_STEP_RE = /^\s*(?:[A-Za-z_]\w*=[\w./:-]*\s+)*(?:(?:cd|echo|printf|true|ls|wc|cat|head|tail|sort|uniq|cut|grep|egrep|fgrep|rg|rm|rmdir)(?!\S)|git\s+(?:-C\s+\S+\s+)*(?:grep|log|show|diff|status|add|commit|push|branch|rev-parse|ls-files)(?!\S)|gh\s+(?:pr|issue|release)(?!\S))/;
-// A step of the set that keeps the text after all: it takes it into a variable, or writes a file.
-export const SPAN_STEP_KEEPS_RE = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:printf\s+-v|sort\s(?:[\s\S]*\s)?(?:-[A-Za-z]*o|--(?:o|co))|uniq(?!(?:\s+-[cdDiu]+)*\s*$)|git\s(?:[\s\S]*\s)?--ou)/;
+// word before it but a locale, a time zone or `PAGER=cat`. `rm` and `rmdir` run no text, and their step is judged as it stands.
+export const SPAN_STEP_RE = /^\s*(?:(?:(?:LC_\w+|LANG|TZ)=[\w./:-]*|PAGER=cat)\s+)*(?:(?:cd|echo|printf|true|ls|wc|cat|head|tail|sort|uniq|cut|grep|egrep|fgrep|rg|rm|rmdir)(?!\S)|git\s+(?:-C\s+\S+\s+)*(?:grep|log|show|diff|status|add|commit|push|branch|rev-parse|ls-files)(?!\S)|gh\s+(?:pr|issue|release)(?!\S))/;
+// A step of the set that keeps, hands on or runs a text after all: it takes it into a variable, writes a file or starts a program.
+export const SPAN_STEP_KEEPS_RE = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:printf\s+-v|sort\s(?:[\s\S]*\s)?(?:-[A-Za-z]*o|--(?:o|co))|uniq(?!(?:\s+-[cdDiu]+)*\s*$)|git\s(?:[\s\S]*\s)?(?:--ou|--op|-[A-Za-z]*O)|rg\s(?:[\s\S]*\s)?--(?:pre|hostname-bin))/;
+// A brace list, which makes words this reader does not see.
+export const BRACE_WORDS_RE = /\{[^{}\s]*(?:,|\.\.)/;
 // The redirects that lead to no file.
 export const NO_FILE_REDIRECT_RE = /(?:&|\d)?>{1,2}\s*\/dev\/null(?![^\s;&|])|\d?>&[12](?![^\s;&|])/g;
 // A group, a substitution or a function's parentheses; and the word that hands on the text of the step before.
 export const GROUPS_RE = /[()`]/;
-export const LAST_WORD_RE = /\$(?:_(?!\w)|\{_\})/;
-export const DEFINES_RE = /\(\s*\)|(?<![\w./-])(?:alias|function)\s/;
+export const LAST_WORD_RE = /\$\{?_(?!\w)/;
+export const DEFINES_RE = /\(\s*\)|(?:^|[;&|\n({]|(?<![\w-])(?:then|do|else))\s*(?:(?:builtin|command)\s+)*\\?(?:alias|function)\s/;
+// What runs a text it is handed: a shell (`ssh` and `crontab` start one), `eval`, `source` or `xargs`, an interpreter or `make`
+// behind a pipe, a file, a variable or `at` run as a step, and an editor named for git.
+export const FEEDS_SHELL_RE = /(?<![\w.-])(?:(?:ba|z|da|k|a|c|tc|fi)?sh|pwsh|powershell|eval|source|xargs|ssh|crontab)(?:\.exe)?(?![\w.-])|\|\s*(?:sudo\s+)?(?:\S*\/)?(?:python[\d.]*|node|ruby|perl|make)(?![\w.-])|(?:^|[;&|\n])\s*(?:\$|\/|\.{1,2}[\s/]|(?:at|batch)(?![\w.-]))|(?<!\w)(?:GIT_\w*EDITOR|EDITOR|VISUAL)=/;
 export const PIPE_RE = /(?<!\|)\|(?!\|)/;
 export const SPAN_PREFIX_MAX = 2000;
 // The text before a heredoc that is only printed, to the screen or to a file, with no substitution open before it; and before one that is a message.
@@ -185,11 +200,13 @@ export const LATER_STEP_RE = /^\s*(?:(?:git\s+(?:add|commit|status|diff|log|push
 export const OPENER_REST_RE = /^[^$`<(]*$/;
 // Where a printed heredoc goes: each redirect's word, and each word of a `tee`. A file is prose by its ending alone, and
 // none in a folder git or husky runs from.
-export const DOC_STEP_CUT_RE = /[;\n]|&&|\|\|/;
+export const DOC_STEP_CUT_RE = /[;\n]|&&|\|\||(?<!>)\|/;
+// A step before a printed heredoc, beside the later set: one that changes nothing about where the text goes.
+export const EARLIER_STEP_RE = /^\s*(?:(?:cd|mkdir|echo)(?!\S)[^$`<>(]*)?$/;
 export const REDIRECT_TO_RE = />{1,2}[|&]?\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)/g;
 export const NO_FILE_RE = /^(?:\d+|-|\/dev\/null)$/;
 export const TEE_RE = /^\s*tee(?!\S)/;
-export const TEXT_FILE_RE = /\.(?:md|txt|json|ya?ml|csv|html)$/i;
+export const TEXT_FILE_RE = /\.(?:md|txt|csv)$/i;
 export const RUN_FOLDER_RE = /(?:^|[\\/])(?:hooks|\.husky|\.git)(?:[\\/]|$)/i;
 // PowerShell's block comment.
 export const PS_COMMENT_RE = /<#[\s\S]*?#>/g;

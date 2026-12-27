@@ -1,7 +1,7 @@
 // Where one command ends and the next starts in a text, and the bodies of its command substitutions. It reads the text alone.
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { DEFINES_RE, DOC_STEP_CUT_RE, GH_SPAN_PREFIX, GROUPS_RE, LAST_WORD_RE, LATER_STEP_RE, MESSAGE_DOC_RE, MESSAGE_SPAN_PREFIX, NO_FILE_REDIRECT_RE, NO_FILE_RE, OPENER_REST_RE, PIPE_RE, PRINTED_DOC_RE, PRINT_SPAN_PREFIX,
-    REDIRECT_TO_RE, RUN_FOLDER_RE, SEARCH_SPAN_PREFIX, SPAN_PREFIX_MAX, SPAN_STEP_KEEPS_RE, SPAN_STEP_RE, TEE_RE, TEXT_FILE_RE } from './guard-catastrophic-rm-constants.mts';
+import { BRACE_WORDS_RE, DEFINES_RE, DOC_STEP_CUT_RE, EARLIER_STEP_RE, FEEDS_SHELL_RE, GH_SPAN_PREFIX, GROUPS_RE, LAST_WORD_RE, LATER_STEP_RE, MESSAGE_DOC_RE, MESSAGE_SPAN_PREFIX, NO_FILE_REDIRECT_RE, NO_FILE_RE, OPENER_REST_RE,
+    OPTION_TEXT_RE, PATTERN_WORD_RE, PIPE_RE, PRINTED_DOC_RE, PRINT_SPAN_PREFIX, REDIRECT_TO_RE, RUN_FOLDER_RE, SEARCH_SPAN_PREFIX, SPAN_PREFIX_MAX, SPAN_STEP_KEEPS_RE, SPAN_STEP_RE, TEE_RE, TEXT_FILE_RE } from './guard-catastrophic-rm-constants.mts';
 
 const CUTS = [';', '|', '&', '\n'];
 const holdsCut = (text: string): boolean => CUTS.some((mark) => text.includes(mark));
@@ -12,27 +12,35 @@ function bareOf(text: string, spans: [number, number][] = reader().quotedSpans(t
     for (const [from, to] of spans) chars.fill('x', from, to);
     return chars.join('');
 }
-// Whether the command defines a function or an alias, which may run the text a message or `gh` is handed.
-export const definesCommands = (text: string): boolean => DEFINES_RE.test(bareOf(text));
+// Whether a commit message is only kept: no function or alias, nothing that runs a text, and no `$_`. A quoted program name
+// (`| "sh"`) is read, so only the quoted texts of more than one word are taken out.
+export function keepsMessages(text: string): boolean
+{
+    const spans = reader().quotedSpans(text);
+    const words = bareOf(text, spans.filter(([from, to]) => /[\s;&|]/.test(text.slice(from, to)))).replace(/['"\\]/g, '');
+    return !DEFINES_RE.test(bareOf(text, spans)) && !LAST_WORD_RE.test(text) && !FEEDS_SHELL_RE.test(words);
+}
 // Whether no step of the command can run or keep a text it prints or searches for. `bare`: the command with its quoted
 // texts as x characters.
-function staysData(text: string, bare: string): boolean
+function staysData(text: string, bare: string, spans: [number, number][]): boolean
 {
     const clean = bare.replace(NO_FILE_REDIRECT_RE, (redirect) => ' '.repeat(redirect.length));
-    if (GROUPS_RE.test(bare) || LAST_WORD_RE.test(text) || /[<>]/.test(clean)) return false;
+    // `$'...'` can spell an option with no character of it
+    const spelled = spans.some(([from]) => text[from - 1] === '$');
+    if (spelled || GROUPS_RE.test(bare) || BRACE_WORDS_RE.test(bare) || LAST_WORD_RE.test(text) || /[<>]/.test(clean)) return false;
     return [...clean.matchAll(/[^;&|\n]+/g)].every(({ 0: step, index }) => !step.trim()
         || (SPAN_STEP_RE.test(step) && !SPAN_STEP_KEEPS_RE.test(text.slice(index, index + step.length).replace(NO_FILE_REDIRECT_RE, '').replace(/['"\\]/g, ''))));
 }
-// The command with each quoted text nothing runs as x characters (audit 2026-12-25, B14-5): a commit message and the words
-// `gh` sends where no function or alias is defined, and a search's pattern or what echo or printf prints where every step
-// is of the set above, a printed line with no pipe besides. A text with no separator in it is no second command and stays.
+// The command with each quoted text nothing runs as x characters (audit 2026-12-25, B14-5): a commit message where it is
+// only kept, and the words `gh` sends, a search's pattern or what echo or printf prints where every step is of the set
+// above, a printed line with no pipe besides. A text with no separator in it is no second command and stays.
 export function dataBlanked(text: string): string
 {
     const spans = reader().quotedSpans(text);
     const held = spans.filter(([from, to]) => holdsCut(text.slice(from, to)));
     if (!held.length) return text;
     const bare = bareOf(text, spans);
-    const [defines, data, piped] = [DEFINES_RE.test(bare), staysData(text, bare), PIPE_RE.test(bare)];
+    const [keeps, data, piped] = [keepsMessages(text), staysData(text, bare, spans), PIPE_RE.test(bare)];
     const out = text.split('');
     for (const [from, to] of held)
     {
@@ -40,8 +48,10 @@ export function dataBlanked(text: string): string
         const cut = Math.max(...CUTS.map((mark) => near.lastIndexOf(mark)));
         if (cut < 0 && from > SPAN_PREFIX_MAX) continue;
         const before = text.slice(from - near.length + cut + 1, from);
-        if ((!defines && (MESSAGE_SPAN_PREFIX.test(before) || GH_SPAN_PREFIX.test(before)))
-            || (data && (SEARCH_SPAN_PREFIX.test(before) || (!piped && PRINT_SPAN_PREFIX.test(before))))) out.fill('x', from + 1, to - 1);
+        // a quoted option before the pattern (`--o"p=...`) is read with its quotes off
+        const pattern = SEARCH_SPAN_PREFIX.test(before.replace(/['"\\]/g, '')) && PATTERN_WORD_RE.test(before) && !OPTION_TEXT_RE.test(text.slice(from, to));
+        if ((keeps && MESSAGE_SPAN_PREFIX.test(before))
+            || (data && (GH_SPAN_PREFIX.test(before) || pattern || (!piped && PRINT_SPAN_PREFIX.test(before))))) out.fill('x', from + 1, to - 1);
     }
     return out.join('');
 }
@@ -62,11 +72,16 @@ function writtenAsText(before: string, rest: string): boolean
 // The command without what only a person reads (B14-6): the body of a heredoc that is printed, a comment and the texts above.
 export function prose(text: string): string
 {
-    const docs = reader().heredocsOf(text).filter((doc) =>
+    const all = reader().heredocsOf(text);
+    // what stands around the bodies says whether a message is only kept
+    const kept = all.length > 0 && keepsMessages(reader().blankHeredocs(text, all));
+    const docs = all.filter((doc) =>
     {
         const before = text.slice(0, doc.index);
         if (doc.index > SPAN_PREFIX_MAX) return false;
-        return MESSAGE_DOC_RE.test(before) ? !text.slice(doc.openEnd, doc.lineEnd).includes('|') : PRINTED_DOC_RE.test(before) && writtenAsText(before, text.slice(doc.openEnd, doc.lineEnd)) && isLeftAlone(text, doc.openEnd, doc.lineEnd, doc.end);
+        if (MESSAGE_DOC_RE.test(before)) return kept && !text.slice(doc.openEnd, doc.lineEnd).includes('|');
+        return PRINTED_DOC_RE.test(before) && before.split(/[;&|\n]/).slice(0, -1).every((step) => EARLIER_STEP_RE.test(step) || LATER_STEP_RE.test(step))
+            && writtenAsText(before, text.slice(doc.openEnd, doc.lineEnd)) && isLeftAlone(text, doc.openEnd, doc.lineEnd, doc.end);
     });
     return dataBlanked(reader().blankComments(docs.length ? reader().blankHeredocs(text, docs) : text));
 }
@@ -75,7 +90,7 @@ export const cutsQuotes = (text: string): boolean => reader().quotedSpans(text).
 
 // Split at the shell's separators (`;`, `|`, `&`, `&&`, `||`, a newline), kept at the odd indexes, except the ones inside a commit message: a message saying
 // `a; rm -rf ..` is text, not a second command. Every other separator splits, quoted or not.
-// `keep` false: a function or an alias may run a message, so it is split too.
+// `keep` false: something in the command may run a message, so it is split too.
 export function splitOutsideMessages(text: string, keep: boolean = true): string[]
 {
     const spans = reader().quotedSpans(text);

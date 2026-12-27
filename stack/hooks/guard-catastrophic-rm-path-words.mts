@@ -3,7 +3,7 @@
 // `xargs` or a `find` adds. A word nobody can read is UNKNOWN_WORD, which gitPlan and readLoss take as the whole tree.
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { BARE_FORMAT_RE, BRACE_LIST_RE, BRACE_RANGE_RE, CARRIES_FILES, CD_CHAIN, FED_MAX, FILE_LISTERS, FIND_MIXED, FIND_NAME_RE, FIND_RUNS_RE, GIT_FILE_VERBS, GIT_LISTERS, GIT_OPTS, GIT_READS, INDEXED_ITEM_RE, LITERAL_DOLLAR_RE,
+import { BARE_FORMAT_RE, BRACE_LIST_RE, BRACE_RANGE_RE, CARRIES_FILES, CD_CHAIN, DELETED_BESIDE_RE, DELETED_FILTER_RE, DELETED_LIST_RE, DIFF_FILTER_RE, SIDE_FLAGS, UNMERGED_FILTER_RE, FED_MAX, FILE_LISTERS, FIND_MIXED, FIND_NAME_RE, FIND_RUNS_RE, GIT_FILE_VERBS, GIT_LISTERS, GIT_OPTS, GIT_READS, INDEXED_ITEM_RE, LITERAL_DOLLAR_RE,
     MOVES_RE, OWN_FOLDER_RE, PATHSPEC_SPECIAL_RE, PATH_VERBS, PRINT_SPLIT_RE, PWD_SET_RE, QUOTED_RE, RAW_WORD_RE, SOURCES_RE, UNKNOWN_WORD, VAR_NAME_RE, WHOLE_USE_RE, WORDS_MAX, XARGS_FILE_RE, XARGS_HOLE_RE, XARGS_VALUE_RE } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, isFolder } from './guard-catastrophic-rm-effects.mts';
 import { bindingOf } from './guard-catastrophic-rm-tree-words.mts';
@@ -136,14 +136,29 @@ function foundPaths(words: string[], dir: string): PathWord[] | null
     }).map((text) => ({ text, raw: text }));
 }
 
+// Whether a list is safe to take over files a step before it may still change. Files gone from the work tree hold nothing
+// there. A side of an unmerged file (`--ours`, `--theirs`, no other form) loses no work a commit or the index does not hold.
+function losesNothing(lister: GitCall, verbArgs: string[]): boolean
+{
+    const { sub, argv } = lister;
+    // a revision or `--cached` compares with something else than the work tree's own index
+    if (sub === 'ls-files') return argv.some((word) => DELETED_LIST_RE.test(word)) && argv.every((word) => DELETED_LIST_RE.test(word) || DELETED_BESIDE_RE.test(word) || !word.startsWith('-'));
+    const filters = argv.filter((word) => DIFF_FILTER_RE.test(word));
+    if (!filters.length) return false;
+    const dashes = argv.indexOf('--');
+    const plain = !argv.slice(0, dashes < 0 ? argv.length : dashes).some((word) => !word.startsWith('-') || word === '--cached' || word === '--staged' || word === '--merge-base');
+    if (plain && filters.every((word) => DELETED_FILTER_RE.test(word))) return true;
+    return filters.every((word) => UNMERGED_FILTER_RE.test(word)) && verbArgs.some((word) => SIDE_FLAGS.has(word));
+}
+
 // The files a plain `git diff --name-only` or `git ls-files` prints, asked of git itself. Null: another flag, a word nobody read, or no answer.
-function listedByGit(read: GitRead, feeder: Cmd, refuse: Refuse | null): PathWord[] | null
+function listedByGit(read: GitRead, feeder: Cmd, refuse: Refuse | null, verbArgs: string[]): PathWord[] | null
 {
     const call = read.calls.find((one) => one.cmd === feeder);
     const flags = call && GIT_LISTERS.get(call.sub);
     if (!refuse || !call || !flags || call.via || call.config.length || call.configEnv.length || call.gitDir || call.workTree) return null;
-    // a step before the lister that may change its answer leaves it unknown
-    if (read.calls.some((one) => one.at < call.at && one.sub && !GIT_READS.has(one.sub))) return null;
+    // a step before the lister that may change its answer leaves it unknown, but for a list that loses nothing
+    if (read.calls.some((one) => one.at < call.at && one.sub && !GIT_READS.has(one.sub)) && !losesNothing(call, verbArgs)) return null;
     const dashes = call.argv.indexOf('--');
     if (call.sub === 'diff' && !call.argv.includes('--name-only')) return null;
     if (call.argv.some((word, i) => /[$`]|\{[^{}]*(?:,|\.\.)/.test(word) || ((dashes < 0 || i < dashes) && word.startsWith('-') && !flags.test(word)))) return null;
@@ -159,7 +174,7 @@ function printedBy(read: GitRead, call: GitCall, refuse: Refuse | null): PathWor
     const feeder = call.cmd.stage === 1 ? call.cmd.elem?.cmds.find((cmd) => cmd.stage === 0) : undefined;
     const first = feeder?.cands.find((cand) => cand.via === null);
     if (!feeder || !first || call.cmd.redirs.some((redir) => redir.op.startsWith('<'))) return null;
-    if (first.name === 'git') return listedByGit(read, feeder, refuse);
+    if (first.name === 'git') return listedByGit(read, feeder, refuse, call.argv);
     if (first.name === 'find') return foundPaths(first.argv, read.vars?.pwdAt(call.at) ?? '');
     if (first.name !== 'echo' && first.name !== 'printf') return null;
     const said = first.argv.filter((word) => !/^(?:-[neE]+|--)$/.test(word));

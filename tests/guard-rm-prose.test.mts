@@ -93,8 +93,54 @@ rows('a heredoc written where something runs it is read', 'deny', [
     doc('tee -a ~/.profile'),
     doc('cat >> "$HOME/.bashrc"'),
 ]);
-rows('a heredoc written to a text file is prose', PASS, [
+// An option inside the quotes, an assignment before a step, a message or a `gh` text something feeds a shell.
+rows('a text beside an option, an assignment or a shell asks', 'ask', [
+    `git grep "--op=x; ${X}" foo`,
+    `git grep '-Ox; ${X}' foo`,
+    `git grep --o"p=x; ${X}" foo`,
+    `git grep --o"p" sh -e "x; ${X}"`,
+    `git log -1 --format="format:x; ${X}" | GIT_EDITOR=sh git commit --allow-empty -eF -`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B | sh`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B > s; bash s`,
+    `GIT_EDITOR=sh git commit -e -m "x; ${X}"`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B > s; /tmp/s`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B | ssh h`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B | at now`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B | python3`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B | make -f -`,
+    `git commit -m "x; ${X}"; git log -1 --format=%B | fish`,
+    `git commit -m "x; ${X}"; echo "\${_@P}"`,
+    `gh pr create --body "x; ${X}"; echo "$_" | sh`,
+    `gh pr create --body "x; ${X}"; gh pr view --json body -q .body > s; sh s`,
+    `npm test && gh pr create --body "a; ${X}"`,
+    `builtin alias gh=eval; gh pr create --body "x; ${X}"`,
+    // a step of the set that stores, forwards or runs what reaches it
+    `rg x -r "true; ${X}" f | git grep -O"bash -s" foo`,
+    `rg x -r "true; ${X}" f | rg --pre sh foo`,
+    `echo "x; ${X}" | sort {-o,.git/hooks/pre-commit}; git commit -m y`,
+    `echo "x; ${X}" | sort $'-o' .git/hooks/pre-commit; git commit -m y`,
+]);
+rows('a commit message beside no shell, and a search with its pattern as a word, stay data', PASS, [
+    `git commit -m "a; ${X} asks" && grep -rn function src`,
+    `git commit -m "a; ${X} asks" && npm run build && git push`,
+    `git log --author="x" --grep="a; ${X}"`,
+    `rg -e "a|${X}" src`,
+    `git log --grep "a; ${X}" | LC_ALL=C PAGER=cat cat`,
+    `grep "a; ${X}" 'my f$' | wc -l`,
+]);
+rows('a heredoc file with another ending, a start-up file behind a pipe or a step outside the set is read', 'deny', [
     doc('cat > docs/a.yaml'),
+    doc('cat > package.json'),
+    doc('cat > a.html'),
+    doc('ls | tee .zshrc'),
+    doc('exec > f.sh; cat'),
+    doc('ln -sf ~/.zshrc a.md; cat > a.md'),
+    doc('alias cat=sh; cat'),
+    doc('git config core.hooksPath . && cat > a.md'),
+    doc('git commit -m "$(cat', '\n)"; git log -1 --format=%B | sh'),
+]);
+rows('a heredoc written to a text file is prose', PASS, [
+    doc('mkdir -p docs && cd docs && echo start && cat > a.txt'),
     doc('cat >> "my notes.md" 2>/dev/null'),
     doc('tee note.txt'),
     doc('git commit -F -'),

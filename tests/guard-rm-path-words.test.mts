@@ -139,6 +139,24 @@ rows('a reading step before the lister, a bare format and a path left out keep t
     'find . -name "*.json" -not -path "./node_modules/*" | xargs git checkout --',
     'find . -name "*.json" ! -path "./node_modules/*" -exec git checkout -- {} +',
 ]);
+// A list of unmerged or deleted files loses nothing a commit or the index does not hold; `fetch` and `branch` only read.
+rows('a list of unmerged or deleted files, or one behind a fetch, is read', PASS, [
+    'git merge feature; git diff --name-only --diff-filter=U | xargs git checkout --theirs --',
+    'git pull --rebase; git diff --name-only --diff-filter=U | xargs git checkout --ours --',
+    'git rebase feature || git diff --name-only --diff-filter=U | xargs git checkout --theirs',
+    'git checkout feature; git diff --name-only --diff-filter=U | xargs git restore --ours',
+    'git fetch && git diff --name-only -- docs | xargs git checkout --',
+    'git branch -a; git diff --name-only -- docs | xargs git checkout --',
+    'git add src && git ls-files -d | xargs git checkout --',
+    'git rm --cached c.txt; git diff --name-only --diff-filter=D | xargs git checkout --',
+]);
+rows('the same behind a writing step in any other form is the whole tree', 'ask', [
+    'git merge feature; git diff --name-only --diff-filter=U | xargs git checkout HEAD --',
+    'git merge feature; git diff --name-only --diff-filter=UM | xargs git checkout --theirs --',
+    'git add -A && git diff --cached --name-only --diff-filter=D | xargs git checkout HEAD --',
+    'git rm --cached a.txt; git diff HEAD --name-only --diff-filter=D | xargs git checkout HEAD --',
+    'git add src && git ls-files -d -m | xargs git checkout --',
+]);
 test('the session\'s own line reverts unasked through xargs, as it does written out', () =>
 {
     const dir = repo();
