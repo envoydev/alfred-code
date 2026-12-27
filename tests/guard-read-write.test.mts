@@ -463,7 +463,11 @@ test('audit 2026-10-10 C11: rows read before an edit do not count against the ed
   for (const [o, l] of [[1, 200], [201, 200], [1361, 42]]) assert.equal(readAt(f, o, l, s).status, 0, `range ${o}+${l} of the 1468-line version`);
   fs.writeFileSync(f, linesOf(790)); const t = Date.now() / 1000 + 5; fs.utimesSync(f, t, t);
   assert.equal(readAt(f, 601, 120, s).status, 0, 'a 15% read of the edited 790-line file is not blocked by the old version\'s rows (5e550047)');
-  assert.equal(readAt(f, 1, 400, s).status, 2, 'the new version\'s own rows still reach the cap');
+  // the cap binds a version read whole by halves, not a file the actor read before it changed (audit of 2026-12-27)
+  assert.equal(readAt(f, 1, 400, s).status, 0, 'a file changed since it was read is past the cap');
+  const other = sid();
+  assert.equal(readAt(f, 601, 120, other).status, 0);
+  assert.equal(readAt(f, 1, 400, other).status, 2, 'the new version\'s own rows still reach the cap for a reader of no older one');
 });
 
 test('audit 2026-10-10 C11: shell spans join the Read tool\'s range cap', () => {
