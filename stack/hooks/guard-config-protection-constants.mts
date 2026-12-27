@@ -42,9 +42,13 @@ export const EXPAND_ARCHIVE_PARAMS = new Set(['path', 'literalpath', 'pspath', '
 export const EXPAND_VALUE_PARAMS = new Set(['destinationpath']);
 // robocopy: the two switches that delete what the source lacks, the one that only lists, and the shells whose own command
 // text follows a switch. A folder spelled as the shell's own variable is the folder it stands in.
-export const ROBOCOPY_REMOVES = /^\/(?:mir|purge)$/i;
-export const ROBOCOPY_LISTS = /^\/l$/i;
-export const COMMAND_SWITCH: Record<string, RegExp> = { cmd: /^\/[ck]$/i, powershell: /^-(?:c|command)$/i, pwsh: /^-(?:c|command)$/i };
+// A switch is spelled `/x`, and `//x` in Git Bash, which would turn a single slash into a path.
+export const ROBOCOPY_REMOVES = /^\/\/?(?:mir|purge)$/i;
+export const ROBOCOPY_LISTS = /^\/\/?l$/i;
+export const ROBOCOPY_SWITCH = /^\/\/?[a-z0-9]+(?::.*)?$/i;
+export const COMMAND_SWITCH: Record<string, RegExp> = { cmd: /^\/\/?[ck]$/i, powershell: /^-(?:c|command)$/i, pwsh: /^-(?:c|command)$/i };
+// The current folder at the head of a longer path.
+export const HERE_HEAD = /^(?:\$PWD|\$\{PWD\}|%CD%)(?=$|[\\/])/i;
 export const HERE_WORD = /^(?:\$PWD|\$\{PWD\}|%CD%)$/i;
 // The names a `find` pattern may spell that are protected files themselves, and the words that make its action a rename.
 export const FIND_PROTECTED: ReadonlySet<string> = new Set([WATCHED_NAMES.settings, WATCHED_NAMES.local, '.mcp.json', 'variables.json', CLAUDE_DIR]);

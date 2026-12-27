@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_PROTECTED, HERE_WORD, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, SCRIPT_DEPTH, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_PROTECTED, HERE_HEAD, HERE_WORD, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, ROBOCOPY_SWITCH, SCRIPT_DEPTH, WATCHED_NAMES } from './guard-config-protection-constants.mts';
 import { archiveBytes, endsOff, entryKey, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
@@ -134,7 +134,8 @@ export function robocopyMirror(command: string, cwd: string, depth = 0): Hit | n
       if (hit) return hit;
     }
     if (name !== 'robocopy' || !call.argv.some((word) => ROBOCOPY_REMOVES.test(word)) || call.argv.some((word) => ROBOCOPY_LISTS.test(word))) continue;
-    const dest = (call.argv[1] || '').replace(HERE_WORD, '.');
+    // the destination is the second word that is no switch, wherever the switches stand
+    const dest = (call.argv.filter((word) => !ROBOCOPY_SWITCH.test(word))[1] || '').replace(HERE_HEAD, '.');
     if (!dest || /[$%`]/.test(dest) || (at === null && !path.isAbsolute(dest))) continue;
     for (const l of landedAt(path.resolve(at || cwd, norm(dest)), null, { any: true, recursive: true })) {
       const hit = judgeLanded(l, { how: 'a robocopy mirror' });

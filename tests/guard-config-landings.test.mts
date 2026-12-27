@@ -143,8 +143,18 @@ const MIRRORS: Array<[string, unknown]> = [
     ['robocopy dist . /MIR /L', PASS],
     ['robocopy dist . /E', PASS],
     ['echo "robocopy dist . /MIR"', PASS],
+    ['robocopy tpl . //MIR', 'ask'],
+    ['cmd //c "robocopy tpl . /MIR"', 'ask'],
+    ['robocopy /MIR /E /R:1 tpl .', 'ask'],
+    ['robocopy //MIR //XF tpl .claude', 'ask'],
+    ['robocopy /MIR . ../backup', PASS],
+    ['robocopy /MIR tpl out', PASS],
+    ['robocopy tpl . //MIR //L', PASS],
 ];
 rows('a robocopy that mirrors over the guard files asks, in Bash', MIRRORS);
 rows('a robocopy that mirrors over the guard files asks, in PowerShell', [
     ...MIRRORS, ['robocopy dist\\x .claude\\hooks /MIR', 'ask'],
+    ['robocopy tpl "$PWD\\.claude" /MIR', 'ask'],
+    ['robocopy tpl ${PWD}\\.claude\\hooks /MIR', 'ask'],
+    ['robocopy tpl "$PWD\\out" /MIR', PASS],
 ], 'PowerShell');
