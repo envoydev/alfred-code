@@ -4,8 +4,10 @@
 //
 //   node scripts/variables.js set --root <dir> [--scope project|user|local] [--track-docs | --anyway] KEY=value ...   (KEY= removes the key)
 //   node scripts/variables.js set --root <dir> ALFRED_CODE_AGENTS=value --mine   (one developer's own value, in settings.local.json)
+//   node scripts/variables.js set --root <dir> [--scope ...] --from <file.json>   (the team's two experience values, free text and so never a word of the call)
 //   node scripts/variables.js show --root <dir>
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
+//   node scripts/variables.js recommend --root <dir> [--scope project|user|local] --experience   (whether a team can get an experience value here)
 //   node scripts/variables.js agents --root <dir>   (the saved agents choice as the installer reads it - yours and the team's where both
 //                                                    exist - then whether a .cursor folder is there and whether the variables file is the team's)
 //   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]   (each catalog row's state; --for prints a walk's rows)
@@ -26,6 +28,7 @@ import { agentsListing } from './variables/agents.mts';
 import { parse } from './variables/arguments.mts';
 import { EXIT, USAGE } from './variables/constants.mts';
 import { say } from './variables/effects.mts';
+import { experienceLine } from './variables/experience.mts';
 import { runSet } from './variables/set.mts';
 import type { Args } from './variables/types.mts';
 
@@ -38,7 +41,8 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 function showLines(args: Args, env: NodeJS.ProcessEnv): string[]
 {
     const { notes } = layout.variablesOf(args.root, { env, dataRoot: variables.rootOf(path.resolve(args.root)) });
-    return [...variables.show(args.root, { env }).map((row) => `${row.key}=${row.value} (${row.source})`), ...notes];
+    const shown = (key: string, value: unknown): string => (layout.EXPERIENCE_KEYS.includes(key) ? layout.experienceShown(String(value)) : String(value));
+    return [...variables.show(args.root, { env }).map((row) => `${row.key}=${shown(row.key, row.value)} (${row.source})`), ...notes];
 }
 
 function runEnv(args: Args, env: NodeJS.ProcessEnv): number
@@ -71,7 +75,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     switch (args.cmd)
     {
         // Loaded on use: its imports pull in hook-prelude, as set.mts says of its own gate.
-        case 'recommend': return say([(require('./variables/recommend.mts') as typeof import('./variables/recommend.mts')).recommendLine(args, env)]);
+        case 'recommend': if (args.experience) return say([experienceLine(args)]);
+            return say([(require('./variables/recommend.mts') as typeof import('./variables/recommend.mts')).recommendLine(args, env)]);
         case 'agents': return say(agentsListing(args.root, env));
         case 'env': return runEnv(args, env);
         case 'show': return say(showLines(args, env));

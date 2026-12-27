@@ -155,6 +155,7 @@ const CROSS_READS: Record<string, string> = {
     'review-code -> capture-preferences/scripts/preferences.js': 'SKF-14',
     'task-verify-code -> capture-preferences/scripts/preferences.js': 'SKF-14',
     'task-verify-code -> habits-commit-checkpoint/scripts/receipt.js': 'commit-gate-receipt',
+    'habits-dev-time -> dev-log-convert/scripts/total-time.js': 'habits-dev-time spec 3.2: the script makes a story\'s sum, and the skill says what it does without it',
     'mode-output-scoring -> task-version-upgrade/references/upgrade-playbooks.md': 'MOS-02',
 };
 test('SKF-13: every cross-folder skill read is a registered exception', () =>

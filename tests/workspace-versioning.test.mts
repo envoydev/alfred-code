@@ -117,7 +117,7 @@ test('a child reads the root\'s versioning through the loader', () =>
 
 test('the layout sets: only the switch is never taken from a member, and the key is never pruned', () =>
 {
-    assert.deepStrictEqual([...layout.MEMBER_NEVER], ['ALFRED_CODE_WORKSPACE']);
+    assert.deepStrictEqual([...layout.MEMBER_NEVER], ['ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_PROJECT_EXPERIENCE']);
     assert.deepStrictEqual([...layout.CHAIN_PRUNE_NEVER], [KEY]);
 });
 
