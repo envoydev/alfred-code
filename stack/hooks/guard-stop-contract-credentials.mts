@@ -1,6 +1,6 @@
 // guard-stop-contract-credentials.mts - how guard-stop-contract-command.mts reads a credential to-do, a transcript row for a credential shape, a run's close, a typed stop and a wish to be asked.
 // A part of that command: pure functions over text, with their patterns in guard-stop-contract-credentials-constants.mts.
-import { ASK_CLAUSE_RE, ASK_CONDITION_RE, ASK_FEWER_RE, ASK_NEGATED_RE, ASK_WISH_RE, CREDENTIAL_NAMED_RE, CREDENTIAL_NOW_RE, CREDENTIAL_RULE_RE, EXPOSED_RE, PERSON_RE, PLAN_WORD_RE, REQUEST_RECORD_RE, ROTATE_ASK_HEAD, ROTATE_RE, SEEN_WORD_RE, STOP_ALL_RE, STOP_NEGATED_RE, STOP_RUN_RE, STOP_WORD_RE } from './guard-stop-contract-credentials-constants.mts';
+import { ASK_BEFORE_RE, ASK_CLAUSE_RE, ASK_CONDITION_RE,ASK_FEWER_RE, ASK_NEGATED_RE, ASK_WISH_RE, CREDENTIAL_NAMED_RE, CREDENTIAL_NOW_RE, CREDENTIAL_RULE_RE, EXPOSED_RE, PERSON_RE, PLAN_WORD_RE, REQUEST_RECORD_RE, ROTATE_ASK_HEAD, ROTATE_RE, SEEN_WORD_RE, STOP_ALL_RE, STOP_NEGATED_RE, STOP_RUN_RE, STOP_WORD_RE } from './guard-stop-contract-credentials-constants.mts';
 import { textPieces, typedWords } from './guard-stop-contract-typed.mts';
 
 type Unit = { text: string, from: number, plan: boolean, shaped?: boolean };
@@ -75,9 +75,9 @@ export function stopsRun(prompt: unknown): boolean {
   return STOP_WORD_RE.test(text) || textPieces(text).some((piece) => STOP_RUN_RE.test(piece) || STOP_ALL_RE.test(piece));
 }
 // True where the user's own request wishes to be asked (ASK_WISH_RE).
-export function asksForQuestions(prompt: unknown): boolean {
+export function asksForQuestions(prompt: unknown, present = false): boolean {
   const text = typedWords(prompt);
-  return [...text.matchAll(ASK_WISH_RE)].some((m) => {
+  return [...text.matchAll(ASK_WISH_RE), ...(present ? text.matchAll(ASK_BEFORE_RE) : [])].some((m) => {
     // the last 200 characters hold the match's clause
     const clause = text.slice(Math.max(0, m.index - 200), m.index).split(ASK_CLAUSE_RE).pop() ?? '';
     const condition = ASK_CONDITION_RE.test(clause);

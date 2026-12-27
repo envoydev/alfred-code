@@ -10,11 +10,11 @@ import { AUTO_FILING_RE, AUTO_TICKET_KEY_RE } from './guard-stop-contract-ask-co
 import { classifierDeniedThisTurn, lastWorkCallId } from './guard-stop-contract-transcript.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { COMMIT_CONSENT_WHY, COVERED_TEXT, DECIDE_TEXT, PARK_TEXT, REPEAT_TEXT } from './guard-stop-contract-auto-ask-constants.mts';
-import { newestTypedPrompt } from './guard-stop-contract-prompts.mts';
+import { newestTypedPrompt, userPresent } from './guard-stop-contract-prompts.mts';
 import { claimMarker, logDir, projectRoot, sessionName } from './guard-stop-contract-state.mts';
 import { ledgerRow } from './guard-stop-contract-ledger.mts';
 import { redactShapes } from './guard-stop-contract-steps-3.mts';
-import { autoAnswers, commitConsentPick, commitGateReader, isProjectAsk, joinedProjects } from './guard-stop-contract-steps-4.mts';
+import { autoAnswers, commitConsentPick, commitGateReader, isDevTimeAsk, isProjectAsk, joinedProjects } from './guard-stop-contract-steps-4.mts';
 import { newestConsentText, turnProseBeforeAsk } from './guard-stop-contract-steps-5.mts';
 import { flowFieldNotes } from './guard-stop-contract-steps-6.mts';
 import { RECOMMENDED_RE } from './guard-stop-contract-turn-constants.mts';
@@ -80,22 +80,29 @@ function heldPlanAsk(ctx: StopContractContext, input: ToolInput): boolean {
 // Nobody to show an ask to. A failed read is away: the ask parks and nothing is answered.
 function awayFromAsk(ctx: StopContractContext): boolean {
   try {
-    const { userAway, heardLately } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-    return userAway(ctx.payload) && !heardLately(ctx.payload);
+    const { nobodyCanAnswer, userAway, heardLately } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    return nobodyCanAnswer(ctx.payload) || (userAway(ctx.payload) && !heardLately(ctx.payload));
   } catch { return true; }
 }
 
 // The ask of a live auto-run. It exits where the ask is answered or denied; it returns where the ask waits for the user.
 export function routeAutoAsk(ctx: StopContractContext): void {
+  // The typed `present`: every question is the user's. It is neither answered, denied nor rewritten; the form checks after this still run.
+  if (userPresent(ctx)) {
+    ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-waits', reason: 'auto-mode: the ask goes to the user - the user is present' });
+    ctx.autoAskWaits = true;
+    return;
+  }
   const input = ctx.payload.tool_input || {};
   const waited: Why = {};
   const denied = classifierDeniedThisTurn(ctx.payload.transcript_path, ctx.payload.tool_use_id);
   if (denied) { waited.text = 'an ask after the auto-mode classifier denied a call - the denial is the user\'s to settle'; waited.route = 'park'; }
   // The project ask of a workspace run shows while the user is present. A presence that cannot be read counts as away: the ask is
-  // parked, and the close prints the command to type.
+  // parked, and the close prints the command to type. The time-estimate skill's questions show the same way; unread, they go the usual way.
   let present = false;
-  try { present = !denied && isProjectAsk(input.questions, () => joinedProjects(projectRoot(ctx))) && !ctx.askerAway(ctx.payload); } catch { present = false; }
-  if (present) waited.text = 'the projects of a workspace run';
+  const devTime = isDevTimeAsk(input.questions);
+  try { present = !denied && (devTime || isProjectAsk(input.questions, () => joinedProjects(projectRoot(ctx)))) && !ctx.askerAway(ctx.payload); } catch { present = false; }
+  if (present) waited.text = devTime ? 'the questions of a time estimate' : 'the projects of a workspace run';
   let answers = denied || present ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
   // A plan approval a message holds back is the person's (branch review G3): neither answered nor left to the run.
   let shown = false;   // the person is there: the ask goes to them

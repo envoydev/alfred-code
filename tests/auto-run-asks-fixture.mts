@@ -24,7 +24,7 @@ export interface LedgerRow { kind?: string; reason?: string; detail?: { question
 export interface Project { root: string; gate: string; blocks: string; logDir: string }
 
 export const PARK_LEAD = 'Not asked - auto-run is on and this act waits for the user (';
-export const PARK_TAIL = '). Leave it undone, list it under \'Left for you\' with what it needs, and go on with the work that does not need it.';
+export const PARK_TAIL = '). Leave it undone, list it under \'Left for you\' with what it needs, and go on with the work that does not need it. First look for another honest way to finish the task; a way never reaches this effect by another route.';
 export const DECIDE = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
 export const REPEAT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
 export const COVERED = 'Not asked - the user already gave the OK for it: do it without an ask.';
@@ -38,8 +38,8 @@ export function project(): Project
     fs.mkdirSync(approvals, { recursive: true });
     return { root, gate: path.join(approvals, 'APPROVAL'), blocks: path.join(root, '.alfred', 'statistics', 'hook-blocks'), logDir: fs.mkdtempSync(path.join(TMP, 'log-')) };
 }
-export const q = (question: string, labels: string[], multiSelect = false, description = 'd'): Question =>
-    ({ question, header: 'H', multiSelect, options: labels.map((label) => ({ label, description })) });
+export const q = (question: string, labels: string[], multiSelect = false, description = 'd', header = 'H'): Question =>
+    ({ question, header, multiSelect, options: labels.map((label) => ({ label, description })) });
 export const typedRow = (text: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text }] } });
 export const toolUse = (id: string, name = 'Bash'): Row => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m${nextId()}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input: { command: 'true' } }] } });
 export const toolResult = (id: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });

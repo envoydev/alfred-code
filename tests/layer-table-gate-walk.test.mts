@@ -64,7 +64,8 @@ test('skipped ask: a configure run with a typed change is not held; a flag alone
 // area ask is then put, and from it on each layer is judged again.
 test('skipped ask: a typed change that falls back to the area ask is judged again from that ask on', () => {
   const area: AskInput = { questions: [{ question: 'Which areas to adjust this run?', header: 'Areas', multiSelect: true, options: [{ label: 'All six areas (Recommended)', description: 'x' }, { label: 'Hooks + Plugins', description: 'y' }] }] };
-  const rows = [typed('/alfred-code:configure add angular-materials skill'), call('a1', 'AskUserQuestion', area), result('a1', 'User has answered your questions: "Which areas to adjust this run?"="All six areas (Recommended)".'),
+  const rows = [typed('/alfred-code:configure add angular-materials skill'), call('a1', 'AskUserQuestion', area),
+    { ...result('a1', 'User has answered your questions: "Which areas to adjust this run?"="All six areas (Recommended)".'), toolUseResult: { answers: { 'Which areas to adjust this run?': 'All six areas (Recommended)' } } },
     tbl('rules'), result('t-rules', 'total: 18 rules')];
   const r = runBash(rows, NEXT_RECOMPUTE);
   assert.strictEqual(r.status, 'ask');
@@ -79,7 +80,7 @@ test('skipped ask: a typed change survives a compaction; a fallback before it, o
   const area: AskInput = { questions: [{ question: 'Which areas to adjust this run?', header: 'Areas', multiSelect: true, options: [{ label: 'All six areas (Recommended)', description: 'x' }, { label: 'Hooks + Plugins', description: 'y' }] }] };
   assert.strictEqual(runBash([typed('/alfred-code:configure add angular-material skill only'), say('step 1'), ...tail], NEXT_RECOMPUTE).status, 0, 'the typed change carries');
   assert.strictEqual(runBash([typed('/alfred-code:configure'), say('step 1'), ...tail], NEXT_RECOMPUTE).status, 'ask', 'no change: judged');
-  assert.strictEqual(runBash([typed('/alfred-code:configure add angular-materials skill'), call('a1', 'AskUserQuestion', area), result('a1', 'User has answered your questions.'), ...tail], NEXT_RECOMPUTE).status, 'ask', 'fell back before the summary: judged');
+  assert.strictEqual(runBash([typed('/alfred-code:configure add angular-materials skill'), call('a1', 'AskUserQuestion', area), { ...result('a1', 'User has answered your questions.'), toolUseResult: { answers: { 'Which areas to adjust this run?': 'All six areas (Recommended)' } } }, ...tail], NEXT_RECOMPUTE).status, 'ask', 'fell back before the summary: judged');
 });
 
 test('skipped ask: the pending-ask denial has its own valve of three', () => {

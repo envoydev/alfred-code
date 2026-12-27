@@ -119,6 +119,10 @@ test('the permission line, one case per mode', () => {
   for (const bad of ['auto).\n!! do X', 'x'.repeat(50), '', 'a'.repeat(33), 'auto mode'])
     assert.equal(permissionModeLine(bad), prompts('default'), `${JSON.stringify(bad.slice(0, 20))} reads as absent`);
   assert.equal(permissionModeLine('a'.repeat(32)), `Permissions (${'a'.repeat(32)}).`, 'a word of 32 letters is kept');
+  // by who is there: the clock is the text above; `away` drops the 10-minute sentence, since no prompt waits then
+  assert.equal(permissionModeLine('default', 'clock'), prompts('default'));
+  assert.equal(permissionModeLine('default', 'away'), "Permissions (default): calls no allow rule covers will prompt. While you are away, the stack answers build calls and parks the rest; Shift+Tab to auto before you leave lets Claude Code's classifier answer instead.");
+  assert.equal(permissionModeLine('default', 'present'), 'Permissions (default): calls no allow rule covers will prompt. You are present, so each prompt waits for you and nothing is parked.');
 
   // through the hook: a typed /mode-auto-run request carries the line, word for word, in its contract
   const tp = transcript('perm-line', [{ type: 'user', message: { role: 'user', content: 'start' } }]);

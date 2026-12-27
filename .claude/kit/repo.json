@@ -618,6 +618,10 @@
           "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
+          "path": "scripts/typed-selection.js",
+          "reason": "a user's Node starts it by path - setup-plugin/references/typed-change.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
           "path": "stack/hooks/guard-web-command.js",
           "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },

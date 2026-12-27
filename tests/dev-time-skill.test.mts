@@ -15,7 +15,7 @@ test('the author question, the two profile questions, then the four questions, e
 {
     assert.deepStrictEqual(BLOCKS.map((block) => block.options[0]?.label), [
         'None of them (Recommended)', 'Skip - do not ask again (Recommended)', 'Skip - do not ask again (Recommended)', 'Current changes (Recommended)',
-        '<the branch\'s ticket> (Recommended)', 'No (Recommended)', 'Without AI assistance (Recommended)',
+        '<the branch\'s ticket> (Recommended)', 'No message (Recommended)', 'Without AI assistance (Recommended)',
     ]);
     assert.ok(BLOCKS.every((block) => block.options.length <= 4));
     assert.match(SKILL, /the first question with the header `Profile`/);

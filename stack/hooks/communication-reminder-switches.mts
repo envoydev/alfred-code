@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { AUTO_LINE, SCORING_UNUSABLE, autoRunNow, compactAt, inheritedAutoFrom, inheritedAutoLine, scoringFrom, scoringOnLine, scoringWords, walkLine } from './communication-reminder-modes.mts';
+import { SCORING_UNUSABLE, autoRunNow, compactAt, inheritedAutoFrom, scoringFrom, scoringOnLine, scoringWords, walkLine } from './communication-reminder-modes.mts';
+import { autoLineFor } from './mode-words-constants.mts';
 import { communicationReminderState } from './communication-reminder-state.mts';
 import { SCORING_LEVEL, SCORING_ROUNDS, SCORING_STALL } from './hook-prelude-scoring-constants.mts';
 import type { AgentCap, ModeFlags, ModeSettings, ModesHost, ModesText, ScoringView } from './communication-reminder-types.mts';
@@ -114,7 +115,9 @@ export function modesText(prompt: string | null | undefined, host: ModesHost | n
     if (auto) {
       const walk = typeof pre.pluginWalkNow === 'function' ? pre.pluginWalkNow(payload, prompt) : '';
       const from = walk ? '' : inheritedAutoFrom(root);
-      lines.push(walk ? walkLine(walk) : from ? inheritedAutoLine(from) : AUTO_LINE);
+      // who is there: what this prompt's `on` types (a bare one clears the word, which the start hook may not have written yet), else the saved word
+      const who = flags?.autoRun === 'on' ? flags.presence ?? 'clock' : typeof pre.presenceOf === 'function' ? pre.presenceOf(payload) : 'clock';
+      lines.push(walk ? walkLine(walk) : autoLineFor(who, from || undefined));
     }
     const scoring = state !== null && state.usable && state.on;
     // auto-compact: auto-run, or the variable - this prompt's typed on or off first, while the hook that saves it runs

@@ -50,12 +50,13 @@ import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
 import { reader, shellWrites } from './guard-catastrophic-rm-base.mts';
-import { FORCED_RE, GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE, LOOPED_RE, LOSS_VERBS, PIPED_SCRIPT, RM_TARGETS } from './guard-catastrophic-rm-constants.mts';
+import { CARRIER_WORDS_RE, FORCED_RE, GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE, LOOPED_RE, LOSS_VERBS, PIPED_SCRIPT, PS_COMMENT_RE, RM_TARGETS } from './guard-catastrophic-rm-constants.mts';
 import { argvOf, discardConsented, readDiscards } from './guard-catastrophic-rm-discards.mts';
 import { homed, isLinkedTree } from './guard-catastrophic-rm-effects.mts';
 import { gitTimedOut, stashRead } from './guard-catastrophic-rm-loss.mts';
 import { setAnchors } from './guard-catastrophic-rm-paths.mts';
 import { runtimeWipe } from './guard-catastrophic-rm-runtime.mts';
+import { dataBlanked, prose } from './guard-catastrophic-rm-spans.mts';
 import { commandOpening, isCatastrophicRm, parsedWipe, submoduleRoute, wipeTargetOf } from './guard-catastrophic-rm-target.mts';
 import { MARKETPLACE_ROUTE, MARKETPLACE_TEXT, groupsOf, joined, lossText, unscopedMarketplace, wipeText } from './guard-catastrophic-rm-text.mts';
 import type { Env, GitCall, GitRead, Harm, Loss, Payload } from './guard-catastrophic-rm-types.mts';
@@ -192,7 +193,10 @@ type Wipe = { detail: { branch: string } | undefined, text: string };
 function wipeReason(rawCommand: string, powershell: boolean, read: GitRead, payload: Payload): Wipe | null
 {
     setAnchors(payload);
-    const segmentWipe = isCatastrophicRm(reader().blankHeredocs(powershell ? rawCommand.replace(/\\/g, '/') : read.command), powershell);
+    const text = reader().blankHeredocs(powershell ? rawCommand.replace(/\\/g, '/') : read.command);
+    // PowerShell's block comment is judged both ways: `<#` in a string opens none
+    const segmentWipe = powershell ? isCatastrophicRm(text, true) || (text.includes('<#') && isCatastrophicRm(text.replace(PS_COMMENT_RE, ' '), true))
+        : isCatastrophicRm(dataBlanked(reader().blankComments(text)));
     // the parsed operands (HK-08..HK-10; never a PowerShell text, whose words the segment test reads) and a runtime's delete (HK-11)
     const parsed = !segmentWipe && !powershell && parsedWipe(read);
     const runtime = !segmentWipe && !parsed && runtimeWipe(rawCommand, powershell ? null : read, payload, powershell);
@@ -330,19 +334,20 @@ function main()
     };
 
     // over the shared reader's text too, which joins every carried script (`bash -c '...'`)
-    if (unscopedMarketplace(rawCommand) || unscopedMarketplace(read.command))
+    if (unscopedMarketplace(powershell ? rawCommand : prose(rawCommand)) || unscopedMarketplace(powershell ? read.command : prose(read.command)))
     {
         global.BLOCK_DETAIL = { branch: 'marketplace-remove-unscoped' };
         blockCall(payload, 'route', withWipe(MARKETPLACE_TEXT), MARKETPLACE_ROUTE);
     }
 
     // A discard is the same class as a recursive rm - the working tree is the only copy, and no reflog entry brings it back.
-    const { losses, whole } = readDiscards(read, shellDir, (error) => refuseTimedOut(error, payload));
+    const { losses, whole, listed } = readDiscards(read, shellDir, (error) => refuseTimedOut(error, payload));
     const { removals, cleared } = readRemovals(read, shellDir);
     const discards = groupsOf(losses);
     // One discard or stash call alone, read whole: a ref the same command moves first is not the ref judged (review F4).
-    // A loop or xargs runs one call many times (re-review N4).
-    const alone = whole && !LOOPED_RE.test(read.command || rawCommand);
+    // A loop or xargs runs one call many times (re-review N4); a discard of paths that were read is one act, however often it runs.
+    const text = read.command || rawCommand;
+    const alone = whole && !LOOPED_RE.test(listed ? text.replace(CARRIER_WORDS_RE, ' ') : text);
     const calls = read.calls.filter((c) => c.sub && (LOSS_VERBS.has(c.sub) || c.sub === 'stash') && !stashRead(c)).length;
     if (((discards.size && !discardConsented(payload, [...discards.values()], losses, alone && calls === 1))
         || (removals.length && !cleared(payload, removals, alone && calls === 0 && removals.length === 1)))
