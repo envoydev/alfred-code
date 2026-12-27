@@ -53,6 +53,21 @@ test('carriedScripts: an everyday call on a list read in part is not left unread
   }
 });
 
+// `pnpm -r` runs the script in every package pnpm reads, so a flow list and a `**` of any depth are read for it too:
+// a member's destructive `clean` passed unjudged. Nothing new is left unread, so `-r build` and `-r test` pass as before.
+test('carriedScripts: pnpm -r reads each member of a flow list and of a deep **', () => {
+  const member = JSON.stringify({ name: 'web', scripts: { clean: 'echo member' } });
+  for (const [name, text] of Object.entries({ flow: "packages: ['packages/*']\n", deeper: "packages:\n  - '**'\n" })) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-every-'));
+    const files = { 'package.json': JSON.stringify({ name: 'root' }), 'pnpm-workspace.yaml': text, 'packages/web/package.json': member, 'packages/web/src/lib/deep/x.js': 'x', 'node_modules/dep/package.json': member.replace('member', 'dep') };
+    for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), body); }
+    const run = shell.newRun();
+    assert.deepStrictEqual(shell.carriedScripts('pnpm -r run clean', { cwd: dir, files: true, run }).map((s) => s.text), ['echo member'], name);
+    for (const command of ['pnpm -r build', 'pnpm -r test']) shell.carriedScripts(command, { cwd: dir, files: true, run });
+    assert.deepStrictEqual(run.unread, [], name);
+  }
+});
+
 // Audit 2026-12-25 B6-6: the packages a pnpm pattern can name are read, and so is a call from inside one of them.
 test('carriedScripts: a workspace pattern reads the script of each package there is', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'pkg-pattern-'));

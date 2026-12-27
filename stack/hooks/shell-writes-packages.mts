@@ -88,7 +88,7 @@ export function packageRun(run: Run, name: string, argv: string[], cwd: string):
   if (whole && name === 'pnpm' && script.startsWith('/')) return { unread: true, path: root.file, why: `the script pattern '${script}'` };
   let pkgs: PackageInfo[] = [root];
   if (ws.length || allWs) {
-    const how = { pnpm: whole && name === 'pnpm', whole };
+    const how = { pnpm: whole && name === 'pnpm', whole, every: allWs && name === 'pnpm' };
     let dirs = workspaceDirs(run, root, how);
     // a call from inside a package names the workspaces of the root above it
     for (let top: PackageInfo = root; dirs !== null && !dirs.length;) {

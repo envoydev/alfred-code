@@ -6,7 +6,7 @@ import type { PackageInfo, PackageRead, Run } from './shell-writes-types.mts';
 import { GLOB_CHARS } from './shell-writes-constants.mts';
 import { globMatch } from './shell-writes-carried.mts';
 import { listDir, statOf } from './shell-writes-effects.mts';
-import { MAX_PARENTS, MAX_WORKSPACE_DIRS, WS_HEAD, WS_HIDDEN_HEAD, WS_ITEM, WS_NEXT_KEY, WS_SKIPPED } from './shell-writes-scripts-constants.mts';
+import { MAX_PARENTS, MAX_WORKSPACE_DIRS, WS_FLOW, WS_HEAD, WS_HIDDEN_HEAD, WS_ITEM, WS_NEXT_KEY, WS_SKIPPED, WS_WALK_MAX } from './shell-writes-scripts-constants.mts';
 
 // The nearest package.json at or above `dir`: { dir, file, scripts, name, workspaces }, { dir, file, unread, why } past the scan
 // budget, or null.
@@ -36,11 +36,14 @@ export function packageAt(run: Run, dir: string): PackageInfo | null {
 }
 // The patterns of a pnpm-workspace.yaml. `whole`: [] where it holds no `packages` key, null where the list has a line this
 // reader does not know. Else the dash lines right under a bare `packages:`, what the released reader takes.
-function pnpmList(text: string, whole: boolean): string[] | null {
+function pnpmList(text: string, whole: boolean, every: boolean): string[] | null {
   const lines = text.split(/\r?\n/);
   if (!whole) {
     const head = lines.findIndex((l) => /^packages:[ \t]*$/.test(l));
-    if (head < 0) return [];
+    if (head < 0) {
+      const flow = every ? lines.map((l) => WS_FLOW.exec(l)).find(Boolean) : null;
+      return flow ? (flow[1] as string).split(',').map((item) => item.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean) : [];
+    }
     const taken: string[] = [];
     for (let i = head + 1; i < lines.length && /^[ \t]*-/.test(lines[i] as string); i++) taken.push((lines[i] as string).replace(/^[ \t]*-[ \t]*/, '').replace(/^['"]|['"]$/g, '').trim());
     return taken.filter(Boolean);
@@ -62,16 +65,29 @@ function deeper(run: Run, dir: string): boolean {
   const below = (d: string): string[] => [...listDir(run, d) || []].filter((n) => n !== 'node_modules' && !n.startsWith('.')).map((n) => path.join(d, n));
   return below(dir).some((child) => below(child).some((grandchild) => listDir(run, grandchild) !== null));
 }
+// Every folder at or below `dir`, `node_modules` and dot folders aside, as far as WS_WALK_MAX: what is past it is left
+// unwalked, never reported unread.
+function subtree(run: Run, dir: string): string[] {
+  const found = [dir];
+  for (let i = 0; i < found.length && found.length < WS_WALK_MAX; i++) {
+    for (const name of listDir(run, found[i] as string) || []) {
+      const child = path.join(found[i] as string, name);
+      if (name !== 'node_modules' && !name.startsWith('.') && listDir(run, child)) found.push(child);
+    }
+  }
+  return found;
+}
 // The workspace directories of a package: its `workspaces` (an array or { packages }) or a pnpm-workspace.yaml `packages:`
 // list, each pattern a directory, `dir/*` or `dir/**` (one level, then one more). Null (unread): past MAX_WORKSPACE_DIRS
 // directories. `whole` is for a call that stays unread unless the list is read in full: pnpm's own file comes first
 // (`pnpm`), and a list line this reader does not know, a `**` that goes deeper than the walk or a pattern that matches
-// no package is null too.
-export function workspaceDirs(run: Run, pkg: PackageRead, { pnpm = false, whole = false }: { pnpm?: boolean, whole?: boolean } = {}): string[] | null {
+// no package is null too. `every` is for `pnpm -r`, which runs in all of them: a flow list is read and `**` walked to
+// any depth, and neither leaves a call unread.
+export function workspaceDirs(run: Run, pkg: PackageRead, { pnpm = false, whole = false, every = false }: { pnpm?: boolean, whole?: boolean, every?: boolean } = {}): string[] | null {
   let pats: string[] | null = Array.isArray(pkg.workspaces) ? pkg.workspaces : (pkg.workspaces && Array.isArray(pkg.workspaces.packages) ? pkg.workspaces.packages : null);
   if (!pats || pnpm) {
     try {
-      const listed = pnpmList(fs.readFileSync(path.join(pkg.dir, 'pnpm-workspace.yaml'), 'utf8'), whole);
+      const listed = pnpmList(fs.readFileSync(path.join(pkg.dir, 'pnpm-workspace.yaml'), 'utf8'), whole, every);
       if (!listed) return null;
       pats = listed;
     } catch (error) { if (whole && (error as NodeJS.ErrnoException).code !== 'ENOENT') return null; }
@@ -83,7 +99,8 @@ export function workspaceDirs(run: Run, pkg: PackageRead, { pnpm = false, whole 
     if (pat.startsWith('!')) continue;
     const parts = pat.replace(/\/+$/, '').split('/');
     let dirs = [pkg.dir];
-    for (const part of parts) {
+    const isDeep = every && !whole && parts.at(-1) === '**';
+    for (const part of isDeep ? parts.slice(0, -1) : parts) {
       const next = [];
       for (const d of dirs) {
         if (part === '**') { if (whole && deeper(run, d)) return null; next.push(d); for (const e of listDir(run, d) || []) next.push(path.join(d, e)); continue; }
@@ -92,6 +109,10 @@ export function workspaceDirs(run: Run, pkg: PackageRead, { pnpm = false, whole 
       }
       dirs = next;
       if (dirs.length > MAX_WORKSPACE_DIRS) return null;
+    }
+    if (isDeep) {
+      out.push(...dirs.flatMap((d) => subtree(run, d)).filter((d) => listDir(run, d)?.has('package.json')).slice(0, MAX_WORKSPACE_DIRS - out.length));
+      continue;
     }
     const found = dirs.filter((d) => listDir(run, d)?.has('package.json'));
     if (whole && !found.length) return null;
