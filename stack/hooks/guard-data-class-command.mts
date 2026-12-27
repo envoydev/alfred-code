@@ -35,6 +35,17 @@ function nobodyAnswers(ctx: JudgeCtx): boolean {
   return ctx.prelude.guardMode(ctx.payload, process.env, 'critical') !== 'ask';
 }
 
+// A file outside the project has no relative path for a glob line: an absolute folder line (`!/abs/folder/`) clears what really lies in
+// that folder. Real paths on both sides, so a link inside the folder clears nothing past it. A glob or a drive root is no folder line.
+function clearedOutside(file: string, cleared: string[]): boolean {
+  const real = realOf(file);
+  return cleared.some((line) => {
+    if (!/[\\/]$/.test(line) || /[*?[]/.test(line) || !path.isAbsolute(line)) return false;
+    const folder = realOf(line);
+    return folder !== path.parse(folder).root && insideRel(folder, real) !== null;
+  });
+}
+
 function readOutcome(ctx: JudgeCtx): Outcome | null {
   const input = ctx.payload.tool_input;
   if (!input || typeof input.file_path !== 'string' || !input.file_path) return null;
@@ -48,8 +59,9 @@ function readOutcome(ctx: JudgeCtx): Outcome | null {
   if (!stat.isFile()) return null;
   const rel = relativeTo(ctx.root, file);
   const listFile = listFileOf(ctx.root);
-  const state = pathState(rel, readLists(listFile));
-  if (state === 'cleared') return null;
+  const lists = readLists(listFile);
+  const state = pathState(rel, lists);
+  if (state === 'cleared' || (rel === null && clearedOutside(file, lists.cleared))) return null;
   if (state !== 'listed' && sessionStore(file, sessionStores(ctx.root))) return null;
   const facts = readFacts(ctx, file, stat);
   const dump = facts.dumpsOn ? dumpVerdict(facts) : null;
