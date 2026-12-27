@@ -1,6 +1,8 @@
 // denials.mts - what the layer-table gate says when it blocks before a call runs: a walk's next step while a layer has no answered ask or never ran, a layer's ask whose table never ran, and configure step 1's ask without its inventory.
 // Pure: the walk so far in, a denial or null out.
-import { AREA_ASK, EMIT_RE, INSTALL_RE, MARKER, MAX_DENIALS, ORDER, TABLE_RE } from './constants.mts';
+import { LAYER_ORDER } from '../typed-selection/constants.mts';
+import { EMIT_RE, INSTALL_RE, MARKER, MAX_DENIALS, ORDER, TABLE_RE } from './constants.mts';
+import type { TypedState } from './typed.mts';
 import type { Walk } from './types.mts';
 import { answeredAsk } from './walk.mts';
 
@@ -16,16 +18,12 @@ interface Progress
   ran: Set<string>;
   last: { layer: string; at: number } | null;
   answeredAt: number;
-  change: boolean;
 }
 
 function progressOf(w: Walk): Progress {
-  const out: Progress = { ran: new Set(), last: null, answeredAt: -1, change: w.change };
+  const out: Progress = { ran: new Set(), last: null, answeredAt: -1 };
   for (const [at, b] of w.uses.entries()) {
     if (b.typed || answeredAsk(w, b)) out.answeredAt = at;
-    // A typed change answers each layer until the run falls back to the area ask ('Walk the areas instead'): from it on,
-    // the walk is an ordinary one and is judged as one.
-    if (out.change && b.name === 'AskUserQuestion' && (b.input?.questions ?? []).some((q) => AREA_ASK.test(String(q?.question ?? '')))) out.change = false;
     const layer = TABLE_RE.exec(String((b.input && b.input.command) || ''))?.[1]?.toLowerCase();
     if (layer !== undefined) { out.last = { layer, at }; out.ran.add(layer); }
   }
@@ -33,15 +31,17 @@ function progressOf(w: Walk): Progress {
 }
 
 // The walk's next step, judged against the walk so far: the latest layer table needs an answered ask after it, and init's
-// walk needs every earlier layer's table to have run. Each has its own valve of MAX_DENIALS since the last answer.
-export function nextStep(w: Walk, cmd: string): Denial | null {
-  const { ran, last, answeredAt, change } = progressOf(w);
+// walk needs every earlier layer's table to have run. Each has its own valve of MAX_DENIALS since the last answer. A typed line
+// (typed.mts) answers its layers: a settled one owes no table and no ask, and a typed configure owes no layer ask at all.
+export function nextStep(w: Walk, cmd: string, typed: Pick<TypedState, 'settled' | 'owesNoAsk'> = { settled: new Set(), owesNoAsk: false }): Denial | null {
+  const { ran, last, answeredAt } = progressOf(w);
+  const settled = (layer: string): boolean => LAYER_ORDER.some((l) => l === layer && typed.settled.has(l));
   const denied = (kind: string) => w.uses.slice(answeredAt + 1).filter((b) => !b.typed && b.id in w.results && (w.results[b.id] ?? '').includes(`${MARKER}: ${kind}`)).length;
   const nextLayer = TABLE_RE.exec(cmd)?.[1]?.toLowerCase();
-  if (last && !change && answeredAt < last.at && nextLayer !== last.layer && denied(`the ${last.layer} ask never happened`) < MAX_DENIALS) return askNeverHappened(last.layer);
+  if (last && !typed.owesNoAsk && !settled(last.layer) && answeredAt < last.at&& nextLayer !== last.layer && denied(`the ${last.layer} ask never happened`) < MAX_DENIALS) return askNeverHappened(last.layer);
   if (w.walk !== 'init' || w.compacted) return null;
   const upTo = nextLayer ? ORDER.indexOf(nextLayer) : (EMIT_RE.test(cmd) || INSTALL_RE.test(cmd)) ? ORDER.length : -1;
-  const missing = ORDER.slice(0, Math.max(upTo, 0)).filter((l) => !ran.has(l));
+  const missing = ORDER.slice(0, Math.max(upTo, 0)).filter((l) => !ran.has(l) && !settled(l));
   return missing.length && denied('layers never walked') < MAX_DENIALS ? layersNeverWalked(missing) : null;
 }
 

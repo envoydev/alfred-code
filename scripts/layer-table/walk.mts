@@ -1,6 +1,6 @@
 // walk.mts - the walk of the layer-table gate: the span back to the newest typed init / configure command, the calls and asks in it, and the printed table a void shows.
 // Imports only its siblings, reads no process.env or stdin at load, and keeps no state: the payload and the prelude's readers come from the cell (state.mts).
-import { AREA_ASK, CHANGE_VERB_RE, DOCS_FLAG_RE, LAYERS, MARKER, MAX_DENIALS, SELECT_RE, SHELL_ROW_RE, SLASH_RE, TABLE_RE, WALKS } from './constants.mts';
+import { LAYERS, MARKER,MAX_DENIALS, SELECT_RE, SHELL_ROW_RE, SLASH_RE, TABLE_RE, WALKS } from './constants.mts';
 import { layerTableState } from './state.mts';
 import { blockingRecords, recorded, resultText } from './transcript.mts';
 import type { Block, Row, ToolResponse, Use, Walk } from './types.mts';
@@ -23,40 +23,13 @@ export const unrunLayer = (rs: string[], asked: string[]) => {
 
 // The text of a compaction summary, which names the walk it cut.
 const rowText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : '');
-// A configure command typed with a change after its name - '/alfred-code:configure add angular-material skill only' - is
-// the layer's answer: configure.md's 'A typed change' puts no layer ask, so the next step is not held for one (2026-12-08).
-// The words after the name, less the docs-versioning flag and its value, must hold an add, drop or remove verb.
-function typedChange(text: string): boolean {
-  const tagged = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
-  const args = tagged ? tagged[1] ?? '' : text.replace(/^[\s\S]*?alfred-code:configure\b/, '');
-  return CHANGE_VERB_RE.test(args.replace(DOCS_FLAG_RE, ' '));
-}
-// After a compaction the typed command row is still in the transcript before the summary: a configure typed with a change
-// keeps it across the summary, unless the run fell back to the area ask before it (deferred minor, 2026-12-08). A row the
-// tail does not hold, or another typed slash command first, reads as no change - the walk is judged, the strict side.
-function changeBefore(rs: string[], summaryAt: number): boolean {
-  let fellBack = false;
-  for (let i = summaryAt - 1; i >= 0; i--) {
-    let o: Row;
-    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
-    const content = o && o.message && o.message.content;
-    if (o && o.type === 'assistant' && Array.isArray(content)
-      && content.some((b) => b && b.name === 'AskUserQuestion' && (b.input?.questions ?? []).some((q) => AREA_ASK.test(String(q?.question ?? ''))))) fellBack = true;
-    if (o && o.type === 'user' && o.isCompactSummary) return false;
-    if (!(o && o.type === 'user' && typeof content === 'string') || o.isMeta || layerTableState.harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
-    const walk = WALKS.exec(content);
-    if (walk) return walk[1] === 'configure' && !fellBack && typedChange(content);
-    if (SLASH_RE.test(content)) return false;
-  }
-  return false;
-}
+// A line typed after the command's name is typed.mts's: this span reads the walk alone.
 // The walk's span (step 6.5): rows back to the newest typed init / configure command, its tool calls in order with each
 // typed reply as a `{ typed: true }` entry where it stands, and the results by tool_use_id; null outside a walk.
 export function walkSpan(rs: string[]): Walk | null {
   const rows: ({ typed: true } | { type: string | undefined; content: Block[] })[] = [];
   let walk: RegExpExecArray | null = null;
   let compacted = false;
-  let change = false;
   for (let i = rs.length - 1; i >= 0 && !walk; i--) {
     let o: Row;
     try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
@@ -65,13 +38,12 @@ export function walkSpan(rs: string[]): Walk | null {
       walk = WALKS.exec(rowText(content));
       if (!walk) return null;
       compacted = true;
-      if (walk[1] === 'configure') change = changeBefore(rs, i);
       break;
     }
     if (o && o.type === 'user' && typeof content === 'string') {
       if (o.isMeta || layerTableState.harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
       walk = WALKS.exec(content);
-      if (walk) { change = walk[1] === 'configure' && typedChange(content); break; }
+      if (walk) break;
       if (SLASH_RE.test(content)) return null;
       rows.unshift({ typed: true });
       continue;
@@ -94,7 +66,7 @@ export function walkSpan(rs: string[]): Walk | null {
       if (o.type === 'assistant' && b.type === 'tool_use' && b.id !== layerTableState.ownId) uses.push(b);
     }
   }
-  return { walk: walk[1], compacted, change, uses, results, failed };
+  return { walk: walk[1], compacted, uses, results, failed };
 }
 // An ask the user answered: a result that is no error (every real answer arrives with is_error false), no denial of
 // ours, and no idle timeout's close (ruling S3).

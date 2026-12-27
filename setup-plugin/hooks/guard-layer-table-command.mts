@@ -29,12 +29,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INVENTORY_RE, MARKER, MAX_DENIALS, PRINTED, WALK_TAIL } from '../../scripts/layer-table/constants.mts';
-import { INVENTORY_NEVER_RAN, nextStep, tableNeverRan } from '../../scripts/layer-table/denials.mts';
+import { INVENTORY_NEVER_RAN, nextStep, tableNeverRan, type Denial } from '../../scripts/layer-table/denials.mts';
 import { appendRow, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readRows, wasPrinted } from '../../scripts/layer-table/effects.mts';
 import { tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
 import { bannerGap, guidedRun, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
 import type { Payload, Prelude, ToolInput, Verdict } from '../../scripts/layer-table/types.mts';
+import { typedState, typedStep, typedWalk, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
+import { catalogOf, type Catalog } from '../../scripts/typed-selection/catalog.mts';
 import { tableAlone, unrunLayer, voidedResponse, walkSpan } from '../../scripts/layer-table/walk.mts';
 layerTableState.ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(layerTableState.ENTRY_FILE);
@@ -43,6 +45,9 @@ const require = createRequire(import.meta.url);
 const hostGlobal = global as typeof global & { BLOCK_VERDICT?: Record<string, unknown> | undefined };
 const PRELUDE = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 const WALK_STEP = /(?:stack-select|plugin-settings|install[\\/]alfred-code)\.js\b/;
+// The steps a typed line holds (typed.mts); an untyped walk is judged on WALK_STEP's alone.
+const TYPED_STEP = /(?:stack-select|apply-plan|typed-selection|install[\\/]alfred-code)\.js\b/;
+const PRE_STEP = new RegExp(`${WALK_STEP.source}|${TYPED_STEP.source}`);
 // The scripts whose output is a decision table - printed for the user at PostToolUse Bash (2026-11-10, below).
 const TABLE_SCRIPT = /(?:stack-select|workspace|plugin-settings|audit-install|update-preflight)\.js\b/;
 // A table past this many characters is not printed: the paste check stays its gate.
@@ -213,12 +218,31 @@ function judgeAsk() {
   blockCall(payload, 'route', text, route, branch);
 }
 
-// PreToolUse (Bash): the walk's next step.
+// The catalog the running plugin ships, null where it cannot be read: the line then settles no layer and its consent hold stands.
+function catalog(): Catalog | null {
+  try { return catalogOf(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'meta', 'stack-graph.json'), 'utf8'))); }
+  catch { return null; }
+}
+// The typed line's own holds. Fail closed: a throw while its steps are judged leaves the command and its words with no call and no answer,
+// which holds every writing step.
+function typedVerdict(line: TypedWalk, cmd: string): { state: TypedState | null; denial: Denial | null } {
+  const judged = (walk: TypedWalk, rows: Catalog | null) => {
+    const whole = wholeUninstall(walk, cmd);
+    if (whole) return { state: null, denial: whole };
+    const state = typedState(walk, rows);
+    return { state, denial: TYPED_STEP.test(cmd) ? typedStep(state, cmd) : null };
+  };
+  try { return judged(line, catalog()); }
+  catch { return judged({ ...line, steps: [] }, null); }
+}
+// PreToolUse (Bash): the walk's next step - a typed line's own holds first, then the layers' table and ask.
 function judgeStep(cmd: string) {
   const rows = readRows(WALK_TAIL);
-  probeUnapplied(rows);
-  const walk = walkSpan(rows);
-  const denial = walk && nextStep(walk, cmd);
+  try { probeUnapplied(rows); } catch { /* a count decides nothing */ }
+  const line = typedWalk(rows);
+  const typed = line && typedVerdict(line, cmd);
+  const walk = typed?.denial || !WALK_STEP.test(cmd) ? null : walkSpan(rows);
+  const denial = typed?.denial ?? (walk && nextStep(walk, cmd, typed?.state ?? undefined));
   if (denial) blockCall(layerTableState.payload, 'route', denial.text, denial.route, denial.branch);
 }
 
@@ -229,7 +253,7 @@ function main() {
   if (!payload || typeof payload !== 'object') process.exit(0);
   const isBash = payload.tool_name === 'Bash';
   const cmd = isBash ? String((payload.tool_input && payload.tool_input.command) || '') : '';
-  if (isBash && !(payload.hook_event_name === 'PostToolUse' ? TABLE_SCRIPT : WALK_STEP).test(cmd)) process.exit(0);
+  if (isBash && !(payload.hook_event_name === 'PostToolUse' ? TABLE_SCRIPT : PRE_STEP).test(cmd)) process.exit(0);
 
   layerTableState.EVENT = payload.hook_event_name || 'PreToolUse';
   layerTableState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];

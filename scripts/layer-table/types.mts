@@ -94,7 +94,6 @@ export interface Walk
 {
   walk: string | undefined;
   compacted: boolean;
-  change: boolean;
   uses: Use[];
   results: Record<string, string>;
   failed: Record<string, boolean>;
