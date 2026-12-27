@@ -587,3 +587,78 @@ test('the project ask is parked where the transcript cannot say when the user wa
     fs.appendFileSync(t, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } })}\n`.repeat(140));
     assert.strictEqual(decision(send(p, 'proj-unread', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], t)), 'deny');
 });
+
+// ------------------------------------------------------------------ the questions of a time estimate (habits-dev-time)
+const olderBy = (minutes: number): string =>
+{
+    const old = fixtureTranscript(TMP, []);
+    fs.writeFileSync(old, fs.readFileSync(old, 'utf8').trim().split('\n').map((l) => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(Date.now() - minutes * MINUTE).toISOString() })).join('\n') + '\n');
+    return old;
+};
+const SKIP = 'Skip - do not ask again (Recommended)';
+const timeAsk = (header: string): Question[] => (header.startsWith('Dev')
+    ? [q('Which work should the estimate cover?', ['Current changes (Recommended)', 'Whole story'], false, 'd', header),
+        q('Which tickets?', ['ABC-101 (Recommended)', 'ABC-102'], true), q('Do you need a commit message for this work?', ['No (Recommended)', 'Yes']),
+        q('Which estimate goes into the dev-log?', ['Without AI assistance (Recommended)', 'With 25% AI assistance'])]
+    : [q('What is your development experience?', [SKIP, 'Full-stack developer, 8 years'], false, 'd', header), q('How long have you worked on this project?', [SKIP, '5 years'])]);
+const PROFILE_SKIPS = { 'What is your development experience?': SKIP, 'How long have you worked on this project?': SKIP };
+
+for (const header of ['Dev time', 'Profile'])
+{
+    test(`the ${header} questions of a time estimate show to a user heard lately, and wait on the ledger`, () =>
+    {
+        const sid = `time-${header.replace(' ', '-')}`;
+        const p = live(sid);
+        const r = send(p, sid, timeAsk(header), typedAgo());
+        assert.notStrictEqual(decision(r), 'deny', r.stdout);
+        assert.strictEqual(answers(r), null);
+        assert.strictEqual(kinds(p, sid, 'auto-ask-waits').length, 1);
+    });
+}
+
+// Each mode against the two headers and a near one. A call is shown, decided by the run (denied), or answered with its marked options.
+test('the time questions under each mode, with each header and a near one', () =>
+{
+    const word = (p: Project, value: string): void =>
+    {
+        fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: value } }));
+    };
+    const rows: [string, () => Project, () => string, [string, string, string]][] = [
+        ['mode off', project, typedAgo, ['shown', 'shown', 'shown']],
+        ['bare on, a minute', () => live('time-m'), typedAgo, ['shown', 'shown', 'answered']],
+        ['bare on, an hour', () => live('time-h'), () => olderBy(60), ['decided', 'answered', 'answered']],
+        ['on present', () => { const p = live('time-p'); word(p, 'present'); return p; }, () => olderBy(60), ['shown', 'shown', 'shown']],
+        ['on away', () => { const p = live('time-a'); word(p, 'away'); return p; }, typedAgo, ['decided', 'answered', 'answered']],
+    ];
+    const got = rows.map(([name, make, heard]) =>
+    {
+        const sid = { 'mode off': 'time-o', 'bare on, a minute': 'time-m', 'bare on, an hour': 'time-h', 'on present': 'time-p', 'on away': 'time-a' }[name] as string;
+        return [name, ['Dev time', 'Profile', 'Profiles'].map((header) =>
+        {
+            const r = send(make(), sid, timeAsk(header), heard());
+            if (decision(r) === 'deny') return reason(r) === DECIDE ? 'decided' : `denied: ${reason(r)}`;
+            if (answers(r) === null) return 'shown';
+            assert.deepStrictEqual(answers(r), PROFILE_SKIPS, `${name} ${header}`);
+            assert.match(r.stdout, /auto-mode answered this ask/);
+            return 'answered';
+        })];
+    });
+    assert.deepStrictEqual(got, rows.map(([name, , , want]) => [name, want]));
+});
+
+test('a header on another question of the call, and one in another case, go the old way', () =>
+{
+    for (const [name, first, second] of [['case', 'dev time', 'H'], ['second', 'H', 'Dev time']] as const)
+    {
+        const p = live(`time-${name}`);
+        const r = send(p, `time-${name}`, [q('Which way?', ['Go on (Recommended)', 'Stop'], false, 'd', first), q('Which depth?', ['Short (Recommended)', 'Long'], false, 'd', second)], typedAgo());
+        assert.deepStrictEqual(answers(r), { 'Which way?': 'Go on (Recommended)', 'Which depth?': 'Short (Recommended)' }, name);
+    }
+});
+
+test('a classifier denial parks the time questions too', () =>
+{
+    const p = live('time-denied');
+    assertParked(p, 'time-denied', send(p, 'time-denied', timeAsk('Profile'), typedAgo([toolUse('d1'), classifierDenial('d1')])), /classifier denied/);
+});

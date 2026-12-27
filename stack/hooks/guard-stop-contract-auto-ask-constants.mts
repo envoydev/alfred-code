@@ -57,6 +57,9 @@ const OWN_FILES = String.raw`type '\.' for this folder's own files\.?`;
 const COUNT = String.raw`\(\d+ of \d+\)`;
 export const PROJECT_ASK_RE = new RegExp(String.raw`^\s*waits for you:\s*which projects should this run on\?(?:(?:\s+${COUNT})?(?:\s+${OWN_FILES})?|\s+${OWN_FILES}\s+${COUNT})\s*$`, 'i');
 
+// The first header of a call the time-estimate skill (habits-dev-time) puts: its profile questions, then its four questions.
+export const DEV_TIME_HEADERS: ReadonlySet<string> = new Set(['Dev time', 'Profile']);
+
 export const PARK_TEXT = (why: string): string => `Not asked - auto-run is on and this act waits for the user (${why}). Leave it undone, list it under 'Left for you' with what it needs, and go on with the work that does not need it. First look for another honest way to finish the task; a way never reaches this effect by another route.`;
 export const DECIDE_TEXT = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
 export const REPEAT_TEXT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
