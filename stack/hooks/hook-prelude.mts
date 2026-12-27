@@ -119,7 +119,7 @@ export { byUser, answerSource, typedAutoEvent } from './hook-prelude-answers.mts
 export { autoStampVerified } from './hook-prelude-proof.mts';
 export { otherSessionLive, autoRunRefusal, autoRunFor } from './hook-prelude-modes.mts';
 export { FLOW_FAMILY_RE } from './hook-prelude-constants.mts';
-export { modeFlags } from './hook-prelude-flags.mts';
+export { isSwitchAlone, modeFlags } from './hook-prelude-flags.mts';
 export { pluginWalkNow, runMarkerFile, writeRunMarker } from './hook-prelude-flow.mts';
 export { COMPACT_SAID } from './hook-prelude-constants.mts';
 export { flowEndStep, pluginWalkOf, runMarkerSkill } from './hook-prelude-walk.mts';

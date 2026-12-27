@@ -4,8 +4,8 @@
 import { isPlainObject } from './hook-prelude-constants.mts';
 import type { Row } from './hook-prelude-types.mts';
 import { modeFlags } from './hook-prelude-flags.mts';
-import { harnessPrompt, isTypedCandidate, rowOf, typedRowText } from './hook-prelude-transcript.mts';
-import { AUTO_NEEDLE, LOCAL_ONLY_RE } from './hook-prelude-transcript-constants.mts';
+import { harnessPrompt, holdsAutoWord, isTypedCandidate, rowOf, typedRowText } from './hook-prelude-transcript.mts';
+import { LOCAL_ONLY_RE } from './hook-prelude-transcript-constants.mts';
 
 // 'on' / 'off' when a typed line switches auto-run (the one parser), else null.
 export const autoEventOf = (text: string): string | null => { const f = modeFlags(text); return f.family && f.autoRun ? f.autoRun : null; };
@@ -13,14 +13,14 @@ export const autoEventOf = (text: string): string | null => { const f = modeFlag
 export const answerSource = (row: Row | null | undefined): string => { const s = row && row.permissionDecision && row.permissionDecision.source; return typeof s === 'string' ? s : ''; };
 // Whether a person gave an answer row's answer (D25): the source opens `user`, never `hook`.
 export const byUser = (row: Row | null | undefined): boolean => answerSource(row).startsWith('user');
-// 'on' / 'off' when a transcript line is a typed row switching auto-run, else null: the one typed-line read every judge of
-// auto-run shares. With `session`, a row naming another session is none.
+// 'on' / 'off' when a transcript line is the user's row switching auto-run - typed, or queued while a turn ran - else null: the
+// one read every judge of auto-run shares. With `session`, a row naming another session is none.
 export function typedAutoEvent(line: Buffer | string, session?: string): string | null
 {
-    if (!line.includes(AUTO_NEEDLE) || !isTypedCandidate(line)) return null;
+    if (!holdsAutoWord(line) || !(isTypedCandidate(line) || line.includes('"queued_command"'))) return null;
     const row = rowOf(line);
     if (!row || (session && row.sessionId && row.sessionId !== session)) return null;
-    return autoEventOf(typedRowText(row));
+    return autoEventOf(typedRowText(row) || queuedText(row));
 }
 // An answer is the user's only as the result of an AskUserQuestion call (the final review of 2026-10-30 FA-4: an
 // `answers`-shaped result under another tool's id counted as one). The ids of the AskUserQuestion calls an assistant row

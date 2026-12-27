@@ -6,7 +6,7 @@ import { isPlainObject } from './hook-prelude-constants.mts';
 import type { Payload, Row } from './hook-prelude-types.mts';
 import { readSpan } from './hook-prelude-bytes.mts';
 import {
-    ASK_TIMEOUT_RE, AWAY_AFTER_MS, FIRST_ROW_BYTES, LOCAL_ONLY_RE, REJECTED_RE, ROW_PARSE_MAX, SCAN_CHUNK, TRANSCRIPT_WINDOWS, WIDEST_WINDOW,
+    ASK_TIMEOUT_RE, AUTO_WORD_RE, AWAY_AFTER_MS, FIRST_ROW_BYTES, LOCAL_ONLY_RE, REJECTED_RE, ROW_PARSE_MAX, SCAN_CHUNK, TRANSCRIPT_WINDOWS, WIDEST_WINDOW,
 } from './hook-prelude-transcript-constants.mts';
 
 // The whole lines of `file` from byte `start` to `size`: the first is dropped where the cut can fall inside a row.
@@ -138,10 +138,13 @@ function newestAt(file: string, candidate: (line: string) => boolean, textOf: (r
 // consent in this file any more: a chat yes opens no guard (guards ask instead, 2026-11-25), and the proof receipts
 // (COMMIT-GATE, PUSH-GATE, APPROVAL) are read by their own guards.
 // A payload with no transcript (a CLI run, a test fixture) keeps the time rule alone: every real session carries one.
+// The bytes with letter case folded, at the same length, so an offset in the copy is an offset in the bytes.
+export const lowered = (bytes: Buffer): Buffer => Buffer.from(bytes.toString('latin1').toLowerCase(), 'latin1');
+export const holdsAutoWord = (line: Buffer | string): boolean => AUTO_WORD_RE.test(typeof line === 'string' ? line : line.toString('latin1'));
 // Every line of `file` that holds one of `needles`, in file order: onLine(lineBuffer, byteOffset). A needle is searched in
 // the raw bytes and only a line it hits is handed on, so a long transcript costs its read and no per-line work. `from`
-// starts the read at a line's first byte.
-export function linesWith(file: string, needles: string[], onLine: (line: Buffer, offset: number) => void, from = 0): void
+// starts the read at a line's first byte. `fold` reads the needles, given in lower case, in any letter case.
+export function linesWith(file: string, needles: string[], onLine: (line: Buffer, offset: number) => void, from = 0, { fold = false }: { fold?: boolean } = {}): void
 {
     let fd: number | undefined;
     try
@@ -161,14 +164,15 @@ export function linesWith(file: string, needles: string[], onLine: (line: Buffer
             const buf = carry.length ? Buffer.concat([carry, chunk.subarray(0, n)]) : chunk.subarray(0, n);
             const end = pos >= size ? buf.length : buf.lastIndexOf(10) + 1;
             const starts = new Set<number>();
+            const searched = fold ? lowered(buf) : buf;
             for (const key of keys)
             {
-                let at = buf.indexOf(key);
+                let at = searched.indexOf(key);
                 while (at !== -1 && at < end)
                 {
                     starts.add(at === 0 ? 0 : buf.lastIndexOf(10, at - 1) + 1);
                     const nl = buf.indexOf(10, at);
-                    at = nl === -1 ? -1 : buf.indexOf(key, nl + 1);
+                    at = nl === -1 ? -1 : searched.indexOf(key, nl + 1);
                 }
             }
             for (const s of [...starts].sort((a, b) => a - b))

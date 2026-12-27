@@ -15,6 +15,7 @@ interface ModeFlags
     commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null;
     compact: string | null; guardLevel: string | null; mode: string | null; extra: boolean; flagOnly: boolean; old: string[];
     level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null; window: string | null;
+    presence: 'present' | 'away' | null;
 }
 interface Prelude
 {
@@ -31,9 +32,11 @@ interface Prelude
 }
 
 const require = createRequire(import.meta.url);
+const { isSwitchAlone } = require('../stack/hooks/hook-prelude-flags.mts') as typeof import('../stack/hooks/hook-prelude-flags.mts');
+const { typedAutoEvent, autoStampVerified } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
-const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null, end: null, stall: null, floor: null, window: null };
+const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null, end: null, stall: null, floor: null, window: null, presence: null };
 
 // The 2.2.0 old prefix, built at run time: the rename sweep fails any tracked file that spells an old name.
 const OLD_FLOW = ['alfred', 'task-solve'].join('-');
@@ -193,7 +196,35 @@ const ROWS: [string, Partial<ModeFlags>][] = [
     ['<command-name>/alfred-code:mode:auto-compact</command-name>\n<command-args>on 400k</command-args>', { compact: 'on', window: '400k', extra: false }],
     [`${AUTO} on floor`, { autoRun: null, floor: null, extra: true }],
     [`${AUTO} on`, { autoRun: 'on', floor: null, extra: false }],
+    // who answers: `present` or `away` after `on`, and after `on` alone
+    [`${AUTO} on present`, { mode: 'auto-run', autoRun: 'on', presence: 'present', extra: false }],
+    [`${AUTO} on AWAY`, { mode: 'auto-run', autoRun: 'on', presence: 'away', extra: false }],
+    [`${AUTO} on`, { presence: null }],
+    [`${AUTO} off away`, { mode: 'auto-run', autoRun: null, presence: null, extra: true }],
+    [`${AUTO} on here`, { mode: 'auto-run', autoRun: null, presence: null, extra: true }],
+    // the switch typed as a plain message (route A): read as the command
+    ['auto-run on away', { mode: 'auto-run', autoRun: 'on', presence: 'away', extra: false, family: true, flagOnly: true, commands: [AUTO] }],
+    ['Auto run on present.', { mode: 'auto-run', autoRun: 'on', presence: 'present', extra: false }],
+    ['auto-run off', { mode: 'auto-run', autoRun: 'off', extra: false }],
+    ['auto-compact on 400k', { mode: 'auto-compact', compact: 'on', window: '400k', extra: false }],
+    ['scoring on 90 level 3', { mode: 'scoring', scoring: 'on', level: '90', end: 'level', stall: '3', extra: false }],
+    ['guard-level high', { mode: 'guard-level', guardLevel: 'high', extra: false }],
 ];
+
+// Words that look like a switch and are none: no mode, no family, nothing to run.
+const PROSE = ['auto-run on the server fails', 'scoring on the last report was wrong', 'auto-run', 'scoring', '> auto-run on away', "'auto-run on away'",
+    'auto-run on away please', 'auto-run on away\nand then push', 'please auto-run off', 'guard-level', 'auto-run on..'];
+
+test('modeFlags: prose that names a switch switches nothing', () =>
+{
+    for (const text of PROSE) assert.deepStrictEqual([modeFlags(text).mode, modeFlags(text).family], [null, false], JSON.stringify(text));
+});
+
+test('isSwitchAlone: a switch typed alone on its line, as a command or in plain words', () =>
+{
+    for (const text of ['auto-run on away', `${AUTO} on`, `${SCORING} on`, 'guard-level low']) assert.strictEqual(isSwitchAlone(text), true, text);
+    for (const text of ['auto-run on the server fails', 'ship it', `/task-solve x`, '']) assert.strictEqual(isSwitchAlone(text), false, text);
+});
 
 test('modeFlags: a mode command line switches, a retired flag only lands in `old`, and nothing else is read', () => {
     assert.ok(ROWS.length >= 40, 'the table holds at least 40 rows');
@@ -355,4 +386,32 @@ test('compactCause: project, then auto-run; no session file and no typed compact
     fs.mkdirSync(path.join(held, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(held, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
     assert.strictEqual(compactCause({ session_id: 's3', cwd: held }, { CLAUDE_PROJECT_DIR: held }), 'auto-run');
+});
+
+// ---- the transcript's rows: a switch in plain words, typed or queued mid-run ----------------------------------------------
+const typedLine = (content: string): string => JSON.stringify({ type: 'user', sessionId: 's1', message: { role: 'user', content } });
+const queuedLine = (prompt: string, origin: string = 'human'): string => JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', prompt, origin: { kind: origin } } });
+
+test('typedAutoEvent: the plain words and a queued message of the user are events, another origin is none', () =>
+{
+    assert.strictEqual(typedAutoEvent(typedLine('Auto Run on away'), 's1'), 'on');
+    assert.strictEqual(typedAutoEvent(queuedLine('auto-run off'), ''), 'off');
+    assert.strictEqual(typedAutoEvent(queuedLine('auto-run off', 'task-notification'), ''), null);
+    assert.strictEqual(typedAutoEvent(queuedLine('auto-run on the server fails'), ''), null);
+});
+
+test('the stamp written by a plain on is proven, and a plain or capital off after it ends the proof', () =>
+{
+    const proof = (rows: string[]): boolean =>
+    {
+        const { transcript, input } = sandbox();
+        const first = `${typedLine('auto run on')}\n`;
+        fs.writeFileSync(transcript, first + rows.map((row) => `${row}\n`).join(''));
+        const text = `AUTO - "auto run on"\nsession: s1\ntranscript-size: ${Buffer.byteLength(first)}\n`;
+        return autoStampVerified({ file: path.join(input.cwd, 'APPROVAL'), text, first: 'AUTO - "auto run on"', session: 's1', mtimeMs: Date.now() }, { ...input, session_id: 's1' });
+    };
+    assert.strictEqual(proof([typedLine('carry on')]), true);
+    assert.strictEqual(proof([typedLine('AUTO RUN off')]), false);
+    assert.strictEqual(proof([queuedLine('auto-run off')]), false);
+    assert.strictEqual(proof([queuedLine('auto-run off', 'peer')]), true);
 });

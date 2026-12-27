@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import { AUTO_NEAR, AUTO_WINDOW, AUTO_WORDS_MIN } from './hook-prelude-constants.mts';
 import type { Payload, Stamp } from './hook-prelude-types.mts';
 import { askCallIds, autoEventOf, byUser, queuedText, resultIds, typedAutoEvent } from './hook-prelude-answers.mts';
-import { answerLabelsOf, fromTail, isTypedCandidate, linesWith, rowOf, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
-import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_NEEDLE } from './hook-prelude-transcript-constants.mts';
+import { answerLabelsOf, fromTail, isTypedCandidate, linesWith, lowered, rowOf, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
+import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_SPELLINGS } from './hook-prelude-transcript-constants.mts';
 
 // The time (ms) of the newest sign of the user that is no typed row: an answer they gave to an AskUserQuestion call, or a
 // message of theirs queued mid-run. 0 where there is none or the read fails.
@@ -56,7 +56,7 @@ const normWords = (s: unknown): string => String(s).replace(/\s+/g, ' ').trim().
 function typedAutoOffFrom(file: string, from: number): boolean
 {
     let off = false;
-    linesWith(file, [AUTO_NEEDLE], (line) => { if (!off && typedAutoEvent(line, '') === 'off') off = true; }, from);
+    linesWith(file, [...AUTO_SPELLINGS], (line) => { if (!off && typedAutoEvent(line, '') === 'off') off = true; }, from, { fold: true });
     return off;
 }
 function typedAutoOnNear(file: string, offset: number, session: string): boolean
@@ -75,17 +75,21 @@ function typedAutoOnNear(file: string, offset: number, session: string): boolean
             const buf = Buffer.alloc(to - from);
             const n = fs.readSync(fd, buf, 0, buf.length, from);
             const view = buf.subarray(0, n);
+            const searched = lowered(view);
             // the newest whole typed on-row of this session in the span, as the byte just past it
             let newest = -1;
-            let at = view.indexOf(AUTO_NEEDLE);
-            while (at !== -1)
+            for (const spelling of AUTO_SPELLINGS)
             {
-                const prev = at === 0 ? -1 : view.lastIndexOf(10, at - 1);
-                const nl = view.indexOf(10, at);
-                const whole = (prev !== -1 || from === 0) && (nl !== -1 || from + n >= size);
-                const line = view.subarray(prev + 1, nl === -1 ? n : nl);
-                if (whole && typedAutoEvent(line, session) === 'on') newest = nl === -1 ? from + n : from + nl + 1;
-                at = nl === -1 ? -1 : view.indexOf(AUTO_NEEDLE, nl + 1);
+                let at = searched.indexOf(spelling);
+                while (at !== -1)
+                {
+                    const prev = at === 0 ? -1 : view.lastIndexOf(10, at - 1);
+                    const nl = view.indexOf(10, at);
+                    const whole = (prev !== -1 || from === 0) && (nl !== -1 || from + n >= size);
+                    const line = view.subarray(prev + 1, nl === -1 ? n : nl);
+                    if (whole && typedAutoEvent(line, session) === 'on') newest = Math.max(newest, nl === -1 ? from + n : from + nl + 1);
+                    at = nl === -1 ? -1 : searched.indexOf(spelling, nl + 1);
+                }
             }
             if (newest > judged)
             {
