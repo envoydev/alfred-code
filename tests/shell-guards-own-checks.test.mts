@@ -27,14 +27,34 @@ test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quo
   // the guards judge the fixed command: the commit gate still blocks an unreceipted commit, and nothing else changes
   assert.equal(own(dir, 'echo ===== && git commit -am x', ZSH).verdict, 'ask', 'a block wins over the quoting');
 });
+// The one call a rewrite cannot reach in auto mode: one that asks to run outside the sandbox. Its own log folder, so
+// each case is a session's first.
+const unsandboxed = (dir: string, env: Record<string, string> = {}) => ({ env: { ...ZSH.env, ALFRED_CODE_HOOK_LOG_DIR: dir, ...env }, mode: 'auto', extra: { dangerouslyDisableSandbox: true } });
+test('in auto permission mode a bare pattern is rewritten as in every other mode', () => {
+  const dir = project('zshauto-');
+  for (const [command, quoted] of [['grep -rn --include=*.cs foo .', "grep -rn --include='*.cs' foo ."], ['echo =====', "echo '====='"]] as const) {
+    const res = own(dir, command, { ...ZSH, mode: 'auto' });
+    assert.deepEqual([res.verdict, res.command], [0, quoted], command);
+  }
+});
+test('outside the sandbox in auto mode the first bare pattern of a session is refused alone, later ones run as written', () => {
+  const dir = project('zshauto-');
+  assert.equal(own(dir, 'echo =====', unsandboxed(dir)).verdict, 'deny');
+  for (const command of ['echo =====', 'find . -name *.md']) {
+    const res = own(dir, command, unsandboxed(dir));
+    assert.deepEqual([res.verdict, res.command], [0, null], command);
+  }
+  // what runs as written is still judged by every guard
+  assert.equal(own(dir, 'echo ===== && git commit -am x', unsandboxed(dir)).verdict, 'ask');
+});
 const AUTO_QUOTED: Array<[string, string, string]> = [
   ['a tool-owned glob', 'grep -n --include=*.ts foo a.txt', "grep -n --include='*.ts' foo a.txt"],
   ['a bare =word', 'echo =====', "echo '====='"],
 ];
 for (const [label, command, quoted] of AUTO_QUOTED) {
-  test(`in auto permission mode ${label} is given back quoted, not rewritten`, () => {
+  test(`outside the sandbox in auto mode ${label} is given back quoted, not rewritten`, () => {
     const dir = project('zshauto-');
-    const res = own(dir, command, { ...ZSH, mode: 'auto' });
+    const res = own(dir, command, unsandboxed(dir));
     assert.equal(res.verdict, 'deny');
     assert.equal(res.command, null, 'no updatedInput');
     assert.ok(res.text.split('\n').includes(quoted), `the quoted command on its own line: ${res.text}`);
@@ -54,10 +74,10 @@ test('outside auto mode a bare =word is still rewritten, and a quoted glob passe
 });
 test('in auto permission mode the quoted command is given beside the commit gate\'s own reason', () => {
   const dir = project('zshauto-');
-  const gate = own(dir, "echo '=====' && git commit -am x", { ...ZSH, mode: 'auto' });
+  const gate = own(dir, "echo '=====' && git commit -am x", unsandboxed(dir));
   const reason = /Blocked: git commit[^\n]*/.exec(gate.text)?.[0];
   assert.ok(reason, `the gate blocks the quoted command alone: ${gate.text}`);
-  const res = own(dir, 'echo ===== && git commit -am x', { ...ZSH, mode: 'auto' });
+  const res = own(dir, 'echo ===== && git commit -am x', unsandboxed(dir));
   assert.equal(res.verdict, 'deny');
   assert.ok(res.text.split('\n').includes("echo '=====' && git commit -am x"), res.text);
   assert.ok(res.text.includes(reason), res.text);
@@ -67,7 +87,7 @@ test('in auto permission mode the quoted command is given beside the commit gate
 });
 test('in auto permission mode a poll loop beside a bare glob is not recommended to run either', () => {
   const dir = project('zshauto-');
-  const res = own(dir, 'until grep -q READY run.log; do sleep 5; done; echo =====', { ...ZSH, mode: 'auto' });
+  const res = own(dir, 'until grep -q READY run.log; do sleep 5; done; echo =====', unsandboxed(dir));
   assert.equal(res.verdict, 'deny');
   assert.ok(res.text.indexOf('FOREGROUND wait') >= 0 && res.text.indexOf('FOREGROUND wait') < res.text.indexOf("echo '====='"), res.text);
   assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/);
@@ -75,7 +95,7 @@ test('in auto permission mode a poll loop beside a bare glob is not recommended 
 test('in auto permission mode the bare glob is a deny at every guard level', () => {
   for (const level of ['high', 'medium', 'low']) {
     const dir = project('zshauto-');
-    const res = own(dir, 'echo =====', { env: { ...ZSH.env, ALFRED_CODE_GUARD_LEVEL: level }, mode: 'auto' });
+    const res = own(dir, 'echo =====', unsandboxed(dir, { ALFRED_CODE_GUARD_LEVEL: level }));
     assert.equal(res.verdict, 'deny', level);
     assert.ok(res.text.split('\n').includes("echo '====='"), `${level}: ${res.text}`);
     assert.doesNotMatch(res.text, /credential is masked/);
@@ -84,7 +104,7 @@ test('in auto permission mode the bare glob is a deny at every guard level', () 
 test('in auto permission mode a credential shape in the quoted command is masked', () => {
   const dir = project('zshauto-');
   const made = 'made-up-pass';
-  const res = own(dir, `echo ===== https://user:${made}@example.test/x`, { ...ZSH, mode: 'auto' });
+  const res = own(dir, `echo ===== https://user:${made}@example.test/x`, unsandboxed(dir));
   assert.ok(!res.text.includes(made) && !res.asked.includes(made), res.text);
   assert.match(res.text, /echo '=====' https:\/\/[^\n]*<redacted>/);
   assert.match(res.text, /A credential is masked here: put your own value back before you run it\./);
@@ -92,7 +112,7 @@ test('in auto permission mode a credential shape in the quoted command is masked
 test('in auto permission mode a masked credential beside another refusal recommends no run', () => {
   const dir = project('zshauto-');
   const made = `ghp_${'a1B2'.repeat(9)}`;
-  const res = own(dir, `echo ===== ${made}`, { ...ZSH, mode: 'auto' });
+  const res = own(dir, `echo ===== ${made}`, unsandboxed(dir));
   assert.equal(res.verdict, 'deny');
   assert.ok(!res.text.includes(made), res.text);
   assert.match(res.text, /A credential is masked here\./);

@@ -479,8 +479,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   (`--include=` / `--exclude=` / `--exclude-dir=`, `-name` / `-path` and their `i` forms, a brace list expanded one
   word per alternative) and a bare word opening with `=` (`=====`, a `==` outside `[[ ]]` / `(( ))`) are single-quoted
   and every guard judges the fixed command (`updatedInput`, a guard's own rewrite of it wins; zsh aborts the whole
-  command on either - 44 aborted scans in one session; in `auto` permission mode no input is changed: the call is denied
-  at every guard level and the command given back quoted); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
+  command on either - 44 aborted scans in one session; in `auto` permission mode a call with
+  `dangerouslyDisableSandbox` cannot be changed: the session's first is denied at every guard level and the command
+  given back quoted, later ones run as written); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
   `tail -f` / `-F` / `--follow` - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
   `Get-Content -Wait`, read with its strings and comments blanked, a sleep counted between the loop's own brackets alone, and no bound (hooks audit 2026-11-29 B13-RG1) - is
   blocked, naming `run_in_background` and the Monitor tool (a `while read` loop, a
