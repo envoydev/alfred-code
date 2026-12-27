@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { PROTECTIVE, hookGlobal, isPlainObject } from './hook-prelude-constants.mts';
 import type { BlockOptions, BlockOutput, Call, Env, Payload, Verdict } from './hook-prelude-types.mts';
-import { canAsk, guardMode } from './hook-prelude-ask.mts';
+import { canAsk, guardMode, presentDeny } from './hook-prelude-ask.mts';
 import { neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
 import { baseName, hookDisabled, isCliInvocation, profileOff } from './hook-prelude-gates.mts';
 import { classOf, cursorHost, guardLabel, guardLevel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
@@ -109,7 +109,9 @@ function deliverVerdict(input: Payload, reason: unknown, opts?: BlockOptions | n
         if (mode === 'deny')
         {
             const routeText = typeof route === 'string' ? route.trim().replace(/\s*[\r\n]+\s*/g, ' ') : '';
-            return denied(cls === 'route' && routeText && !nestedGuard(env) ? `${ROUTE_LEAD}${routeText}\n${text}` : text);
+            if (cls === 'route' && routeText && !nestedGuard(env)) return denied(`${ROUTE_LEAD}${routeText}\n${text}`);
+            const reach = forceDeny || nestedGuard(env) ? '' : presentDeny(input, env, cls);
+            return denied(reach ? `${text}\n${reach}` : text);
         }
         recordAskedCall(input, guard, text, opts);
         const sentence = firstSentence(text, input) || 'a guard blocked this call.';
