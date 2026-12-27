@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { ABORTS, CD_CHAIN, CD_LAST, CHAINED, CHAIN_BREAK, DIFF_AS_READ, ERREXIT, JOINED_LINE, LOSS_VERBS, MADE_FOLDER, MOVES_RE, OPEN_GROUP, OVER_CAP_READS, QUOTED_WORD, WHOLE_GROUP } from './guard-catastrophic-rm-constants.mts';
+import { ABORTS, CD_CHAIN, CD_LAST, CHAINED, CHAIN_BREAK, DIFF_AS_READ, ERREXIT, JOINED_LINE, LOSS_VERBS, MADE_FOLDER, MOVES_RE, OPEN_COMPOUND, OPEN_GROUP, OVER_CAP_READS, QUOTED_WORD, WHOLE_COMPOUND, WHOLE_GROUP } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import { argvsOf, wordValue } from './guard-catastrophic-rm-path-words.mts';
@@ -52,8 +52,8 @@ function cdHolds(before: string): boolean
     const rest = before.slice(cd.index + cd[0].length);
     if (!CHAINED.test(rest)) return false;
     let chain = rest.replace(QUOTED_WORD, '""').replace(JOINED_LINE, ' ');
-    for (let last = ''; last !== chain;) { last = chain; chain = chain.replace(WHOLE_GROUP, ' '); }
-    return !CHAIN_BREAK.test(chain.replace(OPEN_GROUP, ''));
+    for (let last = ''; last !== chain;) { last = chain; chain = chain.replace(WHOLE_GROUP, ' ').replace(WHOLE_COMPOUND, ' '); }
+    return !CHAIN_BREAK.test(chain.replace(OPEN_GROUP, '').replace(OPEN_COMPOUND, ''));
 }
 
 function lossOfCall(verb: string, argv: string[], gitCwd: string, aborted: Set<string | null>, refuse: Refuse, alone: boolean): Loss[]

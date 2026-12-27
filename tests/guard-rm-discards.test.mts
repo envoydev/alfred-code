@@ -78,7 +78,11 @@ test('behind a `cd` to a missing folder a discard of a named path is judged wher
 });
 test('a `cd` that cannot move holds for its own `&&` chain alone', () =>
 {
-    for (const command of ['cd nope && ls; git checkout -- a.txt', 'cd nope && ls\ngit checkout -- a.txt', 'cd nope && ls || git checkout -- a.txt', 'cd nope && (ls; ls); git reset --hard'])
+    // a loop or an `if` behind the `&&` is one command of the chain, its own `;` included
+    for (const command of ['cd nope && for f in a b; do git checkout -- a.txt; done', 'cd nope && if true; then git reset --hard; fi', 'cd nope &&\n  while false; do ls; git reset --hard; done'])
+        assert.equal(judge(command), PASS, command);
+    assert.equal(judge('cd nope && for f in a b; do ls; done; git checkout -- a.txt'), 'ask', 'after the loop the chain has ended');
+    for (const command of ['cd nope && ls; git checkout -- a.txt','cd nope && ls\ngit checkout -- a.txt', 'cd nope && ls || git checkout -- a.txt', 'cd nope && (ls; ls); git reset --hard'])
         assert.equal(judge(command), 'ask', command);
     for (const command of [
         'set -e; cd nope; git reset --hard', 'set -euo pipefail\ncd nope\ngit checkout -- a.txt',

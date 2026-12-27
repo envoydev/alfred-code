@@ -99,7 +99,10 @@ export const QUOTED_WORD = /"(?:\\.|[^"\\])*"|'[^']*'/g;
 export const JOINED_LINE = /\\\n|(?<=&&|\|)[ \t]*\n/g;
 export const WHOLE_GROUP = /\([^()]*\)|\{[^{}]*\}/g;
 export const OPEN_GROUP = /[({][\s\S]*$/;
-export const CHAIN_BREAK = /;|\n|\|\||(?<![&<>])&(?![&>])/;
+// A loop, an `if` or a `case` where a command starts is one command of the chain: whole, or still open at the end.
+export const WHOLE_COMPOUND = /(?<![\w$./-])(?:for|while|until|if|case|select)(?![\w./=-])(?:(?!(?<![\w$./-])(?:for|while|until|if|case|select|done|fi|esac)(?![\w./=-]))[\s\S])*(?<![\w$./-])(?:done|fi|esac)(?![\w./=-])/g;
+export const OPEN_COMPOUND = /(?<=(?:^|&&|[;|({\n])[ \t]*)(?:for|while|until|if|case|select)(?![\w./=-])[\s\S]*$/;
+export const CHAIN_BREAK =/;|\n|\|\||(?<![&<>])&(?![&>])/;
 export const MADE_FOLDER = '(?<![\\w-])(?:mkdir|git[ \\t]+(?:clone|init|worktree[ \\t]+add))\\b[^;&|\\n]*[ \\t]["\']?%["\']?(?![\\w./-])';
 export const MOVES_RE =/(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
