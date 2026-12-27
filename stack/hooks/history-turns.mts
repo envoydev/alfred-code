@@ -2,7 +2,7 @@
 // last reply. Pure: rows in. No tool result, notice, seat's or other agent's row, hook text or command expansion is a
 // person's (typed-request.mts decides, with the harness's own shapes left out here). Part of the history engine (HOOK_ENGINES).
 
-import { scrubLines } from './history-base.mts';
+import { scrubTurn } from './history-base.mts';
 import { COMMAND_ARGS_RE, COMMAND_NAME_RE, COMMAND_RE, INJECTED_RE, NOT_ASKED_RE, RECORD_BYTES_MAX, SAID_CAP, SYNTHETIC_MODEL, TEXT_CAP, TURNS_KEPT } from './history-constants.mts';
 import type { Tracked, TranscriptRow, Turn } from './history-types.mts';
 import { ENTRY_TYPE } from './typed-request-constants.mts';
@@ -28,7 +28,7 @@ const replyOf = (row: TranscriptRow): string => {
 
 // The turns after these rows: a typed request opens one, and each later reply text takes the place of its `said`.
 // Where anything here throws, the mask included, the pass saves no turn: `turns` come back as they were.
-export function turnsAfter(turns: Turn[], rows: (TranscriptRow | null)[], mask: (text: unknown, cap: number) => string = scrubLines): Turn[] {
+export function turnsAfter(turns: Turn[], rows: (TranscriptRow | null)[], mask: (text: unknown, cap: number) => string = scrubTurn): Turn[] {
   const out = turns.slice();
   try {
     for (const row of rows) {

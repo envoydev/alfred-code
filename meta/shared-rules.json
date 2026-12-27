@@ -6412,20 +6412,10 @@
         }
       ]
     },
-    "parked-act-mask-url": {
-      "_note": "The URL password shape a parked act is masked by (hook-prelude-host.mts) and the history record too. The engine stands alone in a project, so it holds a copy.",
-      "owner": { "file": "stack/hooks/hook-prelude-host.mts", "marker": "const URL_USERINFO_RE = /(:\\/\\/[^\\s\\/:@'\"]+:)[^\\s\\/@'\"]+@/g;" },
-      "sites": [{ "file": "stack/hooks/history-mask-constants.mts", "marker": "const URL_USERINFO_RE = /(:\\/\\/[^\\s\\/:@'\"]+:)[^\\s\\/@'\"]+@/g;" }]
-    },
     "parked-act-mask-query": {
-      "_note": "The secret query value shape a parked act is masked by (hook-prelude-host.mts) and the history record too.",
+      "_note": "The secret query value shape a parked act is masked by (hook-prelude-host.mts) and the history record too. The engine stands alone in a project, so it holds a copy.",
       "owner": { "file": "stack/hooks/hook-prelude-host.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" },
       "sites": [{ "file": "stack/hooks/history-mask-constants.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" }]
-    },
-    "parked-act-mask-pem": {
-      "_note": "The private key block shape a parked act is masked by (hook-prelude-host.mts) and the history record too.",
-      "owner": { "file": "stack/hooks/hook-prelude-host.mts", "marker": "const PEM_BLOCK_RE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\\s\\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g;" },
-      "sites": [{ "file": "stack/hooks/history-mask-constants.mts", "marker": "const PEM_BLOCK_RE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\\s\\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g;" }]
     },
     "credential-literal-shapes": {
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), history.js to redact the text it stores and prints, and instrument-tool-usage.js to mask its detail hints.",

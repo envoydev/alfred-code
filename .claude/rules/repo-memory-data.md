@@ -37,19 +37,28 @@ The stores and what each holds, where the docs root and the data root live, and 
     start takes it out of every record in the folder. Where git cannot say (none installed, a broken repository, a
     timeout), a record that holds it stays as it is and nothing new is saved. A record is mode 600 from its next save.
     `history.js find <words>` searches the records beside the docs, the memory folders and the tracked Markdown.
-  - What is saved, and what `find` prints from any source, is masked first (`history-mask.mts`, one list in
-    `history-mask-constants.mts`), cut after: the rest of the line after a name that says password, passphrase, secret,
-    token, key, credential, authorization, cookie, DSN or connection string (English identifiers, Ukrainian, Russian), the
-    lines under a name with no value, a table column under such a header, PEM blocks, known token prefixes, bearer values,
-    a URL's password, long random runs, card numbers, IBANs, mail addresses and phone numbers. It takes too much before
-    too little. Limits - these stay as written:
-    - a value with no name and no known shape: under 24 characters, or with no capital letter (a hex key reads as a commit sha);
-    - a value before its name ('X is my password'), on the line under a name with no colon, or after a name with no
-      separator when it holds no digit ('password horse', 'Bearer horse');
-    - a name or a token broken over two lines, and a card or phone number broken over two lines;
-    - a name in another language or written with look-alike letters, and the names PIN and 'pass';
-    - an address written as 'name (at) host', a passport or social security number;
-    - records of an earlier version keep their raw text on disk until their next save; `find` masks what it prints.
+  - What is saved and printed is masked first and cut after, one rule per place (`history-mask.mts`, its lists in
+    `history-mask-constants.mts`). Every save masks the record's kept turns and rulings again, and `show`, `last`,
+    `rulings` and `find` mask what they print; `find` ranks on the saved text and masks only its 12 rows.
+    - **A chat turn**: a line with a credential word is not saved; '[a line about a credential, not saved]' stands there.
+      The words: password, passwd, passphrase, passcode, pass, pwd, pw, pin, secret, token, credential, bearer,
+      authorization, cookie, and key behind api, access, private, secret, signing or encryption - as a word or a part of
+      an identifier, the long ones at a word's end too (`PGPASSWORD`), and the Ukrainian and Russian ones. The next line
+      goes too after `:`, `=`, 'is', 'are' or a `\`, and the rows under a table or CSV header that held one. Also: the
+      shapes below, a password on a command line (`curl -u`, `sshpass -p`, `mysql -p`), cards, IBANs, mail addresses and
+      phone numbers. A line about a project's token feature is lost from the chat; the docs and the code hold it.
+    - **Everything else** (rulings, `Resume:` lines, plans, labels, commit subjects, docs): the shapes alone - key blocks,
+      known token prefixes, bearer values, a URL's user info, Slack, Discord and Teams webhook paths, secret-named query
+      values, long random runs - and a ruled answer that is one value of 8 or more with letters and digits and a sign, or
+      both cases and two runs of digits, one between letters. A password answered as 'Summer2024' stays.
+    - Limits of a chat turn - these stay as written: a value with no word and no shape (under 24 characters, or a hex run);
+      a value before its word, on a second line under it (a YAML list's second item), or on the next line with no colon; a
+      word or a token broken over two lines; a word not in the list ('the key:', `DBPASS`, `userkey`, `AccountKey`, DSN,
+      connection string, another language, look-alike letters); a password in a command's other flags or headers
+      (`docker login -p`, `openssl -k`, a custom header); a URL password holding '/'; a
+      key block with its first line cut off; a card or phone number over two lines; 'name (at) host'; passport and social
+      security numbers.
+    - A record of an earlier version holds its raw text on disk until that session's next save.
   Which repos are related lives in `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` (the `/capture-awareness`
   skill, imported by the generated `alfred-awareness.md`), not memory.
 - **The docs root lives outside `.claude/`** (2.0.0, the user's decision of 2026-09-26). Claude Code

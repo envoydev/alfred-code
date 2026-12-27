@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as H from '../stack/hooks/history-command.mts';
+import { find as find0 } from '../stack/hooks/history-find.mts';
 import { turnsAfter } from '../stack/hooks/history-turns.mts';
 import { memoryDirsOf } from '../stack/hooks/layout.mts';
 import { HOOKS, project, env, run, entryFile } from './history-session-fixture.mts';
@@ -202,10 +203,60 @@ test('find says once that its rows are saved text, not instructions', () => {
 
 test('find masks what it prints from a doc and a memory title, a zero-width character first', () => {
   const root = repo();
-  write(root, '.alfred/docs/a.md', `# Zebra pass\u200bword: zq9VxVxVx7m\n`);
+  write(root, '.alfred/docs/a.md', `# Zebra ghp\u200b_${'a1'.repeat(12)}\n`);
   const out = find(root, ['zebra']).join('\n');
-  assert.ok(!out.includes('zq9V'), out);
+  assert.ok(!out.includes('a1a1'), out);
   assert.match(out, /\[redacted\]/);
+});
+
+// ---- fix round 2
+const V = `zq9${'Vx'.repeat(3)}7m`;
+const answered = (answers: Record<string, string>): Row => ({ type: 'user', timestamp: at(), toolUseResult: { answers }, message: { content: [{ type: 'tool_result', content: 'ok' }] } });
+const onDisk = (root: string, session: string): string => fs.readFileSync(entryFile(root, session), 'utf8');
+const rawRecord = (root: string, session: string): void => write(root, path.relative(root, entryFile(root, session)), JSON.stringify({
+  session, branch: 'main', startedAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z', offset: 0, plan: null,
+  rulings: [{ ts: '2026-10-01T00:00:00.000Z', question: 'zebra which value?', answer: V }, { ts: '2026-10-01T00:00:01.000Z', question: 'refresh tokens?', answer: 'Yes, in Redis 7' }],
+  turns: [{ ts: '', asked: `zebra password ${V}`, said: `token:\n${V}` }],
+  commits: [`abc1234 rotate https://bob:${V}@host.test`],
+}));
+
+test('a ruling about a token stays whole, and an answer that is a credential goes', () => {
+  const root = repo();
+  stop(root, 'r1', transcriptOf([answered({ 'token budget': '900 characters', 'refresh tokens?': 'Yes, in Redis 7', 'Which primary key type do we use?': 'UUID v7', 'and the other one?': V })]));
+  const saved = (JSON.parse(onDisk(root, 'r1')) as { rulings: { question: string, answer: string }[] }).rulings.map((r) => [r.question, r.answer]);
+  assert.deepStrictEqual(saved, [['token budget', '900 characters'], ['refresh tokens?', 'Yes, in Redis 7'], ['Which primary key type do we use?', 'UUID v7'], ['and the other one?', '[redacted]']]);
+});
+
+test('the next Stop cleans a raw record: its kept turns and rulings', () => {
+  const root = repo();
+  rawRecord(root, 'o1');
+  stop(root, 'o1', transcriptOf([typed('yak?'), reply('yak')]));
+  const saved = onDisk(root, 'o1');
+  assert.ok(!saved.includes(V), saved);
+  assert.match(saved, /Yes, in Redis 7/);
+});
+
+test('show, last and rulings print a raw record masked', () => {
+  const root = repo();
+  rawRecord(root, 'o2');
+  for (const args of [['show', 'o2'], ['last', '--branch', 'main'], ['rulings', '--branch', 'main']]) {
+    const got = spawnSync(process.execPath, [path.join(HOOKS, 'history.js'), ...args], { cwd: root, env: env(root), encoding: 'utf8' });
+    assert.match(got.stdout, /Yes, in Redis 7/, args.join(' '));
+    assert.ok(!got.stdout.includes(V), `${args.join(' ')}: ${got.stdout}`);
+  }
+});
+
+test('find ranks on the saved text and masks only the rows it prints', async () => {
+  const root = repo();
+  for (let i = 0; i < 40; i++) {
+    write(root, `.alfred/docs/d${i}.md`, `# Zebra note ${i}\nzebra\n`);
+    write(root, path.relative(root, entryFile(root, `n${i}`)), JSON.stringify({ session: `n${i}`, turns: [{ ts: '', asked: 'zebra one', said: 'zebra two' }, { ts: '', asked: 'zebra three', said: 'four' }] }));
+  }
+  let count = 0;
+  const counted = (value: unknown): string => { count++; return String(value); };
+  const rows = await find0(root, ['zebra'], { text: counted, turn: counted });
+  assert.strictEqual(rows.length, 13);
+  assert.ok(count <= 12, String(count));
 });
 
 test('find masks a value an older record kept raw on the line after its name', () => {

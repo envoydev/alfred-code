@@ -9,8 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { folderPlanOf, historyDir, layout, legacyHistoryDir, planStatus, recordFile, scrub } from './history-base.mts';
-import { maskedAnswer } from './history-mask.mts';
+import { cleaned, folderPlanOf, historyDir, layout, legacyHistoryDir, planStatus, recordFile, scrub, scrubRuling } from './history-base.mts';
 import { BLOCK_FRAME, BLOCK_PER_SESSION, COMMITS_KEPT, DAY_MS, DIRTY_KEPT, EDIT_TOOL, HISTORY_MAX, HISTORY_SEED, RECORDS_KEPT, RECORD_DAYS, RULINGS_KEPT, RULINGS_READ, SHELL_TOOL } from './history-constants.mts';
 import { blocks, committable, git, readNewRows, stamps } from './history-reads.mts';
 import type { StopPayload, ToolBlock, Tracked, TranscriptRow } from './history-types.mts';
@@ -45,7 +44,7 @@ function digest(rows: (TranscriptRow | null)[], entry: Tracked, root: string): v
   for (const r of rows) {
     const answers = r && r.toolUseResult && r.toolUseResult.answers;
     if (answers && typeof answers === 'object') {
-      for (const [q, a] of Object.entries(answers)) entry.rulings.push({ ts: (r && r.timestamp) || '', question: scrub(q), answer: scrub(maskedAnswer(q, a)) });
+      for (const [q, a] of Object.entries(answers)) entry.rulings.push(scrubRuling({ ts: (r && r.timestamp) || '', question: q, answer: String(a) }));
     }
     const content: unknown = r && r.message && r.message.content;
     if (!Array.isArray(content)) continue;
@@ -103,7 +102,8 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     entry.stamps = stamps(root);
     entry.blocks = blocks(root, session);
     entry.updatedAt = new Date().toISOString();
-    entry = fitted(entry, Buffer.byteLength);
+    // Kept turns and rulings are masked on every save, so a record an earlier version wrote is clean after this one.
+    entry = fitted(cleaned(entry), Buffer.byteLength);
     writeRecord(file, entry);
     return entry;
   } catch { return null; }
@@ -152,7 +152,13 @@ if (IS_MAIN) {
   const branchArg = cmd === 'find' ? '' : args.indexOf('--branch') >= 0 ? args[args.indexOf('--branch') + 1] : git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
   // What was said is for `show` and `find`; `last` prints the work.
   if (cmd === 'last') console.log(JSON.stringify(lastForBranch(root, branchArg, Number(args[0]) || 3, '').map(({ turns: _turns, transcript: _transcript, ...work }) => work), null, 1));
-  else if (cmd === 'show') { try { console.log(fs.readFileSync(recordFile(root, String(args[0] || '')), 'utf8')); } catch { console.log('no such session'); } }
+  else if (cmd === 'show') {
+    try {
+      const text = fs.readFileSync(recordFile(root, String(args[0] || '')), 'utf8');
+      try { console.log(JSON.stringify(cleaned(JSON.parse(text) as Tracked), null, 1)); }
+      catch { console.log('the record cannot be read'); }
+    } catch { console.log('no such session'); }
+  }
   else if (cmd === 'rulings') for (const e of lastForBranch(root, branchArg, RULINGS_READ, '').reverse()) for (const r of e.rulings || []) console.log(`${r.ts.slice(0, 16)}  ${r.question} -> ${r.answer}`);
   else if (cmd === 'find' && args.length) {
     // Loaded here alone: no hook start pays for the search. Run from a subfolder, it still searches the project.

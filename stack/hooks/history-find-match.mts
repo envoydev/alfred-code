@@ -42,7 +42,8 @@ export function around(label: string, wanted: string[], cap: number): string {
 }
 
 // One thing found: `words` the terms it holds anywhere, `titled` the terms in its best title or heading (or its path).
-export interface Hit { name: string, shown: string, words: number, titled: number, time: number }
+// `name` is the saved path or session, and `shown` makes the row's text: both are masked only for a row that is printed.
+export interface Hit { name: string, shown: () => string, words: number, titled: number, time: number }
 
 // The best first: more of the words, then more of them in a title or heading, then newer.
 export function ranked(hits: Hit[]): Hit[] {

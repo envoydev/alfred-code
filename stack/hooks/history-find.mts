@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { docsRootEnv, historyDir, layout, legacyHistoryDir, scrub } from './history-base.mts';
-import { masked } from './history-mask.mts';
+import { masked, maskedAnswer, maskedTurn } from './history-mask.mts';
 import { INVISIBLE_RE } from './history-mask-constants.mts';
 import { FIND_FILE_MAX, FIND_HEAD, FIND_PATH_CAP,FIND_SKIP_DIRS, FIND_TITLE_CAP, SESSION_ENV } from './history-constants.mts';
 import { around, best, fold, holds, ranked, terms } from './history-find-match.mts';
@@ -29,8 +29,10 @@ const inside = (file: string, base: string): boolean => {
   const rel = path.relative(base, file);
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
-// Text on its way out: masked, on one line, with no control or formatting character and no column sign of its own.
-const shown = (text: unknown, cap: number): string => scrub(text).replace(/\p{Cc}/gu, '').replace(/\|/g, '/').slice(0, cap);
+// Masked text on its way out: on one line, with no control or formatting character and no column sign of its own.
+const formatted = (text: string, cap: number): string => text.replace(/\s+/g, ' ').replace(INVISIBLE_RE, '').replace(/\|/g, '/').trim().slice(0, cap);
+const shown = (text: unknown, cap: number): string => formatted(scrub(text), cap);
+type Masks = { text: (value: unknown) => string, turn: (value: unknown) => string };
 const day = (time: number): string => (time > 0 ? new Date(time).toISOString().slice(0, 10) : '-');
 
 // The project and its workspace members, each with its own docs root.
@@ -139,8 +141,9 @@ function headingsOf(text: string): { title: string, headings: string[] } {
   return { title, headings };
 }
 
-// `outside` marks a file of a memory folder: it is named by its whole path.
-function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, string | null>, wanted: string[], done: Set<string>, outside = ''): Hit | null {
+// `outside` marks a file of a memory folder: it is named by its whole path. The saved text is ranked as it is, and masked whole
+// for a row that is printed.
+function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, string | null>, wanted: string[], done: Set<string>, mask: Masks, outside = ''): Hit | null {
   const got = read(file, outside || scope.real, scope, dirs);
   if (!got || done.has(got.at)) return null;
   done.add(got.at);
@@ -149,11 +152,13 @@ function fileHit(root: string, file: string, scope: Scope, dirs: Map<string, str
   const named = fold(name);
   const words = wanted.filter((term) => holds(body, term) || holds(named, term));
   if (!words.length) return null;
-  const { title, headings } = headingsOf(masked(got.text));
-  const top = best(headings, wanted);
+  const top = best(headingsOf(got.text).headings, wanted);
   return {
-    name: shown(name, FIND_PATH_CAP),
-    shown: shown(top.label || title || path.basename(file), FIND_TITLE_CAP),
+    name,
+    shown: () => {
+      const { title, headings } = headingsOf(mask.text(got.text));
+      return formatted(best(headings, wanted).label || title || path.basename(file), FIND_TITLE_CAP);
+    },
     words: words.length,
     titled: Math.max(top.count, best([name], wanted).count),
     time: got.time,
@@ -169,17 +174,19 @@ function turnsOf(entry: HistoryEntry, running: boolean): Turn[] {
   const kept = (Array.isArray(entry.turns) ? entry.turns : []).filter((t): t is Turn => !!t && typeof t === 'object');
   if (!running) return kept;
   let all = kept;
-  try { all = turnsAfter(kept, readNewRows(String(entry.transcript || ''), Number(entry.offset) || 0).rows); } catch { /* what was saved */ }
+  // The new rows are taken as they are: a turn is masked when its row is printed.
+  try { all = turnsAfter(kept, readNewRows(String(entry.transcript || ''), Number(entry.offset) || 0).rows, (text) => String(text)); } catch { /* what was saved */ }
   let end = all.length;
   while (end && all[end - 1]?.queued) end--;
   return all.slice(0, Math.max(0, end - 1));
 }
 
-// A saved text's lines, masked whole first: a value can sit on the line under its name.
-const lines = (text: unknown): string[] => masked(text).split('\n').filter(Boolean);
+// One saved text of a record: as it is, and as it is printed - masked whole, under the rule of the place it stands in.
+type Segment = { text: string, printed: () => string };
+const lines = (text: string): string[] => text.split('\n').filter(Boolean);
 
 // A session record's own texts: its ruled questions, commit subjects, plan, changed files and what its chat said.
-function recordHit(file: string, scope: Scope, root: string, wanted: string[]): Hit | null {
+function recordHit(file: string, scope: Scope, root: string, wanted: string[], mask: Masks): Hit | null {
   let entry: Record<string, unknown>;
   try {
     const at = real(file);
@@ -189,24 +196,36 @@ function recordHit(file: string, scope: Scope, root: string, wanted: string[]): 
     entry = JSON.parse(fs.readFileSync(at, 'utf8'));
     if (!entry || typeof entry !== 'object') return null;
   } catch { return null; }
-  const rulings = (Array.isArray(entry.rulings) ? entry.rulings : []).filter((r) => r && typeof r === 'object').map((r) => `${r.question} -> ${r.answer}`);
+  const rulings = (Array.isArray(entry.rulings) ? entry.rulings : []).filter((r) => r && typeof r === 'object');
   const dirty = entry.dirty && typeof entry.dirty === 'object' ? strings((entry.dirty as { files?: unknown }).files) : [];
   const paths = [...strings([entry.plan]), ...dirty].filter((p) => !SECRET_NAME_RE.test(posix(p)) && !listed(path.resolve(scope.real, p), scope));
   const running = path.basename(file, '.json') === String(process.env[SESSION_ENV] || '').replace(/[^\w.-]/g, '_');
-  const turns = turnsOf(entry as unknown as HistoryEntry, running);
-  const saved = [...rulings, ...strings(entry.commits), ...paths];
-  // A record with none of the words is left before the mask reads it.
-  const raw = fold([...saved, ...turns.flatMap((t) => [t.said || '', t.asked || ''])].join('\n').replace(INVISIBLE_RE, ''));
-  if (!wanted.some((term) => holds(raw, term))) return null;
-  const texts = [...saved.map((text) => masked(text)), ...turns.flatMap((t) => [...lines(t.said || ''), ...lines(t.asked || '')])];
-  const all = fold(texts.join('\n'));
-  const words = wanted.filter((term) => holds(all, term));
-  if (!words.length) return null;
-  const top = best(texts, wanted);
+  const plain = (text: string): Segment => ({ text, printed: () => mask.text(text) });
+  const segments: Segment[] = [
+    ...rulings.map((r) => ({ text: `${r.question} -> ${r.answer}`, printed: () => `${mask.text(r.question)} -> ${maskedAnswer(r.answer)}` })),
+    ...[...strings(entry.commits), ...paths].map(plain),
+    ...turnsOf(entry as unknown as HistoryEntry, running).flatMap((t) => [t.said || '', t.asked || ''].map((text) => ({ text, printed: () => mask.turn(text) }))),
+  ];
+  const found = new Set<string>();
+  let top = { count: 0, at: null as Segment | null };
+  for (const segment of segments) {
+    const folded = fold(segment.text.replace(INVISIBLE_RE, ''));
+    const here = wanted.filter((term) => holds(folded, term));
+    here.forEach((term) => found.add(term));
+    if (here.length <= top.count) continue;
+    const { count } = best(lines(segment.text.replace(INVISIBLE_RE, '')), wanted);
+    if (count > top.count) top = { count, at: segment };
+  }
+  if (!top.at) return null;
+  const { printed } = top.at;
   return {
-    name: `session ${shown(path.basename(file, '.json'), FIND_PATH_CAP)}`,
-    shown: shown(around(top.label, wanted, FIND_TITLE_CAP), FIND_TITLE_CAP),
-    words: words.length,
+    name: `session ${path.basename(file, '.json')}`,
+    // A line the mask took leaves the text's first one, which says so.
+    shown: () => {
+      const masks = lines(printed());
+      return formatted(around(best(masks, wanted).label || masks[0] || '', wanted, FIND_TITLE_CAP), FIND_TITLE_CAP);
+    },
+    words: found.size,
     titled: top.count,
     time: Date.parse(String(entry.updatedAt || '')) || 0,
   };
@@ -226,7 +245,7 @@ function recordFiles(all: Owner[]): string[] {
 }
 
 // The rows to print, the best first; one line when nothing matched.
-export async function find(root: string, words: string[]): Promise<string[]> {
+export async function find(root: string, words: string[], mask: Masks = { text: masked, turn: maskedTurn }): Promise<string[]> {
   const none = `nothing saved on: ${shown(words.join(' '), FIND_PATH_CAP)}`;
   const wanted = terms(words);
   if (!wanted.length) return [none];
@@ -237,23 +256,23 @@ export async function find(root: string, words: string[]): Promise<string[]> {
   const hits: Hit[] = [];
   if (!scope.unreadable) {
     for (const file of markdown(root, all, scope)) {
-      const hit = fileHit(root, file, scope, dirs, wanted, done);
+      const hit = fileHit(root, file, scope, dirs, wanted, done, mask);
       if (hit) hits.push(hit);
     }
     for (const folder of memoryFolders(all, scope)) {
       const files: string[] = [];
       walk(folder, files);
       for (const file of files) {
-        const hit = fileHit(root, file, scope, dirs, wanted, done, folder);
+        const hit = fileHit(root, file, scope, dirs, wanted, done, mask, folder);
         if (hit) hits.push(hit);
       }
     }
   }
   for (const file of recordFiles(all)) {
-    const hit = recordHit(file, scope, root, wanted);
+    const hit = recordHit(file, scope, root, wanted, mask);
     if (hit) hits.push(hit);
   }
-  const rows = ranked(hits).map((hit) => `${hit.name} | ${hit.shown} | ${day(hit.time)}`);
+  const rows = ranked(hits).map((hit) => `${shown(hit.name, FIND_PATH_CAP)} | ${hit.shown()} | ${day(hit.time)}`);
   const note = scope.unreadable ? [`note: ${LIST_NAME} cannot be read - no file was searched, records only`] : [];
   return [...(rows.length ? [FIND_HEAD, ...rows] : [none]), ...note];
 }
