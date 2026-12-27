@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseAccepted } from '../apply-plan/final.mts';
 import { isPlainObject } from '../core/values.mts';
-import { planDoubt } from '../install/workspace.mts';
+import { isStamped } from '../install/workspace-chain.mts';
+import { chain, planDoubt, readWorkspace, workspaceOn } from '../install/workspace.mts';
 import { readIgnoresOf } from '../redundant-ignored/effects.mts';
 import { CATEGORY_LAYER, LAYER_CATEGORY } from '../stack-select/constants.mts';
 import { GRAPH_FILE, readText, snapshotRecs, writeText } from '../stack-select/effects.mts';
@@ -49,14 +50,36 @@ function objectOf(inputs: Inputs, flag: string): Record<string, unknown>
     return value;
 }
 
-// A parent read-back with a doubt marks nothing, as in the tables (stack-select/selection-modes.mts tableOptions). A drop is not settled over
-// one: a parent's row the child does not hold itself would read as `already:` while it still loads.
-function parentOf(inputs: Inputs, drops: boolean): Selection | null
+// The parent the project's own record names, by the readers the installer joins with (install/workspace-chain.mts); null with none. A
+// parent that holds an install and a record nobody can parse is named too: the installer joins nothing there, and its items still load.
+function parentNamed(root: string): string | null
 {
-    if (!inputs.arg('--inherited')) return null;
+    if (!workspaceOn({ env: process.env, projectRoot: root })) return null;
+    const member = chain(root).members[0];
+    if (member) return member.rel;
+    const named = readWorkspace(root).view.parent;
+    if (!named) return null;
+    const parent = path.resolve(root, ...named.split('/'));
+    return isStamped(parent) && readWorkspace(parent).state === 'garbage' ? named : null;
+}
+
+const notSettled = (why: string, next: string): Stop => new Stop(`typed-selection: ${why}, so the drop in your line is not settled - nothing was changed. ${next}`, EXIT.failed);
+
+// A parent read-back with a doubt marks nothing, as in the tables (stack-select/selection-modes.mts tableOptions). A drop is not settled over
+// one, nor over a parent that was never read: a row of the parent the child does not hold itself would read as `already:` while it still loads.
+function parentOf(inputs: Inputs, drops: boolean, root: () => string): Selection | null
+{
+    if (!inputs.arg('--inherited'))
+    {
+        const rel = parentNamed(root());
+        if (rel === null) return null;
+        if (drops) throw notSettled(`the parent at ${rel} was not read`, 'Read the parent\'s set as typed-change.md says and pass --inherited; if that read fails, run the command with no drop.');
+        console.error(`!! inherited: the parent at ${rel} was not read - its rows are not marked from root`);
+        return null;
+    }
     const value = objectOf(inputs, '--inherited');
     const doubt = planDoubt(value);
-    if (doubt && drops) throw new Stop(`typed-selection: the parent could not be read (${doubt}) - the drop in your line is not settled, and nothing was written`, EXIT.usage);
+    if (doubt && drops) throw notSettled(`the parent could not be read (${doubt})`, 'Fix what the parent\'s read reports and type the command again, or run it with no drop.');
     if (doubt) console.error(`!! inherited: ${doubt} - no row is marked from root`);
     return doubt ? null : normalizeRecord(value);
 }
@@ -142,7 +165,9 @@ function answer(argv: string[]): string[]
     if (!out) throw new Stop('typed-selection: this command needs --out <file>', EXIT.usage);
     const beside = (name: string): string => path.join(path.dirname(path.resolve(out)), name);
     const always = snapshotRecs().always ?? {};
-    const inherited = parentOf(inputs, parsed.typed.some((t) => t.verb === 'drop'));
+    // The project is the one its read-back was taken in; `init` has none yet and runs in it.
+    const root = (): string => (command === 'init' ? '.' : String(objectOf(inputs, '--installed').root ?? '.'));
+    const inherited = parentOf(inputs, parsed.typed.some((t) => t.verb === 'drop'), root);
     const memory = memoryOf(out, command);
     const answers = { agreed: kindsOf(argv, '--agreed'), refused: kindsOf(argv, '--refused') };
     const common = { graph, command, typed: parsed.typed, memory, ...answers, always, inherited };

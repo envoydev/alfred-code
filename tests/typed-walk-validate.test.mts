@@ -54,8 +54,8 @@ test('update and validate: a drop over a parent that could not be read stops, an
         for (const words of ['drop csharp-conventions rule', 'drop dotnet-testing skill'])
         {
             const r = typed(command, words);
-            assert.deepStrictEqual([r.status, r.stdout], [2, ''], `${command} ${words}: ${r.stdout}`);
-            assert.match(r.stderr, /^typed-selection: the parent could not be read \(the plan is blind[^\n]*\) - the drop in your line is not settled, and nothing was written\n$/, `${command} ${words}`);
+            assert.deepStrictEqual([r.status, r.stdout], [1, ''], `${command} ${words}: ${r.stdout}`);
+            assert.match(r.stderr, /^typed-selection: the parent could not be read \(the plan is blind[^\n]*\), so the drop in your line is not settled - nothing was changed\. Fix what [^\n]*with no drop\.\n$/, `${command} ${words}`);
         }
     for (const command of ['update', 'validate'])
     {

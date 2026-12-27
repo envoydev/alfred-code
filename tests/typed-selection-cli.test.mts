@@ -236,3 +236,60 @@ test('a read-back that cannot be read: exit 1 with its reason, and no file is wr
         assert.match(r.err, /cannot read --installed /);
     }
 });
+
+// A joined child, by the records the installer reads: the child names the folder above, and that folder, which holds an install, lists it.
+function child(listed = true, installed = true): string
+{
+    const top = folder();
+    const dir = path.join(top, 'api');
+    fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify({ parent: '..' }));
+    fs.mkdirSync(path.join(top, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(top, '.alfred', 'workspace.json'), JSON.stringify({ children: listed ? ['api'] : [] }));
+    if (installed) { fs.mkdirSync(path.join(top, '.claude'), { recursive: true }); fs.writeFileSync(path.join(top, '.claude', 'alfred-code.stamp'), ''); }
+    return dir;
+}
+const inChild = (dir: string, command: string, words: string, env: Record<string, string> = {}, more: string[] = []): { code: number | null; out: string; err: string; files: string[] } =>
+{
+    fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify({ ...readBack(null), root: dir }));
+    fs.rmSync(path.join(dir, 'typed.json'), { force: true });
+    const r = spawnSync(process.execPath, [CLI, '--for', command, '--words', words, '--installed', path.join(dir, 'installed.json'), ...more, '--out', path.join(dir, 'typed.json')], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_WORKSPACE: '1', ...env } });
+    return { code: r.status, out: r.stdout.trimEnd(), err: r.stderr.trim(), files: fs.readdirSync(dir).filter((f) => !['.alfred', 'installed.json'].includes(f)) };
+};
+
+test('a joined child: a drop with no --inherited stops with nothing written, an add goes on and says the parent was not read', () =>
+{
+    const dir = child();
+    for (const command of ['configure', 'update', 'validate', 'uninstall'])
+    {
+        const words = command === 'uninstall' ? 'csharp-conventions rule' : 'drop csharp-conventions rule';
+        const r = inChild(dir, command, words);
+        assert.deepStrictEqual([r.code, r.out, r.files], [1, '', []], command);
+        assert.strictEqual(r.err, 'typed-selection: the parent at .. was not read, so the drop in your line is not settled - nothing was changed. Read the parent\'s set as typed-change.md says and pass --inherited; if that read fails, run the command with no drop.', command);
+    }
+    const added = inChild(dir, 'configure', 'add sqlite skill');
+    assert.strictEqual(added.code, 0, added.err);
+    assert.strictEqual(added.out.split('\n').at(-1), 'asks: 0');
+    assert.strictEqual(added.err, '!! inherited: the parent at .. was not read - its rows are not marked from root');
+});
+
+test('a joined child whose parent record cannot be parsed: a drop stops, an add says so', () =>
+{
+    const dir = child();
+    fs.writeFileSync(path.join(dir, '..', '.alfred', 'workspace.json'), '{ "children": [');
+    const r = inChild(dir, 'configure', 'drop sqlite skill');
+    assert.deepStrictEqual([r.code, r.out, r.files], [1, '', []], r.err);
+    assert.match(r.err, /^typed-selection: the parent at \.\. was not read, so /);
+    const added = inChild(dir, 'configure', 'add sqlite skill');
+    assert.deepStrictEqual([added.code, added.err], [0, '!! inherited: the parent at .. was not read - its rows are not marked from root']);
+});
+
+test('no parent, a parent with no install,one that does not list the folder, and the switch off: a drop runs as before', () =>
+{
+    const alone = folder();
+    for (const [name, dir, env] of [['no record', alone, {}], ['no install above', child(true, false), {}], ['not listed', child(false), {}], ['switch off', child(), { ALFRED_CODE_WORKSPACE: '0' }]] as const)
+    {
+        const r = inChild(dir, 'configure', 'drop sqlite skill', env);
+        assert.deepStrictEqual([r.code, r.err], [0, ''], name);
+    }
+});
