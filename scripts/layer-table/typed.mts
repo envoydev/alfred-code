@@ -265,7 +265,29 @@ export function typedStep(state: TypedState, cmd: string): Denial | null {
     if (command === 'uninstall' && !lasting && spent('the typed line is not settled')) return NOT_CONFIRMED;
     if (lasting || !spent('the typed line is not settled')) return notSettled(need, lasting);
   }
-  return command === 'uninstall' ? removalStep(steps.slice((newest?.at ?? steps.length) + 1), newest, cmd) : null;
+  const since = steps.slice((newest?.at ?? steps.length) + 1);
+  if (command === 'uninstall') return removalStep(since, newest, cmd);
+  // A typed configure walks no layer, so its drops are the printed ones too. update, init and validate drop rows their walk picked.
+  return command === 'configure' ? unnamedDrop(since, [...(newest?.dropped ?? [])], cmd, CONFIGURE_ROWS) : null;
+}
+
+/** The denial's words for one command: what was not confirmed, what to do next and the route. */
+interface RowsText { head: string; next: string; route: string; branch: string }
+const UNINSTALL_ROWS: RowsText = {
+  head: 'the removal is not confirmed', next: 'Put the question again with each of them',
+  route: 'put the \'Remove <n> items from this project?\' question of uninstall.md with every drop: and takes: row, and pass --drop for those rows alone', branch: 'typed uninstall',
+};
+const CONFIGURE_ROWS: RowsText = {
+  head: 'the drop is not confirmed', next: 'The typed line drops these alone',
+  route: 'pass --drop for the drop: rows of the newest typed-selection.js result alone', branch: 'typed line',
+};
+
+/** A `--drop` that names no row of the result and no plugin the plan keeps parked. */
+function unnamedDrop(since: Step[], rows: string[], cmd: string, says: RowsText): Denial | null {
+  if (!dropsBy(cmd)) return null;
+  const parked = since.filter((s) => !s.failed && !held(s) && APPLY_PLAN_RE.test(s.command)).flatMap((s) => [...(s.result ?? '').matchAll(KEEP_PARKED_RE)].map((m) => m[1] ?? ''));
+  const extra = dropped(cmd).find((v) => !rows.includes(v) && !parked.includes(v));
+  return extra === undefined ? null : unconfirmedRows(`--drop '${extra}' names no row the newest result dropped`, rows, says);
 }
 
 /** A typed uninstall's writing step: the yes is for the rows the newest result printed, in number, and each `--drop` is one of them. */
@@ -273,11 +295,8 @@ function removalStep(since: Step[], newest: Run | null, cmd: string): Denial | n
   const picked = optionPicked(since, REMOVE_ASK) ?? '';
   if (!REMOVE_PICK.test(picked)) return NOT_CONFIRMED;
   const rows = [...(newest?.dropped ?? []), ...(newest?.taken ?? [])];
-  if (Number(REMOVE_COUNT_RE.exec(picked)?.[1]) !== rows.length) return unconfirmedRows(`'${picked}' was picked and the newest result names ${rows.length}`, rows);
-  if (!dropsBy(cmd)) return null;
-  const parked = since.filter((s) => !s.failed && !held(s) && APPLY_PLAN_RE.test(s.command)).flatMap((s) => [...(s.result ?? '').matchAll(KEEP_PARKED_RE)].map((m) => m[1] ?? ''));
-  const extra = dropped(cmd).find((v) => !rows.includes(v) && !parked.includes(v));
-  return extra === undefined ? null : unconfirmedRows(`--drop '${extra}' names no drop: or takes: row of the newest result`, rows);
+  if (Number(REMOVE_COUNT_RE.exec(picked)?.[1]) !== rows.length) return unconfirmedRows(`'${picked}' was picked and the newest result names ${rows.length}`, rows, UNINSTALL_ROWS);
+  return unnamedDrop(since, rows, cmd, UNINSTALL_ROWS);
 }
 
 const unquoted = (word: string): string => word.replace(/\\([\s\S])|["']/g, '$1');
@@ -289,12 +308,11 @@ function dropped(cmd: string): string[] {
   return [...inText, ...words.flatMap((w, i) => (w === '--drop' ? [words[i + 1] ?? ''] : w.startsWith('--drop=') ? [w.slice('--drop='.length)] : []))];
 }
 
-function unconfirmedRows(why: string, rows: string[]): Denial {
+function unconfirmedRows(why: string, rows: string[], says: RowsText): Denial {
   return {
-    text: `${MARKER}: the removal is not confirmed - ${why}. Put the question again with each of them: ${rows.join(', ')}. ` +
-      `Drop those alone, or settle the line again first. ${NO_VALVE}\n`,
-    route: 'put the \'Remove <n> items from this project?\' question of uninstall.md with every drop: and takes: row, and pass --drop for those rows alone',
-    branch: 'typed uninstall',
+    text: `${MARKER}: ${says.head} - ${why}. ${says.next}: ${rows.join(', ') || 'none'}. Drop those alone, or settle the line again first. ${NO_VALVE}\n`,
+    route: says.route,
+    branch: says.branch,
   };
 }
 

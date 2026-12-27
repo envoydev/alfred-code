@@ -17,7 +17,7 @@ const thrice = (command: string, text: string): Row[] => [1, 2, 3].flatMap(() =>
 const PLAN = 'node "$TMP/repo/scripts/apply-plan.js" plan --repo "$TMP/repo" --installed "$TMP/installed.json"';
 const installer = (verb: string, more = ''): string => `node "$TMP/repo/scripts/install/alfred-code.js" ${verb} --source "$TMP/repo" --scope project${more}`;
 
-const HELD = /(the typed line is not settled|no answer for --\w+ \w+|the typed words changed|the typed call cannot be read|the typed call names another command|the removal is not confirmed|a line with words never runs the whole uninstall)/;
+const HELD = /(the typed line is not settled|no answer for --\w+ \w+|the typed words changed|the typed call cannot be read|the typed call names another command|the removal is not confirmed|the drop is not confirmed|a line with words never runs the whole uninstall)/;
 const verdict = (rows: Row[], command: string): string =>
 {
     const r = runBash(rows, command);
@@ -121,7 +121,7 @@ test('a --drop is a writing step however the installer is named, with no valve',
             is([...rows, ...thrice(drop, UNSETTLED)], drop, UNSETTLED, `${command}, the fourth try: ${drop}`);
         }
     }
-    is([head('configure', 'drop sqlite skill'), ...read('configure', 'drop sqlite skill', 'settled: skills\ndrop: skill sqlite\nasks: 0')], DROPS[0] as string, 'ok', 'settled, it runs');
+    is([head('configure', 'drop sqlite skill'), ...read('configure', 'drop sqlite skill', 'settled: skills\ndrop: skill csharp\nasks: 0')], DROPS[0] as string, 'ok', 'settled, it runs');
 });
 
 const AGREE = 'Dropping csharp takes 1 more with it: rule csharp-conventions - requires skill csharp. Go on?';
@@ -194,7 +194,7 @@ test('every documented call of the other scripts runs after a settled typed line
     {
         const words = command === 'uninstall' ? 'sqlite' : 'add sqlite skill';
         // A documented `--drop '<line>'` is filled to `item`, so the confirmed row of the removal is that word.
-        const rows = [head(command, words), ...read(command, words, `settled: skills\n${command === 'uninstall' ? 'drop: item\n' : ''}asks: 0`, ' --accepted "$TMP/accepted.txt"'),
+        const rows = [head(command, words), ...read(command, words, `settled: skills\n${command === 'uninstall' || command === 'configure' ? 'drop: item\n' : ''}asks: 0`, ' --accepted "$TMP/accepted.txt"'),
             ...(command === 'uninstall' ? asked('Remove 1 item from this project? Goes: sqlite.', 'Remove these 1', ['Keep them (Recommended)', 'Remove these 1']) : [])];
         // The whole uninstall is the bare command's alone.
         for (const call of documented(file).filter((c) => !/alfred-code\.js" uninstall\b/.test(c)))
@@ -239,6 +239,21 @@ test('a typed uninstall: a parked plugin the plan keeps off is a --drop of its o
     const rows = [head('uninstall', 'csharp'), ...read('uninstall', 'csharp', 'settled: skills\ndrop: skill csharp\nasks: 0'), ...question, ...planned];
     is(rows, drop('skill csharp', 'plugin parked'), 'ok');
     is(rows, drop('skill csharp', 'plugin other'), NAMED);
+});
+
+test('a typed configure: each --drop is a drop: row of the newest result, or a plugin the plan keeps parked', () =>
+{
+    const rows = [head('configure', 'add angular-material skill'), ...read('configure', 'add angular-material skill', 'settled: skills\nadd: skill angular-material\nasks: 0')];
+    is(rows, dropping('--add \'skill angular-material\''), 'ok');
+    const UNNAMED = 'the drop is not confirmed';
+    is(rows, drop('skill sqlite'), UNNAMED, 'a row nobody named');
+    is([...rows, ...thrice(drop('skill sqlite'), UNNAMED)], drop('skill sqlite'), UNNAMED, 'no valve');
+    assert.doesNotMatch(runBash(rows, drop('skill sqlite')).stderr, /uninstall\.md|Remove <n>/, 'its text is configure\'s own');
+    const dropped = [head('configure', 'drop csharp skill'), ...read('configure', 'drop csharp skill', 'settled: skills\ndrop: skill csharp\nasks: 0')];
+    is(dropped, drop('skill csharp'), 'ok');
+    is([...dropped, call('plan', 'Bash', { command: PLAN }), result('plan', 'run: x\nkeep-parked plugin parked')], drop('skill csharp', 'plugin parked'), 'ok');
+    // 'Walk the areas instead' ends the typed walk, and its picks drop what they drop.
+    is([...rows, ...asked('No item is named x. Which one did you mean?', 'Walk the areas instead', ['Leave it out', 'Walk the areas instead'])], drop('skill sqlite'), 'ok');
 });
 
 test('the denial of a whole uninstall names the file that holds steps 10 and 11', () =>
