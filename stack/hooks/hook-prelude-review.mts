@@ -83,8 +83,8 @@ export function briefTargets(prompt: unknown, base?: string): string[] | null
     for (const m of text.matchAll(/\bgit(?:\s+-C\s+\S+)?\s+diff\b([^\n;&|)`]*)/g))
     {
         // the command ends where its sentence does: 'Run git diff. Then report.' - only in a brief that names no path that
-        // exists and no negation before it: else the words behind it may narrow the diff, and still count
-        const narrowed = named.size > 0 || /(?:\b(?:no|not|never|without|avoid|skip)\b|n['’]t\b)[^.!?\n]*$/i.test(text.slice(0, m.index));
+        // exists, no narrowing word and no negation before it: else the words behind it may narrow the diff, and still count
+        const narrowed = named.size > 0 || /\b(?:only|alone|instead|focus(?:ing)?|restrict|limit)\b/i.test(text) ||/(?:\b(?:no|not|never|without|avoid|skip)\b|n['’]t\b)[^.!?\n]*$/i.test(text.slice(0, m.index));
         const words = ((narrowed ? m[1] ?? '' : (m[1] ?? '').split(/[.,:!?](?=\s|$)/)[0]) ?? '').trim().split(/\s+/).filter(Boolean);
         if (words.includes('--') || words.includes('--no-index') || words.some((w) => w.includes('..'))) continue;
         const given = words.filter((w) => !w.startsWith('-'));

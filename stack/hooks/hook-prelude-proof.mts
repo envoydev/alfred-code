@@ -4,13 +4,13 @@
 import fs from 'node:fs';
 import { AUTO_NEAR, AUTO_WINDOW, AUTO_WORDS_MIN } from './hook-prelude-constants.mts';
 import type { Payload, Stamp } from './hook-prelude-types.mts';
-import { askCallIds, autoEventOf, byUser, queuedText, resultIds, typedAutoEvent } from './hook-prelude-answers.mts';
-import { answerLabelsOf, fromTail, isTypedCandidate, linesWith, rowOf, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
-import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_NEEDLE } from './hook-prelude-transcript-constants.mts';
+import { askCallIds, autoEventOf, byUser, fromUser, queuedText, resultIds, typedAutoEvent } from './hook-prelude-answers.mts';
+import { answerLabelsOf, fromTail, isTypedCandidate, linesWith, lowered, rowOf, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
+import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_SPELLINGS } from './hook-prelude-transcript-constants.mts';
 
 // The time (ms) of the newest sign of the user that is no typed row: an answer they gave to an AskUserQuestion call, or a
-// message of theirs queued mid-run. 0 where there is none or the read fails.
-export function userHeardAt(file: string): number
+// message of theirs queued mid-run, but for one `skip` takes (an answer always counts). 0 where there is none or the read fails.
+export function userHeardAt(file: string, skip: (text: string) => boolean = () => false): number
 {
     return fromTail(file, (lines, wider) =>
     {
@@ -23,7 +23,8 @@ export function userHeardAt(file: string): number
             if (line.includes('"queued_command"'))
             {
                 const row = rowOf(line);
-                if (queuedText(row)) return tsOfRow(row);
+                const queued = queuedText(row);
+                if (queued && !skip(queued)) return tsOfRow(row);
             }
             if (!line.includes(ANSWER_NEEDLE) || !line.includes('"tool_result"')) continue;
             const row = rowOf(line);
@@ -48,15 +49,14 @@ export function userHeardAt(file: string): number
 // must appear in a turn the user typed in this session, letter case aside, or the user answered 'Start AUTO here' to an
 // AskUserQuestion with auto-run off - never a Skill call alone (the 2026-10-14 ruling 'narrow to a typed user turn'). No
 // transcript: the time rule alone, as before. A proof is kept per stamp and transcript size within one process.
-// 200MB measured: the positioned read 5ms, the off read from an on-row at the start about 95ms (paid only while a
-// session-named stamp is live), the hand-written scan 125ms.
+// 100MB measured: the search 167 to 217ms, the whole proof 415 to 685ms (paid only while a session-named stamp is live).
 const autoProofs = new Map<string, boolean>();
 const normWords = (s: unknown): string => String(s).replace(/\s+/g, ' ').trim().replace(/"/g, "'");
 // Whether a typed row turns auto-run off anywhere in `file` from byte `from` (a line's first byte) on.
 function typedAutoOffFrom(file: string, from: number): boolean
 {
     let off = false;
-    linesWith(file, [AUTO_NEEDLE], (line) => { if (!off && typedAutoEvent(line, '') === 'off') off = true; }, from);
+    linesWith(file, [...AUTO_SPELLINGS], (line) => { if (!off && typedAutoEvent(line, '') === 'off') off = true; }, from, { fold: true });
     return off;
 }
 function typedAutoOnNear(file: string, offset: number, session: string): boolean
@@ -75,17 +75,21 @@ function typedAutoOnNear(file: string, offset: number, session: string): boolean
             const buf = Buffer.alloc(to - from);
             const n = fs.readSync(fd, buf, 0, buf.length, from);
             const view = buf.subarray(0, n);
+            const searched = lowered(view);
             // the newest whole typed on-row of this session in the span, as the byte just past it
             let newest = -1;
-            let at = view.indexOf(AUTO_NEEDLE);
-            while (at !== -1)
+            for (const spelling of AUTO_SPELLINGS)
             {
-                const prev = at === 0 ? -1 : view.lastIndexOf(10, at - 1);
-                const nl = view.indexOf(10, at);
-                const whole = (prev !== -1 || from === 0) && (nl !== -1 || from + n >= size);
-                const line = view.subarray(prev + 1, nl === -1 ? n : nl);
-                if (whole && typedAutoEvent(line, session) === 'on') newest = nl === -1 ? from + n : from + nl + 1;
-                at = nl === -1 ? -1 : view.indexOf(AUTO_NEEDLE, nl + 1);
+                let at = searched.indexOf(spelling);
+                while (at !== -1)
+                {
+                    const prev = at === 0 ? -1 : view.lastIndexOf(10, at - 1);
+                    const nl = view.indexOf(10, at);
+                    const whole = (prev !== -1 || from === 0) && (nl !== -1 || from + n >= size);
+                    const line = view.subarray(prev + 1, nl === -1 ? n : nl);
+                    if (whole && typedAutoEvent(line, session) === 'on') newest = Math.max(newest, nl === -1 ? from + n : from + nl + 1);
+                    at = nl === -1 ? -1 : searched.indexOf(spelling, nl + 1);
+                }
             }
             if (newest > judged)
             {
@@ -106,12 +110,15 @@ function typedWordsOrStart(file: string, words: string): boolean
     const asks = new Set<string>();
     // E1-1 (inventory A): read to the end - a typed off flag after the words or the answer ends the waiver, as it ends the
     // hook's own stamp, and the words typed again after it start it again.
-    linesWith(file, ['"type":"user"', ANSWER_NEEDLE, ASK_NEEDLE], (line) =>
+    linesWith(file, ['"type":"user"', '"queued_command"', ANSWER_NEEDLE, ASK_NEEDLE], (line) =>
     {
         if (line.includes(ASK_NEEDLE)) for (const id of askCallIds(rowOf(line))) asks.add(id);
+        // an off queued while a turn ran ends the waiver as a typed one does
+        if (line.includes('"queued_command"') && typedAutoEvent(line, '') === 'off') { auto = found = false; return; }
         if (isTypedCandidate(line))
         {
-            const text = typedRowText(rowOf(line));
+            const row = rowOf(line);
+            const text = fromUser(row) ? typedRowText(row) : '';
             if (!text) return;
             const ev = autoEventOf(text);
             if (ev) auto = ev === 'on';

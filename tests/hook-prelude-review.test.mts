@@ -85,6 +85,9 @@ test('briefTargets: a whole-change git diff, else the paths a brief names that e
         'Instead of git diff, read src/a.ts.', 'Don’t run git diff. Read src/a.ts.','Do not run git diff. Review src/a.ts.', 'Never use git diff, read src/a.ts', "Don't run git diff. Read src/a.ts",
         'Run git diff. Report only on src/a.ts.', 'git diff, limited to src/a.ts', 'Run git diff. Just the change in src/a.ts matters.'])
         assert.deepStrictEqual(t(p), [path.join(dir, 'src', 'a.ts')], `a brief that narrows the diff keeps its paths: ${p}`);
+    for (const p of ['Run git diff. Review only lib/*.js.', 'Run git diff. Review only lib/old.js.', 'Instead of git diff, run the tests.',
+        'Run git diff. Review the lib folder only.', 'Run git diff, focusing on the auth module.'])
+        assert.deepStrictEqual(t(p), [], `a brief that narrows with no path there is no review of the whole change: ${p}`);
     assert.deepStrictEqual(t('look at notes.md, e.g. the intro'),[path.join(dir, 'notes.md')], 'a bare file name that exists');
     assert.deepStrictEqual(t('the src/ folder'), [path.join(dir, 'src')], 'a folder');
     assert.deepStrictEqual(t('review the parser change'), [], 'no path and no diff: nothing');

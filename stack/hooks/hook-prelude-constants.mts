@@ -59,6 +59,13 @@ export const FLOW_FAMILY_RE = /^(?:alfred-code:)?(?:alfred-)?(?:task|capture|loo
 export const MODE_COMMAND_RE = /^\/alfred-code:mode:(scoring|auto-run|auto-compact|guard-level)$/i;
 export const MODE_FIELD: Readonly<Record<string, string>> = { scoring: 'scoring', 'auto-run': 'autoRun', 'auto-compact': 'compact', 'guard-level': 'guardLevel' };
 export const GUARD_LEVEL_WORDS = Object.freeze(['high', 'medium', 'low']);   // the one word guard-level takes, where the others take on or off
+// The switch typed as a plain message (route A): the mode's name, then only words its command takes, on one line. Read as the command,
+// or as no switch.
+export const PLAIN_SWITCH_RE = /^\s*(auto[- ]run|auto-compact|scoring|guard-level)((?:[ \t]+[\w-]+)+)[ \t]*\.?\s*$/i;
+// A typed command's row is its own tags and nothing else; tags with words around them are text the user pasted.
+// Limit: a paste of the bare row alone reads as the command.
+export const WHOLE_COMMAND_RE = /^(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>[^<]*<\/command-name>\s*(?:<command-message>[^<]*<\/command-message>\s*)?(?:<command-args>(?:(?!<\/command-args>)[\s\S])*<\/command-args>\s*)?$/;
+export const PRESENCE_WORDS: readonly string[] = Object.freeze(['present', 'away']);   // the word auto-run takes after `on`
 export const WINDOW_WORD_RE = /^\d+[km]?$/i;   // auto-compact's one extra word after on or off: a window size, as 400k, 1m or 400000
 export const COMMAND_TOKEN_RE = /^\/[A-Za-z0-9:_-]+$/;
 export const COMMAND_GROUP_MAX = 6;
