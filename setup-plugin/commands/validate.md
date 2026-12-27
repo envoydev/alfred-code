@@ -1,5 +1,6 @@
 ---
 description: "RECONCILE an existing Alfred Code install to THIS project - detect its stacks, then offer to remove what an absent stack brought and add what a detected stack is missing, layer by layer and on your consent, with a cited judgment review and an install audit at the end. NOT for picking items by hand - that is the sibling configure command; a refresh is update, a first install init."
+argument-hint: "[add|drop <names> [<layer>] ...]"
 disable-model-invocation: true
 ---
 
@@ -10,6 +11,13 @@ framework is absent and offering the detected stacks' artifacts that are not yet
 discipline as the sibling commands - drive it interactively, walk one layer at a time, show the
 evidence/prerequisite before acting, never add or remove without consent. `stack-select.js` does
 the deterministic work; you orchestrate.
+
+**The words after the name, checked before any call.** `/alfred-code:validate drop dotnet-testing skill` answers the
+layers it names; the run reconciles the others. A flag, words that hold no `add`, `drop` or `remove` verb, or a character
+outside letters, digits, spaces and `. _ : @ , = + -` stop the run before the first tool call. Print this line:
+`usage: /alfred-code:validate [add|drop <names> [<layer>] ...]`
+then one line naming what was typed, and end the turn. A script reads the rest of the line at the end of step 1, and stops
+on the same line.
 
 **THE PLUGIN CACHE IS THE SNAPSHOT - the common run downloads nothing but a newer release** - read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md`
 in ONE Bash `cat` before step 1 and hold the whole run to it: resolve the snapshot once into `$TMP/repo` - copied from the newest valid plugin-cache entry, downloaded only when there is none, use
@@ -128,6 +136,23 @@ the step-10 apply takes it over, so name it with the drift rows. The layout rows
 `link-*`, `seat-deny-left`, `exclude-drift`, `agents-shared-repo`) print here too: step 11 says what each
 means, and this report names them with the drift rows. Step 11 runs the same check again
 over the result.
+
+### A line with items - read before step 2
+
+Only where items were typed after the command's name. Read `"$TMP/repo/setup-plugin/references/typed-change.md"` with one
+`cat`, and run its call as `--for validate`, in a joined child after that file's read of the parent and with
+`--inherited "$TMP/parent.json"`. At `asks: 0` it has written `$TMP/accepted.txt` with the line's own rows. On `settled: none`
+say that nothing of the line is left, and go on as with nothing typed. The line changes four things below:
+
+- **A layer on the `settled:` line** prints its banner and its table as a report, then one line,
+  `<its add: and drop: rows> (your request)`: its reconcile ask is not put, and nothing else of that layer is added or
+  removed. The close names its other rows. Every other layer is reconciled as written.
+- **Step 9:** No judgment row undoes the line - neither a drop of an item it adds nor an add of one it drops.
+- **Step 10** adds the later answers under the lines the script wrote, never over them, and then runs the call again with
+  `--accepted "$TMP/accepted.txt"`. The second call is always made, whatever was accepted: the guard holds step 10 until
+  it has printed `asks: 0`.
+- **A dropped plugin and a `- from root` row** go by 'What the installer call does not do' of `typed-change.md`, in place of
+  the `claude plugin uninstall` of step 10's 'Removes'.
 
 ## 2. Detect the project's stacks - and show the evidence
 
@@ -416,7 +441,8 @@ through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `A
 `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_SCORING_END`, `ALFRED_CODE_SCORING_STALL`, `ALFRED_CODE_SCORING_FLOOR`, `ALFRED_CODE_GUARD_LEVEL`) is a mode, never in that `variables.js set`:
 step 8 named its command, and the user types it.
 
-Write every accepted add and remove of steps 3-7 to `$TMP/accepted.txt`, one line each: `+ <category> <name>` and `- <category> <name>`.
+Write every accepted add and remove of steps 3-7 and 9 to `$TMP/accepted.txt`, one line each: `+ <category> <name>` and `- <category> <name>`.
+On a line with items keep the lines the script wrote there, and make the second call of 'A line with items' now.
 An accepted DISABLED row is no line there: it stays its own `claude plugin enable <name> --scope <the install's scope>` call.
 An accepted migration row is no line either: its removal and `unwire:` come from the preflight entry's own `remove:` / `unwire:` lines. Then build the final selection - the installed
 set, PLUS every add, MINUS every remove - with ONE call:
@@ -426,6 +452,8 @@ node "$TMP/repo/scripts/apply-plan.js" final --installed "$TMP/installed.json" -
 ```
 
 It prints one `skipped:` line for an add already installed or a remove of an absent item, and exits 2 on a malformed line, naming it.
+A `back: <category> <name> - <why>` line is a removed item that something kept brings back: say so now, and again in step 11's
+report. A `back: not checked - <why>` line is said once.
 
 Emit + prereq-check the final selection with ONE call -
 
