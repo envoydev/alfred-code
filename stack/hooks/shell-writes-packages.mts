@@ -81,17 +81,20 @@ export function packageRun(run: Run, name: string, argv: string[], cwd: string):
   const root = packageAt(run, dir);
   if (!root) return stood;
   if (root.unread) return { unread: true, path: root.file, why: root.why };
+  // pnpm reads a script name that opens with `/` as a pattern of names
+  if (name === 'pnpm' && script.startsWith('/')) return { unread: true, path: root.file, why: `the script pattern '${script}'` };
   let pkgs: PackageInfo[] = [root];
   if (ws.length || allWs) {
-    let dirs = workspaceDirs(run, root);
+    const how = { pnpm: name === 'pnpm', strict: name === 'pnpm' || (name !== 'npm' && ws.some((w) => WS_PATTERN.test(w))) };
+    let dirs = workspaceDirs(run, root, how);
     // a call from inside a package names the workspaces of the root above it
     for (let top: PackageInfo = root; dirs !== null && !dirs.length;) {
       const up = packageAt(run, path.dirname(top.dir));
       if (!up || up.unread || up.dir === top.dir) break;
       top = up;
-      dirs = workspaceDirs(run, up);
+      dirs = workspaceDirs(run, up, how);
     }
-    if (dirs === null) return { unread: true, path: root.file, why: `a workspace list past ${MAX_WORKSPACE_DIRS} packages` };
+    if (dirs === null) return { unread: true, path: root.file, why: `a workspace list read only in part, or past ${MAX_WORKSPACE_DIRS} packages` };
     const members = dirs.map((d) => packageAt(run, d)).filter((p): p is PackageInfo => Boolean(p));
     // the root is a package a call can name; a pattern (`web...`, `./packages/*`) picks among them all, so each one's script is read
     const all = allWs ? members : [root, ...members];

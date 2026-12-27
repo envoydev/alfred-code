@@ -70,14 +70,22 @@ rows('a folder copied over the project asks for the guard file it holds', [
     ['cp -r tpl/. dist && cp -r dist/. .', 'ask'],
     ['mkdir -p dist/.claude/hooks && echo x > dist/.claude/hooks/shell-guards.js && cp -r dist/. .', 'ask'],
 ]);
+fs.mkdirSync(path.join(P.root, 'empty'));
+rows('a sync that deletes, and an option past the first operand, reach the guard files', [
+    ['rsync -a --delete dist/ ./', 'ask'],
+    ['rsync -a --del dist/ ./', 'ask'],
+    ['rsync -a --delete-after dist/ ./', 'ask'],
+    ['rsync -a --delete-excluded dist/ ./', 'ask'],
+    ['rsync -a --remove-source-files dist/ ./', 'ask'],
+    ['rsync -a --delete empty/ .claude/hooks/', 'ask'],
+    ['truncate -s 0 b.txt -s .claude/hooks/shell-guards.js', 'ask'],
+]);
 const python = (line: string): string => `python3 - <<'E'\nimport json\np='${SETTINGS}'\nd=json.load(open(p))\n${line}\njson.dump(d,open(p,'w'))\nE`;
 rows('disableAllHooks set to false by Python is no switch-off', [
     [python("d['disableAllHooks']=False"), PASS],
     [python("d['disableAllHooks']=True"), 'ask'],
-    [python("d['disableAllHooks']=False\nd['disableAllHooks']=True"), 'ask'],
-]);
+    [python("d['disableAllHooks']=False\nd['disableAllHooks']=True"), 'ask'],]);
 const powershell = (line: string): string => `$j = Get-Content ${SETTINGS} | ConvertFrom-Json; ${line}; $j | ConvertTo-Json | Set-Content ${SETTINGS}`;
 rows('disableAllHooks set to $false is no switch-off', [
     [powershell('$j.disableAllHooks = $false'), PASS],
-    [powershell('$j.disableAllHooks = $true'), 'ask'],
-], 'PowerShell');
+    [powershell('$j.disableAllHooks = $true'), 'ask'],], 'PowerShell');

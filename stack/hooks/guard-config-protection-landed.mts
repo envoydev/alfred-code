@@ -88,7 +88,8 @@ function noneAt(from: string, src: string): boolean {
 // on what the command carries), `ctx.how` names the route for an unread ask.
 export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
   // a source folder that is there, that this command does not write into and that holds no such file lands no twin (`cp -r dist/. .`)
-  if (l.kind === 'twin') return l.deep && l.src && l.from && isDirAt(l.src) && noneAt(l.from, l.src) && !ctx.carried?.(l.src) ? null : twinAt(l.at);
+  // - unless the copy also removes: a sync that deletes takes the file the source lacks
+  if (l.kind === 'twin') return !ctx.removes && l.deep && l.src && l.from && isDirAt(l.src) && noneAt(l.from, l.src) && !ctx.carried?.(l.src) ? null : twinAt(l.at);
   const unread = (why: string) => ({ abs: l.at, shown: l.kind === 'dropins' ? l.at : shownAs(l.at), added: [], twins: [], all: false, unread: why });
   if (l.kind === 'dropins') return unread(`${ctx.how || 'a write'} whose files this hook cannot read`);
   const file = settingsAt(l.at);

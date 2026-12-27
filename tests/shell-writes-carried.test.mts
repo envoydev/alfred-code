@@ -13,6 +13,28 @@ const r11Subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): st
 const r11Carried = (c: string) => shell.carriedScripts(c).map((s) => s.text);
 const r11Read = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
 
+// A workspace list read in part is unread: the call stays unread, and asks, as it did before a pattern read the list.
+test('carriedScripts: a workspace list that is read only in part leaves the filter unread', () => {
+  const member = (name: string) => JSON.stringify({ name, scripts: { build: `echo ${name}`, clean: `echo clean ${name}` } });
+  const read = (command: string, extra: Record<string, string>) => {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-list-'));
+    const files = { 'package.json': JSON.stringify({ workspaces: ['other/*'] }), 'packages/a/package.json': member('a'), 'other/o/package.json': member('o'), ...extra };
+    for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); }
+    const run = shell.newRun();
+    const texts = shell.carriedScripts(command, { cwd: dir, files: true, run }).map((s) => s.text);
+    return { texts, unread: run.unread.length };
+  };
+  const yaml = (text: string) => ({ 'pnpm-workspace.yaml': text });
+  // comments and blank lines are skipped, and pnpm's own file comes before a `workspaces` key
+  assert.deepStrictEqual(read("pnpm --filter 'a...' build", yaml("# top\npackages: # the list\n  # one\n\n  - 'packages/*' # all\n  - \"!**/test\"\ncatalog:\n  x: 1\n")), { texts: ['echo a'], unread: 0 });
+  for (const text of ['packages: [packages/*]\n', 'packages:\n  - packages/*\n  more\n', 'packages:\n  - *shared\n', "packages:\n  - 'packages/*'\n  - 'apps/*'\n"])
+    for (const command of ["pnpm --filter 'a...' build", 'pnpm -r run clean']) assert.strictEqual(read(command, yaml(text)).unread, 1, `${command}: ${JSON.stringify(text)}`);
+  const deep = { ...yaml("packages:\n  - 'packages/**'\n"), 'packages/group/b/package.json': member('b') };
+  assert.strictEqual(read('pnpm -r run clean', deep).unread, 1, 'a package below the walk');
+  // pnpm's pattern of script names
+  assert.strictEqual(read("pnpm run '/^build/'", {}).unread, 1);
+});
+
 // Audit 2026-12-25 B6-6: the packages a pnpm pattern can name are read, and so is a call from inside one of them.
 test('carriedScripts: a workspace pattern reads the script of each package there is', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'pkg-pattern-'));

@@ -48,6 +48,23 @@ test('`.` is judged in the folder git runs in', () =>
         ['git restore .', 'ask'],
     ] as Array<[string, unknown]>) assert.equal(judge(command), want, command);
 });
+test('`.` is the folder alone only where the move into it cannot be skipped', () =>
+{
+    for (const command of [
+        '[ -n "$CI" ] && cd "my folder"; git checkout -- .',
+        'if false; then cd "my folder"; fi; git checkout -- .',
+        'cd "my folder" & git checkout -- .',
+        'cd "my folder" | git checkout -- .',
+        'false && cd "my folder"; git checkout -- .',
+        'f(){ cd "my folder"; }; git checkout -- .',
+        'cd "my folder"; git checkout -- .',
+        'false && cd "my folder" || git checkout -- .',
+        'cd nope; git checkout -- .',
+        'false && cd "my folder"; git -C . checkout -- .',
+    ]) assert.equal(judge(command), 'ask', command);
+    for (const command of ['cd "my folder" && git checkout -- .', "cd 'my folder' && cd . && git restore .", 'git -C "my folder" checkout -- .'])
+        assert.equal(judge(command), PASS, command);
+});
 test('the session\'s own line reverts unasked in a file with an accent, whatever the diff settings say', () =>
 {
     const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-own-')));

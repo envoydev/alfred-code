@@ -16,6 +16,13 @@ export const NPM_NO_WORKSPACES = /^(?:-ws|--workspaces)=false$/;
 export const PKG_VALUE_OPTION = /^--(?:loglevel|registry|userconfig|cache|reporter)$/;
 // a pnpm filter that is no one package's name or folder
 export const WS_PATTERN = /\.\.\.|[*!^[\]{}]/;
+// The lines of a pnpm-workspace.yaml list: its head, a head in a spelling this reader does not read (a flow list, a flow
+// map), a blank or comment line, the key after it, and one item - quoted, or plain with no yaml mark at its start.
+export const WS_HEAD = /^packages:[ \t]*(?:#.*)?$/;
+export const WS_HIDDEN_HEAD = /^(?:\{|["']?packages["']?[ \t]*:)/;
+export const WS_SKIPPED = /^[ \t]*(?:#.*)?$/;
+export const WS_NEXT_KEY = /^[^\s#-]/;
+export const WS_ITEM = /^[ \t]*-[ \t]+(?:'([^']+)'|"([^"\\]+)"|([^\s'"#&*!{}[\]|>%@`][^\s#]*))[ \t]*(?:#.*)?$/;
 // How many folders up a package.json or a `.git` is looked for.
 export const MAX_PARENTS = 64;
 export const MAX_WORKSPACE_DIRS = 256;

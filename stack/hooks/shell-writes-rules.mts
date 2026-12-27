@@ -155,13 +155,16 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     let skip = (name === 'chmod' || name === 'chown') && !c.argv.some((a) => a.startsWith('--reference'));
     let count = false;
     let ended = false; // past `--` each word is a file, one spelled like an option too
+    let operand = false; // a BSD tool reads no option past its first operand (shred is GNU alone, and keeps reading)
     for (const a of c.argv) {
       if (count) { count = false; continue; }
       if (a === '--') ended = true;
-      if (!ended && FS_VALUE[name]?.test(a)) { count = true; continue; }
+      if (!ended && (!operand || name === 'shred') && FS_VALUE[name]?.test(a)) { count = true; continue; }
       // `chmod -x f` / `chmod -w f`: a mode spelled like a flag
       if (skip && name === 'chmod' && /^-[rwxXst]+$/.test(a)) { skip = false; continue; }
-      if (!plain(a) || SED_SCRIPT.test(a)) continue;
+      if (!plain(a)) continue;
+      operand = true;
+      if (SED_SCRIPT.test(a)) continue;
       if (skip) { skip = false; continue; }
       push(a, 'a filesystem change');
     }

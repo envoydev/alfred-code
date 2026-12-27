@@ -163,7 +163,7 @@ export function gitPlan(verb: string, args: string[], isRev: (word: string) => b
 // denial lists, `named` when the command named paths.
 // `run(argv)` is git in the call's own directory; it throws when git cannot answer. `opAborted`: the same command aborts
 // a merge, rebase, cherry-pick, revert or am in progress here before this call (below).
-export function readLoss(plan: Plan, run: GitRun, opAborted: boolean = false): Loss[]
+export function readLoss(plan: Plan, run: GitRun, opAborted: boolean = false, folderAlone: boolean = false): Loss[]
 {
     const lines = (out: string) => out.split('\n').filter(Boolean);
     if (plan.kind === 'stash')
@@ -184,9 +184,9 @@ export function readLoss(plan: Plan, run: GitRun, opAborted: boolean = false): L
     // its own prescribed escape - 'name the ONE file to revert instead of the whole tree' - unreachable:
     // `git restore .gitignore` was denied with all seven dirty files listed, six of which the command
     // never touched (measured live, twice in one session). An unexpanded variable is unknowable and falls back to the
-    // whole-tree check rather than a guess. `.` is the folder git runs in, which git reads itself: after a `cd` or a `-C`
-    // it is not the whole tree (audit 2026-12-25).
-    const whole = !plan.paths.length || plan.paths.some((a) => /\$/.test(a));
+    // whole-tree check rather than a guess. `.` is the folder git runs in only where `folderAlone` says the move there
+    // cannot be skipped (discards.mts, audit 2026-12-25); elsewhere it is the whole tree.
+    const whole = !plan.paths.length || plan.paths.some((a) => /\$/.test(a) || (a === '.' && !folderAlone));
     const spec = whole ? [] : plan.paths;
     // -z: NUL-separated records, never C-quoted, so a non-ASCII name reads as written (the quoted
     // "caf\303\251.txt" never matched the target's ls-tree, and the untracked copy was overwritten).

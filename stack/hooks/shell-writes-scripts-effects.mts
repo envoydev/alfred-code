@@ -6,7 +6,7 @@ import type { PackageInfo, PackageRead, Run } from './shell-writes-types.mts';
 import { GLOB_CHARS } from './shell-writes-constants.mts';
 import { globMatch } from './shell-writes-carried.mts';
 import { listDir, statOf } from './shell-writes-effects.mts';
-import { MAX_PARENTS, MAX_WORKSPACE_DIRS } from './shell-writes-scripts-constants.mts';
+import { MAX_PARENTS, MAX_WORKSPACE_DIRS, WS_HEAD, WS_HIDDEN_HEAD, WS_ITEM, WS_NEXT_KEY, WS_SKIPPED } from './shell-writes-scripts-constants.mts';
 
 // The nearest package.json at or above `dir`: { dir, file, scripts, name, workspaces }, { dir, file, unread, why } past the scan
 // budget, or null.
@@ -34,39 +34,59 @@ export function packageAt(run: Run, dir: string): PackageInfo | null {
   for (const v of visited) run.packages.set(v, res);
   return res;
 }
+// The patterns of a pnpm-workspace.yaml: [] where it holds no `packages` key, null where the list has a line this reader
+// does not know.
+function pnpmList(text: string): string[] | null {
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => WS_HEAD.test(l));
+  if (at < 0) return lines.some((l) => WS_HIDDEN_HEAD.test(l)) ? null : [];
+  const pats: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    if (WS_SKIPPED.test(line)) continue;
+    if (WS_NEXT_KEY.test(line)) break;
+    const item = WS_ITEM.exec(line);
+    if (!item) return null;
+    pats.push((item[1] ?? item[2] ?? item[3]) as string);
+  }
+  return pats;
+}
+// Whether a folder right below `dir` holds folders of its own, which `**` reaches and this walk does not.
+function deeper(run: Run, dir: string): boolean {
+  const below = (d: string): string[] => [...listDir(run, d) || []].filter((n) => n !== 'node_modules' && !n.startsWith('.')).map((n) => path.join(d, n));
+  return below(dir).some((child) => below(child).some((grandchild) => listDir(run, grandchild) !== null));
+}
 // The workspace directories of a package: its `workspaces` (an array or { packages }) or a pnpm-workspace.yaml `packages:`
-// list, each pattern a directory, `dir/*` or `dir/**` (one level, then one more). Past MAX_WORKSPACE_DIRS directories: null (unread).
-export function workspaceDirs(run: Run, pkg: PackageRead): string[] | null {
+// list, each pattern a directory, `dir/*` or `dir/**` (one level, then one more). pnpm reads its own file first. Null
+// (unread): past MAX_WORKSPACE_DIRS directories, a list line this reader does not know, and, where `strict` says the
+// list is what picks the packages, a `**` that goes deeper than the walk or a pattern that matches none.
+export function workspaceDirs(run: Run, pkg: PackageRead, { pnpm = false, strict = false }: { pnpm?: boolean, strict?: boolean } = {}): string[] | null {
   let pats: string[] | null = Array.isArray(pkg.workspaces) ? pkg.workspaces : (pkg.workspaces && Array.isArray(pkg.workspaces.packages) ? pkg.workspaces.packages : null);
-  if (!pats) {
+  if (!pats || pnpm) {
     try {
-      const y = fs.readFileSync(path.join(pkg.dir, 'pnpm-workspace.yaml'), 'utf8');
-      const lines = y.split(/\r?\n/);
-      const at = lines.findIndex((l) => /^packages:[ \t]*$/.test(l));
-      if (at >= 0) {
-        pats = [];
-        for (let i = at + 1; i < lines.length && /^[ \t]*-/.test(lines[i] as string); i++) pats.push((lines[i] as string).replace(/^[ \t]*-[ \t]*/, '').replace(/^['"]|['"]$/g, '').trim());
-        pats = pats.filter(Boolean);
-      }
-    } catch { /* no pnpm workspace file */ }
+      pats = pnpmList(fs.readFileSync(path.join(pkg.dir, 'pnpm-workspace.yaml'), 'utf8'));
+      if (!pats) return null;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null; }
   }
   if (!pats) return [];
   const out = [];
   for (const pat of pats) {
+    if (typeof pat !== 'string') return null;
     if (pat.startsWith('!')) continue;
     const parts = pat.replace(/\/+$/, '').split('/');
     let dirs = [pkg.dir];
     for (const part of parts) {
       const next = [];
       for (const d of dirs) {
-        if (part === '**') { next.push(d); for (const e of listDir(run, d) || []) next.push(path.join(d, e)); continue; }
+        if (part === '**') { if (strict && deeper(run, d)) return null; next.push(d); for (const e of listDir(run, d) || []) next.push(path.join(d, e)); continue; }
         if (!GLOB_CHARS.test(part)) { next.push(path.join(d, part)); continue; }
         for (const e of listDir(run, d) || []) if (globMatch(part, e)) next.push(path.join(d, e));
       }
       dirs = next;
       if (dirs.length > MAX_WORKSPACE_DIRS) return null;
     }
-    for (const d of dirs) { const names = listDir(run, d); if (names && names.has('package.json')) out.push(d); }
+    const found = dirs.filter((d) => listDir(run, d)?.has('package.json'));
+    if (strict && !found.length) return null;
+    for (const d of found) out.push(d);
     if (out.length > MAX_WORKSPACE_DIRS) return null;
   }
   return out;

@@ -86,6 +86,10 @@ export const GIT_MAX_BUFFER = 256 * 1024 * 1024; // the scan's own listing buffe
 export const GIT_OVERFLOW = 'ENOBUFS';
 export const GIT_TIMEOUT_BLOCK = `Blocked: git did not answer within ${GIT_TIMEOUT_MS / 1000}s, so the guard could not read what this command discards. A busy machine does this; nothing is wrong with the command itself. Run the same command again.`;
 export const GIT_TIMEOUT_ROUTE = 'run the same command again';
+// The only text before a git call that surely moves it: `cd <plain folder> &&`, once or more, from the start of the
+// command; and any word that may move the shell at all.
+export const CD_CHAIN = /^\s*(?:cd[ \t]+(?:"[^"$`\\\n]*"|'[^'\n]*'|(?!-)[^\s;&|()<>"'$`\\{}]+)[ \t]*&&\s*)+$/;
+export const MOVES_RE = /(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
 export const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);
 // A `git stash list` or `show` beside the drop reads and moves nothing, so it is no second call: Claude checks the list
