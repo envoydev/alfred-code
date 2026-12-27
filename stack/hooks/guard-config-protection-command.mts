@@ -266,8 +266,9 @@ function guardOffShell(): Hit | null {
         ? extractLanded(verb, t.argv, resolveWord, dests)
         : copyLanded(verb, reader().PS_COPY.has(verb) ? reader().psCopyPlan(verb, t.argv) : reader().copyPlan(verb, t.argv), resolveWord);
       // rsync takes a long option cut short, and any `--del...` or `--remove-source-files` removes
-      const removes = verb === 'rsync' && t.argv.some((a) => /^--(?:del|remove-s)/.test(a));
-      for (const l of landed) { const hit = judgeLanded(l, { ...ctx, removes }); if (hit) return hit; }
+      // A word the shell builds, or words `xargs` adds, may be such an option or another source: no copy of those is exempt
+      const unsure = (verb === 'rsync' && t.argv.some((a) => /^--(?:del|remove-s)/.test(a))) || Boolean(t.xargs) || t.argv.some((a) => /[$`]/.test(a));
+      for (const l of landed) { const hit = judgeLanded(l, { ...ctx, unsure }); if (hit) return hit; }
       continue;
     }
     const abs = resolveWord(t.raw);

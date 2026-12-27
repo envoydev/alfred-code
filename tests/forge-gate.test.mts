@@ -150,7 +150,8 @@ test('a pull with a number or a merge flag, a call that leaves this machine and 
   const { dir } = pushRepo();
   const tool = (name: string, input: Payload) => ({ tool_name: `mcp__gitea__${name}`, tool_input: input, mcp_server: { name: 'gitea', source: 'user' } });
   for (const p of [bash('tea pull land 3'), bash('bb pull feature --merge'), bash('bb pull feature --auto-merge'),
-    tool('squash_pull', { pull: 3 }), tool('land_pull', { id: 3 }), tool('pull', { action: 'land' }),
+    tool('squash_pull', { pull: 3 }), tool('pull', { ids: [3] }), tool('pull', { target: { id: 3 } }),
+    bash('echo https://git.example.test/api/v1/repos/o/r/git/refs/heads/main | xargs curl -X DELETE http://localhost:3000/api/tags'),tool('land_pull', { id: 3 }), tool('pull', { action: 'land' }),
     bash('curl -X POST http://localhost:3000/api/tags https://git.example.test/api/tags'),
     bash('curl -X POST http://localhost:3000/api/tags --next -X POST https://git.example.test/api/tags'),
     bash('curl -X POST http://localhost:3000/api/tags --url https://git.example.test/api/tags'),

@@ -136,7 +136,7 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
   const name = c.name;
   const lower = name.toLowerCase();
   const verb = name === 'rimraf' ? 'rm' : name;
-  const push = (raw: string, what: string, v: string = verb): number => out.push({ raw, index, what, verb: v, argv: c.argv });
+  const push = (raw: string, what: string, v: string = verb): number => out.push({ raw, index, what, verb: v, argv: c.argv, ...(c.chain.includes('xargs') ? { xargs: true } : {}) });
   const plain = (a: string) => a && !a.startsWith('-');
   if (name === 'tee') {
     for (const a of c.argv) if (plain(a)) push(a, 'a `tee` write');
@@ -162,6 +162,7 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
       if (!ended && (!operand || name === 'shred') && FS_VALUE[name]?.test(a)) { count = true; continue; }
       // `chmod -x f` / `chmod -w f`: a mode spelled like a flag
       if (skip && name === 'chmod' && /^-[rwxXst]+$/.test(a)) { skip = false; continue; }
+      if (a === '-' || a === '') operand = true; // an operand, though no plain word
       if (!plain(a)) continue;
       operand = true;
       if (SED_SCRIPT.test(a)) continue;

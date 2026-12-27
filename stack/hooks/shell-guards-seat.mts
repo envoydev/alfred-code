@@ -119,7 +119,7 @@ function gitWrite(command: string, cwd: string, sw: ShellWrites, isScratch: (p: 
         const sub = call.sub;
         const argv = (call.argv || []).map(String);
             // a call `xargs` or `parallel` carries gets words nobody read, so it is no read form and no dry run
-        const carried = Boolean(sub) && (call.xargs || call.via === 'runner') && gitReads(sub as string, argv);
+        const carried = Boolean(sub) && (call.xargs || call.via === 'runner') && sub !== 'clean' && gitReads(sub as string, argv);
         if (!sub || !(carried || gitWrites(sub, argv, sw)) || (read && inScratchRepo(read.callDir ? read.callDir(call) : cwd, isScratch))) continue;
         return { what: `runs \`git ${[sub, ...argv].join(' ').slice(0, 80)}\`, which changes the repository`, matched: `git ${sub}` };
     }

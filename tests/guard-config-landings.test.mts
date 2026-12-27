@@ -80,6 +80,13 @@ rows('a sync that deletes, and an option past the first operand, reach the guard
     ['rsync -a --delete empty/ .claude/hooks/', 'ask'],
     ['truncate -s 0 b.txt -s .claude/hooks/shell-guards.js', 'ask'],
 ]);
+rows('a copy with a word the shell or xargs supplies is not exempt', [
+    ['OPTS=--delete; rsync -a $OPTS dist/ ./', 'ask'],
+    ['OPTS="-a --delete" && rsync $OPTS dist/ ./', 'ask'],
+    ['opts=(-a --delete); rsync "${opts[@]}" dist/ ./', 'ask'],
+    ['echo --delete | xargs rsync -a dist/ ./', 'ask'],
+    ['echo evil/. | xargs cp -t . -r dist/.', 'ask'],
+]);
 const python = (line: string): string => `python3 - <<'E'\nimport json\np='${SETTINGS}'\nd=json.load(open(p))\n${line}\njson.dump(d,open(p,'w'))\nE`;
 rows('disableAllHooks set to false by Python is no switch-off', [
     [python("d['disableAllHooks']=False"), PASS],

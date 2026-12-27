@@ -203,7 +203,7 @@ test('the value of an option is no file a filesystem verb changes', () => {
   for (const c of ['touch -- -d ../sib/f', 'mkdir -- -m ../sib/f', 'truncate -s 0 -- -r ../sib/f', 'touch -d now -- ../sib/f']) assert.deepStrictEqual(targets(c), ['../sib/f'], `${c}: past -- no word is an option`);
   assert.deepStrictEqual(targets('mkdir -p a b'), ['a', 'b']);
   // past the first operand a BSD tool reads no option, so each word is a file
-  for (const c of ['truncate -s 0 b.txt -s ../sib/f', 'touch b.txt -d ../sib/f', 'mkdir d -m ../sib/f']) assert.ok(targets(c).includes('../sib/f'), c);
+  for (const c of ['truncate -s 0 b.txt -s ../sib/f', 'touch b.txt -d ../sib/f', 'mkdir d -m ../sib/f', 'touch - -d ../sib/f', "truncate -s 0 '' -s ../sib/f"]) assert.ok(targets(c).includes('../sib/f'), c);
 });
 // The 2026-10-30 gate's Windows leg: bash keeps a backslash inside double quotes unless it escapes `$`, a backtick, `"`,
 // `\` or a newline, so `pwsh -Command "[IO.File]::WriteAllText('C:\x\sib\f.txt', 'x')"` hands PowerShell the path as

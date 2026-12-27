@@ -15,10 +15,10 @@ export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean
 // `w`: the folded key of the watched path; `at`: the path itself, the one that is read; `from`: the source that lands on it, null when it is unknown; `text`: what an archive entry
 // lands, null when it cannot be read; `kind`: 'settings', 'variables', 'twin' or 'dropins'; `deep`: the watched path lies under the place the source lands on; `src`: that source.
 export type Landing = { w: string, at: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
-export type LandingContext = { how?: string, carried?: (src: string) => State | null, removes?: boolean };
+export type LandingContext = { how?: string, carried?: (src: string) => State | null, unsure?: boolean };
 export type ArchiveEntry = { type: string, read: () => string | null };
 export type PluginAct = { verb: string, id: string, scope: string, given: string | null, folder: number, at: number };
-export type ScanTarget = { verb?: string, raw?: string, index: number, argv?: string[], what?: string };
+export type ScanTarget = { verb?: string, raw?: string, index: number, argv?: string[], what?: string, xargs?: boolean };
 export type Scan = { cds: unknown, targets: ScanTarget[], expandVars: (text: string, at: number) => string };
 export type CopyPlan = { sources: string[], dest: string | null, intoDir: boolean, fileDest: boolean, recursive: boolean, parents: boolean, symbolic: boolean };
 type ExtractPlan = { mode?: string, archive: string | null, strip: number, renamed?: boolean, absolute?: boolean, junk?: boolean, extracts?: boolean };

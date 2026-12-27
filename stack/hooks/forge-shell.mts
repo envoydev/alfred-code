@@ -159,6 +159,8 @@ export function classifyShell(c: Compiled, raw: unknown, cwd?: string, pre?: She
     const span = { at: w.at, end: ws && ws.length ? (ws[ws.length - 1] as { e: number }).e : command.length };
     let r: ForgeResult | null = null;
     const api = c.apiCommands.has(name) || name === 'gh' || name === 'glab' || name === 'tea' || name === 'az' ? apiCallOf(c, name, argv, dirOf(w)) : null;
+    // `xargs` adds URLs nobody read: not every URL of this call is known to be on this machine
+    if (api && w.chain.includes('xargs')) api.others = [...api.others || [], '$'];
     if (api && api.unread) r = result(MERGE, 'unknown', 'api', `${name} reads its options from ${api.unread}`);
     else if (api) r = classifyApi(c, api, 'api');
     else if (c.interpreters.has(name)) {

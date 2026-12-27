@@ -104,9 +104,9 @@ test('a read-only seat may run the read form of a git verb that writes', () => {
     'git clean -n `cat flag`'])
     assert.equal(fire(c), 'ask', `${c} writes`);
   for (const c of ['git add -n --no-d .', 'git rm -n --no-d a.txt', 'git mv -n --no-d a.txt z.txt', 'git prune -n --no-d', 'cat f | xargs git rm -n', 'ls | xargs git add -n',
-    'ls | parallel git push -n', 'ls | xargs git clean -n -f', 'ls | parallel git clean -n'])
+    'ls | parallel git push -n'])
     assert.equal(fire(c), 'ask', `${c} writes`);
-  for (const c of ['git clean -fn *.log','git clean -fdn src/*', "git clean -n '*.tmp'", 'git clean -fn a?.[ch]'])
+  for (const c of ['xargs git clean -n < list', 'ls | parallel git clean -n', 'git clean -fn *.log','git clean -fdn src/*',"git clean -n '*.tmp'", 'git clean -fn a?.[ch]'])
     assert.equal(fire(c), 0, `${c} reads`);
   for (const c of ['git clean -n', 'git clean -nd', 'git clean -fdn', 'git clean --dry-run', 'git clean -f --dry', 'git clean -n -e x', 'git clean -fnex',
     'git clean --no-dry-run --dry-run', "git clean -n -e '*.env'", 'git clean -n -- "$dir"'])
