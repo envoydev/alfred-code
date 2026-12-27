@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { delta } from '../derive-state-command.mts';
 import { categoryOf, closeSelection, detectBasics, emitSelectionFile, prereqLines, unknownLine, type Graph } from '../stack-select-command.mts';
+import { GRAPH_FILE } from '../stack-select/effects.mts';
 import { instructionsFacts } from '../update-preflight/project-lines.mts';
 import { applyAccepted, parseAccepted } from './final.mts';
 import { groupedLines } from './grouped.mts';
 import { keptLogLines } from './report.mts';
 import { deltaLines, instructionsChange, planLines, refuseBadAgents } from './run-line.mts';
+import type { Accepted } from './final-types.mts';
 import type { CheckOptions, FinalOptions, PlanOptions, ReportOptions } from './types.mts';
 import { isPlainObject, errorCode } from '../core/values.mts';
 
@@ -79,9 +81,23 @@ function readAccepted(file: string): string
 /** Validate's final selection: the read-back plus each accepted `+` line, minus each `-` line, written to `out`. Nothing is written when a line is malformed. */
 export function final(opts: FinalOptions): { notes: string[]; added: number; removed: number }
 {
-    const { selection, notes, added, removed } = applyAccepted(readObject('installed', opts.installed), parseAccepted(readAccepted(opts.accepted)));
+    const accepted = parseAccepted(readAccepted(opts.accepted));
+    const { selection, notes, added, removed } = applyAccepted(readObject('installed', opts.installed), accepted);
+    const back = backLines(selection, accepted, opts.graph ?? GRAPH_FILE);
     fs.writeFileSync(opts.out, `${JSON.stringify(selection, null, 2)}\n`);
-    return { notes, added, removed };
+    return { notes: [...notes, ...back], added, removed };
+}
+
+// A removed row the closure of the result brings back: the run goes on, and says it. Without the graph the lines are left out, and that is said.
+function backLines(selection: Record<string, unknown>, accepted: readonly Accepted[], graphFile: string): string[]
+{
+    const gone = accepted.filter((a) => a.sign === '-' && a.category !== 'mcp');
+    if (gone.length === 0) return [];
+    let closure: ReturnType<typeof closeSelection>['closure'];
+    try { closure = closeSelection(readObject('graph', graphFile) as unknown as Graph, selection).closure; }
+    catch (err) { return [`back: not checked - ${err instanceof Error ? err.message : String(err)}`]; }
+    const held = (a: Accepted): boolean => ((closure as unknown as Record<string, string[] | undefined>)[`${a.category}s`] ?? []).includes(a.name);
+    return gone.filter(held).map((a) => `back: ${a.category} ${a.name} - ${closure.reasons[a.name] ?? 'every install carries it'}`);
 }
 
 const readLines = (what: string, file: string): string[] => readText(what, file).split(/\r?\n/);

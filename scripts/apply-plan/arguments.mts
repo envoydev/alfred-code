@@ -51,7 +51,7 @@ export function parseArgs(argv: readonly string[]): Parsed | string
         const accepted = one(FLAG.accepted);
         const out = one(FLAG.out);
         if (installed === undefined || accepted === undefined || out === undefined) return USAGE;
-        return { mode, installed, accepted, out };
+        return { mode, installed, accepted, out, ...optional('graph', FLAG.graph) };
     }
     if (mode === MODE.report)
     {

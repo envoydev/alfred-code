@@ -23,7 +23,7 @@ export type Row4 = [string, string, string, string];
 export type Orphan = { category: string; name: string; why: string };
 export type Recs = { always?: Record<string, string[] | undefined>; general?: (Picks & { notes?: Record<string, Record<string, string> | undefined> | undefined }) | undefined; stacks?: Record<string, Picks> | undefined };
 export type TableRow = { n: number; name: string; status: string; why: string; held: boolean };
-export type TableOptions = { raw?: Selection | undefined; recs?: Recs | null | undefined; stacks?: string[] | undefined; installed?: Selection | null | undefined; inherited?: Selection | null | undefined; orphans?: Orphan[] | undefined; evidence?: Found | null | undefined; always?: Record<string, string[] | undefined> | undefined; leftOut?: LeftOut[] | undefined };
+export type TableOptions = { raw?: Selection | undefined; recs?: Recs | null | undefined; stacks?: string[] | undefined; installed?: Selection | null | undefined; inherited?: Selection | null | undefined; dropped?: Selection | null | undefined; orphans?: Orphan[] | undefined; evidence?: Found | null | undefined; always?: Record<string, string[] | undefined> | undefined; leftOut?: LeftOut[] | undefined };
 /** What a run prints an installed item as: redundant with the stacks that own it, missing with who needs it. */
 export type RedundantRow = { category: Category; name: string; ownedBy: string; why?: string };
 export type MissingRow = { category: Category; name: string; neededBy: string };

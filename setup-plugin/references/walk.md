@@ -12,7 +12,8 @@ can never drift apart. It runs in one of two modes, and the calling command name
 
 The calling command owns everything around the walk - the banners and their step numbers, the
 steps before it and after it, and which layers run this time (configure walks only the areas
-picked). This file owns the layers themselves.
+picked). This file owns the layers themselves. A line typed after the command's name is read by
+`references/typed-change.md`, never here: a layer it names is not walked.
 
 ## Order and the running files
 

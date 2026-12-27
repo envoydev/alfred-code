@@ -93,11 +93,15 @@ The first time: **init**, restart, **init** again. After that: **update** when a
 | Command | What it does |
 | --- | --- |
 | `/alfred-code:init` | First install: scan, recommend, install - then, after the restart, the one-time finish |
-| `/alfred-code:update` | Move to the newest release |
+| `/alfred-code:update` | Move to the newest release, and add or drop the items you name |
 | `/alfred-code:configure` | Add or remove skills, agents, rules, hooks and plugins |
 | `/alfred-code:status` | Show what is on and what gets used |
-| `/alfred-code:validate` | Match the install to the project again |
+| `/alfred-code:validate` | Match the install to the project again, and add or drop the items you name |
 | `/alfred-code:uninstall` | Remove what the install wrote, nothing else |
+
+Each command also takes its answer on the same line, by exact names: `/alfred-code:configure add sqlite skill drop
+csharp-conventions rule`, `/alfred-code:uninstall dotnet-wpf skill`, `/alfred-code:status skills agents`. The layers you
+name are not asked about again. A question still comes where an item needs another one, or a drop takes more with it.
 
 Type each command with its `alfred-code:` part. Another plugin can use the same short name - alfred-mods has its own
 `init`, `configure` and `update` - and then a bare `/init`, `/configure` or `/update` reaches only one of the two.

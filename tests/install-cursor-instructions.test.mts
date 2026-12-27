@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { askBlocks } from '../scripts/ask-blocks.mts';
+import { configureText } from './configure-text-fixture.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 
 const SEL = 'rule markdown-docs\n';
@@ -293,7 +294,8 @@ test('every Cursor rule message that says the session start sends a rule names t
 // --- the walk ------------------------------------------------------------
 
 const read = (...rel: string[]): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', ...rel), 'utf8');
-const flat = (...rel: string[]): string => read(...rel).replace(/\s*\n\s*/g, ' ');
+// configure.md is read with its steps 10 and 11 in place: they are a file of their own.
+const flat = (...rel: string[]): string => (rel[1] === 'configure.md' ? configureText() : read(...rel)).replace(/\s*\n\s*/g, ' ');
 const PLACE = askBlocks(read('references', 'instructions-place.md'));
 const labels = (question: RegExp): string[][] => PLACE.filter((b) => question.test(b.question)).map((b) => b.options.map((o) => o.label));
 
