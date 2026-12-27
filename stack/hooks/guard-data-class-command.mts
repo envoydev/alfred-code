@@ -66,7 +66,7 @@ function readOutcome(ctx: JudgeCtx): Outcome | null {
   const mode = nobodyAnswers(ctx) ? 'deny' : 'ask';
   const listShown = insideRel(realOf(ctx.root), listFile) || insideRel(ctx.root, listFile) || listFile;
   const text = mode === 'deny' ? denyText(route, shown, detail) : askText(route, shown, detail.split(LIST_FILE).join(listShown), rel === null ? null : listShown);
-  return { mode, text, branch: verdict.branch, base: facts.base, counts };
+  return { mode, text, branch: verdict.branch, base: facts.base, counts, file: !doc && state !== 'listed' ? file : undefined };
 }
 
 function projectRoots(root: string, cwd: string, budgetMs: number): string[] {
@@ -77,7 +77,7 @@ function projectRoots(root: string, cwd: string, budgetMs: number): string[] {
   return Array.from(new Set(roots));
 }
 
-function searchRepo(text: unknown, cwd: string, budgetMs: number, root: string): RepoFound {
+export function searchRepo(text: unknown, cwd: string, budgetMs: number, root: string): RepoFound {
   const tokens = tokensOf(text);
   const relative = tokens.some(isAbsoluteToken) ? relativizeTokens(tokens, projectRoots(root, cwd, budgetMs)) : { tokens, aliases: [] };
   const found: RepoFound = { paths: [], names: [], aliases: relative.aliases, unjudged: false };
@@ -121,7 +121,7 @@ function egressOutcome(ctx: JudgeCtx): Outcome | null {
     const f = egressFindings(text, found);
     if (!f.any) continue;
     const counts = { paths: f.paths.length, names: f.names.length, codeLines: f.codeLines };
-    return { mode: 'deny', branch: 'egress', base: tool, counts, text: rewriteBrief({ tool, text, paths: f.paths, names: f.names, codeLines: f.codeLines, aliases: found.aliases }) };
+    return { mode: 'deny', branch: 'egress', base: tool, counts, tokens: [...f.names, ...f.paths], text: rewriteBrief({ tool, text, paths: f.paths, names: f.names, codeLines: f.codeLines, aliases: found.aliases }) };
   }
   return unjudged ? { mode: 'unjudged', branch: 'egress-unjudged', base: tool, counts: { elapsedMs: elapsedMs() } } : null;
 }
@@ -133,8 +133,27 @@ export function judgeCall(ctx: JudgeCtx): Outcome | null {
   return null;
 }
 
+// The judge of a harmless act while the user is away: a data file read by its text, a query answered with the words to take out.
+// A module that is not there, or a throw on the way in, leaves the block as it was.
+function clearedAway(ctx: Ctx, file: string | undefined, tokens: string[] | undefined): boolean {
+  let settle: typeof import('./away-acts.mts').settleAway;
+  let call: Parameters<typeof settle>[0];
+  try {
+    settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway;
+    const judge = require('./away-acts-files.mts') as typeof import('./away-acts-files.mts');
+    const input = (ctx.payload.tool_input ?? {}) as { offset?: number, limit?: number };
+    call = {
+      payload: ctx.payload, guard: HOOK_NAME, kind: file ? 'data-file' : 'query', act: ctx.prelude.actOf(ctx.payload),
+      judge: (tools) => (file ? judge.dataFile(file, { offset: input.offset, limit: input.limit }, tools) : judge.queryWay(tokens ?? [])),
+    };
+  }
+  catch { return false; }
+  return settle(call);
+}
+
 // The row follows the verdict, so it carries the decision, the class and the run; a mode with no block writes its row alone.
 function deliver(ctx: Ctx, outcome: Outcome) {
+  if (outcome.mode !== 'unjudged' && (outcome.file || outcome.tokens) && clearedAway(ctx, outcome.file, outcome.tokens)) return;
   if (outcome.mode === 'ask') {
     // The helper's own prompt (its label, its recommendation, the model's context on a decline) around this guard's sentence.
     const verdict = ctx.prelude.blockVerdict(ctx.payload, outcome.text, { guard: HOOK_NAME, cls: 'critical' });
