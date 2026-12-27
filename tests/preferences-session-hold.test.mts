@@ -45,9 +45,9 @@ test('curl with a config file not there yet is no git write; a readable one, std
     const p = project();
     try
     {
-        const made = 'cat > curl.cfg <<\'EOF\'\nurl = "https://example.test/list"\nEOF\ncurl -sS -K curl.cfg -o list.json';
-        assert.doesNotMatch(reason(p.hook(bash(made, sid()))), /git preferences/, 'a download waits for no git preferences');
-        assert.ok(!denied(p.hook(bash('curl -sS -K later.cfg', sid()))), 'and alone it waits for nothing');
+        assert.ok(!denied(p.hook(bash('curl -sS -K later.cfg', sid()))), 'a download with -K alone waits for nothing');
+        for (const command of ['curl -sS -K later.cfg -o list.json', 'curl -sS --config later.cfg --output list.json'])
+            assert.doesNotMatch(reason(p.hook(bash(command, sid()))), /git preferences/, command);
         p.write('merge.cfg', 'request = "PUT"\nurl = "https://api.github.com/repos/o/r/pulls/1/merge"\n');
         for (const command of [
             'curl -K merge.cfg',
@@ -57,6 +57,18 @@ test('curl with a config file not there yet is no git write; a readable one, std
             'curl -T a.bin -K later.cfg',
             'curl -K later.cfg && git commit -m x',
         ]) assert.ok(denied(p.hook(bash(command, sid()))), command);
+        // written by the same text, built by the shell, or beside something else that names where it goes
+        for (const command of [
+            'cat > curl.cfg <<\'EOF\'\nrequest = "PUT"\nEOF\ncurl -sS -K curl.cfg',
+            'cp merge.cfg later.cfg && curl -K later.cfg',
+            'curl -K "$CFG"',
+            'curl -K ~/later.cfg',
+            'curl -K {a,b}.cfg',
+            'curl -K later.cfg example.test/list',
+            'cd sub && curl -K later.cfg',
+            'curl -K later.cfg; echo repos/o/r/pulls/1',
+            'curl -K later.cfg -H "Host: api.github.com"',
+        ]) assert.match(reason(p.hook(bash(command, sid()))), /git preferences/, command);
     }
     finally { p.rm(); }
 });

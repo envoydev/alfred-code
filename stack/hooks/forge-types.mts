@@ -60,8 +60,8 @@ export interface Compiled
   requestCall: RegExp;
   forgeServer: RegExp;
 }
-// `isUnmade`: all that is unread is a curl config that is not there yet, and the command line sends nothing itself.
-export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string; isUnmade?: boolean; others?: string[] }
+// `unmadeFile`: all that is unread is this curl config, not there yet, and the command line sends and names nothing itself.
+export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string; unmadeFile?: string; others?: string[] }
 export interface CurlConfig { words?: string[]; why?: string; isUnmade?: boolean }
 export type ShellCmd = Cmd;
 export type ShellWord = CommandWord;

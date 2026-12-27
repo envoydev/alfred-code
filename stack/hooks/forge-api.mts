@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ApiCall, Compiled, CurlConfig, ForgeResult, Transport } from './forge-types.mts';
-import { ANNOTATE, BRANCH, MERGE, METHODS, READ, RELEASE } from './forge-constants.mts';
+import { ANNOTATE, BRANCH, BUILT_WORD, MERGE, METHODS, READ, RELEASE } from './forge-constants.mts';
 import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 
 
@@ -151,6 +151,15 @@ const CURL_LONG_SKIPPED = /^--(?:url-query|proxy|preproxy|referer)$/; // the val
 const CURL_CONFIG = /^(?:-K|--config(?:=.*)?)$/;
 // What a command line says for itself that it sends, or where: a method, a body, an upload, a URL.
 const CURL_SENDS = /^(?:-X|--request(?:=.*)?|-d|--data(?:-ascii|-raw|-binary|-urlencode)?|--json|-F|--form(?:-string)?|-T|--upload-file(?:=.*)?|--url(?:=.*)?|https?:\/\/.*)$/i;
+// Whether curl's words hold one that no option takes as its value: a URL, spelled with its scheme or without.
+function hasOperand(argv: string[]): boolean {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (!a.startsWith('-')) return true;
+    if (CURL_BODY.test(a) || CURL_LONG_VALUED.test(a) || CURL_LONG_SKIPPED.test(a) || a === '--output' || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) i++;
+  }
+  return false;
+}
 // curl's argv with each short option, and a value joined to one, as a word of its own ('-sXPUT', '-d<body>').
 function curlWords(argv: string[]): string[] {
   const out: string[] = [];
@@ -201,7 +210,12 @@ export function apiCallOf(c: Compiled, name: string, typed: string[], dir: strin
       else { own.push(a); if (CURL_BODY.test(a) || CURL_LONG_SKIPPED.test(a) || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) own.push(...argv.slice(++i, i + 1)); continue; }
       if (depth >= 2) return { unread: 'a curl config nested past two levels' };
       const read = readCurlConfig(file, dir);
-      if (!read.words) return { unread: `curl's config file (${read.why})`, isUnmade: !!read.isUnmade && !extra.length && !argv.some((w) => CURL_SENDS.test(w)) && argv.filter((w) => CURL_CONFIG.test(w)).length === 1 };
+      if (!read.words)
+      {
+        const isAlone = !!read.isUnmade && !BUILT_WORD.test(file || '') && !extra.length && !hasOperand(argv)
+          && !argv.some((w) => CURL_SENDS.test(w)) && argv.filter((w) => CURL_CONFIG.test(w)).length === 1;
+        return { unread: `curl's config file (${read.why})`, ...(isAlone && file ? { unmadeFile: file } : {}) };
+      }
       for (const word of read.words) extra.push(word);
     }
     if (extra.length) return apiCallOf(c, name, [...own, ...extra], dir, depth + 1);

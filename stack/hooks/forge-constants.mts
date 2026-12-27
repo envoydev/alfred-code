@@ -26,3 +26,8 @@ export const NEVER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const HOST_KEY = /^[A-Za-z0-9.-]{1,253}$/;
 export const CLI_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 export const FORMULA = /^[a-z0-9][a-z0-9+_.@-]{0,63}$/;
+// What keeps a curl config that is not there from being a download's own: a name the shell builds, a forge path in the
+// text, and a `cd` before the call.
+export const BUILT_WORD = /[$~{]/;
+export const FORGE_PATH = /\/pulls\/|\/merges?\b|\bapi\./i;
+export const CD_WORD = /^(?:cd|pushd)$/;

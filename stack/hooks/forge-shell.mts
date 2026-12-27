@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import type { Compiled, Fed, ForgeResult, Nouns, ShellCmd, ShellRead, ShellResults, ShellWord, Verb } from './forge-types.mts';
 import { apiCallOf, baseName, branchSelector, changeFromArgs, classifyApi, flagValue, interpreterCalls, isFlag } from './forge-api.mts';
-import { MERGE, NUMBERED_WORD, NUMBER_RE, READ, RELEASE, VERB_ORDER, WATCH } from './forge-constants.mts';
+import { CD_WORD, FORGE_PATH, MERGE, NUMBERED_WORD,NUMBER_RE, READ, RELEASE, VERB_ORDER, WATCH } from './forge-constants.mts';
 import { armedBy, bestVerb, conceptOf, rankOf, result, tokens } from './forge-vocab.mts';
 const require = createRequire(import.meta.url);
 
@@ -161,7 +161,11 @@ export function classifyShell(c: Compiled, raw: unknown, cwd?: string, pre?: She
     const api = c.apiCommands.has(name) || name === 'gh' || name === 'glab' || name === 'tea' || name === 'az' ? apiCallOf(c, name, argv, dirOf(w)) : null;
     // `xargs` adds URLs nobody read: not every URL of this call is known to be on this machine
     if (api && w.chain.includes('xargs')) api.others = [...api.others || [], '$'];
-    if (api && api.unread) r = result(MERGE, 'unknown', 'api', `${name} reads its options from ${api.unread}`, api.isUnmade ? { isUnmade: true } : {});
+    // a config that is not there is a download's own only where nothing in the text writes it, moves the shell or names a forge
+    const unmade = api?.unmadeFile?.split(/[\\/]/).pop();
+    const isUnmade = !!unmade && !w.chain.includes('xargs') && !FORGE_PATH.test(command) && !command.slice(0, w.at).includes(unmade)
+      && !words.some((x) => x.at < w.at && CD_WORD.test(baseName(x.name)));
+    if (api && api.unread) r = result(MERGE, 'unknown', 'api', `${name} reads its options from ${api.unread}`, isUnmade ? { isUnmade: true } : {});
     else if (api) r = classifyApi(c, api, 'api');
     else if (c.interpreters.has(name)) {
       const flagAt = argv.findIndex((a) => /^(?:-[A-Za-z]*[eEc]|-p|--eval|--print|-command)$/i.test(a));
