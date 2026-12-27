@@ -125,7 +125,7 @@ test('VARIABLE_JSON_NAMES maps every catalog key by the rule', () =>
     assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_MAXIMUM_RUN_AGENTS'), 'MaximumRunAgents');
     assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_AGENTS, 'Agents');
     assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_PLAN_PAGE, 'PlanPage');
-    assert.strictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).length, 27);
+    assert.strictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).length, 29);
     assert.ok(Object.isFrozen(layout.VARIABLE_JSON_NAMES));
     assert.strictEqual(layout.envNameOf('ScoringRounds'), 'ALFRED_CODE_SCORING_ROUNDS');
     assert.strictEqual(layout.envNameOf('scoringRounds'), undefined);
@@ -597,6 +597,8 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
         GUARD_LEVEL: (e) => prelude.guardLevel(e),
         GUARD_ASK: (e) => prelude.canAsk({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, e),
         PLAN_PAGE: (e) => layout.planPageOn(e),
+        DEVELOPMENT_EXPERIENCE: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_DEVELOPMENT_EXPERIENCE || '',
+        PROJECT_EXPERIENCE: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_PROJECT_EXPERIENCE || '',
         AGENTS: (e) => layout.agentsOf(empty, { env: e }).value,
     };
     // The user's ruling of 2026-10-21: an unset tier takes the DEFAULT trigger, never its own seed - so two tiers read

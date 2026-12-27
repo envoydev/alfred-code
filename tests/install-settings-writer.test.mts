@@ -2049,6 +2049,21 @@ test('settings-writer: with keepOwn a variable the file held stays there, in its
     assert.strictEqual(fs.readFileSync(p.localFile, 'utf8'), bytes, 'a re-run changes no byte');
 });
 
+test('settings-writer: without keepOwn the two experience values stay in the local file, and every other variable moves', () =>
+{
+    const [dev, project] = ['ALFRED_CODE_DEVELOPMENT_EXPERIENCE', 'ALFRED_CODE_PROJECT_EXPERIENCE'];
+    const p = pair(undefined, { env: { FIRST: 'a', [dev]: 'Full-stack developer, 8 years', [project]: '5 years', ALFRED_CODE_HISTORY: '7' } });
+    const variablesFile = path.join(path.dirname(ownVars(p)), layout.VARIABLES_FILE);
+    const first = write(p.localFile, { variablesFile });
+    assert.deepStrictEqual([p.local().env[dev], p.local().env[project]], ['Full-stack developer, 8 years', '5 years'], first.logs.join('\n'));
+    const held = heldValues(path.dirname(variablesFile));
+    assert.deepStrictEqual([held.ALFRED_CODE_HISTORY, held[dev], held[project]], ['7', undefined, undefined]);
+    assert.ok(!Object.hasOwn(p.local().env, 'ALFRED_CODE_HISTORY'));
+    const bytes = fs.readFileSync(p.localFile, 'utf8');
+    write(p.localFile, { variablesFile });
+    assert.strictEqual(fs.readFileSync(p.localFile, 'utf8'), bytes, 'a re-run changes no byte');
+});
+
 test('settings-writer: with keepOwn an override equal to the team\'s value stays', () =>
 {
     const p = pair(undefined, { env: { ALFRED_CODE_HISTORY: '7' } });

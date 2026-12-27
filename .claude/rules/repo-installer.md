@@ -283,7 +283,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `update --installed-only --print-plan`; any doubt - a failed or blind read-back, a plan from another folder - leaves
   `parentLines` null, so nothing inherited is added or dropped) with `envPlan` (`ctx.childEnv`) telling the settings
   pass what a child seeds - only the defaults of its `ignore env` keys; the hook loader (`layout.variablesOf`) reads
-  the rest from each member's `variables.json` at load, never `MEMBER_NEVER` (the switch alone) nor a member's
+  the rest from each member's `variables.json` at load, never `MEMBER_NEVER` (the switch, and the time with one project) nor a member's
   whole-hook `HOOKS_OFF` entry, and a 2.12 child's copies still at their ledger hash go - and `workspaceStep` after the settings pass -
   the `claudeMdExcludes` rows for every stamped folder above (linked or not) in `settings.local.json`, ledgered as array
   members - and, after the stamp, `refreshBelow` (2026-11-10: a child installed before its root, or a rule the root
