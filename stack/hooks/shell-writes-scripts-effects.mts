@@ -38,16 +38,20 @@ export function packageAt(run: Run, dir: string): PackageInfo | null {
 // reader does not know. Else the dash lines right under a bare `packages:`, what the released reader takes.
 function pnpmList(text: string, whole: boolean, every: boolean): string[] | null {
   const lines = text.split(/\r?\n/);
-  if (!whole) {
-    const head = lines.findIndex((l) => /^packages:[ \t]*$/.test(l));
-    if (head < 0) {
-      const flow = every ? lines.map((l) => WS_FLOW.exec(l)).find(Boolean) : null;
-      return flow ? (flow[1] as string).split(',').map((item) => item.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean) : [];
-    }
-    const taken: string[] = [];
-    for (let i = head + 1; i < lines.length && /^[ \t]*-/.test(lines[i] as string); i++) taken.push((lines[i] as string).replace(/^[ \t]*-[ \t]*/, '').replace(/^['"]|['"]$/g, '').trim());
-    return taken.filter(Boolean);
+  if (whole) return knownList(lines);
+  if (every) {
+    const flow = lines.map((l) => WS_FLOW.exec(l)).find(Boolean);
+    const read = flow ? (flow[1] as string).split(',').map((item) => item.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean) : knownList(lines);
+    if (read?.length) return read;
   }
+  const head = lines.findIndex((l) => /^packages:[ \t]*$/.test(l));
+  if (head < 0) return [];
+  const taken: string[] = [];
+  for (let i = head + 1; i < lines.length && /^[ \t]*-/.test(lines[i] as string); i++) taken.push((lines[i] as string).replace(/^[ \t]*-[ \t]*/, '').replace(/^['"]|['"]$/g, '').trim());
+  return taken.filter(Boolean);
+}
+// The list in the lines this reader knows, comments and blank lines included.
+function knownList(lines: string[]): string[] | null {
   const at = lines.findIndex((l) => WS_HEAD.test(l));
   if (at < 0) return lines.some((l) => WS_HIDDEN_HEAD.test(l)) ? null : [];
   const pats: string[] = [];

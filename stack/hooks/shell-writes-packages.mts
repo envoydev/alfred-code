@@ -40,6 +40,13 @@ export function packageRun(run: Run, name: string, argv: string[], cwd: string):
   let sub = argv[k];
   if (name === 'yarn' && sub === 'workspace') { takeWs(argv[k + 1]); k += 2; sub = argv[k]; }
   if (!sub) return [];
+  // `pnpm -r exec <command>` runs that command in every package: it is judged as typed
+  if (name === 'pnpm' && allWs && sub === 'exec') {
+    let isShell = false;
+    for (k += 1; argv[k]?.startsWith('-') && argv[k] !== '--'; k++) isShell ||= argv[k] === '-c' || argv[k] === '--shell-mode';
+    const words = argv.slice(argv[k] === '--' ? k + 1 : k);
+    return words.length ? [{ text: isShell ? words.join(' ') : words.map((w) => singleQuote(w)).join(' '), cwd: dir }] : [];
+  }
   let led = false; // spelled in a way no script was read from before: an option between `run` and the name, or a bare `build`
   if (PKG_RUN[name]?.has(sub)) {
     k += 1;

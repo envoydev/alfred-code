@@ -68,6 +68,24 @@ test('carriedScripts: pnpm -r reads each member of a flow list and of a deep **'
   }
 });
 
+test('carriedScripts: pnpm -r reads a list with comments, and judges what exec runs', () => {
+  const member = JSON.stringify({ name: 'web', scripts: { clean: 'echo member' } });
+  const lists = ["packages:\n  # the apps\n  - 'packages/*'\n", "packages:\n\n  - 'packages/*'\n", "packages:\n  - 'packages/*' # the apps\n", "packages:\n  - 'tools'\n  # more\n  - 'packages/*'\n"];
+  for (const text of lists) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-noted-'));
+    for (const [rel, body] of Object.entries({ 'package.json': JSON.stringify({ name: 'root' }), 'pnpm-workspace.yaml': text, 'packages/web/package.json': member })) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), body);
+    }
+    const texts = (command: string) => shell.carriedScripts(command, { cwd: dir, files: true, run: shell.newRun() }).map((s) => s.text);
+    assert.deepStrictEqual(texts('pnpm -r run clean'), ['echo member'], text);
+    assert.deepStrictEqual(texts('pnpm -r exec git reset --hard'), ["'git' 'reset' '--hard'"]);
+    assert.deepStrictEqual(texts('pnpm --recursive exec --parallel -- eslint .'), ["'eslint' '.'"]);
+    assert.deepStrictEqual(texts("pnpm -r exec -c 'git reset --hard'"), ['git reset --hard']);
+    assert.deepStrictEqual(texts('pnpm -r exec'), []);
+  }
+});
+
 // The `**` walk listed every file to learn it was no folder: 1,500 folders of 12 files took 5.5 s.
 test('carriedScripts: the ** walk reads each folder once, and no file', (t) => {
   const dir = fs.mkdtempSync(path.join(TMP, 'pkg-walk-'));
