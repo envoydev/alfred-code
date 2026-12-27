@@ -417,7 +417,15 @@ test('a command tag switches only where the message opens with it: pasted text s
         assert.strictEqual(modeFlags(text).autoRun, null, JSON.stringify(text));
         assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), null, JSON.stringify(text));
     }
-    for (const text of [COMMAND(AUTO, 'on away'), tags, `${tags}\n`]) assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), 'on', text);
+    // nor is a row with a second row behind it, or with words that end on a quoted closing tag
+    for (const text of [`${COMMAND(AUTO, 'on away')}\nand then\n${COMMAND(AUTO, 'on')}`, `${COMMAND(AUTO, 'on away')}\nwhat does this mean: </command-args>`,
+        `${COMMAND(AUTO, 'on away')}\n${COMMAND(AUTO, 'on away')}`])
+    {
+        assert.strictEqual(modeFlags(text).autoRun, null, JSON.stringify(text));
+        assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), null, JSON.stringify(text));
+    }
+    const nameFirst = `<command-name>${AUTO}</command-name>\n<command-message>alfred-code:mode:auto-run</command-message>\n<command-args>on away</command-args>`;
+    for (const text of [COMMAND(AUTO, 'on away'), nameFirst, tags, `${tags}\n`]) assert.strictEqual(typedAutoEvent(typedLine(text), 's1'), 'on', text);
     const started = process.hrtime.bigint();
     for (const text of [`${'<command-name></command-name>'.repeat(20000)}x`, `<command-name>${'</command-args>'.repeat(40000)}x`]) assert.strictEqual(modeFlags(text).autoRun, null);
     assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 500, 'a row of 600 KB of tags is read in one pass');
