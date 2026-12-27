@@ -69,7 +69,14 @@ export const KEYCHAIN_STUB = '#!/bin/sh\ncase "$1" in find-*) exit 44;; esac\nex
 export const PROBE_TIMEOUT_MS = 90000;
 // The characters a permission rule reads as a pattern (a backslash escapes one): a root holding one gets no read row.
 export const READ_PATTERN_CHARS = /[*?[\]{}()!\\]/;
-// A SECRET_DENY entry, its pattern captured.
-export const READ_RULE = /^Read\((.+)\)$/;
+// A `Read(...)` rule, its pattern captured; the tool's name; the two lists of a settings file that bound a read.
+export const READ_RULE = /^Read\((.+)\)$/s;
+export const READ_TOOL = 'Read';
+export const ROOT_DENIES_KEY = 'deny';
+export const ROOT_ASKS_KEY = 'ask';
+// The patterns that are every path under a folder: a deny of one is a deny of Read, and nothing carries it.
+export const EVERY_PATH = new Set(['*', '**', '**/*', '**/**']);
+// A project's settings files.
+export const SETTINGS_FILES = Object.freeze(['settings.json', 'settings.local.json']);
 // Windows keeps a probe folder locked a moment after claude exits, so its removal is tried again.
 export const PROBE_REMOVE = Object.freeze({ recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

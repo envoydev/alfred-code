@@ -7,26 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as wsLib from '../scripts/install/workspace.mts';
-import { SECRET_DENY } from '../scripts/install/alfred-code-lists.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { POSIX_ONLY, outAt, present, stepAt, treeHash } from '../scripts/seed-sandbox.mts';
 import { at, cli, join, json, ledgerRowsOf, scenario, setEnv, update } from './install-workspace-fixture.mts';
-
-// The stack's secret reads, spelled from the root: `<root>` in the rule's path form.
-const secretRows = (spelled: string): string[] => SECRET_DENY.map((r) => `Read(${spelled}/**/${r.slice('Read('.length, -1)})`);
-// `p` as a POSIX or Windows host spells it in a rule - the expected side, written out by hand.
-const spelledOf = (p: string): string => (process.platform === 'win32'
-    ? `//${p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d: string) => d.toLowerCase())}` : `/${p}`);
-const allowRow = (p: string): string => `Read(${spelledOf(p)}/**)`;
-
-interface Grant { allow: string[], reads: string[], edits: string[] }
-function grantOf(dir: string): Grant
-{
-    const perms = ((json(path.join(dir, '.claude', 'settings.local.json')) || {}).permissions || {}) as { allow?: string[], deny?: string[] };
-    const deny = Array.isArray(perms.deny) ? perms.deny : [];
-    return { allow: perms.allow || [], reads: deny.filter((d) => d.startsWith('Read(/')), edits: deny.filter((d) => d.startsWith('Edit(')) };
-}
+import { allowRow, grantOf, secretRows, spelledOf, type Grant } from './install-workspace-read-fixture.mts';
 
 // ancestorAccess alone on a bare tree: `<work>/ws` holds the folders, `members` nearest first.
 function accessOf({ members = ['.'], self = 'api', top = 'ws', env = {} as Record<string, string>, ignores = [] as Array<{ category: string, name: string }>, homeIs = '' } = {})

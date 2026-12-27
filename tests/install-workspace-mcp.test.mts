@@ -380,7 +380,7 @@ test('a user\'s own additionalDirectories entry and deny rule are never claimed 
     ]);
     const inst = stepAt(r.steps, 1).perms;
     assert.ok(present(inst.additionalDirectories, 'the additional directories').includes('/mine') && present(inst.deny, 'the deny list').includes('Edit(//x/**)'), outAt(r.outs, 1));
-    assert.strictEqual(stepAt(r.steps, 1).deny, 3 + SECRET_DENY.length,'the user\'s copy of the docs deny is not claimed - the store, home and memory denies are the stack\'s');
+    assert.strictEqual(stepAt(r.steps, 1).deny, 3 + SECRET_DENY.length, 'the user\'s copy of the docs deny is not claimed - the store, home and memory denies are the stack\'s');
     assert.deepStrictEqual(stepAt(r.steps, 2).perms, inst, 'frozen: the rows stay');
     const after = stepAt(r.steps, 3).perms;
     assert.deepStrictEqual(after.additionalDirectories, ['/mine'], outAt(r.outs, 3));

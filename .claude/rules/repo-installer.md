@@ -305,10 +305,15 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   the linked folders alone, so it also syncs `permissions.allow` to ONE row, `Read(//<workspace root>/**)` for the
   topmost linked member, any file under it read with no prompt, and `permissions.deny` to a
   `Read(//<root>/**/<pattern>)` row per `SECRET_DENY` pattern (`readRules`; a project's own secret rows reach no folder
-  above it). Never the root as an additional directory: in acceptEdits mode that writes there unasked. No row where
-  there is no linked member, the root is a file system root or is or holds the home folder, its path holds `*?[]{}()!`
-  (or a `\` outside Windows), or it cannot be resolved; the allow row is written after the denies and only beside them.
-  A child that leaves or is ignored loses both at once (`dropReadGrant`, `workspace-read-grant.mts`). Then
+  above it), plus the root's own `Read` denies spelled from the root (`rootDenies`, `workspace-read-rules.mts`; the
+  forms were measured, the file says how). Never the root as an additional directory: in acceptEdits mode that writes
+  there unasked. No row where there is no linked member, the root is a file system root or is or holds the home folder or
+  `CLAUDE_CONFIG_DIR`, its path holds `*?[]{}()!` (or a `\` outside Windows), it cannot be resolved, or its settings end
+  the grant (a `Read` ask, a deny not carried, a file not read). Order in: the denies, then the allow row, only beside
+  them. Order out: a recorded allow row no longer wanted, or of another root, leaves first with its denies in one write
+  (`dropReadGrant`, `workspace-read-grant.mts`), as when a child leaves, moves or is ignored. The grant's denies are
+  ledgered `permissions.deny[r<hash>]`, a label 3.28.0 drops, so a downgrade leaves them beside the row. A whole set
+  standing with no record is ledgered again by the next update (`unrecordedGrant`). Then
   `mcpHint` prints one `mcp <name>:` line per member's local-scope server this project cannot see - a hint, never a
   copy (D8; an earlier release's copies stay as the user's registrations, only their record goes). Joining prunes
   the child's own seeds a member answers, and every installer run in a joined child that writes `variables.json` (and the
