@@ -42,7 +42,7 @@ npm run plugin-manifest                # regenerate the root .claude-plugin/plug
 The mechanism notes for each part live in a path-scoped rule in `.claude/rules/` and load when you edit its files. Read the named rule before you change that part; it holds the why, the measurements and the edge cases this file leaves out.
 
 - `stack/skills/` (library skills, each copied per pick), `stack/agents/` (45 seats, stored per project and linked like skills - the core carries none), `stack/rules/` (eighteen shipped rules) and `stack/AGENTS.template.md` (the per-project instruction skeleton): `repo-catalog.md`.
-- `stack/hooks/` - twenty-one hooks (the rule loader `rules-session.js` among them) folded into the core `alfred-code` plugin, generated from the manifest's `hooks[]`: `repo-hooks.md`.
+- `stack/hooks/` - twenty-two hooks (the rule loader `rules-session.js` among them) folded into the core `alfred-code` plugin, generated from the manifest's `hooks[]`: `repo-hooks.md`.
 - `scripts/install/` - THE INSTALLER, the ONLY route, one `node` command on every OS - and `setup-plugin/`, the ten commands (the six guided ones and the four `mode/` switches) and the router skill. The delivery-surfaces table, the install stamp and the snapshot gotchas are there too: `repo-installer.md`.
 - `stack/mcp/` - the record of the MCP servers the stack shipped until 2.10.1 and the retire path that takes them out of an older install: `repo-mcp.md`.
 - Memory levels, the docs root, the data root and the two stores: `repo-memory-data.md`.
@@ -148,7 +148,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   policy and the locked-server row) - prints each part, and fails over 80,000 chars (raised from 70,000 on
   2026-10-13 when the seats' tools lists began to count - 76,449 measured, 21,955 of it the lists, 9,109 once the lists
   were generated as one grant per server on 2026-10-14, `scripts/seat-tools.mts`; lowered from
-  160,000 on 2026-09-29, about 40% over the measured total; 63,484 on 2026-12-27 (3.29.0): pathless rules 29,266, agent
+  160,000 on 2026-09-29, about 40% over the measured total; 63,433 on 2026-12-27 (3.29.0): pathless rules 29,215, agent
   descriptions 13,122, their tools lists 6,920, skill descriptions 11,976 with 9 manual-only skipped, capabilities
   fixed text 2,200 - lint prints today's; the pilot-3
   trim cut each rule clause to its imperative plus a one-line reason, the stories

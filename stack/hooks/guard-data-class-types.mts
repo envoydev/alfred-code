@@ -1,6 +1,6 @@
 // guard-data-class-types.mts - the type aliases of the data-class guard.
 export type PiiCounts = { emails: number, cards: number, ibans: number, phones: number, total: number };
-export type SensitiveLists = { listed: string[], cleared: string[] };
+export type { SensitiveLists } from './layout-sensitive.mts';
 export type SessionStores = { configDir: string, root: string, dataRoot: string };
 export type DumpVerdict = { branch: string, why: string };
 export type DocumentVerdict = { branch: string, kind: string };

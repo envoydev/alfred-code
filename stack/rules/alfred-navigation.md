@@ -7,10 +7,10 @@ description: House baseline - code navigation and reading. Always-on (no paths),
 ## What to read
 
 - Read only what is needed: `Read` is for code already located, never a whole file to find a symbol (`guard-read-whole-file.js` blocks it). Answer a blocked read with the ranged read its denial names - never the same read in another shape or against a second path; before editing, read the body and what it calls.
-- A shell read (`cat`, `sed`, `head`, `awk`, python, a heredoc) is the same read under the same rules. The stack's path-scoped rules attach on a Read, Edit or Write, and on a one-file shell view with no pipe or redirect (`cat`, `head`, `tail`, `sed -n 'a,bp'`, `grep`); any other shell read and every shell write attach none, so the read guard names the governing rule on the first shell write.
+- A shell read (`cat`, `sed`, `head`, `awk`, python, a heredoc) is the same read. The stack's path-scoped rules attach on a Read, Edit or Write, and on a one-file shell view with no pipe or redirect (`cat`, `head`, `tail`, `sed -n 'a,bp'`, `grep`); any other shell read and every shell write attach none, so the read guard names the governing rule on the first shell write. Read a skill file with `Read` or `cat`.
 - Never fetch what is already in context, by any route - no repeat symbol lookup, no second read of an unchanged file or range; re-check an edit at the edited range only.
 - No docs block at session start: say so once and navigate from code.
-- What the STACK does or wants is read from its own artifacts - the owning command's doc for a reconcile, the rule or hook that reads a setting for what it does - never guessed by hand-comparing files.
+- What the STACK does or wants is read from its own artifacts - the owning command's doc for a reconcile, the rule or hook that reads a setting for what it does - never by hand-comparing files.
 
 ## Locating symbols
 
@@ -21,7 +21,7 @@ description: House baseline - code navigation and reading. Always-on (no paths),
 - A symbol the first rank cannot resolve takes the next rank, down to the scoped grep. A tool that reports no language server for the file is a run-level fact: say so once, take the next rank, never re-issue the call class this run, and hand the fact to the seats you dispatch next.
 - Edits go through Edit / Write, the tools the edit hooks watch; of a navigation server's own edit tools only a symbol rename or a safe delete is used.
 - A large JSON / YAML / lock / fixture file is queried (a `node -e` projection - Git for Windows ships no `jq` - or `grep -n`, then a ranged Read), never read whole.
-- A large file is outlined first (`documentSymbol`: its symbols and their line ranges), then read by range. `documentSymbol` takes ONE file, never a directory - list the directory first.
+- A large file is outlined first (`documentSymbol`: symbols and line ranges), then read by range. `documentSymbol` takes ONE file, never a directory - list the directory first.
 - An EMPTY reference result for a symbol that plausibly has callers is suspect: cross-check with a grep before saying 'no callers'.
 
 ## Compact Instructions

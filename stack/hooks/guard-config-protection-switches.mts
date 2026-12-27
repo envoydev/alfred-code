@@ -41,7 +41,7 @@ export const fsPath = (p: unknown): string | null => {
 // THE PLUGIN SWITCH-OFF, below.
 export const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']; } })();
 const RENAMED_HOOKS: Record<string, string> = (prelude && prelude.HOOK_RENAMED) || {};
-export const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
+export const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
 export const shownAs = (file: string): string => { const r = real(file); const inRoot = under(real(guardConfigProtectionState.ROOT), r); if (inRoot) return inRoot; const inHome = guardConfigProtectionState.HOME_DIR ? under(real(guardConfigProtectionState.HOME_DIR), r) : null; return inHome ? `~/${inHome}` : r; };
 export const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, CLAUDE_DIR) : '');
 const VARIABLES_NAME = layout?.VARIABLES_FILE ?? ''; // no layout engine, no variables file watched

@@ -51,7 +51,8 @@ function sessions(root: string, n: number): void {
 const startBlock = (root: string, extra?: Env): string => {
   const r = run(root, { hook_event_name: 'SessionStart', session_id: 'now', source: 'startup', transcript_path: path.join(root, 'absent.jsonl') }, extra);
   assert.strictEqual(r.status, 0);
-  return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '';
+  // The capped block: the search line follows it, outside the cap (history-find.test.mts holds that line).
+  return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext.replace(/\nSearch what is saved: .*$/, '') : '';
 };
 const shown = (block: string): number[] => [...block.matchAll(/Answer(\d+)/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
 

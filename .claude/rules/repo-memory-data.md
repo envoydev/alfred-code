@@ -30,8 +30,38 @@ The stores and what each holds, where the docs root and the data root live, and 
     (`layout-roots.mts projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
     the run's close, never committed - the EPHEMERAL bus, never a place for what should outlast the run.
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
-    each session did and what the user ruled, script-written, read back at the next start on the same branch - a
-    record, not memory.
+    each session did, what was asked and answered, and what the user ruled, script-written, read back at the next start
+    on the same branch - a record, not memory. What was asked and answered is saved only where git ignores the record, or
+    no repository is there (`history-reads.mts committable`, one `git check-ignore` per pass, `GIT_DIR`, `GIT_WORK_TREE`
+    and `GIT_INDEX_FILE` dropped). Where git clearly says 'not ignored', the record is written without it, and a session
+    start takes it out of every record in the folder. Where git cannot say (none installed, a broken repository, a
+    timeout), a record that holds it stays as it is and nothing new is saved. A record is mode 600 from its next save.
+    `history.js find <words>` searches the records beside the docs, the memory folders and the tracked Markdown.
+  - What is saved and printed is masked first and cut after, one rule per place (`history-mask.mts`, its lists in
+    `history-mask-constants.mts`). Every save masks the record's kept turns and rulings again, and `show`, `last`,
+    `rulings` and `find` mask what they print; `find` ranks on the saved text and masks only its 12 rows.
+    - **A chat turn**: a line with a credential word is not saved; '[a line about a credential, not saved]' stands there.
+      The words: password, passwd, passphrase, passcode, pwd, pw, cred, secret, token, credential, DSN, requirepass,
+      bearer, authorization, cookie, pin code, connection string, and key behind api, access, private, secret, signing,
+      encryption, account or app - as a word or a part of an identifier, the long ones at a word's end too
+      (`PGPASSWORD`), and the Ukrainian and Russian ones. 'pass' and 'pin' count only before `:` or `=` (`DBPASS=`,
+      `pin:`), and 'pass' also before a word of 6 or more with letters and digits. The next line goes too after `:`,
+      `=`, 'is', 'are' or a `\`, and the rows under a table or CSV header that held one. Also: the shapes below, a
+      password on a command line (`curl -u`, `sshpass -p`, `mysql -p`, `docker login -p` and its kin), cards, IBANs,
+      mail addresses and phone numbers. A line about a project's token feature is lost from the chat; the docs and the
+      code hold it.
+    - **Everything else** (rulings, `Resume:` lines, plans, labels, commit subjects, docs): the shapes alone - key blocks,
+      known token prefixes, bearer values, a URL's user info, Slack, Discord and Teams webhook paths, secret-named query
+      values, long random runs - and a ruled answer that is one value of 8 or more with letters and digits and a sign (`!@#$%^&*`), or
+      both cases and two runs of digits, one between letters; a name at a version (`react@19.1.0`) is none. A password
+      answered as 'Summer2024' or 'name@2024' stays.
+    - What stays raw in a chat turn: 'the key:', an `X-Auth` header, `redis-cli -a`, `net use`, bare hex, one-time
+      codes, German, Spanish and Polish words, a value on another line than its word, 'pass'
+      or 'pin' with no `:` or `=` after it - a CSV or table column of that name and 'pin code' with a space too. Also a value with no word and no shape under 24 characters,
+      a broken word or token, look-alike letters, other command flags (`openssl -k`), a URL password holding '/', a key
+      block with its first line cut off, a card or phone number over two lines, 'name (at) host', passport and social
+      security numbers.
+    - A record of an earlier version holds its raw text on disk until that session's next save.
   Which repos are related lives in `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` (the `/capture-awareness`
   skill, imported by the generated `alfred-awareness.md`), not memory.
 - **The docs root lives outside `.claude/`** (2.0.0, the user's decision of 2026-09-26). Claude Code
@@ -149,6 +179,13 @@ The stores and what each holds, where the docs root and the data root live, and 
   line each (`args-constants.mts RETIRED_FLAGS`). THE SKEW WINDOW: until an older custom-root install runs
   `/alfred-code:update`, the new hooks read `.alfred` - defaults, no chain, the old folder's store known only by
   content - so a session left open across the update is restarted (the release note says so).
+- **The two experience values** (`ALFRED_CODE_DEVELOPMENT_EXPERIENCE`, `ALFRED_CODE_PROJECT_EXPERIENCE`, 2026-12-27) are free text about one
+  developer, which the `habits-dev-time` skill estimates for. A developer's own stands in the `env` of `settings.local.json` at EVERY scope
+  (`settings-write.mts` sets the pair aside there, where it moves every other variable at `local` scope) and is written by that skill's
+  `scripts/profile.js` alone - the first one into the top parent `show` can reach, so a workspace is asked once. A team's stands in
+  `variables.json` and is written by `variables.js set --from <file.json>` alone. The time with one project is in `MEMBER_NEVER`: a parent's value
+  says nothing of the child. `unknown` records a skip. One line of 1 to 200 characters (`layout-agents.mts experienceProblem`), and every report
+  prints its length (`experienceShown`), never the text.
 - **A data root reached through a link is written through** (the run's ruling of 2026-11-18). When `.alfred` or a
   folder under it is a link that leaves the project, the hooks still write their state there - the approval receipts,
   the agent-cap registry, the scoring files, history, snapshots - and trim what the same call just wrote. Why: the

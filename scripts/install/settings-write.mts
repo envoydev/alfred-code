@@ -93,8 +93,9 @@ function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null
     // the env pass as its overlay and goes back in place below, never ledgered and never moved. A seed still at the row the
     // stack ledgered here (a variables.json the run could not use) is the stack's own and moves - final review finding 2. A key
     // the move carried is not: its row was settings.json's until this run, and the value this file holds is the user's.
-    const mine = [...settingsHad].filter((k) => !stackSeed(ctx, k));
-    let own = keepOwn && ctx.vars && mine.length ? Object.fromEntries(mine.map((k) => [k, ctx.settingsEnv[k]])) : null;
+    // The two experience values are one developer's at local scope too: nothing takes them out of this file.
+    const mine = [...settingsHad].filter((k) => !stackSeed(ctx, k) && (keepOwn || layout.EXPERIENCE_KEYS.includes(k)));
+    let own = ctx.vars && mine.length ? Object.fromEntries(mine.map((k) => [k, ctx.settingsEnv[k]])) : null;
     for (const key of own ? mine : []) delete ctx.settingsEnv[key];
     const fileValues: Env = {};
     if (ctx.vars && variablesFile && (ctx.data.env === undefined || isPlainObject(ctx.data.env)))

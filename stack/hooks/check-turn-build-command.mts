@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changedSince, groupRoots, runChecks, sessionStartMs } from './check-turn-build-checks.mts';
+import { WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
 import type { Outcome, Root, StopPayload, StopResult } from './check-turn-build-types.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./check-turn-build.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -160,7 +161,7 @@ function failureText(places: Places, roots: Root[], outcomes: Outcome[], errors:
   return `This turn changed source files and the build check for them fails - ${commands.join('; ')}.\n` +
     `The first ${errors.length} error line(s):\n${errors.join('\n')}\n` +
     'Fix them, or say plainly why they stand, before ending the turn. The check runs once per turn;\n' +
-    `${switchOff(root, layout)} switches it off.\n`;
+    `${switchOff(root, layout)} switches it off.\n${WHOLE_ANSWER}\n`;
 }
 
 // THE STOP STEP - run by history-session.js inside its own Stop process (the user's ruling of 2026-10-16: this hook

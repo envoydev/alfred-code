@@ -209,6 +209,10 @@
       "mcps": [],
       "plugins": []
     },
+    "habits-dev-time": {
+      "mcps": [],
+      "plugins": []
+    },
     "habits-done-gate": {
       "mcps": [],
       "plugins": []
@@ -1149,6 +1153,7 @@
       "guard-cross-project-write",
       "guard-data-class",
       "guard-fresh-session-start",
+      "guard-layout-edit",
       "guard-protected-force-push",
       "guard-read-whole-file",
       "guard-secret-value",

@@ -22,7 +22,7 @@ export function real(p: string): string {
 }
 export const inside = (dir: string, p: string): boolean => {
   const r = path.relative(fold(dir), fold(p));
-  return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+  return r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r);
 };
 const under = (rel: string, dir: string | null | undefined): boolean => !!dir && (fold(rel) === fold(dir) || fold(rel).startsWith(`${fold(dir)}/`));
 
@@ -87,9 +87,10 @@ function isScratch(ctx: Context, abs: string): boolean {
 export function exempt(ctx: Context, abs: string): boolean {
   if (isScratch(ctx, abs)) return true;
   const rel = relOf(ctx, abs);
-  if (rel === null || rel === '' || rel.startsWith('..')) return true;
+  const climbsOut = (p: string): boolean => p === '..' || p.startsWith('../');
+  if (rel === null || rel === '' || climbsOut(rel)) return true;
   if (ctx.plans.some((d) => under(rel, d))) return false;
-  return [ctx.dataRel, ctx.docsRel, '.claude', '.git'].some((d) => !d.startsWith('..') && under(rel, d));
+  return [ctx.dataRel, ctx.docsRel, '.claude', '.git'].some((d) => !climbsOut(d) && under(rel, d));
 }
 // The checkout the session runs in: the nearest folder from its start up to the git top holding an install record, else
 // the top (layout.mts projectRootOf) - never a plain sub-folder, whose own docs root is no place of the project's.

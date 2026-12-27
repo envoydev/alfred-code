@@ -94,6 +94,7 @@ surface where the rule forbidding it cannot yet exist).
 
 - INSTALL -> read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/init-install.md` and `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/stack-detection.md` and `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/agents-ask.md` in ONE Bash `cat` and follow them,
   start to finish: it is this run's instructions - ten banner steps and the closing card.
+  With `habits-dev-time` among the picks, step 8 ends with one more ask. Run `node "$TMP/repo/scripts/variables.js" recommend --root . --scope <scope> --experience ; cat "$TMP/repo/setup-plugin/references/experience-ask.md"` in ONE call and put its init ask. Step 10 writes that answer after the installer, beside the step-1 environment choices.
 - BOOTSTRAP -> the same for `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/init-bootstrap.md` - six banner steps
   and the closing card.
 

@@ -6412,6 +6412,11 @@
         }
       ]
     },
+    "parked-act-mask-query": {
+      "_note": "The secret query value shape a parked act is masked by (hook-prelude-host.mts) and the history record too. The engine stands alone in a project, so it holds a copy.",
+      "owner": { "file": "stack/hooks/hook-prelude-host.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" },
+      "sites": [{ "file": "stack/hooks/history-mask-constants.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" }]
+    },
     "credential-literal-shapes": {
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), history.js to redact the text it stores and prints, and instrument-tool-usage.js to mask its detail hints.",
       "owner": {
@@ -6428,7 +6433,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/history-base.mts",
+          "file": "stack/hooks/history-mask-constants.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
@@ -6926,7 +6931,7 @@
       ]
     },
     "blocking-stdio": {
-      "_note": "hook-prelude.js blockingStdio makes stdout and stderr blocking, so a pipe gets every byte before process.exit - Node writes a pipe async on macOS, and a hook decision or CLI report past the pipe buffer reached its reader cut off (2026-10-10: the secret guard rewrite of a 100 KB command arrived as 65,536 bytes and ran unredacted). Every hook loads the prelude; a CLI beside it calls it in its main block. The two engines that ship without the prelude on one route (docs.js, and secrets-run.js, the MCP launcher, on every route), the six skill scripts a skill copy carries alone and the gate leg (copied to a VM with only install/runtime.mts) each carry this byte-identical copy. A change to it is ten edits, not one.",
+      "_note": "hook-prelude.js blockingStdio makes stdout and stderr blocking, so a pipe gets every byte before process.exit - Node writes a pipe async on macOS, and a hook decision or CLI report past the pipe buffer reached its reader cut off (2026-10-10: the secret guard rewrite of a 100 KB command arrived as 65,536 bytes and ran unredacted). Every hook loads the prelude; a CLI beside it calls it in its main block. The two engines that ship without the prelude on one route (docs.js, and secrets-run.js, the MCP launcher, on every route), the seven skill scripts a skill copy carries alone and the gate leg (copied to a VM with only install/runtime.mts) each carry this byte-identical copy. A change to it is eleven edits, not one.",
       "owner": {
         "file": "stack/hooks/hook-prelude.mts",
         "marker": "function blockingStdio(streams: Blockable[] = [process.stdout, process.stderr]): void\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
@@ -6958,6 +6963,10 @@
         },
         {
           "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts",
+          "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
+        },
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
@@ -7115,6 +7124,10 @@
         },
         {
           "file": "stack/skills/habits-commit-checkpoint/scripts/receipt.js",
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
+        },
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile.js",
           "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
@@ -8920,7 +8933,7 @@
       ]
     },
     "skill-hook-engine": {
-      "_note": "Audit 2026-12-04 SP86-1: a skill script finds a hook engine in the plugin's hooks folder beside the skills, else in the project's .claude/hooks (a script reached through a link runs from the store, where no engine sits). Two homes because capture-preferences and mode-output-scoring ship apart and load no shared file. The copies differ in shape and each keeps its own text: hookEngine requires every existing copy and returns null, the scorecard finds layout.mts only, takes the first existing copy and throws when none; a missing engine ends the same in both (the loader stays null and the caller degrades: the tools script reads paths alone and returns no docs state, the scorecard reads the plain env and reports the plan engine as not found), and no caller uses the second copy hookEngine loads. preferences-docs.mts and the scorecard's planEngine hold the same lookup inline and are not sites. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "_note": "Audit 2026-12-04 SP86-1: a skill script finds a hook engine in the plugin's hooks folder beside the skills, else in the project's .claude/hooks (a script reached through a link runs from the store, where no engine sits). Three homes because capture-preferences, mode-output-scoring and habits-dev-time ship apart and load no shared file. The copies differ in shape and each keeps its own text: hookEngine requires every existing copy and returns null, the scorecard finds layout.mts only, takes the first existing copy and throws when none; a missing engine ends the same in both (the loader stays null and the caller degrades: the tools script reads paths alone and returns no docs state, the scorecard reads the plain env and reports the plan engine as not found), and no caller uses the second copy hookEngine loads. preferences-docs.mts and the scorecard's planEngine hold the same lookup inline and are not sites. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
       "owner": {
         "file": "stack/skills/capture-preferences/scripts/tools-base.mts",
         "marker": "export const hookEngine = <T extends object>(name: string, root: string): T | null => [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(root, '.claude', 'hooks')].map((d) => path.join(d, name)).filter((f) => fs.existsSync(f)).map((f) => require(f))[0] || null;"
@@ -8929,6 +8942,10 @@
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f));"
+        },
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-effects.mts",
+          "marker": "    const store = path.join(import.meta.dirname, '..', '..', '..', '..', '..');\n    const folders = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), ...[...roots, store].map((root) => path.join(root, '.claude', 'hooks'))];\n    const file = folders.map((folder) => path.join(folder, 'layout.mts')).find((at) => fs.existsSync(at));\n    return file === undefined ? null : require(file) as Loader;"
         }
       ]
     },
@@ -9186,6 +9203,32 @@
         {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        }
+      ]
+    },
+    "settings-file-shape": {
+      "_note": "A settings file is written back in the shape it was read in: its BOM, line ends, first indent and final line end. stack/hooks/json-file.mts owns the rule; profile.js of habits-dev-time ships in a skill copy, where that file is not on every route, so it holds a short copy. The two differ in form, and tests/dev-time-profile.test.mts holds them to the same answer.",
+      "owner": {
+        "file": "stack/hooks/json-file.mts",
+        "marker": "export function formatOf(text: string | null | undefined): JsonFormat\n{\n    const bom = typeof text === 'string' && text.startsWith('\\uFEFF');\n    const body = typeof text === 'string' ? stripBom(text) : '';\n    if (!body.trim()) return { bom, indent: '  ', eol: '\\n', final: true };\n    const indented = body.split(/\\r?\\n/).find((l) => /^[ \\t]+\\S/.test(l));\n    return {\n        bom,\n        indent: indented ? (/^[ \\t]+/.exec(indented)?.[0] ?? '  ') : '  ',\n        eol: body.includes('\\r\\n') ? '\\r\\n' : '\\n',\n        final: /\\r?\\n$/.test(body) || !/\\n/.test(body),\n    };\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-json.mts",
+          "marker": "export function renderLike(data: Settings, text: string | null): string\n{\n    const bom = text !== null && text.startsWith('\\uFEFF');\n    const body = text === null ? '' : stripBom(text);\n    const indented = body.split(/\\r?\\n/).find((line) => /^[ \\t]+\\S/.test(line));\n    const indent = indented === undefined ? '  ' : (/^[ \\t]+/.exec(indented)?.[0] ?? '  ');\n    const eol = body.includes('\\r\\n') ? '\\r\\n' : '\\n';\n    const final = body.trim() === '' || /\\r?\\n$/.test(body) || !body.includes('\\n');\n    return `${bom ? '\\uFEFF' : ''}${JSON.stringify(data, null, indent).split('\\n').join(eol)}${final ? eol : ''}`;\n}"
+        }
+      ]
+    },
+    "experience-bound": {
+      "_note": "An experience value is one line of 1 to 200 characters with no control character. The hook engine owns the rule for the installer and the reports; profile.js runs with no engine too, so it holds a copy.",
+      "owner": {
+        "file": "stack/hooks/layout-agents.mts",
+        "marker": "export function experienceProblem(value: unknown): string | null\n{\n    if (typeof value !== 'string' || value.trim() === '') return 'it holds no text';\n    if (CONTROL_CHAR.test(value)) return 'it holds a line break or a control character';\n    const length = [...value].length;\n    return length > EXPERIENCE_MAX ? `it has ${length} characters, over ${EXPERIENCE_MAX}` : null;\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-json.mts",
+          "marker": "export function experienceProblem(value: unknown): string | null\n{\n    if (typeof value !== 'string' || value.trim() === '') return 'it holds no text';\n    if (CONTROL_CHAR.test(value)) return 'it holds a line break or a control character';\n    const length = [...value].length;\n    return length > EXPERIENCE_MAX ? `it has ${length} characters, over ${EXPERIENCE_MAX}` : null;\n}"
         }
       ]
     }

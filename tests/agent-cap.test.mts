@@ -889,6 +889,7 @@ test('a denial with room again continues the turn once, and the next Stop passes
     const first = stopCall(root, { background_tasks: inflight('a1'), logEnv });
     assert.strictEqual(first.status, 2, first.stderr);
     assert.match(first.stderr, /Since the user's last message the agent cap denied a dispatch, and 4 of the agents it counted have stopped - send that dispatch again now\./);
+    assert.match(first.stderr, /If you answered a question of the user's since then: The last message of this turn holds that whole answer again/);
     assert.ok(!fs.existsSync(cap.deniedOf(reg)), '.denied goes before the exit');
     assert.deepStrictEqual(kinds(root), ['agent-cap-continue']);
     const second = stopCall(root, { background_tasks: inflight('a1'), stop_hook_active: true, logEnv });
@@ -904,7 +905,7 @@ test('R088: the continuation says since the user\'s last message', () =>
     const r = stopCall(root, { background_tasks: inflight('a1'), logEnv: stopEnv(root) });
     assert.strictEqual(r.status, 2, r.stderr);
     assert.match(r.stderr, /since the user's last message/i);
-    assert.doesNotMatch(r.stderr, /this turn/);
+    assert.doesNotMatch(r.stderr.split('\n')[0] ?? '', /this turn/); // the denial's scope; the next line is about the answer
 });
 
 test('still at the cap, a seat\'s Stop, the gates off: no continuation (AC15)', () =>

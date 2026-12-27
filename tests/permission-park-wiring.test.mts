@@ -96,9 +96,9 @@ test('the modules', () =>
 
 test('the count', () =>
 {
-    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 21, 'twenty-one hook files, one more than before this hook');
-    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty-one hooks/);
-    assert.match(read('.claude/rules/repo-hooks.md'), /The twenty-one hooks folded into the core plugin/);
+    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 22, 'twenty-two hook files');
+    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty-two hooks/);
+    assert.match(read('.claude/rules/repo-hooks.md'), /The twenty-two hooks folded into the core plugin/);
     assert.match(read('.claude/rules/repo-hooks.md'), /^ *- `permission-park\.js`/m, 'its bullet');
 });
 

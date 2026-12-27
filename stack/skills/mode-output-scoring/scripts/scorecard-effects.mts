@@ -125,7 +125,7 @@ export function freeId(log: RoundsLog | null): string
 function inputsOf(ctx: SlugContext, output: OutputName, target: string | undefined): string[]
 {
     const docsAbs = path.resolve(ctx.root, setting('DOCS_PATH', process.env, ctx.root) || `${ctx.dataRel}/docs`);
-    const shown = (abs: string): string => { const rel = path.relative(ctx.root, abs); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? slash(rel) : slash(abs); };
+    const shown = (abs: string): string => { const rel = path.relative(ctx.root, abs); return rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? slash(rel) : slash(abs); };
     const skillFile = (entry: string): string | undefined => [path.join(import.meta.dirname, '..', '..'), path.join(ctx.root, '.claude', 'skills')].map((d) => path.join(d, ...entry.split('/'))).find(isFile);
     const isOtherRunBook = (entry: string): boolean => Boolean(RUN_BOOK_DOCS.includes(entry) && loader?.runBookKey && entry !== `awareness/${loader.runBookKey(docsAbs)}.md`);
     const lines = OUTPUTS[output].docs.flatMap((entry) =>

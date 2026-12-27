@@ -13,6 +13,11 @@
     },
     {
       "repo": "envoydev/alfred-code",
+      "name": "habits-dev-time",
+      "note": "hours one developer would need for finished work: four questions, a table per ticket in four AI shares, a dev-log through dev-log-convert, a commit message where asked; scripts/profile.js keeps the developer's experience"
+    },
+    {
+      "repo": "envoydev/alfred-code",
       "name": "habits-explain-topic",
       "note": "senior-mentor explainer for any topic on a depth ask: this project's code (bug/concept/trade-off) via a real-file walkthrough, anything else as a layered answer (analogy and its limit, steps, worked example, mix-ups, recap, check-yourself, glossary), each run saved under <docs root>/explanations/ as the walkthrough and an offline no-script page (inline-SVG diagram, click-to-check questions); depth child/ELI5/intermediate/expert; pointed at by alfred-interaction (2026-11-19: a topic the user did not understand gets its second try - the format ask, the picture first), so it is in every install"
     },
@@ -199,7 +204,7 @@
     {
       "repo": "envoydev/alfred-code",
       "name": "npm",
-      "note": "professional npm: lockfile+ci discipline, supply-chain baseline by npm -v (npm 12 allowScripts approvals / npm 11 ignore-scripts, cooldown, allow-git), audit gating, overrides vs legacy-peer-deps, exports maps + ESM-first publishing, update-bot cooldowns"
+      "note": "professional npm: lockfile+ci discipline, supply-chain baseline by npm -v (npm 12 allowScripts approvals / npm 11 ignore-scripts, cooldown, allow-git, allow-remote, allow-file), audit gating, overrides vs legacy-peer-deps, exports maps + ESM-first publishing, update-bot cooldowns"
     },
     {
       "repo": "envoydev/alfred-code",
@@ -931,6 +936,12 @@
       "matcher": "^mcp__.+__(write_file|edit_file|move_file|append_file|copy_file)$",
       "event": "",
       "note": "same gate on a filesystem server the user registers: write_file judged as a Write over tool_input.path, edit_file as an edit over its edits (a dryRun writes nothing), move_file by what it removes and what it lands, append_file on the file's current text plus its content (the whole text it leaves), copy_file by what it lands on tool_input.destination (a copy removes nothing), matched by the tool's name under any registration (audit 2026-11-03 SYS-02, batch 74)"
+    },
+    {
+      "file": "guard-layout-edit.js",
+      "matcher": "Edit|MultiEdit",
+      "event": "",
+      "note": "an Edit or MultiEdit that changes layout alone (line breaks, indentation, spaces between tokens, blank lines, a trailing comma) in a ts, js, cs, java, go, json or css file (tsx and jsx in declarations only) is denied with a way on: leave the line, run the project's formatter, or send the same edit again. It passes where the user's newest typed words ask for layout, on any doubt and on its own failure; it never asks or parks"
     },
     {
       "file": "guard-cross-project-write.js",

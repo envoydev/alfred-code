@@ -203,7 +203,7 @@ test('A4: the stop-contract hook\'s pending-close push offers no commit', () => 
         });
         assert.strictEqual(r.status, 2, 'the pending close is still held');
         assert.doesNotMatch(r.stderr, /push or hold|commit now/i, 'the push names no commit or push as the next move');
-        assert.match(r.stderr, /uncommitted diff is held/i, 'and says the diff stays held');
+        assert.match(r.stderr, /A commit waits for\s+their own OK/i, 'and says that a commit waits for the user');
     } finally { fs.rmSync(project, { recursive: true, force: true }); }
 });
 

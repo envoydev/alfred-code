@@ -177,3 +177,19 @@ test('context.json is written with no data root', (t) =>
     assert.ok(fs.existsSync(path.join(fx.out, 'context.json')));
     assert.strictEqual(row(rc, 'context').status, 'copied');
 });
+
+test('a history record leaves without what its chat said, or not at all', (t) =>
+{
+    const fx = makeSession({}); t.after(fx.cleanup);
+    const file = path.join(fx.dataRoot, 'state', 'history', `${fx.sid}.json`);
+    const record = { session: fx.sid, commits: ['abc kept'], turns: [{ ts: '', asked: 'ZEBRA-ASKED', said: 'ZEBRA-SAID' }], transcript: '/zebra/path.jsonl' };
+    const bundled = (): string => path.join(fx.out, 'data', 'state', 'history', `${fx.sid}.json`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(record));
+    run(fx);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(bundled(), 'utf8')), { session: fx.sid, commits: ['abc kept'] });
+    fs.rmSync(fx.out, { recursive: true, force: true });
+    fs.writeFileSync(file, '{"turns": [{"asked": "ZEBRA-TORN"');
+    assert.strictEqual(row(run(fx), 'history').status, 'unreadable');
+    assert.strictEqual(fs.existsSync(bundled()), false);
+});

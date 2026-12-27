@@ -15,6 +15,7 @@ import { relPosix } from '../core/paths.mts';
 import { addChild, setParent, setAbove, removeChild, workspaceOn, readWorkspace, writeWorkspace, realOf, realKey } from './workspace-record.mts';
 import { chain, isStamped } from './workspace-chain.mts';
 import { findParent } from './workspace-tree.mts';
+import { dropReadGrant } from './workspace-read-grant.mts';
 import { keepOnLeave, copyIn } from './workspace-role-leave.mts';
 import { keepRules } from './workspace-excludes.mts';
 import { accountDir } from '../core/account-dir.mts';
@@ -234,6 +235,7 @@ export function releaseChildren({ projectRoot, env = process.env, dataRoot, log 
         if (!only) r = unparent();
         if (!r.ok) { note(`workspace: ${rel} could not be released (${r.why}) - ${again}`); continue; }
         carryModes(child, kept.carry, { log: say });
+        dropReadGrant(child, { log: say });
         const childStamp = stamp.stampFiles({ projectRoot: child }).read;
         // Its D2 copies stay as the user's own registrations: the rows and the parent hashes they were made from go.
         if (childStamp) for (const key of ['own-picks', 'own-env', 'workspace-mcp']) stamp.markLine(childStamp, key, null);
@@ -281,6 +283,7 @@ export function leaveParent({ projectRoot, env = process.env, dataRoot, log = ()
     const here = writeWorkspace(root, (m) => setParent(m, null), { dataRoot, log });
     if (!here.ok) return failed(here.why, `workspace: this project's workspace file could not be changed (${here.why})`);
     log(`workspace: parent ${own.view.parent} removed`);
+    dropReadGrant(root, { log });
     return { left: true };
 }
 

@@ -90,7 +90,17 @@ export const STORES: StoreRow[] = [
         find: (ctx) =>
         {
             const file = layout.findState(ctx.project, 'history', `${ctx.sid}.json`, ctx.env);
-            if (exists(ctx.fs, file)) return { items: [{ to: `data/state/history/${ctx.sid}.json`, from: file }] };
+            const to = `data/state/history/${ctx.sid}.json`;
+            if (exists(ctx.fs, file))
+            {
+                // What the chat said (history-turns.mts) never leaves the machine: a record that cannot be read may hold
+                // it, so it stays behind.
+                const { value, error } = readJson(ctx, file);
+                if (error || !value || typeof value !== 'object' || Array.isArray(value)) return { items: [], status: 'unreadable', why: error || 'not a JSON object' };
+                if (!Object.hasOwn(value, 'turns') && !Object.hasOwn(value, 'transcript')) return { items: [{ to, from: file }] };
+                const { turns: _turns, transcript: _transcript, ...kept } = value as Record<string, unknown>;
+                return { items: [{ to, body: JSON.stringify(kept, null, 1) + '\n' }] };
+            }
             // history-session-command.mts keeps the 200 newest records and 180 days (history-command.mts prune, by mtime).
             if (ctx.now - ctx.lastMs > HISTORY_DAYS_MS) return { items: [], why: 'pruned' };
             const dir = path.dirname(file);

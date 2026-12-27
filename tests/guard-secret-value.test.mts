@@ -3262,3 +3262,60 @@ test('review T1: a Cursor preToolUse is asked about where the code fails, at loa
     assert.match(call('postToolUse').stdout, /output withheld/, how);
   }
 });
+
+// A command file an update left empty, or with no `ran`, loads and judges nothing: it is a broken install, as a missing one is.
+test('an empty command file, or one with no entry function, is answered as a missing one by every route', () => {
+  const v = 'Em9' + 'empty'.repeat(2);
+  const base = { session_id: 'empty-command', cwd: ROOT };
+  const pre = (tool: string, input: Record<string, unknown>, extra: Record<string, string> = {}) => ({ ...base, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, ...extra });
+  const post = { ...base, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: `DB_PASSWORD=${v}\n`, stderr: '', interrupted: false, isImage: false } };
+  const call = (dir: string, entry: string, payload: object) => spawnSync(process.execPath, [path.join(dir, `${entry}.js`)], { cwd: ROOT, input: JSON.stringify(payload), encoding: 'utf8' });
+  const asked = (r: ReturnType<typeof call>) => r.status === 2 || /"permissionDecision":"(?:ask|deny)"/.test(r.stdout);
+  const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['blank lines and a comment', '\n// cut\n'], ['no export', 'const half = 1;\n'], ['another export', 'export const half = 1;\n'],
+    // a command file cut near its end still parses, and its `ran` is then what stands left of the condition: a boolean
+    ['ran cut to true', 'export const ran = true;\n'], ['ran cut to false', 'export const ran = false;\n']];
+  const passed: string[] = [];
+  for (const [how, text] of shapes) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'empty-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    const target = path.join(dir, 'guard-secret-value-command.mts');
+    if (text === null) fs.rmSync(target); else fs.writeFileSync(target, text);
+    const routes: [string, string, object][] = [
+      ['guard-secret-value', 'its own entry', pre('Bash', { command: 'ls' })],
+      ['guard-secret-value', 'its own entry, a seat', pre('Bash', { command: 'ls' }, { agent_id: 'seat-1' })],
+      ['shell-guards', 'the shell dispatcher', pre('Bash', { command: 'ls' })],
+      ['file-guards', 'the file dispatcher', pre('Read', { file_path: path.join(ROOT, 'notes.md') })],
+    ];
+    for (const [entry, what, payload] of routes) {
+      const r = call(dir, entry, payload);
+      if (!(asked(r) && /could not finish/.test(r.stdout + r.stderr))) passed.push(`${how}: ${what} (exit ${r.status})`);
+    }
+    const masked = call(dir, 'guard-secret-value', post);
+    if (masked.status !== 0 || masked.stdout.includes(v) || !/output withheld: .*did not load/.test(masked.stdout)) passed.push(`${how}: the output (exit ${masked.status})`);
+  }
+  assert.deepStrictEqual(passed, []);
+  const whole = path.dirname(HOOK);
+  for (const [entry, payload] of [['guard-secret-value', pre('Bash', { command: 'ls' })], ['shell-guards', pre('Bash', { command: 'ls' })], ['file-guards', pre('Read', { file_path: path.join(ROOT, 'notes.md') })]] as const) {
+    const r = call(whole, entry, payload);
+    assert.ok(r.status === 0 && !asked(r), `${entry}: ${r.status} ${r.stdout} ${r.stderr}`);
+  }
+  assert.match(call(whole, 'guard-secret-value', post).stdout, /DB_PASSWORD=<set \(\d+ chars\)>/);
+});
+
+// A command-line mode that prints nothing and exits 0 reads as 'nothing there', so a broken install says so and fails.
+test('a command-line mode over a command file that did not load says so and exits 1', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'mode-broken-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  const target = path.join(dir, 'guard-secret-value-command.mts');
+  const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['does not parse', 'const (\n'], ['ran cut to false', 'export const ran = false;\n']];
+  const wrong: string[] = [];
+  for (const [how, text] of shapes) {
+    if (text === null) fs.rmSync(target); else fs.writeFileSync(target, text);
+    for (const mode of ['--redacted', '--presence']) {
+      // stdin stays open: the answer comes before any read of it
+      const r = spawnSync(process.execPath, [path.join(dir, path.basename(HOOK)), mode, 'notes.md'], { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 30000 });
+      if (r.status !== 1 || r.stdout !== '' || !/^alfred-code guard-secret-value: [^\n]*did not load[^\n]*\n$/.test(r.stderr)) wrong.push(`${how} ${mode}: exit ${r.status}, ${JSON.stringify(r.stderr.slice(0, 120))}`);
+    }
+  }
+  assert.deepStrictEqual(wrong, []);
+});

@@ -30,6 +30,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-fresh-session-start-command.mts': { route: 3, critical: 0, routine: 0 },
   'stack/hooks/guard-fresh-session-start-flow.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-fresh-session-start-hold.mts': { route: 4, critical: 0, routine: 0 },
+  'stack/hooks/guard-layout-edit-command.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-protected-force-push-command.mts': { route: 0, critical: 1, routine: 0 },
   // The read guard's block sites follow its halves: the shell's seven and the Read tool's three.
   'stack/hooks/guard-read-whole-file-shell.mts': { route: 7, critical: 0, routine: 0 },
