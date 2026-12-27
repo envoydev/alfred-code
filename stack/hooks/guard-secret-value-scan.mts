@@ -77,10 +77,16 @@ function anchorFor(entry: ShellEntry, cwd: string): string | null {
   try { const a = guardSecretValueState.shellWrites.anchorAt(entry.sh.P.cds, entry.at, entry.sh.cwd) || entry.sh.cwd; return a && a !== cwd ? a : null; } catch { return null; }
 }
 // The credential files one command word's own words name: each argv word (an option's `=value` side and a `rev:path`'s path too) and each
-// input redirect's target, resolved through candidatePaths at the default anchors and the cd's. `left` is the
-// command's budget of 64 words. The guard's own value-free modes are the routes every refusal names: never refused.
+// input redirect's target, resolved through candidatePaths at the default anchors and the cd's. `seen` holds what each
+// word was found to name, by the folder it was read from. The guard's own value-free modes are the routes every refusal
+// names: never refused.
 const OWN_MODES = ['--presence', '--redacted', '--redacted-env', '--with-sensitive'];
-export function namedBy(entry: ShellEntry, cwd: string, left: { n: number }): string[] {
+function credentialFiles(word: string): string[] {
+  const named = shellFiles(word);
+  const files = named.length ? named : (ENGINE_NAMES.includes(baseOf(word)) ? [`${word}.js`, `${word}.mts`, `${word}-command.mts`].flatMap((n) => shellFiles(n)) : []);
+  return files.filter((f) => isStoreName(f) || isEngine(f) || secretIn(f));
+}
+export function namedBy(entry: ShellEntry, cwd: string, seen: Map<string, string[]>): string[] {
   const argv = entry.argv;
   if (baseOf(argv[0] || '') === pathMod.basename(ENTRY_FILE) && OWN_MODES.includes(argv[1] as string)) return [];
   const words = argv.slice();
@@ -95,13 +101,13 @@ export function namedBy(entry: ShellEntry, cwd: string, left: { n: number }): st
   const out = [];
   guardSecretValueState.cwdAnchor = anchorFor(entry, cwd);
   for (const w of words) {
-    if (left.n-- <= 0) break;
     const cut = w.search(/[=:]/); // an option's `=value` side, a `rev:path`
     const x = entry.sh.expand(w, entry.at);
     for (const t of [w, ...(cut > 0 ? [w.slice(cut + 1)] : []), ...(x !== w ? [x] : [])]) {
-      const named = shellFiles(t);
-      for (const f of named.length ? named : (ENGINE_NAMES.includes(baseOf(t)) ? [`${t}.js`, `${t}.mts`, `${t}-command.mts`].flatMap((n) => shellFiles(n)) : shellFiles('')))
-        if (isStoreName(f) || isEngine(f) || secretIn(f)) out.push(f);
+      const key = `${guardSecretValueState.cwdAnchor}\0${t}`;
+      let files = seen.get(key);
+      if (!files) seen.set(key, (files = credentialFiles(t)));
+      for (const f of files) out.push(f);
     }
   }
   guardSecretValueState.cwdAnchor = null;

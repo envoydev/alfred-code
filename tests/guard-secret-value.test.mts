@@ -1632,7 +1632,7 @@ test('swap 1 review fix: a PuTTY key printed by cat comes back with its private 
   assert.ok(one.out && !answer(one).updatedToolOutput.stdout.includes(priv[0]), 'a lone private line');
 });
 
-test('swap 1 masker: the 200-fragment cap', () => {
+test('swap 1 masker: every named file is read, past 200 of them', () => {
   const fx = maskFixture();
   const value = (n: number) => `capval-${String(n).padStart(3, '0')}`;
   for (let n = 1; n <= 201; n++) fx.w(`cap/f${n}/.env`, `WORD=${value(n)}\n`);
@@ -1640,7 +1640,7 @@ test('swap 1 masker: the 200-fragment cap', () => {
   const stdout = Array.from({ length: 201 }, (_, i) => `x ${value(i + 1)}`).join('\n') + '\n';
   const out = answer(masked(command, { response: said(stdout) })).updatedToolOutput.stdout.split('\n');
   assert.strictEqual(out[199], `x ${SET(value(200))}`, 'the 200th named file is read');
-  assert.strictEqual(out[200], `x ${value(201)}`, 'the 201st is past the cap (source 1 stops at 200, stated)');
+  assert.strictEqual(out[200], `x ${SET(value(201))}`, 'and so is the 201st');
 });
 
 test('swap 1: a dotenv reached through a cd is masked whole', () => {
@@ -1830,10 +1830,10 @@ test('swap 1 core: an input redirect names its file', () => {
   statuses(['cat < .env'], {}, 0);
 });
 
-test('swap 1 core: the 64-word cap', () => {
+test('swap 1 core: every word is read, past 64 of them', () => {
   const filler = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
   assert.strictEqual(pre(`echo ${filler(63)} config/creds.json`, CORE).status, 2, 'the 64th word is read');
-  assert.strictEqual(pre(`echo ${filler(64)} config/creds.json`, CORE).status, 0, 'the 65th is past the stated cap');
+  assert.strictEqual(pre(`echo ${filler(64)} config/creds.json`, CORE).status, 2, 'and so is the 65th');
 });
 
 test('swap 1 core: the store, the key file and an engine are names the core refuses', () => {

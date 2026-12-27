@@ -346,9 +346,9 @@ if (isShellTool(guardSecretValueState.payload.tool_name)) {
       : `read a file's values masked: node "${ENTRY_FILE}" --redacted "<file>", or its presence: node "${ENTRY_FILE}" --presence "<file>" [KEY ...]`;
     refuse('route', carried, route);
   }
-  const left = { n: 64 };
+  const seen: Map<string, string[]> = new Map(); // what each word was found to name, so each different one is read once
   const named: Map<ShellEntry, string[]> = new Map();
-  const namedOf = (e: ShellEntry) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return named.get(e) as string[]; };
+  const namedOf = (e: ShellEntry) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, seen)); return named.get(e) as string[]; };
   const deny = (branch: string, file: string, why: string, route: string = `node "${ENTRY_FILE}" --redacted "${file}"`) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, route); };
   if (coreMode(guardSecretValueState.payload)) {
     for (const e of sh) {
