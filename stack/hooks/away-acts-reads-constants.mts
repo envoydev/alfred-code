@@ -41,10 +41,22 @@ export const GIT_OUTSIDE: readonly string[] = ['log', 'show', 'status', 'diff', 
 export const GIT_PATCH_FLAG = /^(?:-[a-zA-Z]*[pu][a-zA-Z]*|-U\d*|--patch|--unified(?:=.*)?)$/;
 export const GIT_NAMES_ONLY_FLAG = /^(?:-s|--(?:stat|shortstat|numstat|name-only|name-status|summary|no-patch))$/;
 // The judge's own git call runs nothing the other repository names: no pager, no diff program, no textconv, no file monitor (gitSafe
-// sets that one), no hook and no fetch of a missing object.
-export const GIT_QUIET: readonly string[] = ['--no-pager', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.allow=never', '-c', 'protocol.ext.allow=never',
+// sets that one), no signature check, no hook and no fetch of a missing object. Its filters are emptied by name (away-acts-git.mts).
+export const GIT_QUIET: readonly string[] = ['--no-pager', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false', '-c', 'protocol.allow=never', '-c', 'protocol.ext.allow=never',
     '-c', 'protocol.ssh.allow=never', '-c', 'protocol.file.allow=never', '-c', 'protocol.http.allow=never', '-c', 'protocol.https.allow=never', '-c', 'protocol.git.allow=never'];
-export const GIT_QUIET_VERB: readonly string[] = ['--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--name-only', '--format=', '-z'];
+// Both names of a renamed file, so no old name hides behind a new one.
+export const GIT_QUIET_VERB: readonly string[] = ['--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--no-renames', '--name-only', '--format=', '-z'];
+export const GIT_NAMES_PLUMBING: readonly string[] = ['--no-renames', '--ignore-submodules=all', '--name-only', '-z'];
+export const GIT_FORMAT_FLAG = /^--(?:oneline|format=.*|pretty(?:=.*)?)$/s;
+// Windows words that only read, in these forms alone. `tasklist` with a remote host or a login is none of them.
+export const TASKLIST_REMOTE = /^(?:\/{1,2}|-)[sup]$/i;
+export const REG_HIVE = /^(?:HKLM|HKCU|HKCR|HKU|HKCC|HKEY_[A-Z_]+)(?:\\|$)/i;
+export const REG_DEEP = /^(?:\/{1,2}|-)s$/i;
+export const REG_SECRET = /\\(?:SAM|SECURITY|Winlogon|Credentials|PuTTY\\Sessions)(?:\\|$)/i;
+// A `/s` on a key above one of these prints it.
+export const REG_SECRET_KEYS: readonly string[] = ['HKLM\\SAM', 'HKLM\\SECURITY', 'HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS NT\\CURRENTVERSION\\WINLOGON',
+    'HKCU\\SOFTWARE\\MICROSOFT\\WINDOWS NT\\CURRENTVERSION\\WINLOGON', 'HKCU\\SOFTWARE\\MICROSOFT\\CREDENTIALS', 'HKCU\\SOFTWARE\\SIMONTATHAM\\PUTTY\\SESSIONS'];
+export const WINDOWS_WORDS: readonly string[] = ['tasklist', 'reg', 'net'];
 export const GREP_WALK_CLUSTER = /^-[nivclLHhsEFGxwobqaIUrR]+$/;
 export const GREP_WALK_LONG = /^--(?:include|exclude|exclude-dir)(?:=.+)?$/;
 export const GREP_GLUED = /^-[ABCm]\d{1,6}$/;

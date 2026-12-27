@@ -10,10 +10,11 @@ import { folderWalk, includes, judgePart, UNREAD, type Judged } from './away-act
 import { partsOf } from './away-acts-parts.mts';
 import { credentialPlace, realAhead, scratchRoot } from './away-acts-places.mts';
 import {
-    CODE_FLAGS, CODE_PATH, CODE_QUOTED, CONTENT_READERS, INTERPRETER_NAMES, LIST_READERS, OWN_RULE, PATHLESS_OK, PIPE_OK, PROGRAM_KEY, SHELL_NAMES, SYSTEM_DIRS,
-    wayProgram,
+    CODE_FLAGS, CODE_PATH, CODE_QUOTED, CONTENT_READERS, INTERPRETER_NAMES, LIST_READERS, OWN_RULE, PATHLESS_OK, PIPE_OK, PROGRAM_KEY, SHELL_NAMES, STREAMS,
+    SYSTEM_DIRS, wayProgram,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, AwayVerdict, Part, Payload, ReadCtx } from './away-acts-types.mts';
+import { regSecret } from './away-acts-windows.mts';
 import { credentialByName } from './guard-secret-value-command.mts';
 
 export { landsIn } from './away-acts-lands.mts';
@@ -82,8 +83,10 @@ function pathOf(word: string, cwd: string, home: string, listed: boolean): strin
 }
 
 const pathsOf = (part: Part, ctx: ReadCtx): string[] => words(part).flatMap((word) => pathOf(word, part.cwd, ctx.home, NEVER_PROGRAM.has(part.name)) ?? []);
-// The program's own file, where it is named by a path.
-const program = (part: Part): string[] => (part.rawName.includes('/') ? [absOf(part.rawName, part.cwd)] : []);
+// `/usr/libexec/x` letter by letter is `x`, save where `x` writes, sends or removes.
+const systemNamed = (part: Part): boolean => !OWN_RULE.includes(part.name) && SYSTEM_DIRS.some((dir) => part.rawName === `${dir}/${part.name}`);
+// The program's own file, where it is named by a path that is not its bare name.
+const program = (part: Part): string[] => (part.rawName.includes('/') && !systemNamed(part) ? [absOf(part.rawName, part.cwd)] : []);
 
 interface Call { ctx: ReadCtx; tools: AwayTools; filled: string[]; named: Set<string>; way: string; programs: Set<Part>; key: string }
 
@@ -103,7 +106,7 @@ function programRule(part: Part, call: Call): 'pass' | 'way' | 'stop'
     // With no scratchpad there is no copy to run on, so there is no other way to name.
     if (!ctx.scratch || part.spoiled || !part.rawName || part.rawName.includes(UNREAD) || ctx.outside(part.cwd)) return 'stop';
     if (part.argv.some((word) => word.includes(UNREAD)) || part.redirects.some((r) => r.target === UNREAD)) return 'stop';
-    if (program(part).some((file) => ctx.outside(file)) && !SYSTEM_DIRS.some((dir) => part.rawName === `${dir}/${part.name}`)) return 'stop';
+    if (program(part).some((file) => ctx.outside(file))) return 'stop';
     if (INTERPRETER_NAMES.test(part.name) && !part.fed && !part.argv.some((word) => CODE_FLAGS.test(word)))
     {
         const script = part.argv.find((word) => !word.startsWith('-'));
@@ -131,6 +134,8 @@ function judged(part: Part, before: readonly Part[], call: Call): string | null
 {
     const { ctx, tools } = call;
     const reads = READERS.includes(part.name);
+    // It names no path, so nothing below would look at it.
+    if (regSecret(part)) return 'a registry key that holds saved passwords';
     if (!touches(part, call))
     {
         // A shell's script is not in the text, so nothing says what it opens.
@@ -144,7 +149,7 @@ function judged(part: Part, before: readonly Part[], call: Call): string | null
     if ((part.name === 'cd' || !part.rawName) && !part.redirects.length) return null;
     const verdict: Judged = judgePart(part, before, ctx, tools);
     if (part.name === 'cp') call.filled.push(...fillsOf([part]).map((fill) => fill.dest));
-    else for (const r of part.redirects) if (!r.reads) call.filled.push(path.resolve(part.cwd, r.target));
+    else for (const r of part.redirects) if (!r.reads && !STREAMS.includes(r.target)) call.filled.push(path.resolve(part.cwd, r.target));
     if (verdict === 'plain') return null;
     if (verdict !== 'other') { call.way ||= verdict.way; return null; }
     if (NEVER_PROGRAM.has(part.name) || !part.rawName || part.spoiled) return `${part.name || 'a redirect'} is no plain read`;

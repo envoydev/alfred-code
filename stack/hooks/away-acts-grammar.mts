@@ -65,7 +65,17 @@ class Reader extends Scanner
     private pipeline(): ShellNode
     {
         this.blanks();
-        if (this.peek() === '!') { this.at += 1; this.blanks(); }
+        // `!` and the keyword `time`, with `-p` or none, change nothing of what the pipeline runs.
+        for (;;)
+        {
+            const word = this.peek();
+            if (word !== '!' && word !== 'time') break;
+            this.at += word.length;
+            this.blanks();
+            if (word !== 'time') continue;
+            if (this.peek() === '-p') { this.at += 2; this.blanks(); }
+            if (this.text[this.at] === '-') bail('a flag of time');
+        }
         const stages = [this.command()];
         for (;;)
         {

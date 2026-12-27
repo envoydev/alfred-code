@@ -18,8 +18,8 @@ interface State
     linked: boolean;
     looped: boolean;
     vars: Map<string, Value>;
-    made: Set<string>;                      // the folders a `mkdir -p` of this `&&` chain makes
-    removed: boolean;                       // an earlier command removes or moves something
+    made: Map<string, number>;              // the folders a `mkdir -p` of this `&&` chain makes, each with the removals before it
+    gone: { count: number };                // the commands that removed or moved something, subshells' included
     found: { name: string; part: Part } | null;   // the `find` whose lines this loop's `read` takes
     assigned: ReadonlySet<string>;          // each name the command gives a value anywhere
     count: { parts: number };
@@ -29,7 +29,8 @@ type Cmd = Extract<ShellNode, { kind: 'cmd' }>;
 
 const bail = (why: string): never => { throw new Unread(why); };
 const ownName = (name: string): boolean => process.env[name] !== undefined || ENV_NAMES.test(name);
-const clone = (st: State): State => ({ ...st, vars: new Map(st.vars), made: new Set(st.made) });
+const clone = (st: State): State => ({ ...st, vars: new Map(st.vars), made: new Map(st.made) });
+const under = (file: string, folder: string): boolean => file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`);
 const flat = (parts: readonly Part[]): Part[] => parts.flatMap((part) => [part, ...flat(part.inner)]);
 
 // The nodes of a tree, the ones inside `$(...)` included.
@@ -53,6 +54,14 @@ const holdsCd = (node: ShellNode): boolean =>
     let found = false;
     walk(node, (n) => { if (n.kind === 'cmd' && bareWord(n.words[0]) === 'cd') found = true; });
     return found;
+};
+
+// How many `read` commands of a subtree give the name a value.
+const readsOf = (node: ShellNode, name: string): number =>
+{
+    let count = 0;
+    walk(node, (n) => { if (n.kind === 'cmd' && bareWord(n.words[0]) === 'read' && readNames(n.words).includes(name)) count += 1; });
+    return count;
 };
 
 // The names a subtree gives a value, by how.
@@ -200,8 +209,8 @@ function command(node: Cmd, st: State, conditional: boolean): Part[]
         names: st.found && unreadWords.length && unreadWords.every((word) => word.from === st.found?.name) ? st.found.part : null,
     });
     if (rawName === 'read') for (const word of readNames(node.words)) st.vars.set(word, { kind: 'unread' });
-    if (REMOVES.has(name)) st.removed = true;
-    if (name === 'mkdir' && argv.includes('-p')) for (const word of words) if (!word.unread && !word.text.startsWith('-')) st.made.add(path.resolve(st.cwd, word.text));
+    if (REMOVES.has(name)) st.gone.count += 1;
+    if (name === 'mkdir' && argv.includes('-p')) for (const word of words) if (!word.unread && !word.text.startsWith('-')) st.made.set(path.resolve(st.cwd, word.text), st.gone.count);
     return [part];
 }
 
@@ -216,10 +225,15 @@ function changeDir(node: Cmd, st: State): { target: string; there: boolean; made
     if (inner.length || word.unread || word.glob || !word.text || word.text.startsWith('-')) bail('a cd to an unread folder');
     if (process.env.CDPATH && !/^(?:\/|\.\.?(?:\/|$))/.test(word.text)) bail('a cd while CDPATH is set');
     const target = path.resolve(st.cwd, word.text);
-    return { target, there: !st.removed && isDir(target), made: st.made.has(target) };
+    // `mkdir -p` makes each folder above its own too, and a later removal takes the proof back.
+    const made = [...st.made].some(([folder, at]) => at === st.gone.count && under(folder, target));
+    return { target, there: !st.gone.count && isDir(target), made };
 }
 
-const isCd = (node: ShellNode): node is Cmd => node.kind === 'cmd' && node.words.length > 0 && bareWord(node.words[0]) === 'cd';
+// Assignments of plain text and values, which cannot fail.
+const valuesAlone = (node: ShellNode): boolean =>
+    node.kind === 'cmd' && !node.words.length && !node.redirects.length && node.assigns.every((one) => one.value.every((seg) => seg.kind !== 'sub'));
+const isCd =(node: ShellNode): node is Cmd => node.kind === 'cmd' && node.words.length > 0 && bareWord(node.words[0]) === 'cd';
 const headOf = (node: ShellNode | undefined): string => (node?.kind === 'cmd' ? bareWord(node.words[0]) : '');
 
 // Commands in order. A `cd` holds for what `&&` joins to it; past that only where its folder is there, or it could not have failed.
@@ -249,11 +263,12 @@ function list(items: { node: ShellNode; op: string }[], st: State): Part[]
         else
         {
             if (st.lost && !(headOf(node) === 'exit' && before === '||')) bail('a command in an unknown folder');
-            // What stands after `&&` or `||` may not run, and what stands before `&` runs in a shell of its own.
-            const unsure = conditional || op === '&';
+            // What stands after `&&` or `||` may not run, and what stands before `&` runs in a shell of its own. After a sure
+            // `cd` or a `mkdir -p` alone, `&&` runs.
+            const unsure = (conditional && !(before === '&&' && plain && firm)) || op === '&';
             out.push(...evaluate(node, st, unsure));
             if (unsure) { forget(st, node); st.lost ||= holdsCd(node); }
-            if (headOf(node) !== 'mkdir') plain = false;
+            if (headOf(node) !== 'mkdir' && !valuesAlone(node)) plain = false;
             if (op && op !== '&&' && !(op === '||' && headOf(items[i + 1]?.node) === 'exit')) st.linked = false;
         }
         if (op === '&&' || (op === '||' && headOf(items[i + 1]?.node) === 'exit')) continue;
@@ -262,7 +277,7 @@ function list(items: { node: ShellNode; op: string }[], st: State): Part[]
         firm = true;
         plain = true;
         moved = false;
-        st.made = new Set();
+        st.made = new Map();
     }
     return out;
 }
@@ -277,7 +292,13 @@ function pipe(stages: ShellNode[], st: State): Part[]
         const before = i ? runs[i - 1] as Part[] : [];
         const loop = stage.kind === 'while' && stage.cond.kind === 'list' && stage.cond.items.length === 1 ? stage.cond.items[0]?.node : undefined;
         const taken = loop?.kind === 'cmd' && headOf(loop) === 'read' ? readNames(loop.words) : [];
-        own.found = before.length === 1 && before[0]?.name === 'find' && taken.length === 1 ? { name: taken[0] as string, part: before[0] } : null;
+        // A pipe inside a loop keeps the loop's find. A loop of its own takes its own, where one `read` alone gives the name a value.
+        if (taken.length)
+        {
+            const name = taken[0] as string;
+            const one = taken.length === 1 && name !== 'REPLY' && readsOf(stage, name) === 1;
+            own.found = one && before.length === 1 && before[0]?.name === 'find' ? { name, part: before[0] } : null;
+        }
         runs.push(evaluate(stage, own));
     }
     for (const [i, parts] of runs.entries())
@@ -346,7 +367,6 @@ function evaluate(node: ShellNode, st: State, conditional = false): Part[]
     }
     else parts = redirected(node, own, () => node.lists.flatMap((one) => { const branch = clone(own); return evaluate(one, branch); }));
     forget(st, node);
-    st.removed ||= own.removed;
     if (holdsCd(node)) st.lost = true;
     return parts;
 }
@@ -363,7 +383,7 @@ export function partsOf(commandText: string, cwd: string): Part[] | null
         for (const name of found.loops) if (found.reads.has(name)) return null;
         const assigned = new Set([...found.assigns.keys(), ...found.loops, ...found.reads, ...found.prefixes]);
         return evaluate(tree, {
-            cwd, lost: false, linked: false, looped: false, vars: new Map(), made: new Set(), removed: false, found: null, assigned, count: { parts: 0 },
+            cwd, lost: false, linked: false, looped: false, vars: new Map(), made: new Map(), gone: { count: 0 }, found: null, assigned, count: { parts: 0 },
         });
     }
     catch { return null; }

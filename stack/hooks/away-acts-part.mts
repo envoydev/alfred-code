@@ -4,15 +4,17 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { gitRead } from './away-acts-git.mts';
 import { absOf, fillsOf, globbed, isDir, landsIn, under, type Fill } from './away-acts-lands.mts';
-import { credentialPlace, lookThrough, namedPlace } from './away-acts-places.mts';
+import { credentialPlace, lookThrough } from './away-acts-places.mts';
 import {
-    CONTENT_READERS, COPY_FLAGS, COPY_FOLLOWS, COPY_RECURSES, DIFF_WALK_CLUSTER, FIND_BARE, FIND_NAME_FLAG, FIND_VALUE, FIND_WIDENS, FLAGS_FREE, GIT_NAMES_ONLY_FLAG,
-    GIT_OUTSIDE, GIT_PATCH_FLAG, GIT_QUIET, GIT_QUIET_VERB, GIT_READ_FLAGS, GREP_GLUED, GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK,
-    READ_FLAGS, SED_FLAGS, SED_PIECE, STREAMS, SYSTEM_DIRS, TEST_SIGNS, WAY_DASH, WAY_FOLDER, WAY_LOOK, WAY_PATCH, wayEntry,
+    CONTENT_READERS, COPY_FLAGS, COPY_FOLLOWS, COPY_RECURSES, DIFF_WALK_CLUSTER, FIND_BARE, FIND_NAME_FLAG, FIND_VALUE, FIND_WIDENS, FLAGS_FREE,
+    GREP_GLUED, GREP_WALK_CLUSTER, GREP_WALK_LONG, LIST_READERS, PIPE_OK, READ_FLAGS, SED_FLAGS, SED_PIECE, STREAMS, SYSTEM_DIRS, TEST_SIGNS,
+    WAY_DASH, WAY_FOLDER, WAY_LOOK, wayEntry,
 } from './away-acts-reads-constants.mts';
 import type { AwayTools, Part, ReadCtx, WalkFilter } from './away-acts-types.mts';
-import { DIFF_FLAGS, FIND_BAD_FLAGS, GIT_ABBREV_MIN, GIT_BAD_FLAGS, GREP_FLAGS, RG_FLAGS } from './permission-park-constants.mts';
+import { windowsReads, windowsWord } from './away-acts-windows.mts';
+import { DIFF_FLAGS, FIND_BAD_FLAGS, GREP_FLAGS, RG_FLAGS } from './permission-park-constants.mts';
 
 export type Judged = 'plain' | 'other' | { way: string };
 interface Judge { part: Part; ctx: ReadCtx; tools: AwayTools; fills: readonly Fill[] }
@@ -210,49 +212,6 @@ function listed(judge: Judge): Judged
     }));
 }
 
-const GIT_DROPPED = (word: string): boolean => GIT_PATCH_FLAG.test(word) || GIT_NAMES_ONLY_FLAG.test(word) || word === '--graph';
-const gitBad = (word: string): boolean =>
-{
-    const name = word.split('=')[0] as string;
-    return name.startsWith('--') && name.length >= GIT_ABBREV_MIN && GIT_BAD_FLAGS.some((bad) => bad.startsWith(name));
-};
-
-// `git`: `-C` and `--no-pager` alone before a reading verb, no word that names a credential file, and a patch that shows none.
-function git(judge: Judge): Judged
-{
-    const { part, ctx, tools } = judge;
-    const argv = [...part.argv];
-    let dir = part.cwd;
-    while (argv[0]?.startsWith('-'))
-    {
-        const word = argv.shift() as string;
-        if (word === '-C' && argv.length) dir = path.resolve(dir, argv.shift() as string);
-        else if (word !== '--no-pager') return 'other';
-    }
-    const verb = argv.shift() ?? '';
-    if (!GIT_OUTSIDE.includes(verb)) return 'other';
-    let paths = false;
-    for (const word of argv)
-    {
-        if (word === '--') { paths = true; continue; }
-        if (!paths && word.startsWith('-') && (!GIT_READ_FLAGS.test(word) || gitBad(word))) return 'other';
-        if (word.startsWith('-') && !paths) continue;
-        const after = word.slice(word.lastIndexOf(':') + 1);
-        if ([word, after].some((one) => one && namedPlace(absOf(one, dir), ctx.shared))) return 'other';
-    }
-    const own = argv.slice(0, argv.includes('--') ? argv.indexOf('--') : argv.length);
-    // A blob named by its hash prints its content and no name, so `show` takes commits and `<commit>:<path>` alone.
-    if (verb === 'show') for (const rev of own) if (!rev.startsWith('-') && !rev.includes(':')) tools.git(dir, [...GIT_QUIET, 'rev-parse', '--verify', '--quiet', `${rev}^{commit}`]);
-    const flags = own.filter((word) => word.startsWith('-'));
-    const prints = verb === 'show' || verb === 'diff';
-    const patch = (prints || verb === 'log') && (flags.some((word) => GIT_PATCH_FLAG.test(word)) || (prints && !flags.some((word) => GIT_NAMES_ONLY_FLAG.test(word))));
-    if (!patch) return 'plain';
-    const asked = argv.filter((word, i) => !GIT_DROPPED(word) || (argv.includes('--') && i > argv.indexOf('--')));
-    const shown = tools.git(dir, [...GIT_QUIET, verb, ...GIT_QUIET_VERB, ...asked]).split('\0').map((name) => name.trim()).filter(Boolean);
-    const found = shown.find((name) => namedPlace(absOf(name, dir), ctx.shared));
-    return found ? { way: WAY_PATCH(path.basename(found)) } : 'plain';
-}
-
 // `cp` from anywhere into the scratchpad: each source a path that may be read, each copy landing there.
 function copy(judge: Judge, before: readonly Part[]): Judged
 {
@@ -329,7 +288,8 @@ function reader(judge: Judge, before: readonly Part[]): Judged
     if (name === 'sed') return sed(judge);
     if (name === 'find') return find(judge);
     // A git that fails or times out has shown nothing about the patch.
-    if (name === 'git') { try { return git(judge); } catch { return 'other'; } }
+    if (name === 'git') { try { return gitRead(part.argv, part.cwd, judge.ctx, judge.tools); } catch { return 'other'; } }
+    if (windowsWord(name)) return windowsReads(part) ? 'plain' : 'other';
     if (name === 'cp') return copy(judge, before);
     if (CONTENT_READERS.includes(name) || LIST_READERS.includes(name))
     {

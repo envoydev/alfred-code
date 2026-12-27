@@ -2119,6 +2119,10 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     record row - a note, never a block.
     REVIEW TRIGGER: 30 days after release, read the guard ledger's fire count; at 0 fires and no lure note, drop the record
     row on non-browser MCP results first.
+  - The away judge (`away-acts*.mts`, no hook of its own) - a guard asks it before an ask while the typed `away` holds. Every
+    failure is a stop. LIMIT: it needs `guard-secret-value.js`, which says what a credential place is. A copy install without
+    that guard cannot load `away-acts-places.mts`, so every act it would judge asks as today. `permission-park-effects.mts`
+    has the same import: there the park hook prints nothing and the prompt shows as today. Both fail closed.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;
