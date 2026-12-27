@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { blockText, verdictOf } from '../scripts/hook-test-env.mts';
-import { timeoutFor } from '../scripts/install/settings.mts';
+import { onFailureFor, timeoutFor } from '../scripts/install/settings.mts';
 import * as files from '../stack/hooks/file-guards-command.mts';
 import { HOOKS, TMP, shell, project, bashPayload, ledgerRows } from './shell-guards-fixture.mts';
 
@@ -48,6 +48,13 @@ const LOOPS = [
 test('the limit is half of the row\'s own, in both dispatchers', () => {
   assert.strictEqual(shell.DEADLINE_MS, (timeoutFor('shell-guards.js', 'PreToolUse') * 1000) / 2);
   assert.strictEqual(files.DEADLINE_MS, (timeoutFor('file-guards.js', 'PreToolUse') * 1000) / 2);
+});
+
+// A starved machine needs more than 10s a guard: 32 calls were refused by a row that ran out, none for its own content.
+test('a dispatcher row gives each guard the 30s the other blocking rows have, and stays closed', () => {
+  assert.strictEqual(timeoutFor('shell-guards.js', 'PreToolUse'), 30 * shell.GUARDS.length);
+  assert.strictEqual(timeoutFor('file-guards.js', 'PreToolUse'), 30 * files.GUARDS.length);
+  for (const file of ['shell-guards.js', 'file-guards.js']) assert.strictEqual(onFailureFor(file, 'PreToolUse'), 'block', file);
 });
 
 for (const loop of LOOPS) {

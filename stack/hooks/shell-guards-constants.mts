@@ -22,9 +22,9 @@ export const GUARDS = [
     'preferences-session',
 ];
 export const MATCHER = 'Bash|PowerShell|Monitor';
-// Half of the row's own limit (10s per guard, scripts/install/settings-hook-table.mts): past it, counted from the process
+// Half of the row's own limit (30s per guard, scripts/install/settings-hook-table.mts): past it, counted from the process
 // start, no further guard runs and the call is refused (shell-guards-merge.mts lateRefusal).
-export const DEADLINE_MS = 5000 * GUARDS.length;
+export const DEADLINE_MS = 15000 * GUARDS.length;
 // A run past this writes one slow row (shell-guards-command.mts slowProbe).
 export const SLOW_MS = 1000;
 

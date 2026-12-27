@@ -319,7 +319,7 @@ test('W1.1: every SessionStart, SubagentStart, UserPromptSubmit and Stop row of 
 test('W1.1: timeoutFor keeps a fail-closed row on its own bound', () =>
 {
     const { timeoutFor } = require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts');
-    assert.strictEqual(timeoutFor('shell-guards.js', 'PreToolUse'), 110);
+    assert.strictEqual(timeoutFor('shell-guards.js', 'PreToolUse'), 330);
     assert.strictEqual(timeoutFor('guard-ungated-commit.js', 'PreToolUse'), 30);
     assert.strictEqual(timeoutFor('guard-secret-value.js', 'PostToolUse'), 10, 'the masker keeps its own row');
     assert.strictEqual(timeoutFor('guard-secret-value.js', 'PreToolUse'), 10, 'a fail-closed row on an event outside the table keeps 10');
