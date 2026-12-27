@@ -137,8 +137,9 @@ test('behind the named cd, a write by a relative word keeps the ask wherever it 
   ]) asks(fx, bash(`${step} ${after}`), {}, after);
   for (const after of [
     'grep -v x package.json', 'ls -la 2>/dev/null', 'cat package.json 2>&1 | head -3', 'wc -l < package.json', 'python3 run.py', 'git status',
-    'find . -name a.txt', 'sed -n 1p package.json', 'ls | xargs cat', 'echo x > out.txt', 'cp package.json scripts/b.txt',
   ]) passes(fx, bash(`${step} ${after}`), {}, after);
+  // a verb outside the closed set, or a print into a file, is not followed
+  for (const after of ['find . -name a.txt', 'sed -n 1p package.json', 'ls | xargs cat', 'echo x > out.txt', 'cp package.json scripts/b.txt']) asks(fx, bash(`${step} ${after}`), {}, after);
 }));
 
 // A folder outside the home and outside every project, on both Unix systems: nothing here runs.
@@ -147,16 +148,15 @@ const elsewhere = 'L="/usr"; cd "$L/share";';
 test('behind a named cd into a folder elsewhere, only a read, a program with no write and an absolute target pass', { skip: process.platform === 'win32' }, withFixture((fx) => {
   const { other } = named(fx);
   const scratch = path.join(fx.tmp, 'r');
-  for (const after of [
-    'python3 x.py', 'venv/bin/python -B a.py | grep -c x', 'dotnet tool restore | tail -1', `echo x > ${scratch}.txt`, `rm -rf ${scratch}`,
-  ]) passes(fx, bash(`${elsewhere} ${after}; cd ..; ls`), {}, after);
+  for (const after of ['python3 x.py', 'python3 -B a.py | grep -c x', 'dotnet tool restore | tail -1']) passes(fx, bash(`${elsewhere} ${after}; cd ..; ls`), {}, after);
+  for (const after of ['venv/bin/python -B a.py | grep -c x', `echo x > ${scratch}.txt`, `rm -rf ${scratch}`]) asks(fx, bash(`${elsewhere} ${after}; cd ..; ls`), {}, after);
   for (const after of [
     'rm -rf other', 'echo x > note.txt', '> note.txt', 'mv a.txt /tmp/x', 'cp a.txt b.txt', 'ls | tee note.txt', 'sed -i s/a/b/ f.py', 'touch x', 'mkdir x',
     'git clean -fdx', 'find . -delete', 'ls | xargs rm', 'ls | xargs -I{} cp {} there', 'find . -name a -exec rm {} \\;', "bash -c 'rm -rf x'", `python3 -c "open('x','w')"`, `echo x > ${other}/new.txt`, 'echo x > $NOPE/a',
   ]) asks(fx, bash(`${elsewhere} cd ..; ${after}`), {}, after);
 }));
 
-test('the three recorded shapes: one group, a scratch folder of its own, programs beside the reads', { skip: process.platform === 'win32' }, withFixture((fx) => {
+test('the three recorded shapes each hold something outside the closed set, so each asks', { skip: process.platform === 'win32' }, withFixture((fx) => {
   const { proj, other } = named(fx);
   fx.put('tmp-area/r/draft/server/x');
   const s = path.join(fx.tmp, 'r');
@@ -164,8 +164,9 @@ test('the three recorded shapes: one group, a scratch folder of its own, program
     + `(cd $S && "$L/venv/bin/python" -B t.py 2>&1 | grep -E "^ok" | tail -2); rm -rf $S\ncd ..; venv/bin/python -B scripts/t.py 2>&1 | grep -c "^ok"${end}`;
   const second = (end: string, lab = '/usr') => `P=.alfred/docs/work/plans/x; L="${lab}"; (cd "$L/share" && ls a.py b.py; grep -n "^def t(" a.py; cd ..; ls state/a.csv${end})\n`
     + `python3 - $P/x.md <<'E'\nif (open(1)):\nE`;
-  passes(fx, bash(first('')), {}, 'first');
-  passes(fx, bash(second('')), {}, 'second');
+  // the first runs a program by its path inside a group, the second a group and a heredoc to a program
+  asks(fx, bash(first('')), {}, 'first');
+  asks(fx, bash(second('')), {}, 'second');
   for (const end of ['; rm -rf other', '; echo x > note.txt']) {
     asks(fx, bash(first(end)), {}, `first${end}`);
     asks(fx, bash(second(end)), {}, `second${end}`);
@@ -226,10 +227,12 @@ test('a script run behind the step is followed nowhere', withFixture((fx) => {
     `${step} cd ..; bash scripts/up2.sh`, `${step} cd ..; ./scripts/up2.sh`, `${step} cd ..; sh run.sh`, `${step} bash up2.sh; cd ..; ls`,
     `${step} cd ..; zsh scripts/up2.sh`, `${step} cd ..; env bash scripts/up2.sh`, `${step} cd ..; timeout 5 ksh scripts/up2.sh`, `${step} cd ..; dash < run.sh`,
     `${step} cd ..; find . -name up2.sh -exec sh {} \\;`, `${step} cd ..; $SHELL scripts/up2.sh`, `${step} cd ..; scripts/plain`, `${step} cd ..; scripts/shebang`, `${step} cd ..; scripts/python3 x.py`,
-    `${step} cd ..; bash -c './scripts/up2.sh'`, `${step} cd ..; chmod +x run.sh; ./run.sh`, `${step} cd ..; make up`, `${step} cd ..; npm run up`, `${step} cd ..; pnpm up`,
+    `${step} cd ..; bash -c './scripts/up2.sh'`, `${step} cd ..; chmod +x run.sh; ./run.sh`, `${step} cd ..; pnpm up`,
   ]) asks(fx, bash(command), {}, command);
   const read = `${step} cd ..; cat scripts/up2.sh run.sh 2>&1 | head -3`;
-  for (const command of [read, `${step} cd ..; venv/bin/python -B x.py | grep -c ok`]) passes(fx, bash(command), {}, command);
+  // `make` and `npm` are known programs: what a recipe does is read nowhere else either
+  for (const command of [read, `${step} cd ..; make up`, `${step} cd ..; npm run up`]) passes(fx, bash(command), {}, command);
+  asks(fx, bash(`${step} cd ..; venv/bin/python -B x.py | grep -c ok`), {}, 'a program by its path');
 }));
 
 test('a lone & , a second assignment in any spelling, an alias or CDPATH: nothing is followed', withFixture((fx) => {
@@ -250,14 +253,15 @@ test('a named folder removed, moved or replaced before the cd is followed nowher
     'rm -rf "$L/scripts"; ln -s ../other-app "$L/scripts"', 'rm -rf scripts', 'mv scripts old', 'rmdir "$L/scripts"', 'ln -sfn ../other-app scripts', `rm -rf ${proj}`,
     'mv . ../old', 'rm -rf scr*', 'git clean -fdx', 'git stash -u', 'find . -name scripts -delete', 'chmod 000 scripts', 'rm -rf $X', 'cd scripts; rm -rf ../scripts; cd ..',
   ]) asks(fx, bash(`L="${proj}"; ${before}; ${end}`), {}, before);
-  for (const before of ['rm -f x', 'mkdir -p out; rm -rf out']) passes(fx, bash(`L="${proj}"; ${before}; ${end}`), {}, before);
+  for (const before of ['rm -f x', 'mkdir -p out; rm -rf out']) asks(fx, bash(`L="${proj}"; ${before}; ${end}`), {}, before);
+  for (const before of ['git status', 'npm ci']) passes(fx, bash(`L="${proj}"; ${before}; ${end}`), {}, before);
 }));
 
 test('a long command is read in time', withFixture((fx) => {
   const { proj } = unseen(fx);
   const took = (command: string) => { const start = performance.now(); passes(fx, bash(command), {}, command.slice(0, 60)); return performance.now() - start; };
   const short = took(`L="${proj}"; cd "$L/scripts"; cd ..; ls`);
-  const long = took(`L="${proj}"; ${'a=1;'.repeat(12500)} cd "$L/scripts"; cd ..; ls`);
+  const long = took(`L="${proj}"; ${'ls;'.repeat(16000)} cd "$L/scripts"; cd ..; ls`);
   assert.ok(long - short < 1000, `${Math.round(long - short)} ms`);
 }));
 
@@ -271,5 +275,32 @@ test('a move or a folder named another way is followed nowhere', withFixture((fx
     `find ${other} -name a -execdir touch b \\;`, `env -S 'sh run.sh'`, `GIT_DIR=${other}/.git git checkout .`, `export GIT_WORK_TREE=${other}; git checkout .`,
     'echo ../other-app/f | xargs touch', 'ls | xargs rm', `ln -s ${other} lk; echo x > lk/f`,
   ]) asks(fx, bash(`${step} cd ..; ${after}`), {}, after);
-  for (const after of ['echo cd', 'grep -C 3 x package.json', 'ls | xargs cat', 'set -e; ls']) passes(fx, bash(`${step} cd ..; ${after}`), {}, after);
+  for (const after of ['echo cd', 'grep -C 3 x package.json']) passes(fx, bash(`${step} cd ..; ${after}`), {}, after);
+  for (const after of ['ls | xargs cat', 'set -e; ls']) asks(fx, bash(`${step} cd ..; ${after}`), {}, after);
+}));
+
+// The closed set: a text is followed only where every command in it is named bare and by a known name, with no option that
+// moves or runs elsewhere. Anything else keeps the ask.
+test('behind the step only a known command is followed', withFixture((fx) => {
+  const { proj, other, step } = unseen(fx);
+  fx.put('work/proj/scripts/t.py');
+  const after = (command: string) => bash(`${step} cd ..; ${command}`);
+  for (const command of [
+    'ls', 'git status', 'git --no-pager log --oneline', 'git add -A', 'git commit -m "x"', 'npm test', 'npx tsc --noEmit', 'node scripts/a.js', 'python scripts/t.py',
+    'python3 -W ignore scripts/t.py', 'pytest -q', 'go test ./...', 'cargo build', 'make test', 'LANG=C ls', 'CI=1 NODE_ENV=test npm test', 'printf "%s" x',
+    "cat <<'E'\ntext\nE",
+  ]) passes(fx, after(command), {}, command);
+  for (const command of [
+    '"ls"', '\\ls', "l''s", '/bin/ls', 'X=1 ls', 'PATH=x ls', 'time ls', 'sudo ls', 'curl x', 'export A=1', 'A=1', 'git checkout .', 'git pull', 'git -C .. status',
+    `git --git-dir=${other}/.git status`, `git --work-tree ${other} status`, `git -c core.worktree=${other} add -A`, 'git diff --output=x', 'npm --prefix .. test', 'npm -C .. test',
+    "npx -c 'cd ..; rm -rf x'", 'make -C ..', 'make -f ../x.mk', `go -C ${other} test`, `cargo build --manifest-path ${other}/Cargo.toml`, `python3 ${other}/x.py`,
+    'python3 ../x.py', `node --require=${other}/x.js scripts/a.js`, "python3 - <<'E'\nprint(1)\nE", 'node <<< x', 'echo x > a.txt', '(ls)', '{ ls; }', 'ls & ls', 'echo $(ls)',
+    'for f in a; do ls; done', 'f() { ls; }', ': ${CDPATH:=..}', 'echo "${CDPATH:=..}"', 'printf -v X y', 'rg --pre ./x y', 'cd', 'cd -', 'cd ~', 'cd -P x',
+    // a program pointed at a place outside, and a git grep that opens what it finds in a program
+    `npx rm -rf ${other}`, `npm exec rm -rf ${other}`, `pytest ${other}`, `npx tsc -p ${other}`, `go run ${other}/x.go`, `pip install --target=${other} x`,
+    'git grep --open-files-in-pager=rm x',
+    'node "$X/a.js"', 'python3 "$1"', 'npm explore x -- rm y', ': $[CDPATH=1]', 'if ls; then ls; fi', 'while ls; do ls; done',
+  ]) asks(fx, after(command), {}, command);
+  asks(fx, bash(`PATH="${proj}"; cd "$PATH/scripts"; cd ..; git status`), {}, 'a step named PATH');
+  asks(fx, bash(`A=1; ${step} cd ..; ls`), {}, 'an assignment that is no step');
 }));

@@ -35,33 +35,32 @@ export const QUIET_VERBS = new Set(['echo', 'printf', 'pwd', 'true', ':']);
 export const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
 // A word `echo` prints as it stands: no glob, variable, redirect or substitution in it.
 export const PLAIN_TEXT = /^[^*?[\]{}()$`<>\\'"~]+$/;
-// A step back up from a folder the command named (namedFolders). Text that can skip, repeat or nest a command, `${L}` apart:
-export const BLOCK_WORDS = /(?:^|[\s;&|(])(?:if|then|else|for|while|until|do|done|case|esac|function|select|trap)(?=$|[\s;&|)])/;
-export const SUBSTITUTION = /[$<>]\(|`/;
+// A step back up from a folder the command named (namedFolders). Text that can nest a command or assign:
+export const SUBSTITUTION = /[$<>]\(|`|\$\{\w+(?:\[[^\]]*\])?:{0,2}=|\$\[/;
 export const QUOTED_SPANS = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g;
-// a relative folder written out, for a `cd` from a folder that is known
-export const PLAIN_DIR = /^(?![-~/])[\w./-]+$/;
-export const BRACED_NAME = /\$\{[A-Za-z_]\w*\}/g;
-// the verbs that set a variable or move the shell where this reading does not see it
-export const UNSEEN_VERBS = new Set(['.', 'source', 'eval', 'unset', 'read', 'mapfile', 'readarray', 'getopts', 'popd', 'pushd', 'alias', 'shopt', 'setopt', 'unsetopt', 'emulate']);
-export const DECLARING_VERBS = new Set(['declare', 'typeset', 'export', 'local', 'readonly']);
-// a word that names a variable where it could set it
-export const NAMES_VAR = /^([A-Za-z_]\w*)(?=$|\+?=|\[)/;
 // a `&` that is no part of `&&`, a redirect or `|&`
 export const LONE_AMP = /(?<![&<>|])&(?![&>])/;
-export const REMOVERS = new Set(['rm', 'mv', 'rmdir', 'ln', 'chmod']);
-// shells, and the task runners whose recipe the write reader does not read from a folder no one knows
-export const SCRIPT_RUNNERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'make', 'gmake', 'npm', 'pnpm', 'yarn', 'bun', 'just', 'task', 'rake']);
-// `set -P` and `set -o physical`, and the words that give a command another folder or repository than the one it stands in
-export const PHYSICAL = /^-\w*P|^physical$/;
-export const FOLDER_WORD = /^(?:-C|--(?:chdir|directory|cwd|work-tree|git-dir|prefix)(?:=|$)|-(?:exec|ok)dir$|GIT_(?:DIR|WORK_TREE)=)/;
-export const SHELL_FILE = /\.sh$/i;
-// in a script with no writes handed in, all that may stand after the named `cd`: verbs that only read, their input redirects, /dev/null and fd copies
+export const BRACED_NAME = /\$\{[A-Za-z_]\w*\}/g;
+// The closed set a named folder is followed past (namedFolders, isKnown). The verbs that only read:
 export const READING_VERBS = new Set(['cd', 'ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'stat', 'diff', 'cmp', 'cut', 'tr', 'echo', 'printf', 'pwd', 'true', ':', 'test', '[']);
 // a `..` segment anywhere in a word, and the flag a path may be attached to (`-C..`, `--work-tree=../x`)
 export const CLIMBS = /(?:^|[\\/\s=;'"]|^-\w)\.\.(?:$|[\\/\s;'"])/;
 export const LEADING_FLAG = /^(?:--?[\w-]+=|-[A-Za-z](?=\.))/;
-export const FED_VERBS = new Set(['xargs', 'parallel']);
+// the programs a recorded act or an everyday call beside it runs: what each does by itself is read nowhere else either
+export const KNOWN_PROGRAMS = new Set(['npm', 'npx', 'node', 'python', 'python3', 'pip', 'dotnet', 'pytest', 'tsc', 'eslint', 'go', 'cargo', 'make']);
+export const GIT_KNOWN = new Set(['status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'blame', 'grep', 'add', 'commit']);
+// programs whose words name the script they run
+export const SCRIPTED = new Set(['node', 'python', 'python3']);
+// for each name, the options that move it or run something elsewhere (`git` takes none before its verb but `--no-pager`)
+export const MOVING_OPTIONS = new Map<string, RegExp>([
+  ['git', /^(?:-C|--git-dir|--work-tree|--output|-O|--open-files-in-pager)/], ['npm', /^(?:--prefix|-C|-c$|--call|explore$)/], ['npx', /^(?:--prefix|-c$|--call)/],
+  ['make', /^(?:-\w*[Cf]|--directory|--file|--makefile)/], ['go', /^-C/], ['cargo', /^(?:-C|--manifest-path)/], ['rg', /^--pre/], ['printf', /^-v/],
+]);
+// the only `NAME=value` prefixes a known command may carry, and the variables the step may not be named by
+export const PLAIN_PREFIX = /^(?:LANG|LC_\w+|TZ|NO_COLOR|CI|NODE_ENV|FORCE_COLOR)=[\w.\/:-]*$/;
+export const SHELL_OWN_NAMES = /^(?:(?:PATH|CDPATH|HOME|IFS|PWD|OLDPWD|SHELL|ENV|BASH_ENV)$|GIT_|LD_|DYLD_|NODE_|PYTHON|npm_)/;
+// a `cd` operand written out: no expansion, no option, no `~`
+export const CD_LITERAL = /^(?:'[^'$`]*'|"[^"$`\\]*"|(?![-~+])[\w.\/@:+-]+)$/;
 export const INPUT_REDIRECT = /^<(?!>)/;
 export const FD_WORD = /^[12-]$/;
 export const NO_LINE_END = /[&|\\]$/;

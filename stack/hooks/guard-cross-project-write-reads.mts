@@ -199,20 +199,6 @@ function userAppFile(absAsWritten: string): boolean {
   const [app, ...rest] = path.relative(apps, t).split(path.sep);
   return /\.app$/i.test(app || '') && rest.length > 0;
 }
-// Whether running `file` by its path runs a script: a file is there and is no program in machine code (ELF, Mach-O, PE). A
-// `python` with no `#!` line is the interpreter a virtual environment holds, never a shell script of the project's.
-function runsText(file: string): boolean {
-  try {
-    if (!fs.statSync(file).isFile()) return false;
-    const fd = fs.openSync(file, 'r');
-    try {
-      const head = Buffer.alloc(4);
-      fs.readSync(fd, head, 0, 4, 0);
-      if (/^python[\d.]*$/.test(path.basename(file))) return head.toString('latin1', 0, 2) === '#!';
-      return !/^(?:7f454c46|feedfac[ef]|c[ef]faedfe|cafebabe|4d5a)/.test(head.toString('hex'));
-    } finally { fs.closeSync(fd); }
-  } catch (e) { return !['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? ''); }
-}
 const readsProject = (abs: string): boolean => inReadZone(abs) && !userAppFile(abs);
 // HOME or any folder above it, or a folder that holds an account dir's `projects/` (the account dir itself, or a folder
 // above it under HOME): a search from there reaches every other project's memory.
@@ -274,14 +260,13 @@ export function shellReadHits() {
   };
   const scan = guardCrossProjectWriteState.scan;
   const landing = (raw: string, at: number) => guardCrossProjectWriteState.nativePath(expandTilde(guardCrossProjectWriteState.shell.dequote(scan.expandVars(raw, at))));
-  const movesOwnShell = (entry: NonNullable<typeof scan.carried>[number]): boolean => entry.cds.length > 0 || (entry.carried || []).some(movesOwnShell);
-  const writes = { moves: (scan.carried || []).filter(movesOwnShell).map((entry) => entry.at), targets: (scan.targets || []).map((t) => ({ at: t.index, path: landing(t.raw, t.index) })), git: scan.gitWrites || [], unread: (scan.unread || []).map((u) => u.at) };
+  const writes = { targets: (scan.targets || []).map((t) => ({ at: t.index, path: landing(t.raw, t.index) })), git: scan.gitWrites || [], unread: (scan.unread || []).map((u) => u.at) };
   const units = crossReader().scriptUnits(top, childOf).map((unit) => (unit === top ? { ...unit, writes } : unit));
   return crossReader().shellReadHits(units, {
     dequote: guardCrossProjectWriteState.shell.dequote, isVar: guardCrossProjectWriteState.isVar, platform: process.platform, tool: guardCrossProjectWriteState.tool, root: guardCrossProjectWriteState.ROOT, cwd: guardCrossProjectWriteState.SHELL_CWD,
     resolve: (word, base) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
     isDir: (dir: string) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } },
-    inZone: readsProject, searchZone: searchRootInZone, writable: allowed, runsText,
+    inZone: readsProject, searchZone: searchRootInZone, writable: allowed,
   });
 }
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no

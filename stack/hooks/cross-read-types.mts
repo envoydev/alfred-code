@@ -3,9 +3,8 @@
 // `src` is the whole text the word stands in, from `s` to `e`.
 export interface ShellWord { raw: string; s: number; e?: number; src?: string }
 interface ShellRedirect { op: string; at?: number; target: ShellWord }
-// What the write reader names in a command: each target and where it stands, where its git writes and unread scripts are, and
-// where a script it hands to a shell moves that shell.
-export interface StepWrites { targets: ReadonlyArray<{ at: number; path: string }>; git: readonly number[]; unread: readonly number[]; moves: readonly number[] }
+// What the write reader names in a command: each target and where it stands, and where its git writes and unread scripts are.
+export interface StepWrites { targets: ReadonlyArray<{ at: number; path: string }>; git: readonly number[]; unread: readonly number[] }
 interface ShellCandidateWord { name: string; at: number; chain: readonly string[] }
 export interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[]; end?: number | undefined }
 export interface ArgEntry { word: ShellWord; text: string; search: boolean }
@@ -24,7 +23,6 @@ export interface ReadEnv {
   exists: (path: string) => boolean;
   isDir?: (path: string) => boolean;
   writable?: (path: string) => boolean;
-  runsText?: (path: string) => boolean;
   key: (path: string) => string;
   inZone: (path: string) => boolean;
   searchZone: (path: string) => boolean;

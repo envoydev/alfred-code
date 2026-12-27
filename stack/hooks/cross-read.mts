@@ -9,7 +9,7 @@ import {
     PLAIN_TEXT, PLAIN_VAR, POWERSHELL_LISTING_VERB, POWERSHELL_RECURSE_FLAG, POWERSHELL_TOOL, PROSE_FLAGS, PROSE_VERBS, QUIET_VERBS, QUOTED_PATH, QUOTED_TILDE,
     QUOTED_WORD, READ_ALSO, READ_GLOB_CHAR, READ_NEXT_STEP, READ_PATHS_SHOWN, READ_SEAT_STEP, RECURSE_FLAG, ROOT_VERBS, SCRIPT_TEXT, SCRIPT_VERB, SHELL_PATHS_MAX,
     SHELL_SCRIPTS_MAX, SHELL_WORDS_MAX, SHORT_CLUSTER, SHORT_FLAG, STDIN_WORD, STEP_UP, TOOLCHAIN_SEGMENTS, WIN_ABS_PATH,
-    ABSOLUTE_VALUE, BLOCK_WORDS, CLIMBS, DECLARING_VERBS, FED_VERBS, FOLDER_WORD, PHYSICAL, LEADING_FLAG, LONE_AMP, NAMES_VAR, REMOVERS, SCRIPT_RUNNERS, SHELL_FILE, PLAIN_DIR, QUOTED_SPANS, SUBSTITUTION, BRACED_NAME, CD_NAMED, ENDS_ALONE, FD_WORD, INPUT_REDIRECT, LITERAL_VALUE, NO_LINE_END, PWD_WORD, READING_VERBS, SPLITS, UNSEEN_VERBS,
+    ABSOLUTE_VALUE, CD_LITERAL, GIT_KNOWN, KNOWN_PROGRAMS, MOVING_OPTIONS, PLAIN_PREFIX, SCRIPTED, SHELL_OWN_NAMES, CLIMBS, LEADING_FLAG, LONE_AMP, QUOTED_SPANS, SUBSTITUTION, BRACED_NAME, CD_NAMED, ENDS_ALONE, FD_WORD, INPUT_REDIRECT, LITERAL_VALUE, NO_LINE_END, PWD_WORD, READING_VERBS, SPLITS,
 } from './cross-read-constants.mts';
 import type {
     ArgEntry, CarryingUnit, Dequote, FlagSpec, PathCandidate, ReadEnv, ReadHit, ReadTextOptions, ScanUnit, ShellCommand, ShellWord, StepWrites,
@@ -146,28 +146,19 @@ function assignedNames(cmds: readonly ShellCommand[], dequote: Dequote): Set<str
   }
   return names;
 }
-// The one `( ... )` group the reading of a named folder knows: not nested, at the start of a command, ended by `;`, a line end or
-// `&&`. Its positions, null for a text with no block syntax, false for any other block syntax.
-function oneGroup(src: string): { open: number; close: number } | null | false {
-  // CDPATH sends a relative `cd` elsewhere
-  if (BLOCK_WORDS.test(src.replace(BRACED_NAME, '')) || SUBSTITUTION.test(src) || /cdpath/i.test(src)) return false;
+// Whether a text is one command after another and nothing else: no group or brace, no substitution, no expansion that
+// assigns (a keyword is an unknown name to isKnown), and no lone `&`, which sends what stands before it into another shell.
+function isPlainText(src: string): boolean {
+  if (SUBSTITUTION.test(src)) return false;
   const bare = src.replace(QUOTED_SPANS, (quoted) => '_'.repeat(quoted.length));
-  // a lone `&` sends what stands before it into another shell
-  if (/[{}]/.test(bare.replace(BRACED_NAME, '')) || LONE_AMP.test(bare)) return false;
-  const parens = [...bare.matchAll(/[()]/g)];
-  if (!parens.length) return null;
-  const [open, close] = parens as [RegExpMatchArray, RegExpMatchArray?];
-  if (parens.length !== 2 || open[0] !== '(' || close?.[0] !== ')') return false;
-  const said = bare.slice(0, open.index).trimEnd();
-  const opens = said === '' || said.endsWith(';') || said.endsWith('&&') || (bare.slice(said.length, open.index).includes('\n') && !NO_LINE_END.test(said));
-  return opens && ENDS_ALONE.test(bare.slice((close.index as number) + 1)) ? { open: open.index as number, close: close.index as number } : false;
+  return !/[(){}]/.test(bare.replace(BRACED_NAME, '')) && !LONE_AMP.test(bare);
 }
-// Whether a command from `from` to `to` of its source surely runs, and moves this shell: it starts the text or the group or
-// follows `;` or a line end (never `&&`, `||`, `|` or `&`), and ends the text or is followed by `;`, a line end or `&&`.
-function runsAlone(src: string, from: number, to: number, group: number | undefined): boolean {
+// Whether a command from `from` to `to` of its source surely runs, and moves this shell: it starts the text or follows `;` or a
+// line end (never `&&`, `||`, `|` or `&`), and ends the text or is followed by `;`, a line end or `&&`.
+function runsAlone(src: string, from: number, to: number): boolean {
   const before = src.slice(0, from);
   const said = before.trimEnd();
-  const opens = said === '' || said.endsWith(';') || (group !== undefined && said.length - 1 === group) || (before.slice(said.length).includes('\n') && !NO_LINE_END.test(said));
+  const opens = said === '' || said.endsWith(';') || (before.slice(said.length).includes('\n') && !NO_LINE_END.test(said));
   return opens && ENDS_ALONE.test(src.slice(to));
 }
 // The value a plain `L=<literal>` gives, `cwd` for `L="$PWD"` with no `cd` before it, or null where the word is anything else.
@@ -177,19 +168,69 @@ function namedValue(value: string, cwd: string, moved: boolean): string | null {
   const text = literal ? literal[1] ?? literal[2] ?? literal[3] ?? '' : '';
   return ABSOLUTE_VALUE.test(text) ? text : null;
 }
-// Whether a command only reads: all that may stand behind the step in a script whose writes are not handed in.
-function onlyReads(cmd: ShellCommand): boolean {
-  const kept = (redir: ShellCommand['redirs'][number]) => INPUT_REDIRECT.test(redir.op) || redir.target.raw === '/dev/null'
-    || (redir.op.endsWith('>&') && FD_WORD.test(redir.target.raw));
-  // `rg --pre` runs a program
-  const acts = cmd.words.some((word) => word.raw.startsWith('--pre'));
-  return cmd.redirs.every(kept) && cmd.cands.every((cand) => READING_VERBS.has(cand.name)) && !acts;
+// Whether a redirect writes no file: an input, /dev/null or a copy of a file descriptor.
+function writesNoFile(redir: ShellCommand['redirs'][number]): boolean {
+  return INPUT_REDIRECT.test(redir.op) || redir.target.raw === '/dev/null' || (redir.op.endsWith('>&') && FD_WORD.test(redir.target.raw));
 }
-// Whether a command that does more than read names a way out by `..` from the folder it stands in (`env -C .. touch a`, `tar -C
-// ../x`, `bash -c 'cd ..; ...'`): the write reader does not move every target by such a word, so it is judged here.
-function climbsOut(cmd: ShellCommand, folder: string, env: ReadEnv, expand: (word: ShellWord) => string): boolean {
-  if (onlyReads(cmd)) return false;
-  return cmd.words.map(expand).some((word) => CLIMBS.test(word) && (/\s/.test(word) || !env.writable?.(env.resolve(word.replace(LEADING_FLAG, ''), folder))));
+// The word a command is named by, after the plain `NAME=value` prefixes of the short list: its place, or the count of words.
+function nameAt(cmd: ShellCommand): number {
+  const at = cmd.words.findIndex((word) => !PLAIN_PREFIX.test(word.raw));
+  return at < 0 ? cmd.words.length : at;
+}
+// Whether a command only reads: a reading verb named bare, with no redirect that writes and no option that runs a program.
+function onlyReads(cmd: ShellCommand): boolean {
+  const at = nameAt(cmd);
+  const name = cmd.words[at]?.raw ?? '';
+  return READING_VERBS.has(name) && cmd.redirs.every(writesNoFile) && !cmd.words.slice(at + 1).some((word) => MOVING_OPTIONS.get(name)?.test(word.raw));
+}
+// Whether the reading knows a command. The closed set: the step's own assignment; `cd` to a written folder or to the named one;
+// a reading verb; `echo` and `printf` to the terminal; `git` with a reading verb, `add` or `commit`; a program of KNOWN_PROGRAMS,
+// whose own doings no one reads. Named by a bare word, with no option that moves or runs elsewhere. A heredoc feeds a reading
+// verb alone.
+function isKnown(cmd: ShellCommand, stepNames: ReadonlySet<string>, env: ReadEnv): boolean {
+  const assigned = cmd.words.length === 1 ? ASSIGNS_NAME.exec((cmd.words[0] as ShellWord).raw)?.[1] : undefined;
+  if (assigned !== undefined) return stepNames.has(assigned) && !SHELL_OWN_NAMES.test(assigned) && cmd.redirs.length === 0;
+  const at = nameAt(cmd);
+  const name = cmd.words[at]?.raw ?? '';
+  if (!READING_VERBS.has(name) && !KNOWN_PROGRAMS.has(name) && name !== 'git') return false;
+  if (!READING_VERBS.has(name) && cmd.redirs.some((redir) => redir.op.startsWith('<<'))) return false;
+  const args = cmd.words.slice(at + 1).map((word) => env.dequote(word.raw));
+  if (args.some((word) => MOVING_OPTIONS.get(name)?.test(word))) return false;
+  if (name === 'cd') {
+    const operand = cmd.words[at + 1]?.raw ?? '';
+    return at === 0 && cmd.words.length === 2 && (CD_NAMED.test(operand) || STEP_UP.test(operand) || CD_LITERAL.test(operand));
+  }
+  if (name === 'echo' || name === 'printf') return cmd.redirs.every(writesNoFile);
+  return name !== 'git' || GIT_KNOWN.has(args.find((word) => word !== '--no-pager') ?? '');
+}
+// Whether `path` stands in one of the folders the command named.
+function insideNamed(path: string, named: readonly string[], env: ReadEnv): boolean {
+  const key = env.key(path);
+  return named.map((dir) => env.key(env.resolve(dir, env.cwd))).some((root) => key === root || (key.startsWith(root) && /[\\/]/.test(key.charAt(root.length))));
+}
+// Whether a command that does more than read is pointed out of the places a write passes: a `..` word that leaves them, or, for
+// a program, an absolute path there that is in no folder the command named (`npx rm -rf /x`). The write reader names no target
+// for what a program does, so such a word is judged here.
+function pointsOut(cmd: ShellCommand, folder: string, named: readonly string[], env: ReadEnv, expand: (word: ShellWord) => string): boolean {
+  const name = cmd.words[nameAt(cmd)]?.raw ?? '';
+  if (onlyReads(cmd) || name === 'cd') return false;
+  const program = KNOWN_PROGRAMS.has(name);
+  return cmd.words.map(expand).some((word) => {
+    const path = word.replace(LEADING_FLAG, '');
+    const climbs = CLIMBS.test(word);
+    if (!climbs && !(program && ABSOLUTE_VALUE.test(path))) return false;
+    if (climbs && /\s/.test(word)) return true;
+    const to = env.resolve(path, folder);
+    return !env.writable?.(to) && (climbs || !insideNamed(to, named, env));
+  });
+}
+// Whether `python` or `node` is given a place outside every folder the command named: the script it runs would be there.
+function runsFromOutside(cmd: ShellCommand, folder: string | null, named: readonly string[], env: ReadEnv, expand: (word: ShellWord) => string): boolean {
+  const at = nameAt(cmd);
+  if (!SCRIPTED.has(cmd.words[at]?.raw ?? '')) return false;
+  if (folder === null) return true;
+  return cmd.words.slice(at + 1).map((word) => expand(word).replace(LEADING_FLAG, ''))
+    .some((word) => word.includes('$') || (!word.startsWith('-') && !insideNamed(env.resolve(word, folder), named, env)));
 }
 // Whether what the write reader names behind the first step leaves the write half nothing it cannot place (it places no relative
 // target there). From a folder where a write passes: a relative word that stays in such a place, and what no one can know. From
@@ -206,146 +247,58 @@ function writesPlaced(writes: StepWrites, stands: ReadonlyArray<{ at: number; fo
     if (!open(folder)) return false;
     return unknown ? !path.split(/[\\/]/).includes('..') : open(env.resolve(path, folder));
   });
-  return placed && writes.moves.every((at) => at < from) && [...writes.git, ...writes.unread].every((at) => at < from || open(folderAt(at)));
-}
-const baseName = (word: string) => word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1);
-// Whether a command behind the step may run a script the write reader did not read from there: a shell or a task runner by any
-// of its words, a `.sh` word, a command named by what no one knows, or a text file run by its own path. From a folder no one
-// knows, a relative path says nothing, so it counts.
-function runsScript(cmd: ShellCommand, folder: string | null, env: ReadEnv, expand: (word: ShellWord) => string): boolean {
-  if (!onlyReads(cmd) && cmd.words.map(expand).some((word) => SCRIPT_RUNNERS.has(baseName(word)) || SHELL_FILE.test(word))) return true;
-  return cmd.cands.some((cand) => {
-    const word = cmd.words[cand.at];
-    const run = word ? expand(word) : '';
-    if (/[$`]/.test(run)) return true;
-    if (!/[\\/]/.test(run)) return false;
-    return (folder === null && !ABSOLUTE_VALUE.test(run)) || !env.runsText || env.runsText(env.resolve(run, folder ?? env.cwd));
-  });
-}
-// Whether a command behind the step moves the shell, or works elsewhere, by a word this reading does not follow: a command word
-// that is a variable, a `cd` behind a prefix no one lists, a new link, a shell set to follow links physically, or, on a command
-// that does more than read, a flag or variable that names another folder for it.
-function movesUnseen(cmd: ShellCommand, expand: (word: ShellWord) => string): boolean {
-  const names = cmd.cands.map((cand) => cand.name.toLowerCase());
-  if (cmd.cands.some((cand) => { const raw = cmd.words[cand.at]?.raw ?? ''; return /[$`]/.test(raw) && !raw.includes('/'); })) return true;
-  const words = cmd.words.map(expand);
-  if (names.includes('set') && words.some((word) => PHYSICAL.test(word))) return true;
-  if (onlyReads(cmd)) return false;
-  return (!names.some((name) => CD_VERBS.has(name)) && words.includes('cd'))
-    || words.some((word) => baseName(word) === 'ln' || FOLDER_WORD.test(word) || (word === '-D' && words.includes('sudo')) || (/^(?:-S|--split-string)/.test(word) && words.includes('env')));
-}
-// Whether an earlier command removes, moves, locks or links over `folder` or one above it, so the `cd` may land elsewhere. A word no
-// one can place counts.
-function replaced(folder: string, earlier: readonly ShellCommand[], env: ReadEnv, expand: (word: ShellWord) => string): boolean {
-  const target = env.key(folder);
-  let moved = false;
-  return earlier.some((cmd) => {
-    const words = cmd.words.map(expand);
-    const at = words.findIndex((word) => REMOVERS.has(baseName(word)));
-    // git and find take folders away with no path to compare
-    const names = new Set(words.map(baseName));
-    if ((names.has('git') && (names.has('clean') || names.has('stash'))) || (names.has('find') && names.has('-delete'))) return true;
-    const hit = at >= 0 && words.slice(at + 1).some((word) => {
-      if (word.startsWith('-')) return false;
-      if (/[$`*?[\]{}]/.test(word) || (moved && !ABSOLUTE_VALUE.test(word))) return true;
-      const gone = env.key(env.resolve(word, env.cwd));
-      return target === gone || (target.startsWith(gone) && /[\\/]/.test(target.charAt(gone.length) || gone.slice(-1)));
-    });
-    moved ||= cmd.cands.some((cand) => CD_VERBS.has(cand.name.toLowerCase()));
-    return hit;
-  });
-}
-// How often a command names each variable where it could give it a value: `L=`, `L+=`, `L[0]=`, the bare name (`read L`,
-// `printf -v L`), its quotes taken off, and `${L:=`.
-function namings(cmds: readonly ShellCommand[], env: ReadEnv): Map<string, number> {
-  const out = new Map<string, number>();
-  const count = (name: string) => out.set(name, (out.get(name) ?? 0) + 1);
-  for (const cmd of cmds) {
-    for (const word of cmd.words) {
-      const named = NAMES_VAR.exec(env.dequote(word.raw));
-      if (named) count(named[1] as string);
-      for (const set of word.raw.matchAll(DEFAULT_ASSIGNS)) count(set[1] as string);
-    }
-  }
-  return out;
-}
-// Whether a command can give a variable a value or move the shell where this reading does not see it: its verb, `printf -v`, or
-// a declaration that makes a second name for a variable or builds the name from one.
-function unseen(cmd: ShellCommand, env: ReadEnv): boolean {
-  const names = cmd.cands.map((cand) => cand.name.toLowerCase());
-  if (names.some((name) => UNSEEN_VERBS.has(name))) return true;
-  if (names.includes('printf') && cmd.words.some((word) => word.raw.startsWith('-v'))) return true;
-  return names.some((name) => DECLARING_VERBS.has(name)) && cmd.words.map((word) => env.dequote(word.raw)).some((word) => /^-\w*n|^[^=]*\$/.test(word));
+  return placed && [...writes.git, ...writes.unread].every((at) => at < from || open(folderAt(at)));
 }
 // The folders a unit stands in after `cd "$L/sub"`, where the command itself set L once, to a literal folder, before it (A8: a
 // later `cd ..` was read from the project folder, so it named the project's parent). Each entry holds from the position `at`; a
-// null folder hands the rest back to the unit's own anchor. A command with other block syntax than one group, or a verb that can
-// set a variable or move the shell unseen, follows nothing; so does one whose writes behind the step are not all placed.
+// null folder hands the rest back to the unit's own anchor. This takes an ask away, so it follows a text only where it knows
+// every command in it (isKnown), and only while what stands behind the step writes where the write half can place it.
 function namedFolders(cmds: readonly ShellCommand[], env: ReadEnv, writes: StepWrites | undefined, expandVars: ScanUnit['expandVars']): Array<{ at: number; folder: string | null }> {
   const out: Array<{ at: number; folder: string | null }> = [];
   const src = cmds.find((cmd) => cmd.words.length)?.words[0]?.src;
-  if (src === undefined || !env.isDir) return out;
-  const group = oneGroup(src);
-  if (group === false) return out;
-  if (cmds.some((cmd) => unseen(cmd, env))) return out;
-  const sets = namings(cmds, env);
+  if (src === undefined || !env.isDir || !isPlainText(src)) return out;
+  const stepNames = new Set(cmds.flatMap((cmd) => cmd.words.map((word) => CD_NAMED.exec(word.raw))).flatMap((into) => (into ? [(into[2] || into[3]) as string] : [])));
+  if (!stepNames.size || !cmds.every((cmd) => isKnown(cmd, stepNames, env))) return out;
   const expand = (word: ShellWord) => expandVars(env.dequote(word.raw), word.s);
-  const startOf = (cmd: ShellCommand) => Math.min(...cmd.words.slice(0, 1).map((word) => word.s), ...cmd.redirs.map((redir) => redir.at ?? redir.target.s));
-  let values = new Map<string, string>();
+  const sets = cmds.flatMap((cmd) => (cmd.words.length === 1 ? [ASSIGNS_NAME.exec((cmd.words[0] as ShellWord).raw)?.[1]] : []));
+  const values = new Map<string, string>();
   let stand: string | null = null;
   let moved = false;
-  let outer: { values: Map<string, string>; stand: string | null; moved: boolean } | null = null;
-  // the folder each command behind the first step stands in, for its writes
+  // the folder each command behind the first step stands in, for its writes; the programs run, for where they are pointed
   const stands: Array<{ at: number; folder: string | null }> = [];
-  const order = cmds.filter((c) => c.words.length || c.redirs.length).sort((a, b) => startOf(a) - startOf(b));
-  for (const [index, cmd] of order.entries()) {
-    const at = startOf(cmd);
-    const inGroup = group !== null && at > group.open && at < group.close;
-    if (inGroup) outer ??= { values: new Map(values), stand, moved };
-    else if (outer) {
-      ({ values, stand, moved } = outer);
-      outer = null;
-      if (out.length) out.push({ at: (group as { close: number }).close, folder: stand });
-    }
+  const runs: Array<{ cmd: ShellCommand; folder: string | null }> = [];
+  for (const cmd of [...cmds].sort((a, b) => (a.words[0] as ShellWord).s - (b.words[0] as ShellWord).s)) {
+    const [head, operand] = cmd.words as [ShellWord, ShellWord?];
+    const folder = stand ?? (moved ? null : env.cwd);
+    runs.push({ cmd, folder });
     if (out.length) {
-      if (!writes && !onlyReads(cmd)) return [];
-      const folder = stand ?? (moved ? null : env.cwd);
-      // a command fed its words from input names no target to place, so it stands where a write passes or nowhere
-      const open = folder !== null && Boolean(env.writable?.(folder));
-      const fed = cmd.cands.some((cand) => FED_VERBS.has(cand.name));
-      if (fed && !(open && cmd.cands.every((cand) => FED_VERBS.has(cand.name) || READING_VERBS.has(cand.name)))) return [];
-      if (open && climbsOut(cmd, folder as string, env, expand)) return [];
-      if (writes && (runsScript(cmd, folder, env, expand) || movesUnseen(cmd, expand))) return [];
-      stands.push({ at, folder });
+      if (!writes && !onlyReads(cmd) && head.raw !== 'cd') return [];
+      stands.push({ at: head.s, folder });
+      if (folder !== null && pointsOut(cmd, folder, [...values.values()], env, expand)) return [];
     }
-    const [head, operand] = cmd.words as [ShellWord?, ShellWord?];
-    if (!head) continue;
-    const alone = (cmd.end === undefined || inGroup) && cmd.redirs.length === 0
-      && runsAlone(src, head.s, (cmd.words[cmd.words.length - 1] as ShellWord).e ?? src.length, inGroup ? group.open : undefined);
-    const move = cmd.cands.find((cand) => CD_VERBS.has(cand.name.toLowerCase()));
-    if (!move) {
-      const set = ASSIGNS_NAME.exec(head.raw);
-      const value = set && alone && cmd.words.length === 1 && cmd.cands.length === 0 && sets.get(set[1] as string) === 1
+    const alone = cmd.end === undefined && cmd.redirs.length === 0 && runsAlone(src, head.s, (cmd.words[cmd.words.length - 1] as ShellWord).e ?? src.length);
+    if (head.raw !== 'cd') {
+      const set = cmd.words.length === 1 ? ASSIGNS_NAME.exec(head.raw) : null;
+      const value = set && alone && !head.raw.startsWith(`${set[1]}+`) && sets.filter((name) => name === set[1]).length === 1
         ? namedValue(head.raw.slice(set[0].length), env.cwd, moved) : null;
-      if (set && value !== null && !head.raw.startsWith(`${set[1]}+`)) values.set(set[1] as string, value);
+      if (set && value !== null) values.set(set[1] as string, value);
       continue;
     }
     moved = true;
-    let folder: string | null = null;
-    if (alone && cmd.words.length === 2 && operand && head.raw === 'cd') {
+    let next: string | null = null;
+    if (alone && operand) {
       const into = CD_NAMED.exec(operand.raw);
       const value = into ? values.get((into[2] || into[3]) as string) : undefined;
       const suffix = into?.[4] ?? '';
-      if (value !== undefined && !suffix.split('/').includes('..') && (into?.[1] || !SPLITS.test(value))) folder = env.resolve(value + suffix, env.cwd);
-      else if (stand !== null && (STEP_UP.test(operand.raw) || PLAIN_DIR.test(operand.raw))) folder = env.resolve(env.dequote(operand.raw), stand);
-      if (folder !== null && !env.isDir(folder)) folder = null;
-      if (folder !== null && replaced(folder, order.slice(0, index), env, expand)) return [];
+      if (value !== undefined && !suffix.split('/').includes('..') && (into?.[1] || !SPLITS.test(value))) next = env.resolve(value + suffix, env.cwd);
+      else if (!into && stand !== null) next = env.resolve(env.dequote(operand.raw), stand);
+      if (next !== null && !env.isDir(next)) next = null;
     }
-    stand = folder;
-    const verb = (cmd.words[move.at] as ShellWord).s;
-    out.push({ at: verb, folder });
-    stands.push({ at: verb + 1, folder });
+    stand = next;
+    out.push({ at: head.s, folder: next });
+    stands.push({ at: head.s + 1, folder: next });
   }
+  if (runs.some((run) => runsFromOutside(run.cmd, run.folder, [...values.values()], env, expand))) return [];
   return writes && out.length && !writesPlaced(writes, stands, env) ? [] : out;
 }
 // Where each `cd ..` that only steps back out stands (the position of its verb): it undoes one earlier `cd` into a plain
