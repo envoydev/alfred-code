@@ -80,8 +80,8 @@ function heldPlanAsk(ctx: StopContractContext, input: ToolInput): boolean {
 // Nobody to show an ask to. A failed read is away: the ask parks and nothing is answered.
 function awayFromAsk(ctx: StopContractContext): boolean {
   try {
-    const { userAway, heardLately } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-    return userAway(ctx.payload) && !heardLately(ctx.payload);
+    const { nobodyCanAnswer, userAway, heardLately } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    return nobodyCanAnswer(ctx.payload) || (userAway(ctx.payload) && !heardLately(ctx.payload));
   } catch { return true; }
 }
 

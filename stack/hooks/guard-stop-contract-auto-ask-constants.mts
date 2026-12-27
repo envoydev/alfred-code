@@ -60,7 +60,7 @@ export const PROJECT_ASK_RE = new RegExp(String.raw`^\s*waits for you:\s*which p
 // The calls of the time-estimate skill (habits-dev-time): the header of the first question, and how that question opens, both as SKILL.md
 // words them. A header alone is a word any ask may carry.
 export const DEV_TIME_ASKS: ReadonlyMap<string, readonly string[]> = new Map([
-  ['Dev time', ['Which work should the estimate cover?',
+  ['Dev time', ['Which work should the estimate cover?', 'Do you need a commit message for this work?',
     'Git has no name for you in this repository. Which of the listed authors are you? Several go in as free text, by number.']],
   ['Profile', ['What is your development experience?', 'How long have you worked on this project?']],
 ]);

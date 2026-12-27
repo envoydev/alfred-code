@@ -152,7 +152,7 @@ TEXT
 
 ## 3. The four questions - one call, before any analysis
 
-Put all of them in ONE AskUserQuestion call, the first with the header `Dev time`. The first option of each is the marked one. Where the tool takes fewer than four questions, the commit question goes last, in a second call. Only where the tool is absent, ask the same in one plain-text message and wait.
+Put all of them in ONE AskUserQuestion call, the first with the header `Dev time`. The first option of each is the marked one. Where the tool takes fewer than four questions, the commit question goes last, in a second call with the header `Dev time`. Only where the tool is absent, ask the same in one plain-text message and wait.
 
 **No text of the project stands in a question or an option**: no commit subject, branch name, file name or ticket title. An unattended run reads each word of the ask, and one 'merge' or 'delete' in a commit subject leaves the whole ask undone. In the reply above the ask, print one line per ticket: its id and its newest commit or session work. An id whose letters are a word, such as `BILL-8` or `DELETE-7`, goes in as 'Ticket 1', numbered as in those lines.
 
@@ -166,7 +166,7 @@ Which work should the estimate cover? Also possible, as free text: <the scopes n
 - 'Everything done in this session' - this branch alone, with investigation, documents and tickets
 ```
 
-**Tickets**, `multiSelect: true`, the branch's ticket first. More than four found: offer the four with the newest work and name the others in the question's text, by id alone. An option is the id and its count: '4 commits here', or 'work of this session' where it has none. With one ticket or none, leave this question out and say in the scope question which ticket is used, by id.
+**Tickets**, `multiSelect: true`, the branch's ticket first. More than four found: offer the four with the newest work and name the others in the question's text, by id alone. An option is the id and its count: '4 commits here', or 'work of this session' where it has none. With none, leave this question out. With one ticket, leave this question out; the scope question then reads, whole: 'Which work should the estimate cover? Also possible, as free text: <the scopes not listed>. The ticket used is <ticket>.'
 
 ```ask
 Which tickets? Also found, as free text: <the ids of the others found>.

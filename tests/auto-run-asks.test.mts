@@ -680,11 +680,27 @@ test('a header without the text of the skill\'s first question goes the old way'
 test('the texts that show a time ask are the ones SKILL.md words', () =>
 {
     const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-dev-time', 'SKILL.md'), 'utf8');
-    const [author, development, projectTime, scope] = askBlocks(skill).map((block) => block.question);
-    const worded: [string, string | undefined][] = [['Dev time', scope], ['Dev time', author], ['Profile', development], ['Profile', projectTime]];
+    const [author, development, projectTime, scope, , commit] = askBlocks(skill).map((block) => block.question);
+    assert.match(skill, /the commit question goes last, in a second call with the header `Dev time`/);
+    const worded: [string, string | undefined][] = [['Dev time', scope], ['Dev time', author], ['Dev time', commit], ['Profile', development], ['Profile', projectTime]];
     const texts = [...DEV_TIME_ASKS].flatMap(([header, list]) => list.map((text) => [header, text] as const));
     assert.strictEqual(texts.length, worded.length);
     for (const [header, question] of worded) assert.ok(texts.some(([h, text]) => h === header && question?.startsWith(text)), `${header}: ${question}`);
+});
+
+test('the scope question of one ticket, as SKILL.md words it, and the commit question in its own call show to a person', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-dev-time', 'SKILL.md'), 'utf8');
+    const sentence = /leave this question out; the scope question then reads, whole: '([^\n]+)'$/m.exec(skill)?.[1] ?? '';
+    assert.strictEqual(sentence, 'Which work should the estimate cover? Also possible, as free text: <the scopes not listed>. The ticket used is <ticket>.');
+    const asks = [sentence.replace('<the scopes not listed>', 'issue investigation').replace('<ticket>', 'ABC-101'), 'Do you need a commit message for this work?'];
+    for (const [i, question] of asks.entries())
+    {
+        const sid = `time-own-${i}`;
+        const r = send(live(sid), sid, [q(question, ['No message (Recommended)', 'Write the message'], false, 'd', 'Dev time')], typedAgo());
+        assert.notStrictEqual(decision(r), 'deny', r.stdout);
+        assert.strictEqual(answers(r), null, question);
+    }
 });
 
 test('a header on another question of the call, and one in another case, go the old way', () =>
