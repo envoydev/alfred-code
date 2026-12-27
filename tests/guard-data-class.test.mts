@@ -156,6 +156,12 @@ test('the digits after a decimal point are a fraction, never a card', () => {
   }
   const fractions = JSON.stringify(Array.from({ length: 40 }, (_, i) => Number(`0.${CARDS[i % 3]}`)));
   assert.equal(dumpVerdict({ base: 'study.json', ext: '.json', bytes: fractions.length, tracked: false, head: fractions }), null);
+  // Twenty different ones, the number a dump is called at, so the verdict rests on none of them reading as a card.
+  const distinct = Array.from({ length: 20 }, (_, i) => luhnComplete(`4${String(100 + i).padStart(14, '7')}`));
+  assert.equal(new Set(distinct).size, 20);
+  assert.equal(piiCounts(distinct.join(' ')).cards, 20);
+  const decimals = `[${distinct.map((n) => `0.${n}`).join(',')}]`;
+  assert.equal(dumpVerdict({ base: 'study.json', ext: '.json', bytes: decimals.length, tracked: false, head: decimals }), null);
 });
 
 test('a card is still found, after a full stop and a space too', () => {
