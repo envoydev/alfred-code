@@ -413,4 +413,7 @@ test('the cross flow puts its mode ask on a standard or cross task alone', () =>
 {
     const text = squash(skill('task-solve-cross'));
     assert.match(text, /When dispatch is available and the size is standard or cross, the scoping verdict IS the mode ask/);
-    assert.match(text, /Delivering a standard or cross verdict and continuing into design/);});
+    assert.match(text, /Delivering a standard or cross verdict and continuing into design/);
+    const reference = (name: string) => squash(read(`stack/skills/task-solve-cross/references/${name}.md`));
+    assert.match(reference('evidence'), /When dispatch is available and the size is standard or cross, the scoping verdict IS the mode/);
+    assert.match(reference('execution-modes'), /asks ONE question up front, via the AskUserQuestion tool, when dispatch is available \(a flow that sizes its task asks only for a standard or cross one\)/);});

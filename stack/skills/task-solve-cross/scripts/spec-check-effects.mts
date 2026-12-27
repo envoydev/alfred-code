@@ -65,7 +65,7 @@ export function touchedFiles(cwd = process.cwd(), env = process.env): string[] |
     }
     // The docs root sits in the stack's data root (`<data root>/docs`), whose other files are the stack's too.
     const dataRel = path.posix.basename(docsRel) === 'docs' && !['.', ''].includes(path.posix.dirname(docsRel)) ? path.posix.dirname(docsRel) : docsRel;
-    const outside = (file: string) => file === '.claude' || file.startsWith('.claude/') || (dataRel && dataRel !== '..' && !dataRel.startsWith('../') &&(file === dataRel || file.startsWith(`${dataRel}/`)));
+    const outside = (file: string) => file === '.claude' || file.startsWith('.claude/') || (dataRel && dataRel !== '..' && !dataRel.startsWith('../') && (file === dataRel || file.startsWith(`${dataRel}/`)));
     return [...new Set([...tracked, ...untracked].map(posix))].filter((f) => !outside(f) && !before.includes(f)).sort();
 }
 
