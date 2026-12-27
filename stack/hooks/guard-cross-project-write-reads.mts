@@ -6,7 +6,6 @@ import path from 'node:path';
 import { crossRead, crossReader, fold, hasReadHits, layout, layoutReader, resolveTarget } from './guard-cross-project-write-base.mts';
 import { expandTilde, HOME, INTERPRETER_SHELL_FAMILY } from './guard-cross-project-write-helpers.mts';
 import { inside, memFold, ownMemory, realish, sameRepoWorktree, sessionScratchAllowed, trustedMemoryFolder, workspaceTop } from './guard-cross-project-write-roots.mts';
-import { allowed } from './guard-cross-project-write-plugin.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { DenyRoot, Payload, Prelude, ReadHit, ReadHitList } from './guard-cross-project-write-types.mts';
 const require = createRequire(import.meta.url);
@@ -258,15 +257,11 @@ export function shellReadHits() {
       texts: textsOf(entry.runtimes), carried: entry.carried, key: entry.path ? `${entry.path}\0${start}` : null,
     };
   };
-  const scan = guardCrossProjectWriteState.scan;
-  const landing = (raw: string, at: number) => guardCrossProjectWriteState.nativePath(expandTilde(guardCrossProjectWriteState.shell.dequote(scan.expandVars(raw, at))));
-  const writes = { targets: (scan.targets || []).map((t) => ({ at: t.index, path: landing(t.raw, t.index) })), git: scan.gitWrites || [], unread: (scan.unread || []).map((u) => u.at) };
-  const units = crossReader().scriptUnits(top, childOf).map((unit) => (unit === top ? { ...unit, writes } : unit));
+  const units = crossReader().scriptUnits(top, childOf);
   return crossReader().shellReadHits(units, {
     dequote: guardCrossProjectWriteState.shell.dequote, isVar: guardCrossProjectWriteState.isVar, platform: process.platform, tool: guardCrossProjectWriteState.tool, root: guardCrossProjectWriteState.ROOT, cwd: guardCrossProjectWriteState.SHELL_CWD,
     resolve: (word, base) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
-    isDir: (dir: string) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } },
-    inZone: readsProject, searchZone: searchRootInZone, writable: allowed,
+    inZone: readsProject, searchZone: searchRootInZone,
   });
 }
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no

@@ -35,44 +35,6 @@ export const QUIET_VERBS = new Set(['echo', 'printf', 'pwd', 'true', ':']);
 export const QUOTED_WORD = /^(?:'[^']*'|"[^"]*")$/;
 // A word `echo` prints as it stands: no glob, variable, redirect or substitution in it.
 export const PLAIN_TEXT = /^[^*?[\]{}()$`<>\\'"~]+$/;
-// A step back up from a folder the command named (namedFolders). Text that can nest a command or assign:
-export const SUBSTITUTION = /[$<>]\(|`|\$\{\w+(?:\[[^\]]*\])?:{0,2}=|\$\[/;
-export const QUOTED_SPANS = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g;
-// a `&` that is no part of `&&`, a redirect or `|&`
-export const LONE_AMP = /(?<![&<>|])&(?![&>])/;
-export const BRACED_NAME = /\$\{[A-Za-z_]\w*\}/g;
-// The closed set a named folder is followed past (namedFolders, isKnown). The verbs that only read:
-export const READING_VERBS = new Set(['cd', 'ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'stat', 'diff', 'cmp', 'cut', 'tr', 'echo', 'printf', 'pwd', 'true', ':', 'test', '[']);
-// a `..` segment anywhere in a word, and the flag a path may be attached to (`-C..`, `--work-tree=../x`)
-export const CLIMBS = /(?:^|[\\/\s=;'"]|^-\w)\.\.(?:$|[\\/\s;'"])/;
-export const LEADING_FLAG = /^(?:--?[\w-]+=|-[A-Za-z](?=\.))/;
-// the programs a recorded act or an everyday call beside it runs: what each does by itself is read nowhere else either
-export const KNOWN_PROGRAMS = new Set(['npm', 'npx', 'node', 'python', 'python3', 'pip', 'dotnet', 'pytest', 'tsc', 'eslint', 'go', 'cargo', 'make']);
-export const GIT_KNOWN = new Set(['status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'blame', 'grep', 'add', 'commit']);
-// programs whose words name the script they run
-export const SCRIPTED = new Set(['node', 'python', 'python3']);
-// for each name, the options that move it or run something elsewhere (`git` takes none before its verb but `--no-pager`)
-export const MOVING_OPTIONS = new Map<string, RegExp>([
-  ['git', /^(?:-C|--git-dir|--work-tree|--output|-O|--open-files-in-pager)/], ['npm', /^(?:--prefix|-C|-c$|--call|explore$)/], ['npx', /^(?:--prefix|-c$|--call)/],
-  ['make', /^(?:-\w*[Cf]|--directory|--file|--makefile)/], ['go', /^-C/], ['cargo', /^(?:-C|--manifest-path)/], ['rg', /^--pre/], ['printf', /^-v/],
-]);
-// the only `NAME=value` prefixes a known command may carry, and the variables the step may not be named by
-export const PLAIN_PREFIX = /^(?:LANG|LC_\w+|TZ|NO_COLOR|CI|NODE_ENV|FORCE_COLOR)=[\w.\/:-]*$/;
-export const SHELL_OWN_NAMES = /^(?:(?:PATH|CDPATH|HOME|IFS|PWD|OLDPWD|SHELL|ENV|BASH_ENV)$|GIT_|LD_|DYLD_|NODE_|PYTHON|npm_)/;
-// a `cd` operand written out: no expansion, no option, no `~`
-export const CD_LITERAL = /^(?:'[^'$`]*'|"[^"$`\\]*"|(?![-~+])[\w.\/@:+-]+)$/;
-export const INPUT_REDIRECT = /^<(?!>)/;
-export const FD_WORD = /^[12-]$/;
-export const NO_LINE_END = /[&|\\]$/;
-export const ENDS_ALONE = /^[ \t]*(?:$|[;\r\n]|&&)/;
-export const PWD_WORD = /^("?)\$(?:PWD|\{PWD\})\1$/;
-// a single-quoted word, a double-quoted one with no expansion or escape, or a bare one with nothing the shell reads
-export const LITERAL_VALUE = /^(?:'([^']*)'|"((?:[^"$`\\]|\\(?![$`"\\\n]))*)"|([^\s$`'"\\*?[\]{}~;&|<>()]+))$/;
-export const ABSOLUTE_VALUE = /^(?:\/|[A-Za-z]:[\\/])/;
-// `cd "$L/sub"`, `cd $L/sub`, `cd "${L}/sub"`: the quote, the name and the literal rest
-export const CD_NAMED = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})((?:\/[^"'$`\\*?[\]{}\s]*|\/[^"$`\\*?[\]{}]*(?="))?)\1$/;
-// what an unquoted expansion would split or glob
-export const SPLITS = /[\s*?[\]]/;
 // `${name=word}` and `${name:=word}`, which give the name a value.
 export const DEFAULT_ASSIGNS = /\$\{([A-Za-z_]\w*):?=/g;
 // `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand
