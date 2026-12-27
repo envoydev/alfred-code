@@ -4,6 +4,19 @@ import path from 'node:path';
 import { ARCHIVE_MAX, EXPAND_ARCHIVE_PARAMS, EXPAND_VALUE_PARAMS, FOLDER_CHANGE, GLOB_SOURCES_MAX, HOOKS_OFF_KEY, PLUGIN_OFF_VERBS, PLUGIN_SCOPE_ORDER } from './guard-config-protection-constants.mts';
 import type { Edit, PluginAct, Resolver, ToolInput } from './guard-config-protection-types.mts';
 
+// The glob `find` reads for `-name` and `-path`, where `*` crosses a `/`. One it cannot build matches.
+export function findGlob(glob: string, value: string): boolean {
+  const source = glob.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^');
+  try { return new RegExp(`^${source}$`, 'i').test(value); } catch { return true; }
+}
+// Whether the `-path` tests of a `find` still take `file`: one of those that must match does, and none that keeps it out.
+// A pruned folder keeps out what stands in it.
+export function findTakes(paths: ReadonlyArray<{ glob: string; isOut: boolean; isPruned: boolean }>, file: string): boolean {
+  const parts = file.split('/');
+  const isKeptOut = paths.some((p) => p.isOut && (p.isPruned ? parts.some((_, i) => findGlob(p.glob, parts.slice(0, i + 1).join('/'))) : findGlob(p.glob, file)));
+  const wanted = paths.filter((p) => !p.isOut);
+  return !isKeptOut && (!wanted.length || wanted.some((p) => findGlob(p.glob, file)));
+}
 // JSONC's comments and trailing commas removed OUTSIDE strings. Two string-aware passes, so a `//` or `/*` inside a
 // string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
 // the line's end (JSON allows no raw newline in one), so a torn string swallows no later line. The result may still not

@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_PROTECTED, HERE_HEAD, HERE_WORD, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, ROBOCOPY_SWITCH, SCRIPT_DEPTH, WATCHED_NAMES } from './guard-config-protection-constants.mts';
-import { archiveBytes, endsOff, entryKey, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_EXPRESSION, FIND_HOMES, FIND_NAME, FIND_NOT, FIND_OPTION, FIND_PATH, HERE_HEAD, HERE_WORD, MOVE_COMMAND, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, REMOVE_COMMAND, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, ROBOCOPY_SWITCH, SCRIPT_DEPTH, STORE_DIR, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { archiveBytes, endsOff, entryKey, findGlob, findTakes, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
 import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Resolver, Watched } from './guard-config-protection-types.mts';
@@ -144,10 +144,11 @@ export function robocopyMirror(command: string, cwd: string, depth = 0): Hit | n
   }
   return null;
 }
-// `find . -name settings.json -exec mv {} {}.bak \;` renames every protected file of that name: the pattern is the file,
-// and no path in the text names it. Read where the pattern is a protected name itself (a leading `*` aside) and a start
-// folder is the project root, a folder above it, or a config folder; a broader pattern (`*.json`) stays unread.
-export function findRename(command: string, cwd: string): Hit | null {
+// `find . -name settings.json -delete` (or `-exec mv` / `rm`) takes every protected file of that name: the pattern is the
+// file, and no path in the text names it. Read where the pattern is a protected name itself (a leading `*` aside) and a
+// start folder is the project root, a folder above it, or a config folder, and no `-path` test keeps the file out. A
+// removal that starts in a config folder asks too, unless its `-name` tests match no protected name.
+export function findOverGuards(command: string, cwd: string): Hit | null {
   if (!/\bfind\b/.test(command)) return null;
   const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
   const cds = reader().scanShell(command, { cwd, landing: true }).cds;
@@ -155,19 +156,29 @@ export function findRename(command: string, cwd: string): Hit | null {
   for (const call of reader().commandWords(command)) {
     if (call.name !== 'find') continue;
     const words = call.argv;
-    const renames = words.some((w, i) => FIND_EXEC.test(w) && (/(?:^|\/)mv$/.test(words[i + 1] || '') || (words[i + 1] === 'git' && words[i + 2] === 'mv')));
-    const named = words.find((w, i) => /^-i?name$/.test(words[i - 1] || '') && !/^(?:!|-not)$/.test(words[i - 2] || '') && FIND_PROTECTED.has(w.replace(/^\*/, '').toLowerCase()));
-    if (!renames || !named) continue;
+    const runs = (verb: RegExp) => words.some((w, i) => FIND_EXEC.test(w) && (verb.test(words[i + 1] || '') || (words[i + 1] === 'git' && verb.test(words[i + 2] || ''))));
+    const removes = words.includes('-delete') || runs(REMOVE_COMMAND);
+    if (!removes && !runs(MOVE_COMMAND)) continue;
+    const names = words.filter((_, i) => FIND_NAME.test(words[i - 1] || '') && !FIND_NOT.test(words[i - 2] || ''));
+    const named = names.map((n) => n.replace(/^\*/, '')).find((n) => FIND_HOMES.has(n.toLowerCase()));
+    const paths = words.flatMap((glob, i) => (FIND_PATH.test(words[i - 1] || '') ? [{ glob, isOut: FIND_NOT.test(words[i - 2] || '') || words[i + 1] === '-prune', isPruned: words[i + 1] === '-prune' }] : []));
+    const isAnyGuard = !words.includes('-empty') && (!names.length || names.some((n) => [...FIND_HOMES.keys()].some((guard) => findGlob(n, guard))));
     const at = reader().anchorAt(cds, call.at, cwd, norm);
-    const first = words.findIndex((w) => /^(?:-(?![HLP]$)|!|\()/.test(w));
-    for (const start of words.slice(0, first < 0 ? words.length : first).filter((w) => !/^-[HLP]$/.test(w))) {
-      const spelled = start.replace(HERE_WORD, '.');
+    const first = words.findIndex((w) => FIND_EXPRESSION.test(w));
+    const starts = words.slice(0, first < 0 ? words.length : first).filter((w) => !FIND_OPTION.test(w));
+    for (const start of starts.length ? starts : ['.']) {
+      const spelled = start.replace(HERE_WORD, '.').replace(/(?<=.)\/+$/, '');
       if (/[$`]/.test(spelled) || (at === null && !path.isAbsolute(spelled))) continue;
       const abs = foldCase(real(path.resolve(at || cwd, norm(spelled))));
-      const isConfig = abs.split('/').some((part) => part === CLAUDE_DIR || part === '.alfred');
-      if (abs !== root && under(abs, root) === null && !(isConfig && under(root, abs) !== null)) continue;
-      const shown = named.replace(/^\*/, '');
-      return { abs: path.join(abs, shown), shown, added: [], twins: [], all: false, unread: 'a find rename, which takes every file of that name' };
+      const parts = (under(root, abs) ?? abs).split('/');
+      const isConfig = parts.includes(CLAUDE_DIR) || parts.includes(STORE_DIR);
+      const hit = (file: string, shown: string): Hit => ({ abs: file, shown, added: [], twins: [], all: false, unread: `a find that ${removes ? 'removes' : 'renames'} every match` });
+      if (named && (abs === root || under(abs, root) !== null || isConfig)) {
+        const home = under(abs, path.join(root, FIND_HOMES.get(named.toLowerCase()) as string));
+        if (findTakes(paths, `${spelled}/${home ?? named}`)) return hit(path.join(abs, named), named);
+      }
+      // the store's own folder holds the variables file; what stands below it is scratch
+      else if (!named && removes && isAnyGuard && (parts.includes(CLAUDE_DIR) || parts.at(-1) === STORE_DIR)) return hit(abs, spelled);
     }
   }
   return null;

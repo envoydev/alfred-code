@@ -14,7 +14,7 @@ import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACT
 import { expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
-import { copyLanded, extractLanded, findRename, guardOffFs,judgeLanded, landedAt, pluginCliOff, removedCore, robocopyMirror } from './guard-config-protection-landed.mts';
+import { copyLanded, extractLanded, findOverGuards, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore, robocopyMirror } from './guard-config-protection-landed.mts';
 import { AUTO_RUN_KEY, PRESENCE_KEY, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
@@ -223,7 +223,7 @@ function guardOffShell(): Hit | null {
   try { carriedTexts = reader().carriedScripts(command, { cwd: guardConfigProtectionState.CWD }).map((sc) => sc.text); } catch { carriedTexts = []; }
   const cliOff = pluginCliOff([command, ...carriedTexts]);
   if (cliOff) return cliOff;
-  const mirrored = robocopyMirror(command, guardConfigProtectionState.CWD) || findRename(command, guardConfigProtectionState.CWD);
+  const mirrored = robocopyMirror(command, guardConfigProtectionState.CWD) || findOverGuards(command, guardConfigProtectionState.CWD);
   if (mirrored) return mirrored;
   const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
   let carried: State | null = null;
