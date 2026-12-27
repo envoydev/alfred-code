@@ -48,6 +48,7 @@ test('the one line split in two by hand is denied, and the text gives the way on
   assert.match(text, /layout alone/);
   assert.match(text, /formatter/);
   assert.match(text, /same edit again/);
+  assert.match(text, /spaces are text, in a string or markup/);
   assert.ok(text.trim().split(/\s+/).length <= 60, `${text.trim().split(/\s+/).length} words`);
 });
 
@@ -63,13 +64,83 @@ test('layout alone is denied in each way a hand re-wrap takes', () =>
   denied('a.js', 'list.filter(Boolean).map(String);', 'list\n  .filter(Boolean)\n  .map(String);', 'a method chain');
   denied('A.cs', 'var x = Build(a, b);', 'var x = Build(\n    a,\n    b);', 'C#');
   denied('a.css', 'a {\n  color: red;\n}', 'a { color: red; }', 'CSS');
-  denied('a.scss', '.a { .b { margin: 0; } }', '.a {\n  .b {\n    margin:0;\n  }\n}', 'SCSS');
+  denied('a.css', '.a .b {\n  color:red;\n}', '.a .b { color: red; }', 'CSS, a declaration\'s colon');
+  denied('a.tsx', WHOLE, SPLIT, 'a tsx declaration');
+  denied('a.jsx', 'const n = sum(a, b);', 'const n = sum(a,\n  b);', 'a jsx declaration');
   denied('a.json', '{"a": 1, "b": [true]}', '{\n  "a": 1,\n  "b": [\n    true\n  ]\n}', 'JSON');
   denied('a.go', 'x := add(a, b)', 'x := add(a,\n\tb)', 'Go after a comma');
   denied('a.java', 'int total = price * count;', 'int total =\n        price * count;', 'Java');
-  denied('a.rs', 'fn get<\'a>(v: &\'a str) -> u8 { 1 }', 'fn get<\'a>(v: &\'a str) -> u8 {\n    1\n}', 'Rust with a lifetime');
   denied('a.ts', 'const q = `x ${ a } y`;', 'const q =\n  `x ${ a } y`;', 'a template moved, its text whole');
   denied('a.ts', 'const a = 1;\r\nconst b = f(2);', 'const a = 1;\r\nconst b = f(\r\n  2,\r\n);', 'CRLF on both sides');
+});
+
+const passes = (rows: [string, string, string, string][]): void => { for (const [file, before, after, label] of rows) passed(edit(file, before, after), `${file}: ${label}`); };
+
+test('a kind that is not judged passes: scss, less, kt, swift, rs, c, h, cpp, hpp, php, dart', () =>
+{
+  passes(['scss', 'less', 'kt', 'swift', 'rs', 'c', 'h', 'cpp', 'hpp', 'php', 'dart'].map((ext) => [`a.${ext}`, 'f(a, b);', 'f(a,\n  b);', 'dropped']));
+});
+
+test('a line break or a blank line next to a comment is never layout', () =>
+{
+  passes([
+    ['a.go', '//go:build linux\npackage x', '//go:build linux\n\npackage x', 'a build constraint given its blank line'],
+    ['a.go', '// #include <a.h>\n\nimport "C"', '// #include <a.h>\nimport "C"', 'the cgo preamble joined to its import'],
+    ['a.go', '// #include <a.h>\nimport "C"', '// #include <a.h>\n\n\nimport "C"', 'and parted from it'],
+    ['a.ts', '// eslint-disable-next-line no-var\nvar a = 1;', '// eslint-disable-next-line no-var\n\nvar a = 1;', 'a next-line directive parted'],
+    ['a.ts', 'run(a); // eslint-disable-line', 'run(a);\n// eslint-disable-line', 'a line directive moved down'],
+    ['a.ts', '// @ts-expect-error\n\nrun(a);', '// @ts-expect-error\nrun(a);', 'an expect-error closed up'],
+    ['a.cs', 'int a;\n/* b */\nint c;', 'int a;\n\n/* b */\nint c;', 'a blank line before a block comment'],
+    ['a.ts', 'run(a);\n// note\n', 'run(a);\n// note\n\n', 'a blank line after the last comment'],
+    ['a.go', '\nimport "C"', '\n\nimport "C"', 'a blank line at the fragment\'s top, beside text it does not show'],
+  ]);
+  denied('a.ts', '// note\nrun( a );', '// note\nrun(a);', 'spaces away from the comment');
+});
+
+test('a slash after a closing parenthesis on a line with a second slash is a doubt', () =>
+{
+  passes([['a.js', 'if (ok) /[,]/.test(s);', 'if (ok) /[ ,]/.test(s);', 'a regular expression after a condition'],
+    ['a.ts', 'while (x) /a, b/.test(s);', 'while (x) /a,b/.test(s);', 'and in TypeScript']]);
+});
+
+test('tsx and jsx are judged in one closed form only', () =>
+{
+  passes(['tsx', 'jsx'].flatMap((ext): [string, string, string, string][] => [
+    [`a.${ext}`, '{first}{last}', '{first} {last}', 'two expressions given a space'],
+    [`a.${ext}`, '{first} {last}', '{first}{last}', 'and losing it'],
+    [`a.${ext}`, 'Total:{n}', 'Total: {n}', 'a label given a space'],
+    [`a.${ext}`, '{first}\n{last}', '{first} {last}', 'two lines made one'],
+    [`a.${ext}`, 'Yes,no', 'Yes, no', 'a comma given a space'],
+    [`a.${ext}`, 'run(a, b);', 'run(a,\n  b);', 'a fragment that starts with no declaration word'],
+    [`a.${ext}`, 'const a = <b>x</b>;', 'const a =\n  <b>x</b>;', 'markup'],
+    [`a.${ext}`, 'const a = {b};', 'const a = { b };', 'a space beside a brace'],
+    [`a.${ext}`, 'return {\n  a,\n};', 'return { a };', 'a break beside a brace'],
+  ]));
+  passes([['a.js', '{first}{last}', '{first} {last}', 'JSX text in a .js file'],
+    ['a.js', '{first} {last}', '{first}\n{last}', 'and on two lines']]);
+});
+
+test('what a space or a break can mean in a kind that stays', () =>
+{
+  passes([
+    ['a.cs', '#if DEBUG\nrun();', '#if DEBUG run();', 'a C# directive joined'],
+    ['a.cs', 'var s = """\n    a\n    """;', 'var s = """\n  a\n  """;', 'a C# raw string'],
+    ['a.cs', 'var s = @"a\n  b";', 'var s = @"a\nb";', 'a C# verbatim string'],
+    ['a.java', 'var s = """\n    a\n    """;', 'var s = """\n  a\n  """;', 'a Java text block'],
+    ['a.go', 's := `a\n  b`', 's := `a\nb`', 'a Go raw string'],
+    ['a.go', 'i++\nj--', 'i++ j--', 'a Go statement end'],
+    ['a.go', 'x := []int{a}\nif ok {\n}\nelse {\n}', 'x := []int{a}\nif ok {\n} else {\n}', 'a Go else moved up'],
+    ['a.ts', 'const a = x\nas(1);', 'const a = x as(1);', 'as on its own line is a call'],
+    ['a.ts', 'const a = x\nsatisfies(1);', 'const a = x satisfies(1);', 'and satisfies'],
+    ['a.css', 'a :hover { x: y; }', 'a: hover { x: y; }', 'a space moved across a pseudo-class colon'],
+    ['a.css', 'a:hover {\n}', 'a: hover {\n}', 'a space after a pseudo-class colon'],
+    ['a.css', 'a:not(.b),\nc:hover', 'a: not(.b),\nc:hover', 'a selector list with no brace in sight'],
+    ['a.css', '--x: a  b;', '--x: a b;', 'a custom property\'s spaces'],
+    ['a.css', ':root { --gap:  1px  2px; }', ':root { --gap: 1px 2px; }', 'a custom property in a rule'],
+    ['a.css', 'w: calc(a + b);', 'w: calc(a +b);', 'calc'],
+    ['a.css', '@media screen and (x: 1) {\n}', '@media screen and(x: 1) {\n}', 'a media condition'],
+    ['a.css', 'a { b: c !important; }', 'a { b: c ! important; }', 'a space inside !important'],
+  ]);
 });
 
 test('a MultiEdit is denied only where every edit in it is layout alone', () =>
@@ -152,9 +223,14 @@ test('a replace_all, an edit past 200 KB, a Write and a payload with nothing to 
 
 test('the edit the user asked for passes: their newest typed words name layout', () =>
 {
-  for (const words of ['wrap that line', 'fix the indentation please', 'format this file', 'the line breaks are wrong', 'change the layout'])
+  for (const words of ['wrap that line', 'fix the indentation please', 'format this file', 'the line breaks are wrong', 'change the code layout',
+    'remove the blank line there', 'add blank lines between them', 'put each argument on its own line', 'put it on a separate line', 'move it to a new line', 'keep it on a single line',
+    'keep it on one line', 'split it onto a second line', 'fix the spacing', 'add a space before the brace', 'those spaces are odd', 'align the values', 'the alignment is off',
+    'can you format these', 'formatting is broken here', 'run the formatter', 'apply our code format', 'reformat it', 'do not rename anything, just indent the block'])
     passed(edit('a.ts', WHOLE, SPLIT), words, { transcript: userSaid(words) });
-  assert.strictEqual(verdictOf(call(edit('a.ts', WHOLE, SPLIT), { transcript: userSaid('rename the constant') })), 'deny', 'other words');
+  for (const words of ['rename the constant', 'do not wrap that line', 'don\'t reformat the file', 'fix it without any line breaks', 'never change the indentation', 'do not add a single blank line',
+    'the date format is wrong', 'support a new output format', 'parse the JSON format the API returns', 'the page layout is broken on mobile', 'the format of this message is wrong'])
+    assert.strictEqual(verdictOf(call(edit('a.ts', WHOLE, SPLIT), { transcript: userSaid(words) })), 'deny', words);
 });
 
 test('a paste, a code block and a tool result are not the user\'s words', () =>

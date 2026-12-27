@@ -21,8 +21,9 @@ On any non-trivial diff, before committing or presenting, in order:
    changed: the changed lines where the formatter takes a range (`prettier --range-start/--range-end`,
    `clang-format --lines`), else the touched files (`dotnet format --include <file>`, `gofmt -w`). Then
    `node "${CLAUDE_SKILL_DIR}/scripts/layout.js" check --paths <paths>` names each hunk that changes
-   layout alone; `restore --paths <files>` puts back those in lines the task did not change (it writes
-   nothing where the project formats whole files). Last, run the project's own format CHECK -
+   layout alone (ts, js, tsx/jsx declarations, cs, java, go, json, css). `restore --paths <files>` puts
+   back EVERY such hunk of the files it is given, so name no file whose layout the user asked to change
+   (it writes nothing where the project formats whole files). Last, run the project's own format CHECK -
    the command CI runs (a `format:check` script, the CI workflow's format step), else the formatter's
    check mode - over EVERY staged path, inherited files included, not only the files this session edited;
    fix what it names with the formatter's write mode, re-stage, check again. Its clean verdict is the

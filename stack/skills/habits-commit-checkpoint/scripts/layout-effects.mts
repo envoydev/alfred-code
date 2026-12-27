@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Refusal } from './receipt-args.mts';
-import { kindOf, layoutOnly } from './layout-edit-compare.mts';
+import { kindOf, layoutOnly, readable } from './layout-edit-compare.mts';
 import type { Ctx } from './receipt-types.mts';
 
 const JUDGED_MAX_BYTES = 200 * 1024;
@@ -13,7 +13,7 @@ const WITHHELD = new Set(['json', 'jsonc']);
 
 function git(ctx: Ctx, args: string[], input?: string): Buffer
 {
-    return execFileSync('git', ['-c', 'core.quotePath=false', '--literal-pathspecs', ...args], { cwd: ctx.top, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 1 << 27, windowsHide: true, ...(input === undefined ? {} : { input }) });
+    return execFileSync('git', ['-c', 'core.quotePath=false', '--literal-pathspecs', ...args], { cwd: ctx.top, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 1 << 27, windowsHide: true, ...(input === undefined ? {} : { input }) });
 }
 const lines = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 // A blob or a file as text, or null where it is no text this can rewrite byte for byte.
@@ -71,21 +71,21 @@ function layoutHunks(file: string, head: string, side: string, hunks: Hunk[]): H
         const before = oldLines.slice(h.oldAt, h.oldAt + h.oldCount).join('');
         const after = newLines.slice(h.newAt, h.newAt + h.newCount).join('');
         const applied = [...oldLines.slice(0, h.oldAt), ...newLines.slice(h.newAt, h.newAt + h.newCount), ...oldLines.slice(h.oldAt + h.oldCount)].join('');
-        return layoutOnly(before, after, file) && layoutOnly(head, applied, file, { whole: true });
+        return layoutOnly(before, after, file, { edgesSeen: true }) && layoutOnly(head, applied, file, { whole: true });
     });
 }
 
-// The other side with those hunks put back to HEAD's lines, in the line endings the side uses; null where that would not keep its tokens.
+// The other side with those hunks put back to HEAD's own lines, each with its ending; null where that would not keep its tokens.
 function putBack(file: string, head: string, side: string, hunks: Hunk[]): string | null
 {
     const oldLines = lines(head);
     const out = lines(side);
-    const crlf = side.includes('\r\n');
     for (const h of [...hunks].sort((a, b) => b.newAt - a.newAt))
     {
-        const block = oldLines.slice(h.oldAt, h.oldAt + h.oldCount).map((l) => (crlf ? l.replace(/\r?\n$/, '\r\n') : l.replace(/\r\n$/, '\n')));
+        const block = oldLines.slice(h.oldAt, h.oldAt + h.oldCount);
         const last = block.at(-1);
-        if (last !== undefined && !last.endsWith('\n') && h.newAt + h.newCount < out.length) block[block.length - 1] = `${last}${crlf ? '\r\n' : '\n'}`;
+        // HEAD's last line had no ending, and lines follow it now
+        if (last !== undefined && !last.endsWith('\n') && h.newAt + h.newCount < out.length) block[block.length - 1] = `${last}${side.includes('\r\n') ? '\r\n' : '\n'}`;
         out.splice(h.newAt, h.newCount, ...block);
     }
     const result = out.join('');
@@ -93,30 +93,42 @@ function putBack(file: string, head: string, side: string, hunks: Hunk[]): strin
 }
 
 interface Side { file: string; index: boolean; head: string; text: string; bytes: Buffer; hunks: Hunk[] }
-// One file's side against HEAD - the working tree, or the index - with its layout-only hunks; null where it has none or is not judged.
-function judge(ctx: Ctx, file: string, index: boolean): Side | null
+// One file's side against HEAD - the working tree, or the index - with its layout-only hunks; null where it has none or is not judged. A file
+// that cannot be read whole, or breaks the comparison, is added to `unjudged`.
+function judge(ctx: Ctx, file: string, index: boolean, unjudged: Set<string>): Side | null
 {
     if (!kindOf(file)) return null;
     if (!index && !fs.lstatSync(path.join(ctx.top, file)).isFile()) return null;
     const bytes = index ? git(ctx, ['cat-file', 'blob', `:${file}`]) : fs.readFileSync(path.join(ctx.top, file));
     const text = textOf(bytes);
-    const head = textOf(git(ctx, ['cat-file', 'blob', `HEAD:${file}`]));
+    // the working tree is compared with HEAD as a checkout writes it, line endings included
+    const head = textOf(git(ctx, ['cat-file', index ? 'blob' : '--filters', `HEAD:${file}`]));
     if (text === null || head === null) return null;
-    const hunks = layoutHunks(file, head, text, hunksOf(ctx, index ? ['--cached', 'HEAD'] : ['HEAD'], file));
-    return hunks.length ? { file, index, head, text, bytes, hunks } : null;
+    const found = hunksOf(ctx, index ? ['--cached', 'HEAD'] : ['HEAD'], file);
+    try
+    {
+        if (readable(head, file) && readable(text, file))
+        {
+            const hunks = layoutHunks(file, head, text, found);
+            return hunks.length ? { file, index, head, text, bytes, hunks } : null;
+        }
+    }
+    catch { /* named below */ }
+    unjudged.add(file);
+    return null;
 }
 
 const hasHead = (ctx: Ctx): boolean => { try { git(ctx, ['rev-parse', '--verify', '-q', 'HEAD']); return true; } catch { return false; } };
 
 export interface Found { file: string; line: number; shown: string }
 // The layout-only hunks of the commit set: the changes under `paths` from the working tree, the rest of the index from the index.
-export function findChecks(ctx: Ctx, paths: string[]): Found[]
+export function findChecks(ctx: Ctx, paths: string[], unjudged: Set<string> = new Set()): Found[]
 {
     if (!hasHead(ctx)) return [];
     const rels = paths.map((p) => relOf(ctx, p));
     const staged = modified(ctx, ['--cached', 'HEAD']);
     const tree = rels.length ? modified(ctx, ['HEAD', '--', ...rels]) : staged.length ? [] : modified(ctx, ['HEAD']);
-    const sides = [...tree.map((f) => judge(ctx, f, false)), ...staged.filter((f) => !tree.includes(f)).map((f) => judge(ctx, f, true))];
+    const sides = [...tree.map((f) => judge(ctx, f, false, unjudged)), ...staged.filter((f) => !tree.includes(f)).map((f) => judge(ctx, f, true, unjudged))];
     return sides.filter((s): s is Side => s !== null).sort((a, b) => a.file.localeCompare(b.file)).flatMap((side) =>
     {
         const oldLines = lines(side.head);
@@ -129,9 +141,19 @@ export function findChecks(ctx: Ctx, paths: string[]): Found[]
     });
 }
 
+// Git's marks of an operation that is still open, each in this worktree's own git folder.
+const OPEN_MARKS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
+// A file restored in the middle of one of these would change what the finished commit holds.
+function refuseOpenOperation(ctx: Ctx): void
+{
+    const marks = git(ctx, ['rev-parse', ...OPEN_MARKS.flatMap((m) => ['--git-path', m])]).toString('utf8').split('\n');
+    const open = OPEN_MARKS.find((_, i) => fs.existsSync(path.resolve(ctx.top, marks[i] ?? '')));
+    if (open) throw new Refusal(`a merge, cherry-pick, revert or rebase is in progress (${open}) - finish or abort it first; nothing written`);
+}
+
 export interface Plan { file: string; index: boolean; before: Buffer; after: string }
 // What restore would write, for the files named: the working tree of each, and the index of each that is staged.
-export function planRestore(ctx: Ctx, paths: string[]): Plan[]
+export function planRestore(ctx: Ctx, paths: string[], unjudged: Set<string> = new Set()): Plan[]
 {
     const rels = paths.map((p) =>
     {
@@ -141,6 +163,7 @@ export function planRestore(ctx: Ctx, paths: string[]): Plan[]
         if (stat?.isDirectory()) throw new Refusal(`${p} is a folder - restore takes files, named one by one`);
         return rel;
     });
+    refuseOpenOperation(ctx);
     if (!hasHead(ctx)) return [];
     const staged = new Set(modified(ctx, ['--cached', 'HEAD']));
     const changed = new Set(modified(ctx, ['HEAD', '--', ...rels]));
@@ -150,7 +173,7 @@ export function planRestore(ctx: Ctx, paths: string[]): Plan[]
         for (const index of [false, true])
         {
             if (!(index ? staged : changed).has(rel)) continue;
-            const side = judge(ctx, rel, index);
+            const side = judge(ctx, rel, index, unjudged);
             const after = side ? putBack(rel, side.head, side.text, side.hunks) : null;
             if (side && after !== null) plans.push({ file: rel, index, before: side.bytes, after });
         }
@@ -158,10 +181,31 @@ export function planRestore(ctx: Ctx, paths: string[]): Plan[]
     return plans;
 }
 
+// ---- the saved copies
+
+const savedParent = (ctx: Ctx): string => path.join(path.dirname(ctx.approvalsAbs), 'layout');
+const KEPT_MS = 30 * 86_400_000;
+
+// Removes this script's own folders of copies past 30 days, told by the time in their names; nothing else in that folder.
+export function sweepSaved(ctx: Ctx): void
+{
+    const parent = savedParent(ctx);
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(parent, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries)
+    {
+        const at = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)-\d+$/.exec(entry.name);
+        if (!at || !entry.isDirectory()) continue;
+        const [, y, mo, d, h, mi, s] = at.map(Number) as number[];
+        if (Date.now() - Date.UTC(y as number, (mo as number) - 1, d, h, mi, s) <= KEPT_MS) continue;
+        try { fs.rmSync(path.join(parent, entry.name), { recursive: true, force: true }); } catch { /* the next run tries again */ }
+    }
+}
+
 // A new folder for this run's copies: <data root>/state/layout/<time>-<n>/.
 function savedDir(ctx: Ctx): string
 {
-    const parent = path.join(path.dirname(ctx.approvalsAbs), 'layout');
+    const parent = savedParent(ctx);
     fs.mkdirSync(parent, { recursive: true });
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
     for (let n = 1; ; n++)
@@ -179,9 +223,24 @@ function now(ctx: Ctx, plan: Plan): Buffer | null
     catch { return null; }
 }
 
-export function applyRestore(ctx: Ctx, plans: Plan[]): { saved: string | null; written: string[]; skipped: string[] }
+function writePlan(ctx: Ctx, plan: Plan): void
 {
-    if (!plans.length) return { saved: null, written: [], skipped: [] };
+    if (!plan.index) { fs.writeFileSync(path.join(ctx.top, plan.file), plan.after); return; }
+    const mode = git(ctx, ['ls-files', '-s', '--', plan.file]).toString('utf8').split(' ')[0] ?? '';
+    const blob = git(ctx, ['hash-object', '-w', '--stdin', '--no-filters'], plan.after).toString('utf8').trim();
+    git(ctx, ['update-index', '--cacheinfo', `${mode},${blob},${plan.file}`]);
+}
+
+// Why a write failed, in one line: git's own where git said one.
+const reasonOf = (e: unknown): string => (String((e as { stderr?: Buffer }).stderr ?? '').trim() || (e as Error).message).split('\n')[0] ?? '';
+
+export interface Outcome { written: { file: string; sides: string }[]; skipped: string[]; failed: { file: string; side: string; reason: string }[] }
+// Writes each plan whose file is as it was read. `announce` gets the folder of the copies before the first write; a write that fails is
+// reported and the others go on.
+export function applyRestore(ctx: Ctx, plans: Plan[], announce: (saved: string) => void = () => {}): Outcome
+{
+    const outcome: Outcome = { written: [], skipped: [], failed: [] };
+    if (!plans.length) return outcome;
     const saved = savedDir(ctx);
     // every copy first: a copy that cannot be written stops the run before any file is touched
     for (const plan of plans)
@@ -190,38 +249,78 @@ export function applyRestore(ctx: Ctx, plans: Plan[]): { saved: string | null; w
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.writeFileSync(to, plan.before);
     }
-    const written = new Set<string>();
+    announce(saved);
+    const written = new Map<string, string[]>();
     const skipped = new Set<string>();
     for (const plan of plans)
     {
+        const side = plan.index ? 'index' : 'tree';
         if (skipped.has(plan.file) || !now(ctx, plan)?.equals(plan.before)) { skipped.add(plan.file); continue; }
-        if (plan.index)
-        {
-            const mode = git(ctx, ['ls-files', '-s', '--', plan.file]).toString('utf8').split(' ')[0] ?? '';
-            const blob = git(ctx, ['hash-object', '-w', '--stdin', '--no-filters'], plan.after).toString('utf8').trim();
-            git(ctx, ['update-index', '--cacheinfo', `${mode},${blob},${plan.file}`]);
-        }
-        else fs.writeFileSync(path.join(ctx.top, plan.file), plan.after);
-        written.add(plan.file);
+        try { writePlan(ctx, plan); }
+        catch (e) { outcome.failed.push({ file: plan.file, side, reason: reasonOf(e) }); continue; }
+        written.set(plan.file, [...(written.get(plan.file) ?? []), side]);
     }
-    return { saved, written: [...written], skipped: [...skipped] };
+    outcome.written = [...written].map(([file, sides]) => ({ file, sides: sides.join(' and ') }));
+    outcome.skipped = [...skipped];
+    return outcome;
 }
 
 // ---- the project's own gate
 
-// A command that formats or checks whole files.
-const FORMATS_RE = /\b(?:format:check|format-check|fmt:check|(?:npm|pnpm|yarn|bun)(?: run)? (?:format|fmt)\b|lint-staged|pre-commit run|prettier\b[^\n]*?(?:--check|--list-different| -[cl]\b)|dotnet format\b[^\n]*--verify-no-changes|cargo fmt\b[^\n]*--check|gofmt -[ld]\b|dart format\b[^\n]*--set-exit-if-changed|clang-format\b[^\n]*(?:--dry-run| -n\b)|biome (?:ci|check|format)\b|black\b[^\n]*--check|spotlessCheck|ktlint)/;
-// Files whose presence says a whole-file formatter runs at commit.
-const HOOK_CONFIGS = ['.husky/pre-commit', '.husky/pre-push', '.husky/commit-msg', '.pre-commit-config.yaml', 'lefthook.yml', 'lefthook.yaml',
-    '.lintstagedrc', '.lintstagedrc.json', '.lintstagedrc.yaml', '.lintstagedrc.yml', '.lintstagedrc.js', '.lintstagedrc.mjs', '.lintstagedrc.cjs',
-    'lint-staged.config.js', 'lint-staged.config.mjs', 'lint-staged.config.cjs'];
+// A formatter check, as CI or a package script runs one.
+const CHECK_RE = new RegExp([
+    String.raw`\b(?:format:check|format-check|fmt:check|check:format|check-format|prettier:check|lint:format)\b`,
+    String.raw`\b(?:npm|pnpm|yarn|bun)(?: run)? (?:format|fmt)\b`,
+    String.raw`\bprettier\b[^\n&|;]*?\s(?:--check|--list-different|-c|-l)\b`,
+    String.raw`\bbiome\s+(?:ci|check|format)\b`,
+    String.raw`\bdprint\s+check\b`,
+    String.raw`\bdotnet\s+format\b`,
+    String.raw`\bcsharpier\b[^\n&|;]*?(?:\s|--)check\b`,
+    String.raw`\bspotless(?::?check|Check)\b`,
+    String.raw`\bgoogle-java-format\b`,
+    String.raw`\b(?:gofmt|goimports)\b[^\n&|;)]*?\s-[ld]\b`,
+    String.raw`\blint-staged\b`,
+    String.raw`\bpre-commit(?: run\b|\/action)`,
+].join('|'));
+// A formatter at all: with a diff that fails on a change it is a check, and in a commit hook it rewrites whole files.
+const FORMATTER = String.raw`\b(?:prettier|biome|dprint|csharpier|spotless\w*|google-java-format|gofmt|goimports|lint-staged|dotnet\s+format)\b`;
+const WRITER_RE = new RegExp(FORMATTER);
+const DIFF_FAILS_RE = /\bgit\s+(?:diff\b[^\n]*--exit-code|status\s+--porcelain)/;
+const HOOK_RE = new RegExp(`${CHECK_RE.source}|${FORMATTER}|\\b(?:eslint|stylelint)\\b[^\\n&|;]*--fix\\b`);
+// Files whose presence says a whole-file formatter runs at commit, and commit hooks read for what they run. A commit-msg hook judges a message.
+const HOOK_CONFIGS = ['.pre-commit-config.yaml', '.lintstagedrc', '.lintstagedrc.json', '.lintstagedrc.yaml', '.lintstagedrc.yml', '.lintstagedrc.js',
+    '.lintstagedrc.mjs', '.lintstagedrc.cjs', 'lint-staged.config.js', 'lint-staged.config.mjs', 'lint-staged.config.cjs'];
+const GIT_HOOKS = ['pre-commit', 'pre-merge-commit', 'pre-push'];
+const HOOK_FILES = [...GIT_HOOKS.map((n) => `.husky/${n}`), 'lefthook.yml', 'lefthook.yaml'];
 const CI_FILES = ['.gitlab-ci.yml', 'azure-pipelines.yml', 'bitbucket-pipelines.yml', '.circleci/config.yml', 'Jenkinsfile'];
 const PACKAGE_KEYS = ['lint-staged', 'husky', 'simple-git-hooks'];
 
 const readText = (file: string): string => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+// A script, a workflow or a hook without its comments: a formatter named in one runs nothing.
+const uncommented = (text: string): string => text.replace(/(^|\s)#.*$/gm, '$1').replace(/^\s*\/\/.*$/gm, '');
+const checks = (text: string): boolean => CHECK_RE.test(text) || (WRITER_RE.test(text) && DIFF_FAILS_RE.test(text));
+
+// The workflows and the composite actions under .github, and the other CI files.
+function ciFiles(ctx: Ctx): string[]
+{
+    const out: string[] = [];
+    const walk = (dir: string, depth: number, wanted: RegExp): void =>
+    {
+        let entries: fs.Dirent[] = [];
+        try { entries = fs.readdirSync(path.join(ctx.top, dir), { withFileTypes: true }); } catch { return; }
+        for (const entry of entries)
+        {
+            if (entry.isDirectory()) { if (depth > 0) walk(`${dir}/${entry.name}`, depth - 1, wanted); }
+            else if (wanted.test(entry.name)) out.push(`${dir}/${entry.name}`);
+        }
+    };
+    walk('.github/workflows', 0, /\.ya?ml$/);
+    walk('.github/actions', 4, /^action\.ya?ml$/);
+    return [...out, ...CI_FILES];
+}
 
 // The file that proves the project formats or checks whole files, as the user would name it, else null. The named files' own folders are
-// read up to the top, so a package of a monorepo counts.
+// read up to the top, so a package of a monorepo counts. A script is read as written, never resolved.
 export function formatProof(ctx: Ctx, paths: string[]): string | null
 {
     const dirs = new Set(['']);
@@ -230,18 +329,18 @@ export function formatProof(ctx: Ctx, paths: string[]): string | null
     for (const dir of dirs)
     {
         const under = (name: string): string => (dir ? `${dir}/${name}` : name);
-        const config = HOOK_CONFIGS.map(under).find((rel) => fs.existsSync(at(rel)));
-        if (config) return config;
+        const found = HOOK_CONFIGS.map(under).find((rel) => fs.existsSync(at(rel))) ?? HOOK_FILES.map(under).find((rel) => HOOK_RE.test(uncommented(readText(at(rel)))));
+        if (found) return found;
         let manifest: Record<string, unknown> = {};
         try { manifest = JSON.parse(readText(at(under('package.json')))) || {}; } catch { /* absent or unreadable */ }
-        if (PACKAGE_KEYS.some((key) => Object.hasOwn(manifest, key))) return under('package.json');
+        const scripts = Object.values((manifest.scripts ?? {}) as Record<string, unknown>).map(String).join('\n');
+        if (PACKAGE_KEYS.some((key) => Object.hasOwn(manifest, key)) || checks(scripts)) return under('package.json');
     }
-    let workflows: string[] = [];
-    try { workflows = fs.readdirSync(at('.github/workflows')).filter((n) => /\.ya?ml$/.test(n)).map((n) => `.github/workflows/${n}`); } catch { /* none */ }
-    const ran = [...workflows, ...CI_FILES].find((rel) => FORMATS_RE.test(readText(at(rel))));
+    const ran = ciFiles(ctx).find((rel) => checks(uncommented(readText(at(rel)))));
     if (ran) return ran;
     let hooks = '';
+    // core.hooksPath is honoured by --git-path
     try { hooks = git(ctx, ['rev-parse', '--git-path', 'hooks']).toString('utf8').trim(); } catch { return null; }
-    const hook = ['pre-commit', 'pre-push'].map((n) => path.resolve(ctx.top, hooks, n)).find((file) => FORMATS_RE.test(readText(file)));
+    const hook = GIT_HOOKS.map((n) => path.resolve(ctx.top, hooks, n)).find((file) => HOOK_RE.test(uncommented(readText(file))));
     return hook ? path.relative(ctx.top, hook).split(path.sep).join('/') : null;
 }

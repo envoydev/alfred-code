@@ -2014,15 +2014,22 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     layout alone: line breaks, indentation, spaces between tokens, blank lines, a trailing comma before a closing bracket.
     Why: the rule in `alfred-quality-gates` asked for it since 2026-11-18 and did not hold - an 83-character line was split
     by hand in a new, uncommitted file, where a commit-time check alone could not see it. `layout-edit-compare.mts` is
-    the judgement, one token pass per language over the listed kinds (`KINDS`); every other kind is never judged, and a
-    doubt passes (an open string or comment, a JSX or PHP markup fragment, words that read as prose, a break that can end a
-    statement in the js family, Go, Kotlin and Swift, a space CSS or Swift reads). Class `route`, always a deny with a way
-    on, never an ask or a park; not protective, and every failure of its own lets the edit pass. It passes where the user's
-    newest typed words name layout, and on the second send of the same edit (`alfred-layout-edit-<session>.log` in the temp
-    dir; where that cannot be written it passes). It reads the payload and, for a denial only, the transcript's tail.
-    Measured 2026-12-27 on this repository's history: 99 of 23,313 changed hunks judged layout-only, each one read as such.
+    the judgement, over a CLOSED list of kinds: ts, mts, cts, js, mjs, cjs, cs, java, go, json, jsonc, css, and tsx and jsx
+    in one closed form only (a fragment that starts with `const`, `let`, `var`, `import`, `export`, `return`, `type` or
+    `interface`, holds no `<`, and has no changed space or break beside a brace). scss, less, kt, swift, rs, c, h, cpp,
+    hpp, php and dart were judged in the first build and are not: one comparison cannot read what a space means in all of
+    them (the review of 2026-12-27), so a kind joins only with its own rows. Every doubt passes: an open string or comment,
+    a changed number of breaks beside a comment, markup or prose in a fragment, a break that can end a statement in the js
+    family and Go, a `/` after `)` on a line with a second slash, a space CSS reads, a custom property. Class `route`,
+    always a deny with a way on, never an ask or a park; not protective, and every failure of its own lets the edit pass. It
+    passes where the user's newest typed words name layout and do not negate it, and on the second send of the same edit
+    (`alfred-layout-edit-<session>.log` in the temp dir; where that cannot be written it passes). It reads the payload and,
+    for a denial only, the transcript's tail. Measured 2026-12-27 on this repository's history: 99 of 23,305 changed hunks
+    judged layout-only, each one read as such.
     `habits-commit-checkpoint`'s `scripts/layout.js` names and restores such hunks at commit time with a byte-equal copy
-    of the comparison (`tests/layout-check.test.mts`); its `restore` writes nothing where the project formats whole files.
+    of the comparison (`tests/layout-check.test.mts`). `restore` writes nothing where a formatter check stands in a CI
+    workflow, a composite action, a git hook or a `package.json` script, refuses during a merge, cherry-pick, revert or
+    rebase, and keeps its copies for 30 days.
   - `guard-web-command.js` (2026-12-11; the user's brief on ClickFix, the fake captcha) - asks before a command a web page
     handed the model reaches the machine. Five rows, four manifest entries: the RECORD row (`@PostToolUse` on
     `WebFetch|WebSearch|mcp__.*`) reads the result and keeps its risky lines - a critical command, or a persistence step

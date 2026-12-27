@@ -936,7 +936,7 @@
       "file": "guard-layout-edit.js",
       "matcher": "Edit|MultiEdit",
       "event": "",
-      "note": "an Edit or MultiEdit that changes layout alone (line breaks, indentation, spaces between tokens, blank lines, a trailing comma) in a code file whose layout carries no meaning is denied with a way on: leave the line, run the project's formatter, or send the same edit again. It passes where the user's newest typed words ask for layout, on any doubt and on its own failure; it never asks or parks"
+      "note": "an Edit or MultiEdit that changes layout alone (line breaks, indentation, spaces between tokens, blank lines, a trailing comma) in a ts, js, cs, java, go, json or css file (tsx and jsx in declarations only) is denied with a way on: leave the line, run the project's formatter, or send the same edit again. It passes where the user's newest typed words ask for layout, on any doubt and on its own failure; it never asks or parks"
     },
     {
       "file": "guard-cross-project-write.js",

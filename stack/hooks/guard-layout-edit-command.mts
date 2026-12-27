@@ -20,9 +20,26 @@ const HOOK_NAME = 'guard-layout-edit';
 export const JUDGED_MAX_CHARS = 200 * 1024;
 const SEEN_PREFIX = 'alfred-layout-edit-';
 const ROUTE = 'leave the line, or run the project\'s formatter on the file - then the formatter decides, not you';
-export const DENY_TEXT = 'Blocked: this edit changes layout alone. Send the same edit again only where a lint rule or format check names this line and no formatter of the project can write it.';
-// The words with which a user asks for layout.
-const ASKED_RE = /\b(?:(?:re-?)?format(?:s|ted|ting|ter)?|layout|re-?indent\w*|indent\w*|(?:re-?|un)?wrap(?:s|ped|ping)?|line[- ]?(?:breaks?|length|width)|new ?lines?|one line|whitespace|prettier)\b/i;
+export const DENY_TEXT = 'Blocked: this edit changes layout alone. Send the same edit again only where these spaces are text, in a string or markup, or a check names this line and no formatter can write it.';
+// The words with which a user asks for layout. `format` counts as a verb and in `formatting` or `formatter`: a date has a format too.
+const ASKED_RE = new RegExp([
+    String.raw`(?:^|[.!?;:,\n]\s*|\b(?:please|to|and|then|just|also|now|you|let'?s)\s+)(?:auto-?)?format\b(?!\s*(?:is|of|:))`,
+    String.raw`\b(?:re|un)?-?formatt(?:ed|ing|er)\b`,
+    String.raw`\breformat\w*`,
+    String.raw`\bcode[- ](?:format|layout)\w*`,
+    String.raw`\b(?:re-?)?indent\w*`,
+    String.raw`\b(?:re-?|un)?wrap(?:s|ped|ping)?\b`,
+    String.raw`\bline[- ]?(?:breaks?|length|width)\b`,
+    String.raw`\b(?:blank|new) ?lines?\b`,
+    String.raw`\b(?:own|separate|new|single|one)[- ]lines?\b`,
+    String.raw`\bsplit\b[^.\n]{0,40}?\blines?\b`,
+    String.raw`\bspac(?:e|es|ing)\b`,
+    String.raw`\balign(?:ed|ment|s)?\b`,
+    String.raw`\b(?:whitespace|prettier)\b`,
+].join('|'), 'gi');
+// A negation just before those words, with up to three words between.
+const NEGATED_RE = /\b(?:do not|don['’]t|without|never)\s+(?:[\w'’-]+\s+){0,3}$/i;
+const asks = (words: string): boolean => [...words.matchAll(ASKED_RE)].some((m) => !NEGATED_RE.test(words.slice(0, m.index + (/^[^\p{L}]*/u.exec(m[0]) as RegExpExecArray)[0].length)));
 
 interface Edit { old_string?: unknown; new_string?: unknown; replace_all?: unknown }
 interface Payload { session_id?: unknown; agent_id?: unknown; tool_name?: unknown; tool_use_id?: unknown; tool_input?: unknown; transcript_path?: unknown; hook_event_name?: unknown; cwd?: unknown }
@@ -68,7 +85,7 @@ function userAsked(payload: Payload): boolean
         return said ? 1 : 0;
     });
     const { proseOf } = require('./hook-prelude.mts') as Prelude;
-    return ASKED_RE.test(proseOf(said.replace(/<pasted_content\b[\s\S]*?<\/pasted_content[^>]*>/g, ' ')));
+    return asks(proseOf(said.replace(/<pasted_content\b[\s\S]*?<\/pasted_content[^>]*>/g, ' ')));
 }
 
 // Whether this very edit was denied before in the session; a new one is written down. True too where it cannot be written down, so

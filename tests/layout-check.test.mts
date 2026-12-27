@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { testGitEnv } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 
@@ -225,6 +225,211 @@ test('a JSON hunk is named without its text, which may hold a value nobody may p
   assert.strictEqual(run.status, 1, run.stderr);
   assert.match(run.stdout, /a\.json:1/);
   assert.doesNotMatch(run.stdout, /abc123/);
+});
+
+const restored = (dir: string, ...files: string[]) => layout(dir, 'restore', '--paths', ...files);
+
+test('a hunk that means something is left alone: a comment\'s blank line, a tsx expression, a doubted slash, a dropped kind', () =>
+{
+  const rows: Record<string, [string, string]> = {
+    'a.go': ['//go:build linux\npackage x\n', '//go:build linux\n\npackage x\n'],
+    'b.go': ['package x\n\n// #include <a.h>\n\nimport "C"\n', 'package x\n\n// #include <a.h>\nimport "C"\n'],
+    'a.ts': ['// eslint-disable-next-line no-var\nvar a = 1;\n', '// eslint-disable-next-line no-var\n\nvar a = 1;\n'],
+    'a.js': ['if (ok) /[,]/.test(s);\n', 'if (ok) /[ ,]/.test(s);\n'],
+    'a.tsx': ['export const A = () => (\n  <p>\n    {first}{last}\n  </p>\n);\n', 'export const A = () => (\n  <p>\n    {first} {last}\n  </p>\n);\n'],
+    'b.tsx': ['export const B = () => (\n  <p>\n    Total:{n}\n  </p>\n);\n', 'export const B = () => (\n  <p>\n    Total: {n}\n  </p>\n);\n'],
+    'c.tsx': ['export const C = () => (\n  <p>\n    {first}\n    {last}\n  </p>\n);\n', 'export const C = () => (\n  <p>\n    {first} {last}\n  </p>\n);\n'],
+    'd.tsx': ['export const D = () => (\n  <p>\n    Yes,no\n  </p>\n);\n', 'export const D = () => (\n  <p>\n    Yes, no\n  </p>\n);\n'],
+    'a.scss': ['a { b: c; }\n', 'a {\n  b: c;\n}\n'],
+    'a.css': ['a {\n  --x: a  b;\n}\n', 'a {\n  --x: a b;\n}\n'],
+  };
+  const dir = repo(Object.fromEntries(Object.entries(rows).map(([file, [before]]) => [file, before])));
+  for (const [file, [, after]] of Object.entries(rows)) put(dir, file, after);
+  const names = Object.keys(rows);
+  const check = layout(dir, 'check', '--paths', ...names);
+  assert.doesNotMatch(check.stdout, /layout only/, check.stdout);
+  const run = restored(dir, ...names);
+  assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+  for (const [file, [, after]] of Object.entries(rows)) assert.strictEqual(read(dir, file), after, file);
+});
+
+test('a tsx declaration re-wrapped is still named and restored', () =>
+{
+  const before = 'const a = sum(b, c);\n\nexport const A = () => <p>{a}</p>;\n';
+  const dir = repo({ 'a.tsx': before });
+  put(dir, 'a.tsx', before.replace('sum(b, c)', 'sum(\n  b,\n  c,\n)'));
+  assert.strictEqual(restored(dir, 'a.tsx').status, 0);
+  assert.strictEqual(read(dir, 'a.tsx'), before);
+});
+
+test('a restored line takes HEAD\'s own bytes, its line ending with them', () =>
+{
+  const before = 'const a = f(b);\r\nconst c = 2;\nconst d = g(e);\n';
+  const dir = repo({ 'a.ts': before });
+  put(dir, 'a.ts', 'const a = f(\n  b\n);\nconst c = 2;\nconst d = g(\r\n  e\r\n);\r\n');
+  assert.strictEqual(restored(dir, 'a.ts').status, 0);
+  assert.strictEqual(read(dir, 'a.ts'), before);
+});
+
+test('a checkout that converts line endings gets its own ending back', () =>
+{
+  const dir = repo({ 'a.ts': A });
+  git(dir, 'config', 'core.autocrlf', 'true');
+  fs.rmSync(path.join(dir, 'a.ts'));
+  git(dir, 'checkout-index', '-f', 'a.ts');
+  put(dir, 'a.ts', SPLIT.replaceAll('\n', '\r\n'));
+  assert.strictEqual(restored(dir, 'a.ts').status, 0);
+  assert.strictEqual(read(dir, 'a.ts'), A.replaceAll('\n', '\r\n'));
+});
+
+test('restored names the side: tree, index, or both', () =>
+{
+  const dir = repo({ 'a.ts': A, 'b.ts': A, 'c.ts': A });
+  for (const file of ['a.ts', 'b.ts', 'c.ts']) put(dir, file, SPLIT);
+  git(dir, 'add', 'b.ts', 'c.ts');
+  put(dir, 'b.ts', A);
+  const run = restored(dir, 'a.ts', 'b.ts', 'c.ts');
+  assert.match(run.stdout, /restored: a\.ts \(tree\)\n/);
+  assert.match(run.stdout, /restored: b\.ts \(index\)\n/);
+  assert.match(run.stdout, /restored: c\.ts \(tree and index\)\n/);
+});
+
+test('a write or an index update that fails is named with its reason, the others go on, and the exit is 2', () =>
+{
+  const locked = repo({ 'a.ts': A, 'b.ts': A });
+  put(locked, 'a.ts', SPLIT);
+  git(locked, 'add', 'a.ts');
+  put(locked, 'b.ts', SPLIT);
+  put(locked, '.git/index.lock', '');
+  const run = restored(locked, 'a.ts', 'b.ts');
+  assert.strictEqual(run.status, 2, run.stdout + run.stderr);
+  assert.match(run.stdout, /saved: /);
+  assert.match(run.stdout, /not written: a\.ts \(index\) - .*index\.lock/);
+  assert.match(run.stdout, /restored: b\.ts \(tree\)/);
+  assert.strictEqual(read(locked, 'b.ts'), A);
+  if (process.platform === 'win32' || process.getuid?.() === 0) return;
+  const readonly = repo({ 'a.ts': A, 'b.ts': A });
+  put(readonly, 'a.ts', SPLIT);
+  put(readonly, 'b.ts', SPLIT);
+  fs.chmodSync(path.join(readonly, 'a.ts'), 0o444);
+  const second = restored(readonly, 'a.ts', 'b.ts');
+  assert.strictEqual(second.status, 2, second.stdout + second.stderr);
+  assert.match(second.stdout, /not written: a\.ts \(tree\) - .*EACCES/);
+  assert.strictEqual(read(readonly, 'a.ts'), SPLIT);
+  assert.strictEqual(read(readonly, 'b.ts'), A);
+});
+
+test('two runs at once leave the file at HEAD\'s text and each says what it did', async () =>
+{
+  const dir = repo({ 'a.ts': A });
+  put(dir, 'a.ts', SPLIT);
+  const one = (): Promise<{ status: number | null; out: string }> => new Promise((done) =>
+  {
+    const child = spawn(process.execPath, [LAYOUT, 'restore', '--paths', 'a.ts'], { cwd: dir, env: ENV });
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += String(chunk); });
+    child.stderr.on('data', (chunk) => { out += String(chunk); });
+    child.on('close', (status) => done({ status, out }));
+  });
+  for (const run of await Promise.all([one(), one()])) assert.ok(run.status === 0 || run.status === 2, run.out);
+  assert.strictEqual(read(dir, 'a.ts'), A);
+});
+
+test('restore refuses in a merge, a cherry-pick, a revert or a rebase, in a linked worktree too, and check still runs', () =>
+{
+  const main = repo({ 'a.ts': A });
+  const linked = path.join(TMP, 'linked');
+  git(main, 'worktree', 'add', '-q', '-b', 'other', linked);
+  for (const dir of [main, linked])
+    for (const mark of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge/head-name', 'rebase-apply/next'])
+    {
+      put(dir, 'a.ts', SPLIT);
+      const file = path.resolve(dir, git(dir, 'rev-parse', '--git-path', mark).trim());
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `${git(dir, 'rev-parse', 'HEAD')}`);
+      const run = restored(dir, 'a.ts');
+      assert.strictEqual(run.status, 2, `${mark}: ${run.stdout}${run.stderr}`);
+      assert.match(run.stderr, /in progress/, mark);
+      assert.strictEqual(read(dir, 'a.ts'), SPLIT, mark);
+      assert.strictEqual(layout(dir, 'check', '--paths', 'a.ts').status, 1, `${mark}: check`);
+      fs.rmSync(mark.includes('/') ? path.dirname(file) : file, { recursive: true });
+    }
+});
+
+test('a formatter check in any script, workflow, action or hook is the project\'s gate', () =>
+{
+  const script = (name: string, body: string): Record<string, string> => ({ 'package.json': JSON.stringify({ scripts: { [name]: body } }) });
+  const flow = (run: string): Record<string, string> => ({ '.github/workflows/ci.yml': `steps:\n  - run: ${run}\n` });
+  const rows: [string, Record<string, string>, string][] = [
+    ['lint script', script('lint', 'eslint . && prettier --check .'), 'package.json'],
+    ['check:format', script('check:format', 'prettier -c .'), 'package.json'],
+    ['prettier:check', script('prettier:check', 'prettier . --list-different'), 'package.json'],
+    ['verify', script('verify', 'npm run format:check && npm test'), 'package.json'],
+    ['csharpier', flow('dotnet csharpier check .'), '.github/workflows/ci.yml'],
+    ['csharpier flag', flow('dotnet csharpier . --check'), '.github/workflows/ci.yml'],
+    ['spotless', flow('mvn spotless:check'), '.github/workflows/ci.yml'],
+    ['dprint', flow('dprint check'), '.github/workflows/ci.yml'],
+    ['biome', flow('npx biome ci .'), '.github/workflows/ci.yml'],
+    ['goimports', flow('test -z "$(goimports -l .)"'), '.github/workflows/ci.yml'],
+    ['google-java-format', flow('google-java-format --set-exit-if-changed -n $(git ls-files)'), '.github/workflows/ci.yml'],
+    ['write then diff', flow('npx prettier --write . && git diff --exit-code'), '.github/workflows/ci.yml'],
+    ['pre-commit action', { '.github/workflows/ci.yml': 'steps:\n  - uses: pre-commit/action@v3\n' }, '.github/workflows/ci.yml'],
+    ['composite action', { '.github/actions/lint/sub/action.yml': 'runs:\n  steps:\n    - run: npx prettier --check .\n' }, '.github/actions/lint/sub/action.yml'],
+    ['husky write', { '.husky/pre-commit': 'npx prettier --write $(git diff --cached --name-only)\n' }, '.husky/pre-commit'],
+    ['husky eslint fix', { '.husky/pre-commit': 'npx eslint --fix src\n' }, '.husky/pre-commit'],
+    ['husky stylelint fix', { '.husky/pre-push': 'npx stylelint "**/*.css" --fix\n' }, '.husky/pre-push'],
+    ['lefthook', { 'lefthook.yml': 'pre-commit:\n  commands:\n    f:\n      run: gofmt -w {staged_files}\n' }, 'lefthook.yml'],
+  ];
+  const none: [string, Record<string, string>][] = [
+    ['commit-msg', { '.husky/commit-msg': 'npx prettier --write "$1"\n' }],
+    ['a husky file with no formatter', { '.husky/pre-commit': 'npm test\n' }],
+    ['a workflow comment', { '.github/workflows/ci.yml': 'steps:\n  # prettier --check . is off\n  - run: npm test # dotnet format\n' }],
+    ['eslint without fix', script('lint', 'eslint .')],
+  ];
+  for (const [label, files, proof] of rows)
+  {
+    const dir = repo({ 'a.ts': A, ...files });
+    put(dir, 'a.ts', SPLIT);
+    const run = restored(dir, 'a.ts');
+    assert.ok(run.stdout.includes(`${proof} formats`), `${label}: ${run.stdout}${run.stderr}`);
+    assert.strictEqual(read(dir, 'a.ts'), SPLIT, label);
+  }
+  for (const [label, files] of none)
+  {
+    const dir = repo({ 'a.ts': A, ...files });
+    put(dir, 'a.ts', SPLIT);
+    const run = restored(dir, 'a.ts');
+    assert.strictEqual(read(dir, 'a.ts'), A, `${label}: ${run.stdout}`);
+  }
+  const dir = repo({ 'a.ts': A, 'tools/hooks/pre-commit': 'npx prettier --write .\n' });
+  git(dir, 'config', 'core.hooksPath', 'tools/hooks');
+  put(dir, 'a.ts', SPLIT);
+  assert.match(restored(dir, 'a.ts').stdout, /tools\/hooks\/pre-commit formats/);
+});
+
+test('saved copies older than 30 days go, and nothing else in that folder', () =>
+{
+  const dir = repo({ 'a.ts': A });
+  const parent = '.alfred/state/layout';
+  const stamp = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString().replace(/[-:]/g, '').slice(0, 15);
+  const old = `${parent}/${stamp(31)}-1`;
+  const young = `${parent}/${stamp(29)}-1`;
+  for (const file of [`${old}/a.ts`, `${young}/a.ts`, `${parent}/notes/a.ts`, `${parent}/20200101T000000-x/a.ts`, `${parent}/20200101T000000-1.txt`]) put(dir, file, 'x');
+  layout(dir, 'check');
+  assert.ok(!fs.existsSync(path.join(dir, old)));
+  for (const kept of [young, `${parent}/notes`, `${parent}/20200101T000000-x`, `${parent}/20200101T000000-1.txt`]) assert.ok(fs.existsSync(path.join(dir, kept)), kept);
+});
+
+test('a file that cannot be read whole, or breaks the comparison, is named as not judged', () =>
+{
+  const deep = `const a = ${'`${'.repeat(40_000)}1;\n`;
+  const dir = repo({ 'a.ts': 'const s = f(a);\n', 'b.ts': 'const x = f(a);\n' });
+  put(dir, 'a.ts', 'const s = f(\n  a\n);\nconst t = \'open;\n');
+  put(dir, 'b.ts', deep);
+  const run = layout(dir, 'check', '--paths', 'a.ts', 'b.ts');
+  assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /not judged: a\.ts\n/);
+  assert.match(run.stdout, /not judged: b\.ts\n/);
 });
 
 test('the skill\'s comparison is byte for byte the hook\'s', () =>
