@@ -81,6 +81,8 @@ test('a user who is away is not asked, and a list that cannot be read gives the 
     const old = seenRows(fx, s).map((row) => JSON.stringify({ ...row, ts: new Date(Date.now() - 30 * MINUTE_MS).toISOString() }));
     fs.writeFileSync(seenFile(fx, s), `${old.join('\n')}\n`);
     assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes), { env: { ALFRED_CODE_GUARD_LEVEL: 'low' } }), 'deny', 'level low counts as away');
+    assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'deny', 'parked again after the typed word: the newest park counts');
+    fs.writeFileSync(seenFile(fx, s), `${old.join('\n')}\n`);
     assert.strictEqual(verdict(fx, OUTSIDE, s, readTool(notes)), 'ask', 'the typed prompt of a minute ago is newer than the park');
     fs.rmSync(seenFile(fx, s));
     fs.mkdirSync(seenFile(fx, s));

@@ -422,6 +422,41 @@ test('docs-session: print mode ends without the FINISH ask; interactive still ge
     }
 });
 
+// ---------------------------------------------------------------------------------------------
+// The typed present or away under auto-run goes over the 10-minute clock at each of these readers: `present` holds and asks with an old
+// prompt as at a terminal, `away` is quiet with a new one.
+// ---------------------------------------------------------------------------------------------
+const WHO: [word: string, minutes: number, quiet: boolean][] = [['present', 11, false], ['away', 1, true]];
+const saveWho = (root: string, word: string): void =>
+{
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: word } }));
+};
+const typedAt = (minutes: number): string => file([{ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - minutes * 60000).toISOString(), message: { role: 'user', content: 'fix the bug' } }]);
+
+for (const [word, minutes, quiet] of WHO)
+{
+    test(`docs-session under auto-run with ${word}: the source-root hold and the FINISH ask ${quiet ? 'are not made' : 'are made'}`, () =>
+    {
+        const WATCH = JSON.stringify({ watch: [{ kind: 'composition root', globs: ['src/*/Program.cs'], sections: ['patterns#orders'] }] });
+        const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n', 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH } });
+        try
+        {
+            saveWho(r.root, word);
+            const [s, tp] = [`w-${process.pid}-${++n}`, typedAt(minutes)];
+            const edit = r.hook({ hook_event_name: 'PreToolUse', session_id: s, tool_name: 'Edit', tool_input: { file_path: 'src/Api/Orders/Refund.cs' }, transcript_path: tp });
+            assert.strictEqual(/"permissionDecision":"(ask|deny)"/.test(edit.stdout), !quiet, edit.stdout);
+            const at = `w-${process.pid}-${++n}`;
+            r.hook({ hook_event_name: 'SessionStart', session_id: at, transcript_path: tp });
+            r.hook({ hook_event_name: 'PreToolUse', session_id: at, tool_name: 'Bash', tool_input: { command: 'npm run generate' }, transcript_path: tp });
+            r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
+            const stop = r.hook({ hook_event_name: 'Stop', session_id: at, stop_hook_active: false, transcript_path: tp });
+            assert.strictEqual(/"decision":"block"/.test(stop.stdout), !quiet, stop.stdout);
+        }
+        finally { r.rm(); }
+    });
+}
+
 // A2a (session audit 2026-11-27, S24 and T04): auto-run is no absence. A text the model or the user reads says 'auto-run is
 // on' and what happens, never that nobody is at the terminal. The scan joins `'...' + '...'` across line breaks and folds
 // whitespace, so a phrase a literal wraps is still found; the hooks, the skills and the shipped rules are all read.

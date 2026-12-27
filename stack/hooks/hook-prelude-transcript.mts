@@ -55,10 +55,10 @@ export function transcriptField(file: string, key: string): string | null
     }
     return null;
 }
-// Whether the user is away under a live stamp: the newest row the user TYPED (typedRowText) in the transcript's tail
-// windows is AWAY_AFTER_MS old or more. No transcript, no typed row in the widest window, or one with no timestamp is
-// away - the stamp's old reading.
-export function userAway(input?: Payload | null, now = Date.now(), unreadAway = false): boolean
+// The clock's own answer (hook-prelude-presence.mts userAway goes over it) to whether the user is away under a live stamp:
+// the newest row the user TYPED (typedRowText) in the transcript's tail windows is AWAY_AFTER_MS old or more. No transcript,
+// no typed row in the widest window, or one with no timestamp is away - the stamp's old reading.
+export function clockAway(input?: Payload | null, now = Date.now(), unreadAway = false): boolean
 {
     const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
     const at = file ? lastTypedAt(file) : 0;
@@ -105,8 +105,12 @@ export function fromTail(file: string, find: (lines: string[], wider: boolean) =
 const opensPlain = (text: string): boolean => !/^\s*<(?!\/?command-(?:message|name|args)>)/.test(text);
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
 const lastTypedAt = (file: string): number => newestAt(file, isTypedCandidate, typedRowText);
-// The same for the user's newest plain word, a message queued while the model worked included.
-export const lastSaidAt = (file: string): number => newestAt(file, (line) => isTypedCandidate(line) || line.includes('"queued_command"'), saidPlain);
+// The same for the user's newest plain word, a message queued while the model worked included. A word `skip` takes is passed over.
+export const lastSaidAt = (file: string, skip: (text: string) => boolean = () => false): number => newestAt(file, (line) => isTypedCandidate(line) || line.includes('"queued_command"'), (row) =>
+{
+    const said = saidPlain(row);
+    return skip(said) ? '' : said;
+});
 export function saidPlain(row: Row | null): string
 {
     type Sent = { type?: string; origin?: { kind?: string } | null; prompt?: unknown };

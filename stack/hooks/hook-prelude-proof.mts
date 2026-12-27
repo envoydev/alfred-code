@@ -9,8 +9,8 @@ import { answerLabelsOf, fromTail, isTypedCandidate, linesWith, lowered, rowOf, 
 import { ANSWER_NEEDLE, ASK_NEEDLE, AUTO_SPELLINGS } from './hook-prelude-transcript-constants.mts';
 
 // The time (ms) of the newest sign of the user that is no typed row: an answer they gave to an AskUserQuestion call, or a
-// message of theirs queued mid-run. 0 where there is none or the read fails.
-export function userHeardAt(file: string): number
+// message of theirs queued mid-run, but for one `skip` takes (an answer always counts). 0 where there is none or the read fails.
+export function userHeardAt(file: string, skip: (text: string) => boolean = () => false): number
 {
     return fromTail(file, (lines, wider) =>
     {
@@ -23,7 +23,8 @@ export function userHeardAt(file: string): number
             if (line.includes('"queued_command"'))
             {
                 const row = rowOf(line);
-                if (queuedText(row)) return tsOfRow(row);
+                const queued = queuedText(row);
+                if (queued && !skip(queued)) return tsOfRow(row);
             }
             if (!line.includes(ANSWER_NEEDLE) || !line.includes('"tool_result"')) continue;
             const row = rowOf(line);

@@ -12,7 +12,7 @@ import { bash, edit, fixture, gitDid, readTool, session, verdict, write } from '
 isolateHookSuite({ ownTmp: true });
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const MODULES = ['run-made.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'run-scan.mts', 'run-words.mts', 'run-made-constants.mts', 'run-made-git.mts', 'run-words-constants.mts', 'own-lines.mts', 'quality-args.mts'];
+const MODULES = ['run-made.mts', 'discard-consent.mts', 'run-messages.mts', 'run-made-rows.mts', 'run-scan.mts', 'run-words.mts', 'run-made-constants.mts', 'run-made-git.mts', 'run-words-constants.mts', 'own-lines.mts', 'quality-args.mts', 'hook-prelude-presence.mts'];
 
 // The worktree-removal check is no unasked route: without its module a forced `git worktree remove` and a recursive `rm`
 // of a folder that holds a `.git` file ask, since nothing else judges them. Every other removal passes, one line says the
@@ -137,6 +137,8 @@ for (const module of MODULES)
                     verdict(fx, file, s, edit(notes)),
                 ];
                 // quality-args.mts is no module of the unasked routes: without it the write into the run's own worktree (act 4) still passes.
-                got.forEach((one, i) => assert.ok(one === 'ask' || one === 'deny' || (module === 'quality-args.mts' && i === 4), `auto ${auto}, act ${i}: ${one}`));
+                // Without any part of the prelude the read guard does not load, so a shell read outside the project (act 1) passes.
+                const unread = (i: number): boolean => module.startsWith('hook-prelude-') && i === 1;
+                got.forEach((one, i) => assert.ok(one === 'ask' || one === 'deny' || (module === 'quality-args.mts' && i === 4) || unread(i), `auto ${auto}, act ${i}: ${one}`));
             }
         });

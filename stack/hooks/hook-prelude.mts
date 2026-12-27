@@ -107,12 +107,13 @@ export { switchOn, proseOf, skillCopyState, oursLoadable, scoringLevel, scoringR
     scoringOutputs, scoringHeldFile, scoringNotedFile, scoringState, stackNamed, producerMarks,
     sweepScoringFolders } from './hook-prelude-scoring.mts';
 export { PLAN_READERS, SCORING_PHRASES, STACK_RE } from './hook-prelude-scoring-constants.mts';
-export { unreadable, printMode, unattended, unattendedStrict, cursorHost, pushLine, GUARD_CLASSES, classOf, guardLevel, awayNow, heardLately,
-    SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
+export { unreadable, printMode, cursorHost, pushLine, GUARD_CLASSES, classOf, guardLevel, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
+export { presenceOf, typedPresence, forgetPresence, userAway, heardLately, awayNow, unattended, unattendedStrict, backSince } from './hook-prelude-presence.mts';
+export type { Presence } from './hook-prelude-presence.mts';
 export { IDLE_GAP_MS, SESSION_ID_RE, SHORT_LIVED_MAX_S, ASKED_PREFIX } from './hook-prelude-constants.mts';
 export { idleFloor, isIdleNotice, localOnlyRow, idleByTiming } from './hook-prelude-idle.mts';
 export { shortLivedLinks, withoutShortLived } from './hook-prelude-links.mts';
-export { transcriptField, userAway, harnessPrompt, askTimedOut } from './hook-prelude-transcript.mts';
+export { transcriptField, harnessPrompt, askTimedOut } from './hook-prelude-transcript.mts';
 export { ASK_TIMEOUT_RE, AWAY_AFTER_MS } from './hook-prelude-transcript-constants.mts';
 export { autoRunStanding, autoLasts, approvalStamp, autoStampLive } from './hook-prelude-approval.mts';
 export { byUser, answerSource, typedAutoEvent } from './hook-prelude-answers.mts';
@@ -123,7 +124,7 @@ export { isSwitchAlone, modeFlags } from './hook-prelude-flags.mts';
 export { pluginWalkNow, runMarkerFile, writeRunMarker } from './hook-prelude-flow.mts';
 export { COMPACT_SAID } from './hook-prelude-constants.mts';
 export { flowEndStep, pluginWalkOf, runMarkerSkill } from './hook-prelude-walk.mts';
-export { actOf, runIdOf, parkedFile, parkAct, parkedRows, parkedHeldFile, clearParked } from './hook-prelude-park.mts';
+export { actOf, runIdOf, parkedFile, parkAct, parkedAt, parkedRows, parkedHeldFile, clearParked } from './hook-prelude-park.mts';
 export { verdictFields, blockVerdict, askOrBlock, blockExitCode, cursorStandDown, standDown } from './hook-prelude-verdict.mts';
 export { stopHoldOut, stopMarkerFile, stopHeldThisCycle, markStopHeld, STALE_MS, SWEEP_EVERY_MS, sweepStamp, leavesProject, sweepStale, capLog } from './hook-prelude-stop.mts';
 export { reviewTargets, reviewCovers, briefTargets, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview } from './hook-prelude-review.mts';
