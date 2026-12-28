@@ -160,6 +160,10 @@ rows('a find that removes guard files asks, as the written-out removal does', [
     ["find . -path './infra/*' -o -name settings.json -exec mv {} {}.bak \\;", 'ask'],
     ["find . -not -path './.claude/*' -o -name settings.json -delete", 'ask'],
     ["find . -name '.claude*' -exec rm -rf {} +", 'ask'],
+    // a glob that cannot be built keeps nothing out
+    ["find . -name settings.json -not -path './[x*' -delete", 'ask'],
+    ["find . -name settings.json -not -path './[z-a]*' -delete", 'ask'],
+    ["find . -path './[x' -prune -o -name settings.json -delete", 'ask'],
 ]);
 // `robocopy <dir> . /MIR` deletes what the source lacks and overwrites the rest: the guard files under the destination go.
 const MIRRORS: Array<[string, unknown]> = [

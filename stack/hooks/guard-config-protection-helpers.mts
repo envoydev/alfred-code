@@ -4,10 +4,11 @@ import path from 'node:path';
 import { ARCHIVE_MAX, EXPAND_ARCHIVE_PARAMS, EXPAND_VALUE_PARAMS, FOLDER_CHANGE, GLOB_SOURCES_MAX, HOOKS_OFF_KEY, PLUGIN_OFF_VERBS, PLUGIN_SCOPE_ORDER } from './guard-config-protection-constants.mts';
 import type { Edit, PluginAct, Resolver, ToolInput } from './guard-config-protection-types.mts';
 
-// The glob `find` reads for `-name` and `-path`, where `*` crosses a `/`. One it cannot build matches. The parts between
+// The glob `find` reads for `-name` and `-path`, where `*` crosses a `/`. One it cannot build answers `unbuilt`, which
+// each caller sets to the side that asks: it may name a guard, and it keeps nothing out. The parts between
 // the stars are found one after the other, each at its first place: one pattern over all of them backtracks without end.
 // With `isFolder` it is enough that a folder `value` stands in matches: the match may end at any of its slashes.
-export function findGlob(glob: string, value: string, isFolder = false): boolean {
+export function findGlob(glob: string, value: string, isFolder = false, unbuilt = true): boolean {
   const parts = [''];
   for (const [token] of glob.matchAll(/\[[^\][]*\]|\*+|[^*[]+|\[/g)) {
     if (token.startsWith('*')) parts.push('');
@@ -24,12 +25,12 @@ export function findGlob(glob: string, value: string, isFolder = false): boolean
       from = found.lastIndex;
       return isThere;
     });
-  } catch { return true; }
+  } catch { return unbuilt; }
 }
 // Whether the `-path` tests of a `find` still take `file`: one of those that must match does, and none that keeps it out.
 // A pruned folder keeps out what stands in it.
 export function findTakes(paths: ReadonlyArray<{ glob: string; isOut: boolean; isPruned: boolean }>, file: string): boolean {
-  const isKeptOut = paths.some((p) => p.isOut && findGlob(p.glob, file, p.isPruned));
+  const isKeptOut = paths.some((p) => p.isOut && findGlob(p.glob, file, p.isPruned, false));
   const wanted = paths.filter((p) => !p.isOut);
   return !isKeptOut && (!wanted.length || wanted.some((p) => findGlob(p.glob, file)));
 }
