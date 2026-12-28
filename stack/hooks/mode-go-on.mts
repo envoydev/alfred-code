@@ -15,7 +15,7 @@ const WAITING_RE = /^Waiting for your approval:[ \t]*(\S.*)$/;
 const FENCE_LINE_RE = /^\s*(?:```|~~~)/;
 // A close's own labels: the flow they end is done.
 // A whole message that only stops or drops the work, however politely it asks.
-const ONLY_STOPS_RE = /^(?:(?:please|just|why|can|could|will|should|we|you|don['’]t)[\s,]+)*(?:stop|wait|cancel|drop|forget|leave|(?:do not|don['’]t)\s+(?:continue|go on))(?:[\s,]+(?:it|that|there|now|please))*\s*[.!?]*$/i;
+const ONLY_STOPS_RE = /^(?:(?:(?:please|just|why|can|could|will|should|we|you|don['’]t)[\s,]+)*(?:stop|wait|cancel|drop|forget|leave|(?:do not|don['’]t)\s+(?:continue|go on))(?:[\s,]+(?:it|that|this|there|now|please))*|leave it as it is|forget about it|no more|(?:do not|don['’]t) do (?:it|that|this|anything)|undo it)\s*[.!?]*$/i;
 const CLOSE_RE = /^(?:\*\*)?(?:Result|Done|Left for you):/m;
 
 interface Ask { question: string; plan: boolean; timedOut: boolean }
