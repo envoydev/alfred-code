@@ -256,6 +256,60 @@ test('a schedule\'s text counts where it is a whole value, in one spelling', () 
     const w = world(BASE);
     w.row(call('CronCreate', '/alfred-code:mode:auto-run on away'));
     assert.strictEqual(apply.applyPrompt(w.host(tagged), prelude.modeFlags(tagged), Date.now()).outcome, 'refused');
+    // blanks inside the line are one blank, on both sides
+    for (const [kept, typed] of [['/alfred-code:mode:auto-run  on away', tagged], ['auto-run on away', 'auto-run \t on  away']] as [string, string][])
+    {
+        const wide = world(BASE);
+        wide.row(call('CronCreate', kept));
+        assert.strictEqual(apply.applyPrompt(wide.host(typed), prelude.modeFlags(typed), Date.now()).outcome, 'refused', kept);
+    }
+});
+
+// A second session over the same checkout: its own queue record.
+const otherSession = (w: World, mode: Mode | 'auto-compact', word: string, at: number) =>
+{
+    const prompt = promptOf(mode as Mode, word, false);
+    const host = w.host(prompt);
+    return apply.applySwitch({ ...host, payload: { ...host.payload, session_id: `${w.session}-two` } }, flagsOf(mode, word), at, 'prompt');
+};
+
+test('a closing word written under the lock is never written again over a later word', () =>
+{
+    const now = Date.now();
+    const w = world(BASE, 'auto-run', 'away');
+    put(w, 'auto-run', 'off', now - 3000);
+    otherSession(w, 'auto-run', 'on away', now - 2000);
+    put(w, 'scoring', 'on', now - 1000);
+    assert.strictEqual(w.state('auto-run'), 'away', 'another session turned it on again');
+    const level = world(BASE, 'guard-level', 'medium');
+    put(level, 'guard-level', 'high', now - 3000);
+    otherSession(level, 'guard-level', 'low', now - 2000);
+    put(level, 'scoring', 'on', now - 1000);
+    assert.strictEqual(level.state('guard-level'), 'low');
+    const hand = world(BASE, 'auto-run', 'away');
+    put(hand, 'auto-run', 'off', now - 3000);
+    hand.set({ ALFRED_CODE_AUTO_RUN: '1' });
+    put(hand, 'scoring', 'on', now - 1000);
+    assert.strictEqual(hand.state('auto-run'), 'on', 'an edit by hand stays');
+    const one = world(BASE, 'auto-run', 'off');
+    put(one, 'auto-compact', 'off', now - 3000);
+    put(one, 'auto-run', 'on away', now - 2000);
+    const off = put(one, 'auto-run', 'off', now - 1000);
+    assert.strictEqual(off.line.includes('auto-compact stays ON'), one.file().ALFRED_CODE_AUTO_COMPACT === '1', `${off.line} / ${JSON.stringify(one.file())}`);
+});
+
+test('a record at the edge of the future never loses a typed off', (t) =>
+{
+    const w = world(BASE, 'auto-run', 'away');
+    const now = Date.now();
+    keep(w, 'auto-run', now + 60_002, 'on away');
+    // the clock moves between the first read of the record and the one under the lock
+    let at = now;
+    t.mock.method(Date, 'now', () => { const read = at; at += 1; return read; });
+    for (let i = 0; i < 3; i++) Date.now();
+    at = now;
+    const got = apply.applyPrompt(w.host('auto-run off'), flagsOf('auto-run', 'off'), now);
+    assert.deepStrictEqual([got.outcome, w.state('auto-run')], ['written', 'off']);
 });
 
 // The values the other layers give, where the mode file lacks a key.

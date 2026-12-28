@@ -164,7 +164,10 @@ export function autoRunInherited(root: string, env: Env = process.env): Inherite
     const key = layout.pathKey(checkout);
     const known = inheritedAt.get(key);
     if (known !== undefined) return known;
-    const entry = inheritedRecord(checkout, key, env).modes[AUTO_RUN];
+    // A record made at the hook's start outlives a write of this process: the own file's key decides over it.
+    const own = readObj(layout.modeFile(checkout));
+    const decided = isPlainObject(own) && isPlainObject(own.env) && AUTO_RUN in own.env;
+    const entry = decided ? null : inheritedRecord(checkout, key, env).modes[AUTO_RUN];
     let verdict: InheritedVerdict | null = null;
     if (entry)
     {

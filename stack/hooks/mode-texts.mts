@@ -21,13 +21,13 @@ export function wordsOf(flags: ModeFlags): string
     return [word, ...more].filter((part) => part !== null && part !== undefined && part !== '').join(' ');
 }
 
-// One spelling: a command's tagged row reads as the line the user typed, with no blanks at either end.
+// One spelling: a command's tagged row reads as the line the user typed, with no blanks at either end and one between words.
 export function spelled(text: string): string
 {
     const trimmed = text.trim();
     const name = trimmed.startsWith('<command-') ? /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(trimmed) : null;
-    if (!name) return trimmed;
-    return `/${name[1]} ${(/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(trimmed) ?? [])[1]?.trim() ?? ''}`.trim();
+    const line = name ? `/${name[1]} ${(/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(trimmed) ?? [])[1] ?? ''}` : trimmed;
+    return line.replace(/\s+/g, ' ').trim();
 }
 
 // Whether a string of a call's input, at any depth, is the typed text.
@@ -36,7 +36,7 @@ const holdsText = (value: unknown, wanted: string): boolean => (typeof value ===
 // The same in a text no parser took: the typed text between a JSON string's quotes, blanks at both ends, escaped ones too.
 const quoted = (wanted: string): RegExp =>
 {
-    const escaped = JSON.stringify(wanted).slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escaped = JSON.stringify(wanted).slice(1, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '(?:\\s|\\\\[nrt])+');
     return new RegExp(`"(?:\\s|\\\\[nrt])*${escaped}(?:\\s|\\\\[nrt])*"`);
 };
 

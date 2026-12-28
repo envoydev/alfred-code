@@ -266,12 +266,13 @@ const lockHeld = (file: string): boolean =>
 };
 const olderLine = (host: ModeHost, name: ModeName): string => `[mode] ${name} stays ${standsNow(host, name)}: you typed it after this command`;
 
-export function applySwitch(host: ModeHost, flags: ModeFlags, typed: number, route: Route, queued?: Queued): Applied
+// `last`: a closing word just typed, which stands after whatever the record holds.
+export function applySwitch(host: ModeHost, flags: ModeFlags, typed: number, route: Route, queued?: Queued, last = false): Applied
 {
     const name = flags.mode as ModeName;
     const words = wordsOf(flags);
     if (!words) return { line: stateLine(host, flags), outcome: 'again' };
-    const typedAt = sane(typed) ? typed : Date.now();
+    let typedAt = sane(typed) ? typed : Date.now();
     const auto = autoOnNow(host.root);
     const level = name === 'guard-level' ? levelNow(host) : undefined;
     const shut = closes(flags, auto, level);
@@ -292,6 +293,8 @@ export function applySwitch(host: ModeHost, flags: ModeFlags, typed: number, rou
         const save = (): void => { if (file && (locked || shut)) saveQueue(host.root, session, record); };
         const kept = (applied: Applied): Applied => { if (queued) save(); return applied; };
         const prior = record.typed[name] ?? 0;
+        // Judged against this read alone: a record at the edge of the future may count here and not a moment before.
+        if (last) typedAt = Math.max(typedAt, prior + 1);
         if (typedAt < prior) return kept({ line: olderLine(host, name), outcome: 'older' });
         const same = record.words[name] === words;
         if (locked && typedAt === prior && (same || !shut) && !(shut && !holds(host, flags))) return kept({ line: stateLine(host, flags), outcome: 'again' });
@@ -299,7 +302,7 @@ export function applySwitch(host: ModeHost, flags: ModeFlags, typed: number, rou
         {
             record.typed[name] = typedAt;
             record.words[name] = words;
-            if (shut) record.shut = { ...record.shut, [name]: typedAt };
+            if (shut && !locked) record.shut = { ...record.shut, [name]: typedAt };   // only such a write can be written over
             if (route === 'prompt') record.said[name] = typedAt;
         };
         // A plain message fires its hook and leaves its row a moment apart: the same words again move the time alone.
@@ -357,6 +360,6 @@ export function applyPrompt(host: ModeHost, flags: ModeFlags, now: number): Appl
         return { line: stateLine(host, flags), outcome: 'again' };
     }
     const blank = found.blank !== null && sane(found.blank) ? found.blank : null;
-    const time = shut ? Math.max(now, prior + 1) : own ? own.time : command && blank !== null ? blank : now;
-    return applySwitch(host, flags, time, 'prompt');
+    const time = shut ? now : own ? own.time : command && blank !== null ? blank : now;
+    return applySwitch(host, flags, time, 'prompt', undefined, shut);
 }
