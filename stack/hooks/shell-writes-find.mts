@@ -41,7 +41,7 @@ const PWD_CALL = /^(?:\$\(\s*pwd\s*\)|`\s*pwd\s*`)(?=\/|$)/;
 const PWD_ROOT = /^(?:\$PWD|\$\{PWD\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`)$/;
 // A command that may give `$PWD` or `pwd` another meaning: the name written without its `$`, or assigned by an expansion, or
 // a function or an alias called `pwd`.
-const PWD_REDEFINED = /(?<![\w$]|\$\{)PWD\b|\$\{PWD:?=|\bfunction[ \t]+pwd\b|(?<![\w.-])pwd[ \t]*\([ \t]*\)|\balias\b[^;&|\n]*(?<![\w.-])pwd=/;
+const PWD_REDEFINED = /(?<![\w$]|\$\{)PWD\b|\$\{PWD:?=|\bfunction[ \t]+pwd\b|(?<![\w.-])pwd[ \t]*\([ \t]*\)|\balias\b[^;&|\n]{0,200}(?<![\w.-])pwd=/;
 // A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
 const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t\r\n]*\))/;
 const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(/g;
