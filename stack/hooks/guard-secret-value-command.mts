@@ -77,11 +77,9 @@ const READERS = ['nativePath', 'isShellTool', 'parseShell', 'scanShell', 'comman
 guardSecretValueState.shellWrites = null as unknown as typeof import('./shell-writes.mts');
 if (IS_MAIN) {
   try {
-    const shell = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts');
-    if (READERS.every((name) => typeof shell[name] === 'function')) {
-      guardSecretValueState.shellWrites = shell;
-      ({ nativePath: guardSecretValueState.nativePath } = shell);
-    }
+    guardSecretValueState.shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts');
+    if (READERS.every((name) => typeof guardSecretValueState.shellWrites[name] === 'function')) ({ nativePath: guardSecretValueState.nativePath } = guardSecretValueState.shellWrites);
+    else guardSecretValueState.shellWrites = null as unknown as typeof import('./shell-writes.mts');
   } catch { /* an install without it */ }
 }
 guardSecretValueState.HOME = homeDir();
