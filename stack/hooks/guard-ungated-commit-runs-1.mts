@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Call, CommitMatch, ForgeAct, ForgeLib, Prelude, PublishMatch, ShellWrites } from './guard-ungated-commit-types.mts';
+import { blockCall } from './guard-ungated-commit-block.mts';
 import { CONSENT_PR, CONSENT_VERB } from './guard-ungated-commit-consent-constants.mts';
 import { HISTORY_MOVER, MCP_COMMIT_TOOL, NEVER } from './guard-ungated-commit-constants.mts';
 import { commitArgs, createdPr, createdRelease, mcpCommitCall, pushDry } from './guard-ungated-commit-git-words.mts';
@@ -35,6 +36,8 @@ export function readActs(ctx: UngatedCommitContext): void {
   ctx.command = ctx.gitRead.command;
   ctx.parsed = ctx.gitRead.parsed;
   ctx.calls = ctx.gitRead.calls.map((c) => (c.sub === 'stage' ? { ...c, sub: 'add' } : c)); // `git stage` is git's own name for add
+  // An alias made on the command line (`-c alias.am='commit --amend'`, `--config-env=alias.x=V`) may run anything, so nobody can read that call.
+  ctx.calls = ctx.calls.map((c) => ([...(c.config || []), ...(c.configEnv || [])].some((v) => /^alias\./i.test(String(v))) ?{ ...c, opaque: true } : c));
   ctx.bareText = null; // the command with heredoc bodies and comments blanked, positions kept
   // A commit dry run commits nothing (R3-m7). A git call whose SUBCOMMAND is not a plain literal - `git $C`,
   // `git $(echo commit)` - cannot be judged at all, and reading it as 'not a commit' is what an obfuscation leans on, so it
@@ -132,7 +135,8 @@ export function resolveRepo(ctx: UngatedCommitContext): void {
   // The directory a git call runs in: its piece's cwd moved by every cd before it there (PowerShell's Set-Location and
   // Push-Location too), then the call's own `-C` chain - read the same way for the commit's set and the scan
   // (2.1.6 review B1). A cd the guard cannot follow (`cd $DIR`) leaves the piece's own cwd.
-  ctx.callDir = ctx.gitRead.callDir;
+  // A folder that is not on disk (`cd nodir; git commit`) leaves the shell where it stands.
+  ctx.callDir = (call) => { const dir = ctx.gitRead.callDir(call); return dir && !fs.existsSync(dir) ? ctx.gitCwd : dir; };
   // the FIRST of the acts anchors the repo - everything before it moved the cwd
   const firstAct = (([ctx.commitMatch && (ctx.commitMatch.call || { at: ctx.commitMatch.index, dirs: [] }),
     ctx.publishMatch && (ctx.publishMatch.call || { at: ctx.publishMatch.index, dirs: [] }), ctx.createsPr && { at: ctx.createsPr.at, dirs: [] }, ctx.addCalls[0],
@@ -141,6 +145,20 @@ export function resolveRepo(ctx: UngatedCommitContext): void {
   ctx.gitTop = topOf(ctx, ctx.root);
   if (ctx.projectDir && ctx.gitTop && ctx.gitTop === topOf(ctx, ctx.projectDir)) ctx.root = ctx.projectDir;
   else if (ctx.gitTop) ctx.root = ctx.gitTop;
+  if (ctx.commitMatch && !ctx.gitTop) refuseUnreadRepo(ctx);
+}
+
+// Outside a repository, or one with no work tree, the commit fails in git as well and passes here. Any other failed read (no git, a timeout, 'dubious
+// ownership', a broken config) leaves the commit unjudged, so it is refused.
+function refuseUnreadRepo(ctx: UngatedCommitContext): void {
+  let why = 'it named no work tree';
+  try {
+    const [program, argv, opts] = ctx.gitSafe(['rev-parse', '--show-toplevel'], { cwd: ctx.root, timeout: ctx.gitTimeout(), stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(program, argv, { ...opts, env: { ...(opts.env || process.env), LC_ALL: 'C' } });
+  } catch (e) { why = String((e as { stderr?: unknown }).stderr || (e as Error).message).trim().split('\n')[0] as string; }
+  if (/not a git repository|must be run in a work tree/i.test(why)) return;
+  blockCall(ctx.payload, 'route', `Blocked: git commit - \`git rev-parse --show-toplevel\` failed in ${ctx.root}, so the commit cannot be judged: ${why}.\nFix what git reports, or ask the user to run the commit themselves.`,
+    'fix what git reports, then run the commit again');
 }
 
 // The words that name a review, from hook-prelude.mts, each with what stands in for it on an older copy.
