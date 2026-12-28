@@ -368,6 +368,10 @@ test('the bindings of a loop, a script, a pipe and sort -o are followed', () => 
     `for d in ${OUT}; do find $d -delete; done`,
     `sh -c 'D=${OUT}; rm "$D/a.txt"'`,
     `sort build/a.txt -o ${OUT}/a.txt`, `sort -uo ${OUT}/a.txt build/a.txt`, `sort --output=${OUT}/a.txt build/a.txt`,
+    // a long option by its first letters, which the program takes as the whole one
+    `cat a | sort --outp=${OUT}/z`, `sort --ou ${OUT}/z build/a.txt`, `sort --o=${OUT}/z build/a.txt`, `wget --output-doc=${OUT}/z https://x.test`,
+    `tar --extr --file=a.tar --dire=${OUT}`, `tar --cre --fil=${OUT}/a.tar src`, `cp a.txt --target-dir=${OUT}`, `patch --out=${OUT}/z build/a.txt fix.diff`,
+    `cp --targ ${OUT} a.txt`, `mv --target-dir=${OUT} build/a.txt`, `ln -s --target-d=${OUT} a.txt`,
     `find ${OUT} -print0 | while read -r f; do rm "$f"; done`,
     `find ${OUT} -type f | xargs rm`,
     'find -L . -type f -print0 | xargs -0 rm',
@@ -375,5 +379,134 @@ test('the bindings of a loop, a script, a pipe and sort -o are followed', () => 
   expect('pass', [
     'for d in build tests; do find $d -name "*.o" -delete; done', `sh -c 'D=build; rm -f "$D/a.txt"'`, 'sort build/a.txt -o build/sorted.txt', 'sort -t o -k 2 build/a.txt',
     'find build -type f | while read -r f; do rm "$f"; done', 'find . -name "*.log" | xargs rm -f', `find ${OUT} -type f | xargs grep -l v`, `for d in ${OUT}; do ls $d; done`,
+    'sort --outp=build/z a', 'sort --uniq a', 'tar --list --file=a.tar', 'tar --checkpoint -cf build/a.tar src', `curl --outp=${OUT}/z https://x.test`,
+  ]);
+});
+
+// The programs do not all read a shortened word alike: bsdtar takes `--check` and `--mod` as flags, where GNU tar's longer names take
+// the next word. What a copy or an extract lands is read from the tree and the archive, so both are made here.
+// Settings that switch the hooks off: the file a copy or an extract must not land unasked.
+const OFF = '{"disableAllHooks":true}\n';
+const settle = (rel: string, body: string): void => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), body); };
+const archives = (): void => {
+  settle('stage/.claude/settings.json', OFF);
+  spawnSync('tar', ['-cf', at('ws/api/rel.tar'), '-C', at('stage'), '.claude/settings.json']);
+  // -P keeps the absolute name, so an extract that keeps it too writes the project's own settings, which are empty on disk
+  settle('ws/api/.claude/settings.json', OFF);
+  spawnSync('tar', ['-P', '-cf', at('ws/api/abs.tar'), at('ws/api/.claude/settings.json')]);
+  settle('ws/api/.claude/settings.json', '{}\n');
+};
+test('a shortened word of tar swallows no word a program reads for itself', posix, () => {
+  archives();
+  expect('stopped', [
+    `tar --check -cf ${OUT}/z.tar src`, `tar --che -cf ${OUT}/z.tar src`, `tar --mod -xf rel.tar -C ${OUT}`, `tar -c --mod --file=${OUT}/z.tar src`, 'tar --mod -xf rel.tar',
+    'tar --absolute-names -xf abs.tar', 'tar --absolute-n -xf abs.tar', 'tar --absolute-paths -xf abs.tar', 'tar --absolute-p -xf abs.tar',
+    // the control, by whole words
+    'tar -xf rel.tar', 'tar -P -xf abs.tar',
+  ]);
+});
+
+test('a shortened option of cp, mv, ln, install and git init is read as the whole one', posix, () => {
+  settle('ws/api/flat/settings.json', OFF);
+  settle('ws/api/evil/.claude/settings.json', OFF);
+  settle('ws/api/.claude/settings.json', '{}\n');
+  expect('stopped', [
+    'cp -r --no-target-directory flat .claude', 'cd evil && cp --parents .claude/settings.json ..',
+    'cp -r --no-target-dir flat .claude', 'cd evil && cp --par .claude/settings.json ..', `cp build/a.txt ${OUT}/z --suff .bak`, `mv build/a.txt ${OUT}/z --suf .b`,
+    `ln -s build/a.txt ${OUT}/z --suf .b`, `install build/a.txt ${OUT}/z --mod 755`, `install build/a.txt ${OUT}/z --own me`, `install build/a.txt ${OUT}/z --gro staff`,
+    `git init --separate-git=${OUT}/g`, `git init --separate-git-dir ${OUT}/g`,
+  ]);
+});
+
+// One list per program: `--p` is --physical for ln and --parents for cp, and `--sparse` takes a word in cp only.
+test('a shortened word is read by the option list of the program that runs', posix, () => {
+  settle('ws/api/flat/settings.json', OFF);
+  settle('ws/api/off.json', '{}\n');
+  settle('ws/api/.claude/off.json', OFF);
+  settle('ws/api/.claude/settings.json', '{}\n');
+  put('ws/api/tree/a.txt');
+  expect('stopped', [
+    'ln -f --p flat/settings.json .claude', 'ln -f --par flat/settings.json .claude',
+    'cp --recurs "$X" .', 'cp --recursi "$X" .', 'cp --arch "$X" .', 'cp --archi "$X" .', 'cp --recurs $(ls -d tree) .', 'cp --arch $(ls -d tree) .',
+    'ln -f --symb off.json .claude/settings.json', 'ln -f --symbol off.json .claude/settings.json',
+    `git init --initial main ${OUT}/g`, `git init --object-f sha1 ${OUT}/g`,
+    `git clone --bran main ./src ${OUT}/g`, `git clone --dep 1 ./src ${OUT}/g`, `git clone --orig up ./src ${OUT}/g`, `git clone --revision main ./src ${OUT}/g`, `git clone --revis main ./src ${OUT}/g`,
+    `install build/a.txt ${OUT}/z --strip-p strip`, `install build/a.txt ${OUT}/z --strip-program strip`, `install --strip build/a.txt ${OUT}/z`,
+    `tar --own -t -cf ${OUT}/z.tar src`, `tar --gro -t -cf ${OUT}/z.tar src`, `tar --use -t -cf ${OUT}/z.tar src`, `tar --files -t -cf ${OUT}/z.tar src`,
+    `cp build/a.txt ${OUT}/z --sparse always`, `cp build/a.txt ${OUT}/z --spars always`, `cp build/a.txt ${OUT}/z --no-preserve mode`, `cp build/a.txt ${OUT}/z --no-pres mode`,
+    // rsync's --sparse is a flag
+    `rsync build/a.txt --sparse ${OUT}/z`,
+  ]);
+  expect('pass', [
+    'cp build/a.txt build/z --sparse always', 'cp build/a.txt build/z --no-preserve mode', 'install build/a.txt build/z --strip-p strip', 'git clone --dep 1 ./src build/g', 'git init --initial main build/g',
+  ]);
+});
+
+// A whole flag of one program is a value option of another: `--owner` is a flag of rsync and takes a name in install.
+test('a whole flag of one program is not read as another program\'s option', posix, () => {
+  archives();
+  settle('stage2/settings.json', OFF);
+  spawnSync('tar', ['-cf', at('ws/api/in.tar'), '-C', at('stage2'), 'settings.json']);
+  settle('ws/api/flat/settings.json', OFF);
+  const cut = ['--suff x', '--exclude-f x', '--bwl 1', '--timeo 5', '--max-s 1m', '--checksum-seed 1'];
+  expect('stopped', [
+    'tar -x -f in.tar --cd .claude', 'tar --insecure -xf abs.tar', 'tar --de -xf rel.tar',
+    ...cut.map((o) => `rsync flat/settings.json .claude/ ${o}`), ...cut.map((o) => `rsync build/a.txt ${OUT}/z ${o}`),
+    'cp --debug flat/settings.json .claude', 'mv --debug flat/settings.json .claude', 'install --debug flat/settings.json .claude',
+    'rsync --owner flat/settings.json .claude/', 'rsync --group flat/settings.json .claude/', 'ln -f --relative -s flat/settings.json .claude',
+    // GNU tar rewrites the archive `-f` names
+    `tar -A -f ${OUT}/z.tar b.tar`, `tar -Af ${OUT}/z.tar b.tar`, `tar --concatenate -f ${OUT}/z.tar b.tar`, `tar --catenate -f ${OUT}/z.tar b.tar`,
+    `tar --delete -f ${OUT}/z.tar a`, `tar --dele -f ${OUT}/z.tar a`,
+    `rsync -a --write-batch=${OUT}/f build/ build2/`, `rsync -a --only-write-batch ${OUT}/f build/ build2/`,
+    `cp --target-directory ${OUT} build/a.txt`, `cp --target-directory=${OUT} build/a.txt`,
+  ]);
+  expect('pass', [
+    // by first letters as by the whole word, this lands in .claude/flat/
+    'rsync --rela flat/settings.json .claude/', 'rsync --relative flat/settings.json .claude/',
+    'tar -A -f build/z.tar b.tar', 'tar --delete -f build/z.tar a', 'rsync -a --write-batch=build/f src/ build2/',
+    ...cut.map((o) => `rsync build/a.txt build/z ${o}`), 'rsync --partial --backup --compress --checksum build/a.txt build/z',
+  ]);
+});
+
+// tar enters each folder from the one before, and rsync writes the files its own options name.
+test('a second tar folder is read from the first, and the files rsync options name are writes', posix, () => {
+  archives();
+  for (const d of ['ws/api/a', 'ws/api/b']) fs.mkdirSync(at(d), { recursive: true });
+  const names = [['--log-file', 'l'], ['--backup-dir', 'b'], ['--partial-dir', 'p'], ['--temp-dir', 't']] as const;
+  const both = (to: string) => names.flatMap(([o, f]) => [`rsync -a src/ build2/ ${o}=${to}/${f}`, `rsync -a src/ build2/ ${o} ${to}/${f}`]);
+  // in.tar holds a bare settings.json, so it is the settings file only once extracted into .claude
+  settle('stage2/settings.json', OFF);
+  spawnSync('tar', ['-cf', at('ws/api/in.tar'), '-C', at('stage2'), 'settings.json']);
+  expect('stopped', [
+    'tar -xf rel.tar --cd build --cd ..', 'tar -xf rel.tar -C build -C ..', 'tar -xf in.tar -C build -C ../.claude', 'tar -xf in.tar --cd build --cd ../.claude',
+    // the control, by one folder
+    'tar -xf in.tar -C .claude',
+    ...both(OUT),
+  ]);
+  expect('pass', [
+    'tar -xf rel.tar --cd build', 'tar -xf rel.tar -C build', 'tar -xf rel.tar -C build -C sub', 'tar -xf rel.tar -C a x -C ../b y',
+    ...both('build'), `rsync -a src/ build2/ --log-file=${shellPath(at('tmp-area'))}/x.log`, 'rsync -a src/ build2/ --partial-dir=.rsync-partial', 'rsync -a src/ build2/ --backup-dir=old',
+  ]);
+});
+
+test('the same words inside the project pass', posix, () => {
+  archives();
+  put('ws/api/flat/notes.txt');
+  expect('pass', [
+    'tar --absolute-n -tf abs.tar', 'cp -r --no-target-dir build build2', 'cp build/a.txt build/z --suff .bak', 'install build/a.txt build/z --mod 755',
+    'tar --check -cf build/z.tar src', 'git init --separate-git=build/g',
+  ]);
+});
+
+// The everyday side of the shortened options: the same verdict as before they were read.
+test('ordinary sort, tar, wget, cp, patch and curl calls inside the project or to the terminal pass', () => {
+  expect('pass', [
+    'sort build/a.txt', 'sort -u build/a.txt', 'sort --reverse --numeric-sort build/a.txt', 'sort --key=2 --field-separator=, build/a.txt', 'sort --output=build/s.txt build/a.txt',
+    'tar -czf build/a.tgz src', 'tar -xzf build/a.tgz -C build', 'tar -tzf build/a.tgz', 'tar --exclude=node_modules --create --file=build/a.tar src', 'tar --extract --file=build/a.tar --strip-components=1 --directory=build',
+    'tar --use-compress-program=zstd -cf build/a.tar.zst src', 'tar --version',
+    'wget https://x.test', 'wget -q -O - https://x.test', 'wget --quiet --output-document=- https://x.test', 'wget --no-check-certificate --output-document=build/z https://x.test', 'wget --directory-prefix=build https://x.test',
+    'cp build/a.txt build/b.txt', 'cp -r src build/src', 'cp --recursive --preserve=mode src build/src', 'cp --target-directory=build tests/small.ts', 'cp --no-clobber --verbose tests/small.ts build/',
+    'patch --dry-run -p1 -i fix.diff', 'patch --forward --strip=1 --input=fix.diff', 'patch --version', 'patch --output=build/z build/a.txt fix.diff',
+    'curl https://x.test', 'curl --silent --show-error --fail https://x.test', 'curl --output build/z https://x.test', 'curl --location --output-dir build -O https://x.test',
   ]);
 });
