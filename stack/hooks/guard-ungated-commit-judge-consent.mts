@@ -24,12 +24,12 @@ function quotedOf(line: string | null): string | null {
 }
 
 const shownQuote = (words: string): string => JSON.stringify(words).slice(0, SHOWN_QUOTE);
-const userTyped = (ctx: UngatedCommitContext, receipt: Receipt, quote: string): boolean => quoteTyped(ctx, quote, transcriptScan(ctx), receipt.gate);
+const userTyped = (ctx: UngatedCommitContext, receipt: Receipt, quote: string, waiver = false): boolean => quoteTyped(ctx, quote, transcriptScan(ctx), receipt.gate, waiver);
 
 // The user's waiver of what one line records, one test for the format and the findings: their own quoted English waiver, or the label they picked.
 export function lineWaived(ctx: UngatedCommitContext, receipt: Receipt, line: string | null): boolean {
   const quote = quotedOf(line);
-  if (quote) return WAIVER_WORDS.test(quote) && !foreignQuote(quote) && !isOwnOptionLabel(ctx, quote) && userTyped(ctx, receipt, quote);
+  if (quote) return WAIVER_WORDS.test(quote) && !foreignQuote(quote) && !isOwnOptionLabel(ctx, quote) && userTyped(ctx, receipt, quote, true);
   const picked = answeredWaiver(ctx, line);
   return picked !== null && !picked.problem;
 }
@@ -50,7 +50,7 @@ export function judgeWaiver(ctx: UngatedCommitContext, receipt: Receipt): Receip
   // (habits-commit-checkpoint), and an option label this run wrote is the model's sentence, not the user's.
   else if (!WAIVER_WORDS.test(quote)) problem = `the WAIVED quote (${shownQuote(quote)}) waives nothing - a waiver is the user's own words skipping the review ('skip the review', 'just push', 'commit it without the check'); an instruction to commit is no waiver`;
   else if (isOwnOptionLabel(ctx, quote)) problem = 'the WAIVED quote is character-identical to an option label THIS run wrote - that is the model\'s sentence, not the user\'s waiver';
-  else if (!userTyped(ctx, receipt, quote)) problem = `the WAIVED quote was not found in the user's messages (${shownQuote(quote)}) - quote the user's own words as typed, or ask and write \`WAIVED - answered: <the label they picked>\``;
+  else if (!userTyped(ctx, receipt, quote, true)) problem = `the WAIVED quote was not found in the user's messages (${shownQuote(quote)}) - quote the user's own words as typed, or ask and write \`WAIVED - answered: <the label they picked>\``;
   // O9 (burn-down 2026-11-04): a session whose reviews ran unseen went round the waiver words alone; name the route.
   const unseen = problem && receipt.forCommit ? transcriptScan(ctx).unprovenFindings : [];
   if (problem && unseen.length) problem += `. ${unseen.join(', ')} ran in this session but no result line reached the transcript - print ${unseen.length > 1 ? 'each report' : 'its report'} as text, or ${receiptRoute(unseen.length)}`;

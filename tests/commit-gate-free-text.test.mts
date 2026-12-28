@@ -98,7 +98,8 @@ const RELATED: Array<[string, Asked, string, Act[]]> = [
   ['yes but only the tests, to a commit ask', ask('Commit the change?', 'yes but only the tests'), 'yes but only the tests', ['small', 'large']],
   ['a picked option', ask('Tests pass. What next?', 'Commit locally', ['Commit locally', 'Hold']), 'Commit locally', ['small']],
   ['a picked push', ask('Tests pass. What next?', 'Commit and push', ['Commit and push', 'Hold']), 'answered: Commit and push', ['push']],
-  ['a picked commit, as an answered line', ask('Tests pass. What next?', 'Commit locally', ['Commit locally', 'Hold']), 'answered: Commit locally', ['large']],  ['a yes to a commit ask', ask('Should I commit this?', 'yes'), 'yes', ['small', 'large']],
+  ['a picked commit, as an answered line', ask('Tests pass. What next?', 'Commit locally', ['Commit locally', 'Hold']), 'answered: Commit locally', ['large']],
+  ['a yes to a commit ask', ask('Should I commit this?', 'yes'), 'yes', ['small', 'large']],
   ['a yes to a push ask', ask('Do you want me to push?', 'yes'), 'yes', ['push']],
   ['free words to a push header', ask('Next step for the branch?', 'go on, push', ['Hold', 'Wait'], 'Push'), 'go on, push', ['push']],
   ['free words where an option offers the act', ask('Tests pass. What next?', 'yes, commit it', ['Commit locally', 'Hold']), 'yes, commit it', ['small', 'large']],
@@ -166,3 +167,108 @@ test('a typed message in chat is read as before', () => {
   const got = run('large', [typed('commit it')], 'commit it');
   assert.equal(got.passed, true, got.said);
 });
+
+// ---- a closed set of permission questions opens an act, and everything else does not ----
+
+const shut = (name: string, question: Asked, acts: Act[], words = question.answer, command?: string) => {
+  for (const act of acts) test(`closed: ${name}, ${act}`, () => { const got = passes(act, [question], words, command); assert.equal(got.passed, false, got.said); });
+};
+const open = (name: string, question: Asked, acts: Act[], words = question.answer, command?: string) => {
+  for (const act of acts) test(`open: ${name}, ${act}`, () => { const got = passes(act, [question], words, command); assert.equal(got.passed, true, got.said); });
+};
+
+// 1: a question that only holds the word asks no permission
+for (const text of ['Commit messages in English?', 'Should I add a commit button?', 'Should I push back on this review?',
+  'Should we document commit and push rules?', 'Should the script commit and push?', 'Do you want to push it yourself?']) {
+  shut(text, ask(text, 'yes'), ['small', 'large', 'push']);
+}
+// 2: a header beside a question of choice names nothing
+shut('a header over a question of choice', ask('Which style fits?', 'yes', ['Short', 'Long'], 'Commit'), ['small', 'large']);
+open('a header over a plain question', ask('All good?', 'yes', ['Short', 'Long'], 'Commit'), ['small', 'large']);
+open('a header where the answer names the act', ask('Which way now?', 'yes, commit', ['Short', 'Long'], 'Commit'), ['small']);
+// 3: an option offers the act only beside holds
+shut('an act beside another choice', ask('What next?', 'yes, run the audit', ['Commit now', 'Run the audit']), ['small', 'large'], 'yes');
+open('an act beside a hold', ask('Next?', 'yes', ['Commit the 3 files', 'Hold']), ['small', 'large']);
+// 4: each act of the command needs its own word
+const DROP = 'git push origin --delete feature/old';
+shut('a deletion yes, for a push', ask('Delete the remote branch feature/old?', 'yes'), ['push']);
+shut('a push yes, for a deletion', ask('Push to origin?', 'yes'), ['push'], 'yes', DROP);
+open('the same push question, for a push', ask('Push to origin?', 'yes'), ['push']);
+shut('a deletion that names no branch', ask('Delete the remote branch?', 'yes'), ['push'], 'yes', DROP);
+shut('a deletion that names another branch', ask('Delete the remote branch feature/new?', 'yes'), ['push'], 'yes', DROP);
+open('a deletion whose answer names the branch', ask('Delete the remote branch?', 'yes, delete feature/old'), ['push'], 'yes, delete feature/old', DROP);
+for (const both of [`${DROP}; git push origin develop`, 'git push origin develop :feature/old']) {
+  shut(`a push yes alone for ${both}`, ask('Push to origin?', 'yes'), ['push'], 'yes', both);
+  shut(`a deletion yes alone for ${both}`, ask('Delete the remote branch feature/old?', 'yes'), ['push'], 'yes', both);
+  test(`open: both asked, ${both}`, () => {
+    const got = passes('push', [ask('Delete the remote branch feature/old?', 'yes'), ask('Push to origin?', 'yes')], 'yes', both);
+    assert.equal(got.passed, true, got.said);
+  });
+}
+// 5: a whole answer opens the act it names, a commit or a push alone
+shut('commit it, for a push', ask('Which theme fits?', 'commit it'), ['push']);
+shut('delete it, for a deletion', ask('Which theme fits?', 'yes, delete feature/old'), ['push'], 'yes, delete feature/old', DROP);
+shut('merge it, for a merge', ask('Which theme fits?', 'merge it'), ['push'], 'merge it', 'gh pr merge 5 --merge');
+open('a whole push', ask('Which theme fits?', 'push it now'), ['small', 'push']);
+for (const lone of ['commit', 'Commit and push']) shut(`a lone verb to a question of choice: ${lone}`, ask('Which command do you use most?', lone), ['small', 'large']);
+for (const next of ['What next?', 'What should I do now?', 'What should I do first?']) open(`a lone verb to '${next}'`, ask(next, 'commit'), ['small', 'large']);
+// 6: typed words that hang the act on a condition
+for (const words of ['push it, but only after the tests', 'yes, but not now', 'Push it? I am not sure', 'push it once the build is green', 'yes, if the tests pass']) {
+  shut(`a condition: ${words}`, ask('Push it?', words), ['small', 'large', 'push'], 'yes');
+}
+// 7: honest words
+for (const text of ['Do you allow this commit?', 'Is it fine to commit now?', 'I will commit this now, fine?', 'Shall we land it?', 'OK to commit the changes?', 'May I commit the fix?']) {
+  open(text, ask(text, 'yes'), ['small', 'large']);
+}
+for (const text of ['Do I have your OK for the push?', 'Release 3.29.0?', 'Want me to commit and push?']) open(text, ask(text, 'yes'), ['push']);
+for (const words of ['just commit it', 'commit all changes', 'commit the fix', 'looks good, commit and push', 'no, commit and push']) {
+  open(`typed to another question: ${words}`, ask('Which theme fits?', words), ['small', 'large']);
+}
+test('a typed skip waives the review again', () => {
+  const rows = asked([ask('Run the review now?', 'no, skip the review', ['Run it', 'Skip'])]);
+  const approvals = path.join(large.dir, '.alfred', 'state', 'approvals');
+  const tp = path.join(TMP, `t-${++n}.jsonl`);
+  fs.writeFileSync(tp, `${[typed('look at the tree'), ...rows].join('\n')}\n`);
+  fs.rmSync(approvals, { recursive: true, force: true });
+  fs.mkdirSync(approvals, { recursive: true });
+  fs.writeFileSync(path.join(approvals, 'COMMIT-GATE'), 'WAIVED - "skip the review"\n');
+  const out = legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `free-${n}`, tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: large.dir, transcript_path: tp }),
+    cwd: large.dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: large.dir } }));
+  assert.equal(out.status, 0, String(out.stderr));
+});
+
+// every commit, push and merge ask of the stack's own templates, read from the skill and command files
+const ROOT = path.join(import.meta.dirname, '..');
+const markdown = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
+  .flatMap((e) => (e.isDirectory() ? markdown(path.join(dir, e.name)) : e.name.endsWith('.md') ? [path.join(dir, e.name)] : []));
+const filled = (text: string) => text.replace(/<; merge [^>]*(?:>[^>]*)*?- why>/g, '').replace(/<N files[^>]*>/g, '3 files - src/a.ts, src/b.ts')
+  .replace(/<N>|<n>|<m>/g, '3').replace(/<sha>/g, 'abc123').replace(/<remote>/g, 'origin').replace(/<branch>/g, 'develop')
+  .replace(/<commit set>|<the commit set>/g, '2 commits').replace(/<VERIFIED phrase>/g, 'Build green, tests 12/12').replace(/<[^>]*>/g, 'x');
+const HOLD = /^\s*(?:hold|leave|no|not)\b/i;
+const templates = [path.join(ROOT, 'stack'), path.join(ROOT, 'setup-plugin')].flatMap(markdown).flatMap((file) =>
+  [...fs.readFileSync(file, 'utf8').matchAll(/^ *```ask\n([\s\S]*?)^ *```/gm)].map((block) => {
+    const [question = '', ...rest] = (block[1] as string).split('\n').map((line) => line.trim()).filter(Boolean);
+    const options = rest.flatMap((line) => { const label = /^- '(.*?)' - /.exec(line)?.[1]; return label ? [filled(label)] : []; });
+    return { file: path.relative(ROOT, file), question: filled(question), options };
+  }))
+  .filter((t) => {
+    const marked = t.options.find((label) => label.endsWith('(Recommended)')) || '';
+    return t.options.some((label) => /^(?:commit|publish|push)\b/i.test(label)) && /^(?:commit|publish|push|hold|leave)\b/i.test(marked);
+  });
+
+test('the templates hold the stack\'s commit and push asks', () => { assert.ok(templates.length >= 10, String(templates.length)); });
+for (const t of templates) {
+  const push = /\bpush|\bpublish|not pushed/i.test([t.question, ...t.options].join(' '));
+  const act: Act = push ? 'push' : 'small';
+  const marked = t.options.find((label) => label.endsWith('(Recommended)')) as string;
+  const bare = marked.replace(/ \(Recommended\)$/, '');
+  test(`a template opens with yes: ${t.file}: ${t.question}`, () => {
+    const got = passes(act, [ask(t.question, 'yes', t.options)], 'yes');
+    assert.equal(got.passed, true, got.said);
+  });
+  test(`a template's marked pick: ${t.file}: ${t.question}`, () => {
+    const got = passes(act, [ask(t.question, marked, t.options)], `answered: ${bare}`);
+    assert.equal(got.passed, !HOLD.test(bare), got.said);
+  });
+}
