@@ -5,7 +5,7 @@ import pathMod from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
-import type { Payload, ShellEntry, ShortLink, ToolInput } from './guard-secret-value-types.mts';
+import type { ParsedShell, Payload, ShellEntry, ShortLink, ToolInput } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { appendRow } from './guard-secret-value-collect.mts';
 import { anchorDirs, candidatePaths, expandBraces, realOf, shellFiles } from './guard-secret-value-paths.mts';
@@ -71,16 +71,49 @@ export function shellEntries(command: string, cwd: string): ShellEntry[] {
   } catch { /* what was read stands */ }
   return out;
 }
+type Cd = ParsedShell['cds'][number] & { 1?: string | undefined, end?: number | undefined, popd?: boolean | undefined };
+// The cds of one text, each target as the shell would spell it: a variable the text sets, `~`, a `cd` with no target
+export function spelledCds(P: ParsedShell, from: string, project: string): Cd[] {
+  const vars = guardSecretValueState.shellWrites.shellVars(P, { cwd: from, home: guardSecretValueState.HOME, project });
+  const bare: Map<number, Cd> = new Map();
+  for (const cmd of P.cmds) for (const c of cmd.cands) {
+    if (c.name.toLowerCase() !== 'cd' || (c.argv.length && c.argv[0] !== '--')) continue;
+    const index = (cmd.words[c.at] as { s: number }).s;
+    bare.set(index, { 1: String(c.argv[1] ?? '~'), index, end: cmd.end });
+  }
+  const cds = (P.cds as Cd[]).filter((c) => !bare.has(c.index)).concat([...bare.values()]).sort((a, b) => a.index - b.index);
+  return cds.map((c) => {
+    if (c.popd || !/[$`~%*?[{]/.test(String(c[1]))) return c;
+    const text = vars.expand(String(c[1]), c.index);
+    return { ...c, 1: candidatePaths(text)[0] ?? text };
+  });
+}
 // The directory an earlier `cd` / `pushd` of the same text leaves at this command word; a cd it cannot follow
-// (`cd -`, an unexpanded variable) is no anchor, so the judgement stays where it was.
+// (`cd -`, a variable the text does not set) is no anchor, so the judgement stays where it was.
+const spelled: WeakMap<ShellEntry['sh'], Cd[]> = new WeakMap();
 function anchorFor(entry: ShellEntry, cwd: string): string | null {
-  try { const a = guardSecretValueState.shellWrites.anchorAt(entry.sh.P.cds, entry.at, entry.sh.cwd) || entry.sh.cwd; return a && a !== cwd ? a : null; } catch { return null; }
+  try {
+    let cds = spelled.get(entry.sh);
+    if (!cds) {
+      // cds that cannot be spelled out are read as written
+      try { cds = spelledCds(entry.sh.P as ParsedShell, entry.sh.cwd, process.env.CLAUDE_PROJECT_DIR || cwd); } catch { cds = entry.sh.P.cds as Cd[]; }
+      spelled.set(entry.sh, cds);
+    }
+    const a = guardSecretValueState.shellWrites.anchorAt(cds, entry.at, entry.sh.cwd) || entry.sh.cwd;
+    return a && a !== cwd ? a : null;
+  } catch { return null; }
 }
 // The credential files one command word's own words name: each argv word (an option's `=value` side and a `rev:path`'s path too) and each
-// input redirect's target, resolved through candidatePaths at the default anchors and the cd's. `left` is the
-// command's budget of 64 words. The guard's own value-free modes are the routes every refusal names: never refused.
+// input redirect's target, resolved through candidatePaths at the default anchors and the cd's. `seen` holds what each
+// word was found to name, by the folder it was read from. The guard's own value-free modes are the routes every refusal
+// names: never refused.
 const OWN_MODES = ['--presence', '--redacted', '--redacted-env', '--with-sensitive'];
-export function namedBy(entry: ShellEntry, cwd: string, left: { n: number }): string[] {
+function credentialFiles(word: string): string[] {
+  const named = shellFiles(word);
+  const files = named.length ? named : (ENGINE_NAMES.includes(baseOf(word)) ? [`${word}.js`, `${word}.mts`, `${word}-command.mts`].flatMap((n) => shellFiles(n)) : []);
+  return files.filter((f) => isStoreName(f) || isEngine(f) || secretIn(f));
+}
+export function namedBy(entry: ShellEntry, cwd: string, seen: Map<string, string[]>): string[] {
   const argv = entry.argv;
   if (baseOf(argv[0] || '') === pathMod.basename(ENTRY_FILE) && OWN_MODES.includes(argv[1] as string)) return [];
   const words = argv.slice();
@@ -95,13 +128,13 @@ export function namedBy(entry: ShellEntry, cwd: string, left: { n: number }): st
   const out = [];
   guardSecretValueState.cwdAnchor = anchorFor(entry, cwd);
   for (const w of words) {
-    if (left.n-- <= 0) break;
     const cut = w.search(/[=:]/); // an option's `=value` side, a `rev:path`
     const x = entry.sh.expand(w, entry.at);
     for (const t of [w, ...(cut > 0 ? [w.slice(cut + 1)] : []), ...(x !== w ? [x] : [])]) {
-      const named = shellFiles(t);
-      for (const f of named.length ? named : (ENGINE_NAMES.includes(baseOf(t)) ? [`${t}.js`, `${t}.mts`, `${t}-command.mts`].flatMap((n) => shellFiles(n)) : shellFiles('')))
-        if (isStoreName(f) || isEngine(f) || secretIn(f)) out.push(f);
+      const key = `${guardSecretValueState.cwdAnchor}\0${t}`;
+      let files = seen.get(key);
+      if (!files) seen.set(key, (files = credentialFiles(t)));
+      for (const f of files) out.push(f);
     }
   }
   guardSecretValueState.cwdAnchor = null;

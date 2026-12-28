@@ -2130,6 +2130,25 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     record row - a note, never a block.
     REVIEW TRIGGER: 30 days after release, read the guard ledger's fire count; at 0 fires and no lure note, drop the record
     row on non-browser MCP results first.
+  - The away judge (`away-acts*.mts`, no hook of its own) - a guard asks it before an ask while the typed `away` holds. Every
+    failure is a stop. LIMIT: it needs `guard-secret-value.js`, which says what a credential place is. A copy install without
+    that guard cannot load `away-acts-places.mts`, so every act it would judge asks as today. `permission-park-effects.mts`
+    has the same import: there the park hook prints nothing and the prompt shows as today. Both fail closed.
+    Its shell reader (`away-acts-lex` / `-grammar` / `-parts`) lists what it knows and stops at the rest (2026-12-27, after a
+    review found 15 texts it read otherwise than bash or zsh). Add a form only where both shells read it one way, with its row
+    in `tests/away-acts-parts.test.mts`; the shells' builtins, reserved words and special parameters are the lists in
+    `away-acts-shell-constants.mts`. The forms are a plain sequence, a `for` loop and a listing piped into `while read`, with
+    a `cd` at the top alone and a glob only in the operands of `cat`, `grep`, `ls`, `head`, `tail` and `wc` (a second review,
+    2026-12-28, found control flow, order and globs carrying acts past a judge that read each one). Content copied in holds
+    every other command of the call to the readers, whatever their order. A judged discard in a scratch clone still runs that
+    clone's own hooks, and a judged `git diff` or `log -p` can start the other repository's filters: named limits.
+    A third review (2026-12-28) took parts out: a copy of a folder stops (it brings links in unread), no data file of the
+    project that the data guard asks about passes (its count knows four shapes, so it cannot say a file holds no personal
+    data), and a file of a `DATA_EXTS` kind outside stops, as does a walk that would open one. LIMIT: the judge reads one
+    call. A file copied into the scratchpad in one call and run in the next passes, as it does with the mode off.
+    A git patch that names such a file stops too, and so does an outside text file whose head the data guard's `dumpVerdict`
+    would deny (`HEADS_MAX` 300 files and `HEADS_MS` 2 s a call). LIMIT: personal data inside a `.json` or `.txt` that a git
+    patch shows is not seen.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;

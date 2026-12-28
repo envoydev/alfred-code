@@ -214,6 +214,32 @@ function refuseTimedOut(e: unknown, input: Payload): void
   if (gitTimedOut(e)) blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
 }
 
+// A discard whose whole repository is in the scratchpad, while the user is away (away-acts-files.mts). The guard's own reader and
+// the judge's must count the same calls, so one that only one of them sees passes nothing. A module that is not there, a command
+// not read whole or a throw leaves the block as it was.
+function awayDiscard(payload: Payload, read: GitRead, losses: Loss[], whole: boolean, command: string, shellDir: string): boolean
+{
+    let settle: typeof import('./away-acts.mts').settleAway;
+    let call: Parameters<typeof settle>[0];
+    try
+    {
+        settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway;
+        const judge = require('./away-acts-files.mts') as typeof import('./away-acts-files.mts');
+        call = {
+            payload, guard: 'guard-catastrophic-rm', kind: 'discard',
+            judge: (tools) =>
+            {
+                const calls = read.calls.filter((c) => c.sub && judge.countedVerb(c.sub));
+                const seen = whole ? judge.discardsRead(command, shellDir, calls.length) : null;
+                const cwds = losses.map((loss) => loss.cwd ?? '');
+                return judge.scratchDiscard({ cwds: [...(seen?.dirs ?? []), ...cwds], calls: calls.map((c) => [c.sub as string, ...argvOf(read, c)]), whole: Boolean(seen) && cwds.every(Boolean), payload }, tools);
+            },
+        };
+    }
+    catch { return false; }
+    return settle(call);
+}
+
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
@@ -323,8 +349,9 @@ function main()
     const text = read.command || rawCommand;
     const alone = whole && !LOOPED_RE.test(listed ? text.replace(CARRIER_WORDS_RE, ' ') : text);
     const calls = read.calls.filter((c) => c.sub && (LOSS_VERBS.has(c.sub) || c.sub === 'stash') && !stashRead(c)).length;
-    if ((discards.size && !discardConsented(payload, [...discards.values()], losses, alone && calls === 1))
+    if (((discards.size && !discardConsented(payload, [...discards.values()], losses, alone && calls === 1))
         || (removals.length && !cleared(payload, removals, alone && calls === 0 && removals.length === 1)))
+        && !(removals.length === 0 && awayDiscard(payload, read, losses, whole, rawCommand, shellDir)))
         blockCall(payload, 'critical', withWipe(lossText(groupsOf([...losses, ...removals]))));
 
     const wipe = wipeOf();
