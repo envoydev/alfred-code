@@ -27,7 +27,7 @@ Who is there depends on the form the user typed. In this table 'you' is the user
 |---|---|---|---|
 | `auto-run on present` | shown to you | shown to you | none |
 | `auto-run on away` | the (Recommended) option is taken and logged | judged by harm: done, done another way, or left | only what is never done alone |
-| `auto-run on` | the (Recommended) option is taken and logged | after 10 minutes with no word of yours as away, before that as present | as that column |
+| `auto-run on` | the (Recommended) option is taken and logged | in the first 10 minutes after your last message, a routine act is parked and asked when you write again and a critical one is asked; after that as away | as that column |
 | `auto-run off` | shown to you | shown to you | none |
 
 A request started with /mode-auto-run from off has no saved presence: the 10-minute clock decides who is there. For a run without them, the user types `auto-run on away`.
@@ -65,7 +65,8 @@ A guard block goes by its class:
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
   force-push to a protected branch) asks the user while they are present. It is parked when they are away (they typed
   `auto-run on away`, or, with neither form typed, 10 minutes with no typed or queued message and no answered ask) or the
-  guard level is `low`. A routine act is parked. After a typed `auto-run on present` both are asked, at level `low` too.
+  guard level is `low`. A routine act is parked. After a typed `auto-run on present` both are asked, at level `low` too. With a bare `auto-run on`, in the first 10 minutes after the user's last message, a routine act is parked and asked when
+  they write again and a critical one is asked; after that the away column holds.
 - A block that opens '<guard>: parked for the user - ...' is a parked act: do the work that does not need it, never
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
   When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a

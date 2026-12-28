@@ -1916,7 +1916,8 @@ What you do after the update: nothing. Pick the skill in the update's ask, or la
 ## after 3.28.0 - auto-run takes `on present` and `on away`, and a mode command acts during a run
 
 **`/alfred-code:mode:auto-run on present` shows you each question about the project and each guard ask, and parks nothing. `on away`
-finishes without you.** A plain `on` still answers the project's questions, and reads whether you are there from your last 10 minutes.
+finishes without you.** A plain `on` still answers the project's questions, and reads whether you are there from your last 10 minutes: in the
+first 10 minutes a routine act is parked and asked when you write again, and a critical one is asked.
 
 - With auto-run on and you away, the stack now does a harmless act by itself, such as a plain read in another project, and lists it
   at the close. Before, each such act was parked. A credential place, a settings file, a push, a merge and a publish still wait.

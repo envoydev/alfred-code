@@ -216,3 +216,12 @@ test('a git entry the user unlocked and rewrote keeps their words', () =>
     p.run();
     assert.ok(p.text().includes(mine), p.text());
 });
+
+// The clock form's first ten minutes are no `present`: a routine act waits, a critical one is asked.
+test('the table and the skill\'s class list say the same of a bare on in its first ten minutes', () =>
+{
+    const said = 'in the first 10 minutes after your last message, a routine act is parked and asked when you write again and a critical one is asked';
+    assert.ok(AUTO_COLUMNS.clock.acts.includes(said), AUTO_COLUMNS.clock.acts);
+    assert.ok(!AUTO_COLUMNS.clock.acts.includes('as present'));
+    assert.ok(flat(SKILL).includes('With a bare `auto-run on`, in the first 10 minutes after the user\'s last message, a routine act is parked and asked when they write again and a critical one is asked; after that the away column holds.'));
+});
