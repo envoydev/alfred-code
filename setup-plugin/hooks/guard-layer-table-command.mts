@@ -116,7 +116,9 @@ function printTable(cmd: string) {
   const raw = typeof resp === 'string' ? resp : typeof resp.stdout === 'string' ? resp.stdout : '';
   const text = raw.replace(/\r\n/g, '\n');
   // Only a command word runs a table script: a heredoc body that names one is text, unless a shell is fed it. A throw
-  // prints nothing. `carriedScripts` is the reader the shell guards have for what a shell is handed to run.
+  // prints nothing. `carriedScripts` is the reader the shell guards have for what a shell is handed to run. Named limit: a
+  // fed body that ends before the call, or writes the call to a file by an inner heredoc, prints when the output looks
+  // like a table.
   const { blankHeredocs, heredocBody, heredocsOf } = require('../../stack/hooks/shell-writes-quote.mts') as typeof import('../../stack/hooks/shell-writes-quote.mts');
   const { carriedScripts } = require('../../stack/hooks/shell-writes-carry.mts') as typeof import('../../stack/hooks/shell-writes-carry.mts');
   const fed = new Set(carriedScripts(cmd).map((s) => s.text.trim()));

@@ -227,16 +227,21 @@ test('gated stops: a gated cycle\'s gate and build skills wait for a stop after 
     pass('another skill is never held', base, 'habits-clarify');
     // A bare `auto-run on` minutes after a typed prompt: not yet unattended, and auto-run answers the stop it would ask.
     const minuteAgo = [{ ...(base[0] as Row), timestamp: new Date(Date.now() - 60000).toISOString() }, ...base.slice(1)];
-    const held = (name: string, want: 0 | 'ask', mode: Env) => {
+    const held = (name: string, want: 0 | 'ask', mode: Env, said: string[] = []) => {
         const q = project();
         fs.mkdirSync(path.join(q.root, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(q.root, '.claude', 'settings.local.json'), JSON.stringify({ env: mode }));
-        assert.strictEqual(q.run({ ...skillCall('task-verify-plan'), transcript_path: q.transcript(minuteAgo) }).status, want, name);
+        assert.strictEqual(q.run({ ...skillCall('task-verify-plan'), transcript_path: q.transcript([...minuteAgo.slice(0, 1), ...said.map((text) => ({ ...typed(text), timestamp: new Date(Date.now() - 60000).toISOString() })), ...minuteAgo.slice(1)]) }).status, want, name);
     };
     held('auto-run just after a prompt puts no stop to the user', 0, { ALFRED_CODE_AUTO_RUN: '1' });
     held('auto-run with the user away', 0, { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: 'away' });
     held('a present user keeps the stop', 'ask', { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: 'present' });
     held('no auto-run keeps the stop', 'ask', {});
+    const AUTO_ON = { ALFRED_CODE_AUTO_RUN: '1' };
+    held('a typed stop keeps the stop', 'ask', AUTO_ON, ['stop']);
+    held('a stop taken back passes', 0, AUTO_ON, ['stop', 'go on']);
+    held('a stop before the typed auto-run command is behind it', 0, AUTO_ON, ['stop', '<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>']);
+    held('a request that wishes to be asked keeps the stop', 'ask', AUTO_ON, ['add the export and ask me questions when unsure']);
     const gate = call('Skill', { skill: 'alfred-code:task-verify-plan' }, 'Launching skill: task-verify-plan');
     const q = project();
     const b = q.run({ ...skillCall('alfred-code:task-implement'), transcript_path: q.transcript([...base, ...answered, ...gate]) });

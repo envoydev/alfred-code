@@ -6607,6 +6607,7 @@ test('guard-fresh-session-start: a user-only skill typed after attached files is
     assert.equal(seat.status, 'deny', 'a seat\'s call');
     assert.doesNotMatch(seat.stderr, /after attached files/, 'a seat\'s call: the words are not its user\'s');
     assert.match(call(row('@"a.md" /loop-quality\nlook at /tmp/x first')).stderr, /after attached files/, 'a later line with a path is no command');
+    assert.match(call(row('@"a.md" /loop-quality'), row('<task-notification>\n<task-id>x</task-id>\n</task-notification>')).stderr, /after attached files/, 'a task notice after it');
     const answered = row([{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]);
     const typed = call(row('@"a.md" @"b c.md" @src/x.ts /loop-quality now'), answered);
     assert.equal(typed.status, 'deny', 'the call itself stays refused');
@@ -6624,6 +6625,11 @@ test('guard-fresh-session-start: a user-only skill typed after attached files is
         ['a newer queued message', row('@"a.md" /loop-quality'), queued('wait, not yet')],
         ['the command on the second line', row('@"a.md"\n/loop-quality')],
         ['a paste with a second command', row('@"a.md" /loop-quality\n@"b.md" /loop-coverage')],
+        ['a newer message opening on a tag', row('@"a.md" /loop-quality now'), row('<div> is broken, look at it')],
+        ['a newer framed paste', row('@"a.md" /loop-quality'), row('<pasted_content id="1">\nlog\n</pasted_content>\nwhy?')],
+        ['a newer image-only message', row('@"a.md" /loop-quality'), row([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'x' } }])],
+        ['a newer queued row with no origin', row('@"a.md" /loop-quality'), JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'wait' } })],
+        ['a second command on the first line', row('@"a.md" /loop-quality /task-solve x')],
         ['a paste with a command row', row('@"a.md" /loop-quality\n<command-name>/clear</command-name>')],
     ] as const)
     {
