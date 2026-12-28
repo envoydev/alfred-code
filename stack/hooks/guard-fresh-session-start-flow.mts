@@ -9,7 +9,7 @@ import { AUTO_SELF_RE, AUTO_SKILL_RE, BOUNDARY_TAIL_BYTES, FLOW_CHAIN, POINTER_M
 import { markerDir, readTail, transcriptLines } from './guard-fresh-session-start-files.mts';
 import { writeAutoStamp, relToRoot } from './guard-fresh-session-start-mode.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
-import { isTypedCandidate, rowOf, typedRowText } from './hook-prelude-transcript.mts';
+import { isTypedCandidate, rowOf, saidPlain } from './hook-prelude-transcript.mts';
 import { isHumanTurn } from './guard-fresh-session-start-ticks.mts';
 import type { Flow, Prelude, ContentBlock, PointerRow, ApprovalStamp } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
@@ -79,23 +79,28 @@ const pluginHeads = (base: string, bare: string, folder = '') => [
   nodePath.join(base, 'setup-plugin', 'skills', bare, 'SKILL.md'), nodePath.join(base, 'commands', folder, `${bare}.md`),
   nodePath.join(base, 'setup-plugin', 'commands', folder, `${bare}.md`),
 ];
-// The newest typed message holds `/<skill>` right after attached files (`@path`): Claude Code then runs no command, and
-// the words are the user's. Nothing else counts - not a name later in the message, in a paste, or in an older message.
+// The newest typed message OPENS, on its first line, with attached files (`@path`) and then `/<skill>`: Claude Code then
+// runs no command, and the words are the user's. Nothing else counts - a name later in the message or in a framed paste,
+// an older message, another session's, a seat's call, a message holding a second command. Named limit: an unframed paste
+// that is the whole message and opens that way reads as typed.
 export function typedAfterFiles(skill: string): boolean {
   try {
+    if (guardFreshSessionStartState.payload.agent_id) return false;
     const bare = (name: string) => name.replace(/^\/?(?:alfred-code:)?/, '');
     const rows = readTail(guardFreshSessionStartState.payload.transcript_path as string, BOUNDARY_TAIL_BYTES).text.split('\n');
     for (let i = rows.length - 1; i >= 0; i--) {
-      if (!isTypedCandidate(rows[i] as string)) continue;
-      const row = rowOf(rows[i] as string);
-      const text = typedRowText(row);
+      if (!isTypedCandidate(rows[i] as string) && !(rows[i] as string).includes('"queued_command"')) continue;
+      const text = saidPlain(rowOf(rows[i] as string));
       if (!text) continue;
-      const found = /^\s*(?:@(?:"[^"\n]*"|\S+)\s+)+(\/\S+)/.exec(text);
-      return Boolean(found && bare(found[1] as string) === bare(skill));
+      const [first = '', ...rest] = text.replace(/^\s+/, '').split('\n');
+      const found = /^(?:@(?:"[^"]*"|\S+)[ \t]+)+(\/\S+)/.exec(first);
+      return Boolean(found && bare(found[1] as string) === bare(skill) && !rest.some((line) => SECOND_COMMAND_RE.test(line)));
     }
   } catch { /* no transcript - the plain refusal */ }
   return false;
 }
+// A line that is a command of its own: a command row, or `/name` at its start, attached files before it or not.
+const SECOND_COMMAND_RE = /<command-name>|^\s*(?:@(?:"[^"]*"|\S+)[ \t]+)*\/[a-z][\w:-]*(?:\s|$)/;
 export function skillHeads(root: string, skill: string): string[] {
   const bare = skill.replace(/^.*:/, '');
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');

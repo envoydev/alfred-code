@@ -6593,14 +6593,20 @@ test('guard-fresh-session-start: a user-only skill typed after attached files is
     fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: loop-quality\ndescription: a test skill\ndisable-model-invocation: true\n---\n\nbody\n');
     const row = (content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', message: { role: 'user', content }, ...extra });
     let n = 0;
-    const call = (...rows: string[]) =>
+    const callAs = (extra: object, ...rows: string[]) =>
     {
         const file = path.join(root, `t${++n}.jsonl`);
         fs.writeFileSync(file, rows.join('\n') + '\n');
         return runIn('guard-fresh-session-start.js',
-            { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, cwd: root, session_id: `dmi-files-${n}`, transcript_path: file },
+            { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, cwd: root, session_id: `dmi-files-${n}`, transcript_path: file, ...extra },
             { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
     };
+    const call = (...rows: string[]) => callAs({}, ...rows);
+    const queued = (prompt: string) => JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt } });
+    const seat = callAs({ agent_id: 'a1' }, row('@"a.md" /loop-quality'));
+    assert.equal(seat.status, 'deny', 'a seat\'s call');
+    assert.doesNotMatch(seat.stderr, /after attached files/, 'a seat\'s call: the words are not its user\'s');
+    assert.match(call(row('@"a.md" /loop-quality\nlook at /tmp/x first')).stderr, /after attached files/, 'a later line with a path is no command');
     const answered = row([{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]);
     const typed = call(row('@"a.md" @"b c.md" @src/x.ts /loop-quality now'), answered);
     assert.equal(typed.status, 'deny', 'the call itself stays refused');
@@ -6613,6 +6619,12 @@ test('guard-fresh-session-start: a user-only skill typed after attached files is
         ['an older message', row('@"a.md" /loop-quality'), row('wait, not yet')],
         ['a row nobody typed', row('@"a.md" /loop-quality', { isMeta: true })],
         ['a longer name', row('@"a.md" /loop-quality-all')],
+        ['a message from another session', row('@"a.md" /loop-quality', { origin: { kind: 'peer' } })],
+        ['a tool result that names it', row([{ type: 'tool_result', tool_use_id: 't1', content: '@"a.md" /loop-quality' }])],
+        ['a newer queued message', row('@"a.md" /loop-quality'), queued('wait, not yet')],
+        ['the command on the second line', row('@"a.md"\n/loop-quality')],
+        ['a paste with a second command', row('@"a.md" /loop-quality\n@"b.md" /loop-coverage')],
+        ['a paste with a command row', row('@"a.md" /loop-quality\n<command-name>/clear</command-name>')],
     ] as const)
     {
         const got = call(...rows);
