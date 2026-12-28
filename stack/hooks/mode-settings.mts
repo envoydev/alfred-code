@@ -179,15 +179,19 @@ const presenceIn = (data: unknown): Presence => {
   const word = isPlainObject(data) && isPlainObject(data.env) ? data.env[layout.AUTO_RUN_PRESENCE_KEY] : '';
   return typeof word === 'string' && PRESENCE_WORDS.includes(word) ? (word as Presence) : '';
 };
-// The typed present or away. It counts only from the file whose own auto-run 1 counts: never the environment, a tracked file or
-// variables.json. A checkout whose own file decides the switch inherits no word (autoRunInherited gives null there).
+// A linked mode file, or one in a linked folder, hands the word to whatever writes where the link leads. A look that fails reads as linked.
+const linked = (file: string): boolean => {
+  try { return [file, path.dirname(file)].some((entry) => fs.lstatSync(entry).isSymbolicLink()); } catch { return true; }
+};
+// The typed present or away. It counts only from the file whose own auto-run 1 counts: never the environment, a tracked file,
+// variables.json or a link. A checkout whose own file decides the switch inherits no word (autoRunInherited gives null there).
 export function presenceHeld(root: string, env: Env = process.env): Presence {
   const file = layout.modeFile(root);
   const data = readObj(file);
   const held = autoRunHeld(root, file, data);
-  if (held) return held === 'own' ? presenceIn(data) : '';
+  if (held) return held === 'own' && !linked(file) ? presenceIn(data) : '';
   const from = autoRunInherited(root, env);
-  return from && from.held === 'own' ? presenceIn(readObj(from.file)) : '';
+  return from && from.held === 'own' && !linked(from.file) ? presenceIn(readObj(from.file)) : '';
 }
 // D3: the mode `key` a joined child took from a workspace member's mode file - { value, from, file }, else null. The record
 // of the env a hook start applied, else the one resolve the same start would make. The record's root is the project that owns

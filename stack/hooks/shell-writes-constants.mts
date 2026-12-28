@@ -159,7 +159,7 @@ export const GIT_LOOKUP_BUFFER = 4 * 1024 * 1024;
 // The stash subcommands that read.
 export const GIT_READ_STASH = new Set<string | undefined>(['list', 'show']);
 // Git's global options whose value is the next word.
-export const GIT_VALUE_LONG = new Set(['--git-dir', '--work-tree', '--namespace', '--super-prefix']);
+export const GIT_VALUE_LONG = new Set(['--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source', '--shallow-file']);
 
 // ---- the write rules ----
 // Remove-Item's family deletes (the done gate counts it as a removal, like `rm`); the rest write.
