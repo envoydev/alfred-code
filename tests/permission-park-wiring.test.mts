@@ -423,7 +423,7 @@ const { writeSettings: installSettings } = await import('../scripts/install/sett
 const { STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
 const shellGuards = await import('../stack/hooks/shell-guards-command.mts');
 const fileGuards = await import('../stack/hooks/file-guards-command.mts');
-interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean }[] }
+interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean; statusMessage?: string }[] }
 
 // The copy route's own rows for the whole manifest, written by the installer's settings writer into <root>/.claude/settings.local.json.
 function copyRoute(p: Project): HookRow[]
@@ -452,7 +452,7 @@ test('the stack command constant is what the installer writes for PreToolUse, st
     for (const row of written)
     {
         assert.deepStrictEqual(Object.keys(row).sort(), ['hooks', 'matcher'], 'the entry keys the installer writes');
-        for (const h of row.hooks) for (const key of Object.keys(h)) assert.ok(['type', 'command', 'timeout', 'async', 'onFailure'].includes(key), `a hook key: ${key}`);
+        for (const h of row.hooks) for (const key of Object.keys(h)) assert.ok(['type', 'command', 'timeout', 'async', 'onFailure', 'statusMessage'].includes(key), `a hook key: ${key}`);
     }
 });
 
@@ -510,6 +510,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
         asyncFalse: { type: 'command', command: exact, async: false },
         onFailureAsk: { type: 'command', command: exact, onFailure: 'ask' },
         onFailureOther: { type: 'command', command: exact, onFailure: 'continue' },
+        statusObject: { type: 'command', command: exact, statusMessage: { text: 'x' } },
     };
     for (const [name, hook] of Object.entries(cases))
     {
@@ -524,7 +525,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
     assert.ok(denied(entryKey), 'an entry with a key the installer does not write');
     const ok = project();
     copyRoute(ok);
-    addHooks(ok, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, timeout: 10, onFailure: 'block' }] }]);
+    addHooks(ok, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, timeout: 10, onFailure: 'block', statusMessage: 'Checking the command' }] }]);
     assert.ok(!denied(ok), 'the installer\'s own keys');
     const asyncOn = project();
     copyRoute(asyncOn);

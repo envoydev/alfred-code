@@ -14,7 +14,7 @@ import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACT
 import { expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
-import { copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
+import { copyLanded, extractLanded, findOverGuards, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore, robocopyMirror } from './guard-config-protection-landed.mts';
 import { AUTO_RUN_KEY, PRESENCE_KEY, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
@@ -223,6 +223,8 @@ function guardOffShell(): Hit | null {
   try { carriedTexts = reader().carriedScripts(command, { cwd: guardConfigProtectionState.CWD }).map((sc) => sc.text); } catch { carriedTexts = []; }
   const cliOff = pluginCliOff([command, ...carriedTexts]);
   if (cliOff) return cliOff;
+  const mirrored = robocopyMirror(command, guardConfigProtectionState.CWD) || findOverGuards(command, guardConfigProtectionState.CWD);
+  if (mirrored) return mirrored;
   const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
   let carried: State | null = null;
   const carriedNow = () => (carried || (carried = carriedState(command, scan)));
@@ -244,6 +246,18 @@ function guardOffShell(): Hit | null {
     }
     const a = foldCase(real(abs));
     return written.some((w) => w.index < step.index && (!step.argv || w.argv !== step.argv) && (w.at === a || under(w.at, a) !== null || under(a, w.at) !== null)) ? carriedNow() : null;
+  };
+  // The download program of the command each plain redirect stands on, read once for all of them.
+  let downloads: Map<number, string | undefined> | null = null;
+  const downloadAt = (at: number): string | undefined => {
+    if (!downloads) {
+      downloads = new Map();
+      for (const cmd of scan.cmds ?? []) {
+        const name = cmd.cands.map((cand) => cand.name.toLowerCase()).find((n) => DOWNLOADS.has(n));
+        for (const redir of cmd.redirs) if (!redir.op.includes('>>') && !downloads.has(redir.at)) downloads.set(redir.at, name);
+      }
+    }
+    return downloads.get(at);
   };
   const done: Set<unknown> = new Set();
   for (const t of scan.targets) {
@@ -275,7 +289,7 @@ function guardOffShell(): Hit | null {
     if (!abs) continue;
     // `curl URL > f` is the same download as `curl -o f URL`: the program whose own output this redirect takes
     const fetched = verb !== '>' ? [verb].find((name) => DOWNLOADS.has(name))
-      : scan.cmds?.find((cmd) => cmd.redirs.some((redir) => redir.at === t.index && !redir.op.includes('>>')))?.cands.map((cand) => cand.name.toLowerCase()).find((name) => DOWNLOADS.has(name));
+      : downloadAt(t.index);
     if (fetched) {
       // what a download writes does not exist when the hook fires
       const landed = isDirAt(abs) || /[\\/]$/.test(String(t.raw)) ? landedAt(abs, null, { any: true }) : landedAt(abs, null);
