@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fold, layout, real } from './guard-cross-project-write-base.mts';
-import { withoutDataAlias } from './data-volume.mts';
+import { withoutDataAlias } from './layout-data-volume.mts';
 import { HOME, untrackedLocal } from './guard-cross-project-write-helpers.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { MemberMemory, MemoryDirs } from './guard-cross-project-write-types.mts';

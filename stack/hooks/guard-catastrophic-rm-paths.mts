@@ -2,7 +2,7 @@
 // one of them, a system folder, or a repository's `.git`.
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { withoutDataAlias } from './data-volume.mts';
+import { withoutDataAlias } from './layout-data-volume.mts';
 import { reader } from './guard-catastrophic-rm-base.mts';
 import { CONTENT_NAMED, GIT_REGENERABLE, GIT_TRANSIENT } from './guard-catastrophic-rm-constants.mts';
 import { CASELESS, WINDOWS, checkoutOf, hasWorkspaceMembers, isFolder, isLinked, isWorkspaceMember, listedFolders, placesOf, realOf, within } from './guard-catastrophic-rm-effects.mts';

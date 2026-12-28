@@ -1,7 +1,7 @@
 // layout-allow-outside.mts - AllowWriteOutside, the folders outside the workspace the user lists: the key's own read and the refusal rule, with
 // no file system and no git. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports both functions.
 import path from 'node:path';
-import { withoutDataAlias } from './data-volume.mts';
+import { withoutDataAlias } from './layout-data-volume.mts';
 import {
     ALLOW_OUTSIDE_ITEM, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_SHOWN, ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_FORM, ALLOW_REFUSED_HOME,
     ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT, CONTROL_CHAR, WINDOWS_FORM,

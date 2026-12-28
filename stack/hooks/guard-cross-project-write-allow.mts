@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { AllowRefusalContext } from './layout-types.mts';
 import { fold, layout, layoutReader, real } from './guard-cross-project-write-base.mts';
-import { withoutDataAlias } from './data-volume.mts';
+import { withoutDataAlias } from './layout-data-volume.mts';
 import { expandTilde, HOME } from './guard-cross-project-write-helpers.mts';
 import { inside, realish } from './guard-cross-project-write-roots.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { withoutDataAlias } from './data-volume.mts';
+import { withoutDataAlias } from './layout-data-volume.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { CrossRead, ReadHit, ReadHitList } from './guard-cross-project-write-types.mts';
 const require = createRequire(import.meta.url);

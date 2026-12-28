@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { withoutDataAlias } from './data-volume.mts';
+import { withoutDataAlias } from './layout-data-volume.mts';
 import { reader } from './guard-catastrophic-rm-base.mts';
 import { DEADLINE_MS, GIT_MAX_BUFFER, GIT_TIMEOUT_MS, TREE_BUFFER } from './guard-catastrophic-rm-constants.mts';
 import type { GitRun, GitSafe, Payload } from './guard-catastrophic-rm-types.mts';

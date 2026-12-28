@@ -137,10 +137,10 @@ const climbed = (p: string): string => {
     dir = up;
   }
 };
-// The plain spelling of a macOS data-volume path (data-volume.mts), which realpath keeps as given. Loaded here and not
+// The plain spelling of a macOS data-volume path (layout-data-volume.mts), which realpath keeps as given. Loaded here and not
 // imported: this guard's entry has no answer for a load that throws, so a missing file must leave it judging as it did.
 let plain = (p: string): string => p;
-try { plain = (createRequire(import.meta.url)('./data-volume.mts') as typeof import('./data-volume.mts')).withoutDataAlias; } catch { /* the long spelling is read as its own place */ }
+try { plain = (createRequire(import.meta.url)('./layout-data-volume.mts') as typeof import('./layout-data-volume.mts')).withoutDataAlias; } catch { /* the long spelling is read as its own place */ }
 // Each path is asked of the disk once: a hook process judges one call, nothing moves under it, and one long command can
 // name the same path in every word.
 const resolved = new Map<string, string>();

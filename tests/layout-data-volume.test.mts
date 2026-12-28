@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { withoutDataAlias } from '../stack/hooks/data-volume.mts';
+import { withoutDataAlias } from '../stack/hooks/layout-data-volume.mts';
 
 isolateHookSuite({ ownTmp: true });
 const hook = (name: string): string => path.join(import.meta.dirname, '..', 'stack', 'hooks', `${name}.js`);
@@ -113,7 +113,7 @@ test('a write that switches a guard off is read the same under either spelling',
 test('without the reader of the prefix the settings guard still judges the plain spelling', { skip }, () => {
   const copy = folder('hooks-without-reader');
   fs.cpSync(path.dirname(CONFIG), copy, { recursive: true });
-  fs.rmSync(path.join(copy, 'data-volume.mts'));
+  fs.rmSync(path.join(copy, 'layout-data-volume.mts'));
   const [file, text] = settingsFiles()[0] as [string, string];
   assert.deepEqual(switchVerdicts(path.join(copy, path.basename(CONFIG)), file, text), switchVerdicts(CONFIG, file, text));
 });
