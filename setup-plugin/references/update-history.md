@@ -1913,3 +1913,73 @@ asked. It writes to no tracker and commits nothing. `/alfred-code:update` offers
 - `dev-log-convert` makes no estimate from a repository any more. It takes the notes of an estimate as they are.
 
 What you do after the update: nothing. Pick the skill in the update's ask, or later with `/alfred-code:configure`.
+
+## after 3.28.0 - auto-run takes `on present` and `on away`, and a mode command acts during a run
+
+**`/alfred-code:mode:auto-run on present` shows you each question about the project and each guard ask, and parks nothing. `on away`
+finishes without you.** A plain `on` still answers the project's questions, and reads whether you are there from your last 10 minutes.
+
+- With auto-run on and you away, the stack now does a harmless act by itself, such as a plain read in another project, and lists it
+  at the close. Before, each such act was parked. A credential place, a settings file, a push, a merge and a publish still wait.
+- A typed `on away` is also your word for local commits: never for a push, a merge, a tag or an amend of a pushed commit.
+- A plan can name what it needs outside the project, in `Outside: read`, `Outside: write` and `Act:` lines. Your approval of the plan
+  opens those lines and nothing else.
+- The four mode commands act at the next tool call while Claude works. From another device a command can wait for the turn's end.
+  Typed as a plain message, such as `auto-run off`, a mode acts at once. After a switch, the run goes on with what waited.
+
+What you do after the update: nothing. To keep harmless acts parked, add `permission-park:away-acts` to `ALFRED_CODE_HOOKS_OFF`.
+
+## after 3.28.0 - say what to change after a setup command
+
+**`/alfred-code:configure add angular-material skill` makes that change and asks only about it.** The same words work after `init`,
+`update` and `validate` (`add` or `drop`, names, and a kind such as `skill` where a name is in two). `uninstall` takes names to drop,
+and `status` takes the part you want to see. A name the stack does not know, or a drop that something else needs, is asked about with
+the names in it. An uninstall by name still asks before it removes anything.
+
+What you do after the update: nothing. A command with no words walks its areas as before.
+
+## after 3.28.0 - a child project reads its workspace with no prompt
+
+**A project joined to a workspace no longer asks before it reads the workspace's files.** The update writes one allow row for the
+workspace root into the child's `.claude/settings.local.json`, with a deny for each secret file pattern and for each `Read` deny the
+settings of a folder above the child hold. It grants no write.
+
+- No row is written where the root is or holds your home folder. None is written where a folder above asks before a read, or has a
+  deny that cannot be carried exactly; the run then prints one line.
+- A deny you add to the root later reaches the child at the child's next update.
+
+What you do after the update: restart sessions that are open in a child.
+
+## after 3.28.0 - an edit that changes layout alone is refused
+
+**A new hook, `guard-layout-edit`, refuses an edit that only moves line breaks, spaces or a trailing comma.** It reads TypeScript,
+JavaScript, C#, Java, Go, JSON and CSS, and passes whatever it is not sure of. Ask for the layout in your own words and it passes. At
+a commit, `habits-commit-checkpoint` names such changes and can put them back.
+
+To turn it off, add `guard-layout-edit` to `ALFRED_CODE_HOOKS_OFF`.
+
+## after 3.28.0 - Claude looks at what is saved before it proposes or agrees
+
+**Before a proposal, or when you doubt an answer, Claude now searches what the project already holds.** For that search each session
+record keeps what you asked and the turn's last reply, for the newest 40 turns.
+
+- The record stays on your machine. No chat words are saved where git does not ignore the records folder.
+- A line that holds a credential word is not saved, and known token shapes are masked. A secret in plain words with none of these can
+  stay: do not type one into a chat.
+
+What you do after the update: nothing.
+
+## after 3.28.0 - the guards ask for less, and read a yes more exactly
+
+**Everyday commands that asked for no reason now pass:** a delete named in a comment, a search pattern or a printed line, and the dry
+run of a force push. On a slow machine the shell and file guards refuse a call after 10 seconds a guard, and Claude Code cuts them off
+at 20.
+
+**A yes opens only what was asked.** A picked option or a typed answer opens a commit, a push, a merge or a deletion on a remote only
+where the question or your own words name it. A push question that names a branch opens that branch alone.
+
+**Some commands now ask that passed before:** a discard of changed files handed over through `xargs`, `find -exec` or a list, a download
+redirected into the project's settings file, and a `cd` into a folder that is not there before a discard. The password guard also
+withholds a `.env` file printed from a folder that the command moved into through a variable, a `bash -c` script or `$(...)`.
+
+What you do after the update: nothing.
