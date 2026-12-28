@@ -75,8 +75,9 @@ export const QUESTION_NAMES_NO_ROW = 'the question names no row';
 export const NAMES_NO_ROW: Denial = {
   text: `${MARKER}: ${QUESTION_NAMES_NO_ROW} - the user sees the question and its options, never your own table. Send this ` +
     `ask again with each row it asks about written into the question, as 'JUDGMENT-DROP: skill <name> - <citation>. Drop ` +
-    `it?' (or 'JUDGMENT-ADD: ...').\n`,
-  route: 'send the ask again with each row it asks about in the question: \'JUDGMENT-DROP: skill <name> - <citation>. Drop it?\'',
+    `it?' (or 'JUDGMENT-ADD: ...'). A question about something else: send it again after the judgment questions, or name ` +
+    `the row it is about.\n`,
+  route: 'send the ask again with each row it asks about in the question: \'JUDGMENT-DROP: skill <name> - <citation>. Drop it?\'; a question about something else: send it again after the judgment questions, or name the row it is about',
   branch: 'question names no row',
 };
 

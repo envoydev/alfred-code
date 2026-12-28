@@ -55,7 +55,13 @@ export const RECONCILE_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--reconcile\s+
 // catalog holds, and the command that asks step 9.
 export const OWN_QUESTIONS = /^\s*Environment:|of these adds are your own copies/;
 export const ROW_OF_A_LAYER = /\bJUDGMENT-(?:DROP|ADD):\s*(?:rule|agent|skill|hook|plugin)s?\s+\S/;
-export const VALIDATE_RE = /\balfred-code:validate\b/;
+// A layer's or the environment's round, whatever its wording: a count beside a state word, or the header.
+export const ROUND_COUNT = /\b\d+\s+(?:MISSING|REDUNDANT|DISABLED)\b/;
+export const ROUND_HEADER = /^\s*Environment\s*$/i;
+export const KIND_AND_NAME = /\b(?:rule|agent|skill|hook|plugin)s?\s+['"`]?([\w-]+)/gi;
+export const RECOMMENDED_TAIL = /\(Recommended\)\s*$/i;
+// A typed slash command of the plugin, as the transcript holds it: the words alone or the harness's command tags.
+export const PLUGIN_COMMAND = /^\s*(?:<command-(?:message|name)>\s*\/?|\/)alfred-code:([\w:-]+)/;
 export const RECONCILE_TOTAL = /total:\s*\d+\s+(?:rules|agents|skills|hooks|plugins)\b/;
 export const RECONCILE_ROWS = /total:\s*[1-9]\d*\s+(?:rules|agents|skills|hooks|plugins)\b/;
 // An audit's own lines that no question rests on, a failed audit's lines, and a redirect that hides them.

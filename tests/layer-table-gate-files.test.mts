@@ -194,14 +194,17 @@ test('files: a cut audit print leads with the judgment rows and tells the model 
 
 // Step 9's question is the model's own words: nothing of its judgment table is printed, so the question carries the rows.
 const question = (q: string, labels = ['Keep it (Recommended)', 'Drop it'], header = 'Judgment') => ({ questions: [{ question: q, header, multiSelect: false, options: labels.map((label) => ({ label, description: 'd' })) }] });
-const held = (input: unknown, { command = '/alfred-code:validate', session = SESSION, extra = [] as Row[], stdout = '', audit = '' } = {}) => {
+// `keepAudit`: the extra rows stand before the call of the audit, so a command among them is older than it and yet newer than validate's.
+const heldText = (input: unknown, { command = '/alfred-code:validate', session = SESSION, extra = [] as Row[], stdout = '', audit = '', keepAudit = false } = {}): string => {
   const w = walk(audit || battery(runDir()), stdout);
   const cmd = audit || battery(runDir());
-  const p = transcriptOf([typed(command), call('t1', 'Bash', { command: cmd }), result('t1', stdout || '(Bash completed with no output)'), ...extra]);
+  const made = [call('t1', 'Bash', { command: cmd }), result('t1', stdout || '(Bash completed with no output)')];
+  const p = transcriptOf([typed(command), ...(keepAudit ? [...extra, ...made] : [...made, ...extra])]);
   const where = inProject({ TMPDIR: w.tmp, TEMP: w.tmp, TMP: w.tmp });
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: input, tool_use_id: 'a9', session_id: session, transcript_path: p }), encoding: 'utf8', ...where });
-  return r.stdout.includes('names no row') || r.stderr.includes('names no row');
+  return r.stdout + r.stderr;
 };
+const held = (input: unknown, options: Parameters<typeof heldText>[1] = {}) => heldText(input, options).includes('names no row');
 
 test('files: a validate question that names no row is held before it is shown, until the denials are spent', () => {
   const bare = question('Apply the judgment proposals?', ['Yes (Recommended)', 'No']);
@@ -227,6 +230,55 @@ test('files: the questions of the validate walk that name their rows, or carry t
     ['the user\'s own copies', question('2 of these adds are your own copies of the same name (the MISSING (yours) rows) - move them aside and link the maintained ones?', ['Move mine aside (Recommended)', 'Keep mine'])],
   ];
   for (const [why, input] of pass) assert.ok(!held(input), why);
+});
+
+test('files: a layer or environment round in any wording is not held', () => {
+  const rounds: Array<[string, unknown]> = [
+    ['a dash', question('Rules - 2 MISSING, 0 REDUNDANT - apply?', ['Accept all (Recommended)', 'Skip'], 'Rules')],
+    ['a sentence', question('Apply the rules reconcile (2 MISSING, 1 REDUNDANT)?', ['Yes (Recommended)', 'No'], 'Rules')],
+    ['another language', question('Правила: 2 MISSING, 0 REDUNDANT - застосувати?', ['Так (Recommended)', 'Ні'], 'Правила')],
+    ['disabled plugins', question('Enable the 1 DISABLED one?', ['Yes (Recommended)', 'No'], 'Plugins')],
+    ['environment rows', question('Apply the 2 environment rows?', ['Yes (Recommended)', 'No'], 'Environment')],
+  ];
+  for (const [why, input] of rounds) assert.ok(!held(input), why);
+});
+
+test('files: a one-word catalog name is a row after its kind word or as a whole option', () => {
+  const yes = ['Yes (Recommended)', 'No'];
+  assert.ok(held(question('Apply the 2 judgment proposals for this typescript project?', yes)), 'a chance word');
+  assert.ok(held(question('Apply the judgment proposals?', ['All (Recommended)', 'Only the dotnet ones'])), 'a chance word in an option');
+  for (const [why, input] of [
+    ['a kind word', question('Drop skill npm?', yes)],
+    ['a kind word, quoted', question("Drop the rule 'typescript'?", yes)],
+    ['a whole option', question('Which should be removed?', ['Keep all (Recommended)', 'npm'])],
+    ['a whole marked option', question('Which should be kept?', ['sqlite (Recommended)', 'none'])],
+  ] as const) assert.ok(!held(input), why);
+});
+
+test('files: the hold says how to go on with a question about something else', () => {
+  assert.match(heldText(question('Start a fresh session?', ['Yes (Recommended)', 'No'], 'Session')), /about something else: send it again after the judgment questions, or name the row/);
+});
+
+test('files: a later command of the plugin ends the validate walk', () => {
+  const bare = question('Apply them?', ['Yes (Recommended)', 'No']);
+  for (const command of ['/alfred-code:update', '/alfred-code:uninstall', '<command-message>alfred-code:status</command-message>\n<command-name>/alfred-code:status</command-name>'])
+    assert.ok(!held(bare, { extra: [typed(command)], keepAudit: true }), command);
+  assert.ok(held(bare, { command: '<command-message>alfred-code:validate</command-message>\n<command-name>/alfred-code:validate</command-name>' }), 'the recorded form of the command');
+});
+
+// A set that printed as empty needs no paste, so nothing waits for the ask's row.
+test('files: the hold does not wait for the ask row after an empty set', () => {
+  const dir = runDir();
+  const w = walk(battery(dir, {}));
+  const where = inProject({ TMPDIR: w.tmp, TEMP: w.tmp, TMP: w.tmp });
+  const took = (rows: Row[]) => {
+    const started = Date.now();
+    spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: named, tool_use_id: 'a9', session_id: SESSION, transcript_path: transcriptOf(rows) }), encoding: 'utf8', ...where });
+    return Date.now() - started;
+  };
+  const bare = took([typed('/alfred-code:validate'), say('x')]);
+  const empty = took([typed('/alfred-code:validate'), call('t1', 'Bash', { command: battery(dir, {}) }), result('t1', ''), say('x')]);
+  assert.ok(empty < bare + 1200, `no 1.5 s wait: ${empty} ms beside ${bare} ms`);
 });
 
 test('files: an empty audit holds a bare question too, and a layer table holds none', () => {

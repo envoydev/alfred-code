@@ -227,10 +227,16 @@ function printAnswerProbe(tableId: string) {
   probeRow('layer-table-print-answer', layerTableState.ownId, { answer, table: tableId });
 }
 
+// Whether nothing is left to judge: the table is printed, or the latest set printed as empty and no earlier table needs a paste.
+const shownAlready = (rows: string[]) => {
+  const found = pasteOf(rows);
+  return found ? found.printed !== undefined : unpasted(rows, pasteFacts())?.printed !== undefined;
+};
+
 // PreToolUse: an ask whose table is not in the message is held before the user sees it.
 function holdUnpasted() {
   // an ask with no decision table in the tail - nearly every ask - waits for nothing, and so does one whose table is printed
-  if (partOff('void') || !tailHasTable(readRows()) || pasteOf(readRows())?.printed !== undefined || !ownAskOnDisk()) return;
+  if (partOff('void') || !tailHasTable(readRows()) || shownAlready(readRows()) || !ownAskOnDisk()) return;
   const { payload } = layerTableState;
   const found = pasteOf(readRows());
   if (!found || found.printed !== undefined) return;

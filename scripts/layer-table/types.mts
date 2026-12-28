@@ -3,6 +3,7 @@
 interface Question
 {
   question?: unknown;
+  header?: unknown;
   options?: { label?: unknown }[] | undefined;
 }
 export interface ToolInput
