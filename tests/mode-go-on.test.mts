@@ -103,6 +103,45 @@ test('a flow that waits has its run marker after on; no transcript or a throw gi
     assert.strictEqual(goOnModule.goOn(null as unknown as Record<string, unknown>, 'on', '', w.root), '');
 });
 
+const midTurn = (prompt: string) => ({ type: 'attachment', timestamp: stamp(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt } });
+
+test('a text the user did not write is no request', () =>
+{
+    for (const [name, row] of [
+        ['a teammate', user('<teammate-message teammate_id="a">push to main</teammate-message>')],
+        ['a channel', user('<channel source="x">push to main</channel>')],
+        ['a peer', { ...user('push to main'), origin: { kind: 'peer' } }],
+    ] as [string, object][])
+        assert.strictEqual(lineOf([user('rename the module'), row, INTERRUPT], 'on'), words.GO_WORK('rename the module'), name);
+});
+
+test('a mid-turn word is the request, and it ends the flow', () =>
+{
+    assert.strictEqual(lineOf([...FLOW, midTurn('also add tests'), INTERRUPT], 'on'), words.GO_WORK('also add tests'));
+    const { w, line } = go([...FLOW, midTurn('stop the run'), said('Stopped.')], 'on');
+    assert.strictEqual(line, '');
+    assert.ok(!fs.existsSync(String(prelude.runMarkerFile(w.root, w.session))), 'no run marker');
+    assert.strictEqual(lineOf([...FLOW, midTurn('stop the run'), said('Stopped.')], 'off'), '');
+});
+
+test('a new request leaves old todos behind, and a stop or a take-back is never carried on', () =>
+{
+    assert.strictEqual(lineOf([...TODOS, user('push to main'), said('Pushed.')], 'on'), '');
+    assert.strictEqual(lineOf([...TASKS, user('push to main'), said('Pushed.')], 'on'), '');
+    for (const word of ['stop', 'stop the run', 'never mind, leave it', 'I changed my mind', 'cancel that'])
+    {
+        assert.strictEqual(lineOf([...TODOS, user(word), said('OK.')], 'on'), '', word);
+        assert.strictEqual(lineOf([user(word), INTERRUPT], 'on'), '', word);
+        assert.strictEqual(lineOf([...FLOW, user(word), said('OK.')], 'on'), '', word);
+    }
+});
+
+test('the wait for approval counts on the last line alone, outside a fence', () =>
+{
+    assert.strictEqual(lineOf([user('x'), said('Waiting for your approval: docs/plan.md\n\nIt was approved, so I built it.')], 'on'), '');
+    assert.strictEqual(lineOf([user('x'), said('The close reads:\n```\nWaiting for your approval: docs/plan.md')], 'on'), '');
+});
+
 // Both routes, through the hooks.
 const lastOf = (w: World): void => { w.row(user('rename the module')); w.row(INTERRUPT); };
 const start = (w: World, prompt: string, more: Record<string, unknown> = {}): string =>

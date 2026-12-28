@@ -148,7 +148,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   THE `Go on:` LINE (`mode-go-on.mts goOn`): after an auto-run switch that was written or first said, by either route, the
   transcript's last 8 MB say what waits - in this order an approval, a question, an open flow command, stopped or listed
   work - and one line follows the `[mode]` line. `again`, `older`, `busy`, `refused` and a seat get none. A flow that
-  waits gets its run marker. LIMITS: a flow counts as closed by a `Result:`, `Done:` or `Left for you:` line or by the
+  waits gets its run marker. A request is the user's own plain word, one typed mid-turn included: it leaves older todos
+  and tasks behind, and one that stops or takes back is never carried on. The approval wait is the reply's last line,
+  outside a code fence. LIMITS: a flow counts as closed by a `Result:`, `Done:` or `Left for you:` line or by the
   flow-end rule; a task made and not yet updated counts as open.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own

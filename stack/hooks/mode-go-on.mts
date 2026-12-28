@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { ACT_APPROVE_LABEL_RE } from './away-acts-reads-constants.mts';
+import { CHANGED_MIND_RE, TAKEN_BACK_RE } from './auto-approval-constants.mts';
 import { STANDING_TAIL_BYTES } from './mode-queue-constants.mts';
 import { GO_FLOW, GO_OFF, GO_PLAN, GO_PLAN_ASK, GO_QUESTION, GO_QUESTION_ASK, GO_WORK } from './mode-words-constants.mts';
 import type { Row } from './hook-prelude-types.mts';
@@ -10,7 +11,9 @@ import type { Payload } from './mode-types.mts';
 const require = createRequire(import.meta.url);
 
 const NAMED_MAX = 160;
-const WAITING_RE = /^Waiting for your approval:[ \t]*(\S.*?)[ \t]*$/m;
+const WAITING_RE = /^Waiting for your approval:[ \t]*(\S.*)$/;
+const FENCE_LINE_RE = /^\s*(?:```|~~~)/;
+const PUT_OFF_MAX = 200;   // past this a message is work with its limits, not a word that puts the work off
 // A close's own labels: the flow they end is done.
 const CLOSE_RE = /^(?:\*\*)?(?:Result|Done|Left for you):/m;
 
@@ -21,7 +24,7 @@ interface Seen
     reply: string;          // the last reply since the newest message of the user's
     flow: string;           // the typed flow command still open
     stopped: boolean;       // the newest row of the user's side is their stop
-    request: string;        // the newest message of the user's that is no switch
+    request: string;        // the newest message of the user's that is no switch; '' where it stops or takes back
     todos: boolean;
     tasks: Map<string, boolean>;   // a task's id, and whether it is open
     created: Map<string, string>;  // a TaskCreate's call, and the id it took until its result names one
@@ -72,9 +75,25 @@ function results(row: Row, seen: Seen): void
     }
 }
 
+// Whether a message stops or takes back what was asked, by the words the run's own readers hold.
+function takesBack(text: string): boolean
+{
+    const { heard } = require('./run-words.mts') as typeof import('./run-words.mts');
+    const { stopsRun } = require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts');
+    const said = heard(text);
+    return said.stop || (said.standing && text.length <= PUT_OFF_MAX) || TAKEN_BACK_RE.test(text) || CHANGED_MIND_RE.test(text) || stopsRun(text);
+}
+// The wait a reply ends on: its last line, where no code fence holds it.
+function waitingOn(reply: string): string | undefined
+{
+    const lines = reply.trimEnd().split('\n');
+    const last = (lines.pop() ?? '').trim();
+    return lines.filter((line) => FENCE_LINE_RE.test(line)).length % 2 ? undefined : WAITING_RE.exec(last)?.[1];
+}
+
 function read(file: string): Seen
 {
-    const { typedRowText, rowOf } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
+    const { saidPlain, rowOf } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
     const { isInterruptRow } = require('./guard-stop-contract-steps-5.mts') as typeof import('./guard-stop-contract-steps-5.mts');
     const { spelled } = require('./mode-texts.mts') as typeof import('./mode-texts.mts');
@@ -97,19 +116,25 @@ function read(file: string): Seen
         // the stop row is no reply of the user's: it ends no flow
         if (!stop && prelude.flowEndStep(track, row) === 'end') seen.flow = '';
         if (row.type === 'assistant') { assistant(row, seen); continue; }
-        if (row.type !== 'user' || row.isMeta || row.isCompactSummary) continue;
-        if (stop) { seen.stopped = true; seen.reply = ''; continue; }
-        if (blocksOf(row).some((b) => b.type === 'tool_result')) { results(row, seen); continue; }
-        const typed = spelled(typedRowText(row));
+        // a word typed during the turn leaves an attachment, never a user row
+        const midTurn = row.type === 'attachment';
+        if (!midTurn)
+        {
+            if (row.type !== 'user' || row.isMeta || row.isCompactSummary) continue;
+            if (stop) { seen.stopped = true; seen.reply = ''; continue; }
+            if (blocksOf(row).some((b) => b.type === 'tool_result')) { results(row, seen); continue; }
+        }
+        const typed = spelled(saidPlain(row));
         if (!typed) continue;
         const flags = prelude.modeFlags(typed);
         if (flags.mode) continue;   // a switch answers nothing and asks for nothing
-        const run = prelude.runMarkerSkill(flags);
-        if (run) seen.flow = typed;
-        seen.asks.clear();
-        seen.reply = '';
-        seen.stopped = false;
-        seen.request = typed;
+        const stopped = takesBack(typed);
+        if (prelude.runMarkerSkill(flags)) seen.flow = typed;
+        else if (midTurn || stopped) seen.flow = '';
+        if (!midTurn) { seen.asks.clear(); seen.reply = ''; seen.stopped = false; }
+        seen.request = stopped ? '' : typed;
+        seen.todos = false;
+        seen.tasks.clear();
     }
     return seen;
 }
@@ -128,7 +153,7 @@ export function goOn(payload: Payload, turned: 'on' | 'off', who: '' | 'present'
         const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
         const named = (text: string): string => prelude.redactShapes(prelude.joinLines(text).trim()).slice(0, NAMED_MAX);
         const asks = who === 'present';
-        const plan = open.find((ask) => ask.plan)?.question || (WAITING_RE.exec(seen.reply) ?? [])[1];
+        const plan = open.find((ask) => ask.plan)?.question || waitingOn(seen.reply);
         if (plan) return (asks ? GO_PLAN_ASK : GO_PLAN)(named(plan));
         const { endsOnQuestion } = require('./guard-stop-contract-stop-1.mts') as typeof import('./guard-stop-contract-stop-1.mts');
         if (open.some((ask) => ask.timedOut) || endsOnQuestion(seen.reply)) return asks ? GO_QUESTION_ASK : GO_QUESTION;
