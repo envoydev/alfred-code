@@ -522,16 +522,21 @@ test('both prompt hooks: a lowered guard level that is refused leaves high stand
     assert.strictEqual(got.start, '');
 });
 
-// Two processes of one session, started together.
-function both(w: World, words: [string, string, number][]): Promise<unknown>
+// Two processes of one session, started together. Each prints what applySwitch answered, so a red run says why.
+function both(w: World, words: [string, string, number][]): Promise<string[]>
 {
-    const one = ([mode, word, at]: [string, string, number]) => new Promise((done, fail) =>
+    const one = ([mode, word, at]: [string, string, number]) => new Promise<string>((done, fail) =>
     {
         const code = `const a = require(${JSON.stringify(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'mode-apply.mts'))});
             const prelude = require(${JSON.stringify(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts'))});
             const host = { payload: { session_id: ${JSON.stringify(w.session)}, cwd: ${JSON.stringify(w.root)} }, root: ${JSON.stringify(w.root)}, prelude, ledgerRow: () => {}, sessionModelId: () => null, stamp: null, markerFile: null };
-            a.applySwitch(host, prelude.modeFlags(${JSON.stringify(`/alfred-code:mode:${mode} ${word}`)}), ${at}, 'prompt');`;
-        spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'ignore', 'pipe'] }).on('error', fail).on('close', (status) => (status ? fail(new Error(`exit ${status}`)) : done(null)));
+            const got = a.applySwitch(host, prelude.modeFlags(${JSON.stringify(`/alfred-code:mode:${mode} ${word}`)}), ${at}, 'prompt');
+            process.stdout.write(${JSON.stringify(`${mode} ${word}: `)} + got.outcome + ' ' + got.line);`;
+        const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+        let said = '';
+        child.stdout.setEncoding('utf8').on('data', (part: string) => { said += part; });
+        child.stderr.resume();
+        child.on('error', fail).on('close', (status) => (status ? fail(new Error(`exit ${status}`)) : done(said)));
     });
     return Promise.all(words.map(one));
 }
@@ -541,10 +546,10 @@ test('two processes: the newer off stands, and two modes both stand', async () =
     for (let run = 0; run < 50; run++)
     {
         const w = world(BASE);
-        await both(w, [['auto-run', 'on away', T], ['auto-run', 'off', T + 5]]);
-        assert.strictEqual(w.state('auto-run'), 'off', `run ${run}`);
+        const one = await both(w, [['auto-run', 'on away', T], ['auto-run', 'off', T + 5]]);
+        assert.strictEqual(w.state('auto-run'), 'off', `run ${run} - ${one.join(' | ')}`);
         const two = world(BASE);
-        await both(two, [['scoring', 'on', T], ['guard-level', 'high', T]]);
-        assert.deepStrictEqual([two.state('scoring'), two.state('guard-level')], ['on', 'high'], `run ${run}`);
+        const said = await both(two, [['scoring', 'on', T], ['guard-level', 'high', T]]);
+        assert.deepStrictEqual([two.state('scoring'), two.state('guard-level')], ['on', 'high'], `run ${run} - ${said.join(' | ')}`);
     }
 });

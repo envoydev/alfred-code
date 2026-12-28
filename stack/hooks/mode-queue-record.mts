@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { HELD_FILE_CODES } from './hook-lock-constants.mts';
+import { whileHeld } from './hook-lock.mts';
 import { AHEAD_MS } from './mode-queue-constants.mts';
 import type { ModeName, QueueRecord } from './mode-types.mts';
 const require = createRequire(import.meta.url);
@@ -18,12 +20,19 @@ const tableOf = (value: unknown, type: 'number' | 'string'): boolean =>
     Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.values(value as object).every((one) => typeof one === type);
 const timesOf = (table: Partial<Record<ModeName, number>>): Partial<Record<ModeName, number>> => Object.fromEntries(Object.entries(table).filter(([, time]) => sane(time as number)));
 
-// All zero where the file is absent or malformed.
-export function readQueue(root: string, session: string): QueueRecord
+// One read of the record: all zero where it is absent or malformed; a read Windows refuses for a held file is thrown.
+function recordAt(file: string, platform: NodeJS.Platform): QueueRecord
 {
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); }
+    catch (err)
+    {
+        if (platform === 'win32' && HELD_FILE_CODES.has((err as NodeJS.ErrnoException).code)) throw err;
+        return emptyRecord();
+    }
     try
     {
-        const data = JSON.parse(fs.readFileSync(queueFile(root, session), 'utf8')) as QueueRecord;
+        const data = JSON.parse(text) as QueueRecord;
         const whole = Number.isFinite(data.offset) && tableOf(data.typed, 'number') && tableOf(data.words, 'string') && tableOf(data.said, 'number');
         if (!whole) return emptyRecord();
         const shut = tableOf(data.shut, 'number') ? timesOf(data.shut!) : {};
@@ -31,10 +40,19 @@ export function readQueue(root: string, session: string): QueueRecord
     }
     catch { return emptyRecord(); }
 }
-// Each time keeps the newer of the file's and this process's, the words going with the typed time.
-export function saveQueue(root: string, session: string, record: QueueRecord): void
+// All zero where the file is absent, malformed or stays held.
+export function readQueue(root: string, session: string, platform: NodeJS.Platform = process.platform): QueueRecord
 {
-    const now = readQueue(root, session);
+    try
+    {
+        const file = queueFile(root, session);
+        return whileHeld(() => recordAt(file, platform), platform);
+    }
+    catch { return emptyRecord(); }
+}
+// Each time keeps the newer of the file's and this process's, the words going with the typed time.
+function merge(record: QueueRecord, now: QueueRecord): void
+{
     record.offset = Math.max(record.offset, now.offset);
     for (const [name, time] of Object.entries(now.typed) as [ModeName, number][])
         if (time > (record.typed[name] ?? 0)) { record.typed[name] = time; record.words[name] = now.words[name] ?? ''; }
@@ -42,8 +60,21 @@ export function saveQueue(root: string, session: string, record: QueueRecord): v
         if (time > (record.shut?.[name] ?? 0)) record.shut = { ...record.shut, [name]: time };
     for (const [name, time] of Object.entries(now.said) as [ModeName, number][])
         if (time > (record.said[name] ?? 0)) record.said[name] = time;
+}
+// Each try reads and merges anew, so a save that lands while this one is refused is kept.
+export function saveQueue(root: string, session: string, record: QueueRecord, platform: NodeJS.Platform = process.platform): void
+{
     const file = queueFile(root, session);
     const tmp = `${file}.${process.pid}.tmp`;
-    try { fs.mkdirSync(path.dirname(file), { recursive: true });fs.writeFileSync(tmp, JSON.stringify(record)); fs.renameSync(tmp, file); }
+    try
+    {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        whileHeld(() =>
+        {
+            merge(record, recordAt(file, platform));
+            fs.writeFileSync(tmp, JSON.stringify(record));
+            fs.renameSync(tmp, file);
+        }, platform);
+    }
     catch { try { fs.unlinkSync(tmp); } catch { /* none made */ } }
 }

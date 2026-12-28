@@ -1,5 +1,6 @@
-// The mode file (layout.modeFile): its trust test and its one writer (mode commands v2, stage 3). It requires the layout and
-// JSON readers alone, never the prelude, which requires it - fresh-session.mts, which loads the prelude, is required in the call.
+// The mode file (layout.modeFile): its trust test and its one writer (mode commands v2, stage 3). It requires the layout, the
+// JSON reader and the held-file retry (hook-lock.mts) alone, never the prelude, which requires it - fresh-session.mts, which
+// loads the prelude, is required in the call.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import * as layout from './layout.mts';
 import { isPlainObject, wsReal } from './layout-chain.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { whileHeld } from './hook-lock.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -92,16 +94,16 @@ function compactStep(data: Settings, file: string, updates: Updates, env: Env, o
 // both; a read that throws serves Claude Code too, so the hook keeps today's behaviour rather than failing.
 export const claudeServed = (root: string, env: Env = process.env): boolean => layout.claudeServed(root, { configDir: env.CLAUDE_CONFIG_DIR });
 export const COMPACT_NOT_SERVED = `[mode] auto-compact: ${layout.CLAUDE_NOT_SERVED} - nothing written; /alfred-code:configure adds Claude Code`;
-// The one writer: `updates` maps MODE_KEYS to a value, or null to remove it; a `why` means nothing was written.
-export function writeModes(root: string, updates: Updates = {}, env: Env = process.env): WriteResult {
-  const refuse = (why: string): WriteResult => ({ changed: false, why, windows: {}, replaced: [], left: [], unignored: false });
-  const file = layout.modeFile(root);
-  let [text, data]: [string | null, Settings | null] = [null, {}];
-  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return refuse('unwritable'); }
+const refuse = (why: string): WriteResult => ({ changed: false, why, windows: {}, replaced: [], left: [], unignored: false });
+// What one write makes of the file's text: `next` is the text to save, null where nothing is to be written.
+interface Planned { text: string | null; next: string | null; out: WriteResult }
+function planOf(root: string, file: string, text: string | null, updates: Updates, env: Env): Planned {
+  const stop = (out: WriteResult): Planned => ({ text, next: null, out });
+  let data: Settings | null = {};
   try { if (text !== null) data = parseJson(text); } catch { data = null; }
-  if (!isPlainObject(data) || (Object.hasOwn(data, 'env') && !isPlainObject(data.env))) return refuse('unreadable');
+  if (!isPlainObject(data) || (Object.hasOwn(data, 'env') && !isPlainObject(data.env))) return stop(refuse('unreadable'));
   const trust = localTrust(file);
-  if (trust === 'tracked' || (trust !== 'own' && updates[AUTO_RUN] === '1')) return refuse(trust === 'tracked' ? 'tracked' : 'unvouched');
+  if (trust === 'tracked' || (trust !== 'own' && updates[AUTO_RUN] === '1')) return stop(refuse(trust === 'tracked' ? 'tracked' : 'unvouched'));
   const [out, block] = [refuse(''), data.env || {}];
   const had = Object.hasOwn(block, COMPACT);
   let emptied = false;
@@ -116,16 +118,38 @@ export function writeModes(root: string, updates: Updates = {}, env: Env = proce
   if (updates[COMPACT] === null || (compactWork && claudeServed(root, env))) compactStep(data, file, updates, (data.env || {})[COMPACT] === '1' ? tierEnv(root, file, env) : env, out, had);
   else if (compactWork && typeof updates[COMPACT] === 'string') out.left.push(layout.CLAUDE_NOT_SERVED);
   const next = stringifyLike(data, formatOf(text ?? ''));
-  if (next === text || (text === null && !Object.keys(data).length)) return out;
+  return next === text || (text === null && !Object.keys(data).length) ? stop(out) : { text, next, out };
+}
+function replaceModeFile(file: string, next: string): void {
   const target = (() => { try { return fs.realpathSync.native(file); } catch { return file; } })();   // a link keeps its target
   const tmp = path.join(path.dirname(target), `.settings.local.json.${process.pid}.tmp`);
   // the target's permission bits carry over the rename: a 0600 file holding a credential stays 0600 (final review, finding 5)
   const mode = (() => { try { return fs.statSync(target).mode & 0o7777; } catch { return null; } })();
   try { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(tmp, next); if (mode !== null) fs.chmodSync(tmp, mode); fs.renameSync(tmp, target); }
-  catch { try { fs.unlinkSync(tmp); } catch { /* none made */ } return refuse('unwritable'); }
-  out.unignored = text === null && Boolean(layout.gitTopOf(path.dirname(path.dirname(file))))
+  catch (e) { try { fs.unlinkSync(tmp); } catch { /* none made */ } throw e; }
+}
+// The one writer: `updates` maps MODE_KEYS to a value, or null to remove it; a `why` means nothing was written.
+export function writeModes(root: string, updates: Updates = {}, env: Env = process.env, platform: NodeJS.Platform = process.platform): WriteResult {
+  const file = layout.modeFile(root);
+  let plan: Planned | null = null;
+  let broke: unknown;
+  // One try: read, plan, save. A held file is tried again from the read, so a save that landed meanwhile is planned over.
+  const attempt = (): Planned => {
+    let text: string | null = null;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+    if (!plan || plan.text !== text) {
+      try { plan = planOf(root, file, text, updates, env); } catch (e) { broke = e; throw e; }
+    }
+    if (plan.next !== null) replaceModeFile(file, plan.next);
+    return plan;
+  };
+  let done: Planned;
+  try { done = whileHeld(attempt, platform); }
+  catch (e) { if (e === broke) throw e; return refuse('unwritable'); }
+  if (done.next === null) return done.out;
+  done.out.unignored = done.text === null && Boolean(layout.gitTopOf(path.dirname(path.dirname(file))))
     && localGitStatus(file, ['check-ignore', '-q', '--', '.claude/settings.local.json']) === 1;
-  return { ...out, changed: true };
+  return { ...done.out, changed: true };
 }
 // The per-prompt read's fast 'not tracked' (a git spawn cost ~70 ms a prompt on Windows): 1 when the index names no
 // settings.local.json at any depth or case; null - git asked - for a linked .git, a split or sparse index, version 4's
