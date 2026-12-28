@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { blockText, isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
 
 const { project, tmp } = isolateHookSuite({ ownTmp: true });
@@ -169,7 +170,7 @@ test('a class with two dashes is no custom property, and a custom property\'s va
 
 test('a long run of dashes is judged in well under a second', async () =>
 {
-  const { layoutOnly } = await import(path.join(HOOKS, 'layout-edit-compare.mts')) as typeof import('../stack/hooks/layout-edit-compare.mts');
+  const { layoutOnly } = await import(pathToFileURL(path.join(HOOKS, 'layout-edit-compare.mts')).href) as typeof import('../stack/hooks/layout-edit-compare.mts');
   for (const run of ['-'.repeat(50_000), 'a--'.repeat(17_000)])
   {
     const start = performance.now();

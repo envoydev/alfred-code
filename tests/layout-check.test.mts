@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { testGitEnv } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 
@@ -199,8 +200,8 @@ test('where the project formats or checks whole files, restore writes nothing an
 
 test('a file that changed between the read and the write is not written', async () =>
 {
-  const { locate } = await import(path.join(SCRIPTS, 'receipt-effects.mts')) as typeof import('../stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts');
-  const effects = await import(path.join(SCRIPTS, 'layout-effects.mts')) as typeof import('../stack/skills/habits-commit-checkpoint/scripts/layout-effects.mts');
+  const { locate } = await import(pathToFileURL(path.join(SCRIPTS, 'receipt-effects.mts')).href) as typeof import('../stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts');
+  const effects = await import(pathToFileURL(path.join(SCRIPTS, 'layout-effects.mts')).href) as typeof import('../stack/skills/habits-commit-checkpoint/scripts/layout-effects.mts');
   const dir = repo({ 'a.ts': A });
   put(dir, 'a.ts', SPLIT);
   const back = process.cwd();
