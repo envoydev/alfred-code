@@ -27,9 +27,9 @@ export type ShellText = { text: string, P: ParsedShell, cwd: string, expand: (wo
 export type Wanted = { name: string, open: boolean };
 /** the path segments a word leads to a credential file by, where no folder can be told from it */
 export type Unled = { key: string, glob: boolean, parts: RegExp[] };
-/** `lost`: the files of the names a lost cd leaves, null where they could not all be read */
-export type NamedFiles = { lost: string[] | null, unled: string[], partial: boolean };
-export type ToolInput ={ command?: unknown, run_in_background?: unknown, file_path?: unknown, offset?: unknown, limit?: unknown, paths?: unknown, path?: unknown, source?: unknown, uri?: unknown, head?: unknown, pattern?: unknown, output_mode?: unknown, glob?: unknown, type?: unknown, multiline?: unknown, '-i'?: unknown };
+/** `lost`: the files of the names a lost cd leaves, null where they could not all be read; `timedOut`: its time ended it */
+export type NamedFiles = { lost: string[] | null, unled: string[], partial: boolean, timedOut: boolean };
+export type ToolInput = { command?: unknown, run_in_background?: unknown, file_path?: unknown, offset?: unknown, limit?: unknown, paths?: unknown, path?: unknown, source?: unknown, uri?: unknown, head?: unknown, pattern?: unknown, output_mode?: unknown, glob?: unknown, type?: unknown, multiline?: unknown, '-i'?: unknown };
 export type Payload = {
   tool_name?: string,
   tool_input?: ToolInput | null,

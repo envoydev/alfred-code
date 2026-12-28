@@ -364,8 +364,9 @@ if (isShellTool(guardSecretValueState.payload.tool_name)) {
       const f = namedOf(e)[0];
       if (f) denyCore(f);
     }
-    const f = unledFile(sh, raw, cwd);
-    if (f) denyCore(f);
+    const { file, partial } = unledFile(sh, raw, cwd);
+    if (file) denyCore(file);
+    if (partial && !ctx.onCursor) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '# credential guard: the search for the credential files this command names stopped at its limit - a file it did not read may hold a value.' } }));
     process.exit(0);
   }
   for (const e of sh) {

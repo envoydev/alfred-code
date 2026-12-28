@@ -8,7 +8,7 @@ import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { ParsedShell, Payload, ShellEntry, ShortLink, ToolInput } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { appendRow } from './guard-secret-value-collect.mts';
-import { filesNamed, unledNames } from './guard-secret-value-named.mts';
+import { filesNamed, onlyLists, unledNames } from './guard-secret-value-named.mts';
 import { anchorDirs, candidatePaths, expandBraces, realOf, shellFiles } from './guard-secret-value-paths.mts';
 import { dataRootRel, isDataRootSecrets, sensitiveRoots, sensitiveStores } from './guard-secret-value-stores.mts';
 import { readText, secretIn } from './guard-secret-value-text.mts';
@@ -145,13 +145,17 @@ export function namedBy(entry: ShellEntry, cwd: string, seen: Map<string, string
 // runs: a variable or a glob in the path, a folder the program is given, a file a finder finds. The project is walked
 // once and for UNLED_CALL_MS at most. A failure here leaves the answer of the words that do lead to a file.
 const UNLED_CALL_MS = 1000;
-export function unledFile(sh: ShellEntry[], command: string, cwd: string): string | null {
+export function unledFile(sh: ShellEntry[], command: string, cwd: string): { file: string | null, partial: boolean } {
+  const none = { file: null, partial: false };
   try {
+    if (onlyLists(sh, command)) return none;
     const words = sh.flatMap((e) => (baseOf(e.argv[0] || '') === pathMod.basename(ENTRY_FILE) && OWN_MODES.includes(e.argv[1] as string) ? []
       : e.argv.concat(e.cmd.redirs.flatMap((r) => (r.op === '<' && r.target ? [guardSecretValueState.shellWrites.dequote(e.sh.text.slice(r.target.s, r.target.e))] : [])))))
       // a substitution stands for one folder; a message holds blanks, and a pattern opens with an escape: neither is a path
       .map((w) => w.replace(/\$\([^()]*\)|`[^`]*`/g, '$'))
-      .flatMap((w) => (/\s/.test(w) || w.startsWith('\\') ? [] : w.split(/[=:]/)));
+      .flatMap((w) => (/\s/.test(w) || w.startsWith('\\') ? [] : w.replace(/\$env:\w+/gi, '$').split(/[=:]/)));
+    // PowerShell's `$env:X\.env`: the words above lose its backslash
+    for (const m of command.matchAll(/\$env:\w+([\\/][^\s"'`|;&()<>]*)/gi)) words.push(`$${m[1]}`);
     const project = process.env.CLAUDE_PROJECT_DIR || cwd;
     const bases = [...new Set([cwd, project])];
     const isFile = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
@@ -159,8 +163,9 @@ export function unledFile(sh: ShellEntry[], command: string, cwd: string): strin
     const unled = unledNames(words, command, bases, new Set(), (p) => (pathMod.isAbsolute(p) ? [''] : bases).some((d) => isFile(pathMod.resolve(d, p))), true)
       .filter((u) => !u.glob || /[A-Za-z0-9]/.test(u.key));
     const started = Date.now();
-    return filesNamed(project, [], unled, () => Date.now() - started > UNLED_CALL_MS).unled.find((f) => isStoreName(f) || secretIn(f)) ?? null;
-  } catch { return null; }
+    const walked = filesNamed(project, [], unled, () => Date.now() - started > UNLED_CALL_MS);
+    return { file: walked.unled.find((f) => isStoreName(f) || secretIn(f)) ?? null, partial: walked.partial };
+  } catch { return none; }
 }
 // THE STORE CHECK (ruling 6): the store stays model-blind. A copy, move, link, archive or `git add` NAMING it is
 // refused - by what the operand resolves to, or by its text - and so is a tree verb over a folder above it with no

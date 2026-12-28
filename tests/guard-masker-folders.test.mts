@@ -237,3 +237,50 @@ test('the check of a call no masker follows looks for a file a word does not lea
   const everyday = ['npm run dev', 'ls *.ts', 'find . -name "*.ts"', 'cat README.md', 'grep -rn ".*" a', "rg '\\.env' a", 'git commit -m "docs: notes on .env"', 'cat "$F"', 'ls */', 'echo "$HOME"', 'cp .env.example .env', 'echo ".env" >> .gitignore', 'mv .env.local .env.bak', 'touch .env'];
   assert.deepStrictEqual(everyday.filter((command) => refused(at, command)), []);
 });
+
+test('a glob that only could match a credential file refuses no everyday command', () => {
+  const at = fixture({ 'web/credentials.json': JSON.stringify({ client_secret: value('kept') }), 'web/certs/site.key': '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n', 'web/.env': `API_KEY=${value('kept')}\n`, 'src/a.ts': '' });
+  const everyday = ['ls *.json', 'ls *.pem', 'ls s*', 'ls c*', 'git add *.json', "git diff -- '*.json'", 'rm -f *.json', 'Remove-Item *.json', 'npx prettier --write *.json', 'npx prettier --write "**/*.json"',
+    "find . -name '*.json'", "rg -g '*.json' version", "grep -rn foo --include='*.json' .", 'npx chokidar "**/*.json" -c "npm test"', 'echo "*.json" >> .prettierignore', 'chmod 600 *.key', 'echo "*.pem" >> .gitignore',
+    'grep -rn "server.*" src', 'echo ".env*" >> .gitignore', 'ls -la .env*', 'ls *.env', 'git status .env', 'git add .env.example web'];
+  for (const tool of ['Bash', 'PowerShell']) assert.deepStrictEqual(everyday.filter((command) => refused(at, command, tool)), [], tool);
+});
+
+test('a finder that names no folder has the deeper file looked for', () => {
+  const at = fixture({ '.env': env(30), 'deep/.env': env(31) });
+  const commands = ["rg -g .env ''", "rg -uu --glob=.env ''", "grep -r '' --include=.env", 'Get-ChildItem -Recurse -Filter .env | Get-Content', 'tar -xOf x.tar .env', 'unzip -p x.zip .env'];
+  assert.deepStrictEqual(commands.filter((command) => shown(at, command, env(31)) !== masked(31)), []);
+});
+
+test('a brace, a default, a quote, letter case and a shell prefix in the path still name the file', () => {
+  const at = fixture({ 'deep/.env': `API_KEY=${value(32)}\n` });
+  const commands = ['cat "${D:-deep}/.env"', 'cat "${D%/}/.env"', 'cat "${D#./}/.env"', 'cat {a,deep}/.env', 'cat deep/.env{,.local}', 'bash -lc "cat \\"\\$D/.env\\""',
+    'cat "$D/.ENV"', "find . -iname '.ENV' -exec cat {} +", 'cat $env:X\\.env', 'cat %D%\\.env'];
+  const out = `API_KEY=${value(32)}\n`;
+  assert.deepStrictEqual(commands.filter((command) => shown(at, command, out) !== `API_KEY=${SET(value(32))}\n`), [], 'after the call');
+  assert.deepStrictEqual(commands.filter((command) => !refused(at, command)), [], 'before it');
+});
+
+test('a command that only lists names starts no search', () => {
+  const at = fixture({ 'web/.env': env(33) });
+  for (const command of ['ls .env*', 'ls -a */.env', 'git add */.env', 'git status "$D/.env"']) assert.strictEqual(shown(at, command, env(33)), env(33), command);
+  assert.strictEqual(shown(at, 'ls */.env && cat */.env', env(33)), masked(33));
+});
+
+test('the check says in one line that its search stopped at a limit, and refuses nothing for it', () => {
+  // a key file by its name that holds none, so no file of the search refuses the call
+  const at = fixture(Object.fromEntries(Array.from({ length: 210 }, (_, i) => [`p${String(i).padStart(3, '0')}/note.pem`, 'not a key\n'])));
+  const r = run(at, { hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: 'cat */*.pem', run_in_background: true } });
+  assert.strictEqual(legacyBlock(r).status, 0, r.stderr.slice(0, 300));
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /^# credential guard: the search .* stopped at its limit[^\n]*$/);
+});
+
+test('a search its time stops before the named file is read withholds a print of it, and nothing else', () => {
+  const at = fixture({ 'a-slow/x': '', 'z/deep/.env': env(34) });
+  const preload = path.join(top, 'slow-folder.cjs');
+  fs.writeFileSync(preload, "const fs = require('node:fs'); const list = fs.readdirSync;\nfs.readdirSync = (dir, ...rest) => { if (String(dir).endsWith('a-slow')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200); return list(dir, ...rest); };\n");
+  for (const command of ['cat */.env', 'head -1 "$D/.env"', 'git -C z/deep show HEAD:.env', "find . -name '.env*' -exec cat {} +", "find . -name '.env*' | xargs cat"]) {
+    assert.match(shown(at, command, env(34), ['--require', preload]), /output withheld: .*ran out of time/, command);
+  }
+  for (const command of ['git commit -m "docs: .env" z', 'echo "$D/.env"', 'git commit -m "see .env" z && cat README.md']) assert.strictEqual(shown(at, command, env(34), ['--require', preload]), env(34), command);
+});
