@@ -1095,8 +1095,10 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     `away`, in one closed shape of call (`git add`, `git commit`, `cd`, a few reads) in the project's repository. Its limits:
     the mode file alone cannot prove that the user typed it (a script, `writeModes` run from node or the mode hook run by
     hand writes the same file); a typed 'do not commit' holds in its own session's transcript only; a commit pushed only to
-    a URL no remote names, or only as a tag, reads as unpushed; a post-commit hook of the project that pushes is not seen.
-  - `guard-ungated-commit.js` (PreToolUse, the shell route) and the same gate on every MCP server (`^mcp__.*` - the stack's own
+    a URL no remote names, or only as a tag, reads as unpushed; a post-commit hook of the project that pushes is not seen; a zsh
+    `cdpath` set and not exported is not seen; 'stop committing dist files' still takes the word back, since the verb reader
+    reads it as a refusal; `guard-config-protection` does not read `git update-index --index-info` or `--cacheinfo` for the
+    mode file.  - `guard-ungated-commit.js` (PreToolUse, the shell route) and the same gate on every MCP server (`^mcp__.*` - the stack's own
     exemption went with its servers, 2026-10-24) - blocks a non-trivial `git commit` without the
     `<data root>/state/approvals/COMMIT-GATE` receipt (a git server's `git_commit` naming its repo by `repo_path`, `repoPath` or
     `path` is that commit, run in that repo - hooks audit 2026-11-29 B10-RG1), and `git push` / `gh pr merge` without `PUSH-GATE` - and

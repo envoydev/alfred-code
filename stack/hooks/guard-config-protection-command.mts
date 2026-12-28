@@ -6,11 +6,12 @@
 // CONFIG-EDIT-ALLOW receipt that opened one - left in complexity stage 1 (B11): 0 fires in 442 sessions.
 // So `guard-config-protection` in the hooks off-list, and the old ALFRED_CODE_CONFIG_PROTECT=0, switch nothing off.
 import fs, { existsSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docsRootEnv, reader, shell } from './guard-config-protection-base.mts';
-import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACTS, FS_WRITE_TOOL, HOOKS_OFF_KEY, LAYS_NOTHING, PRESENCE_DENY, PS_EXPANDS, SCRIPT_DEPTH, STORE_RE } from './guard-config-protection-constants.mts';
+import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACTS, FS_WRITE_TOOL, HOOKS_OFF_KEY, LAYS_NOTHING, PRESENCE_DENY, PS_EXPANDS, SCRIPT_DEPTH, STORE_RE, WATCHED_NAMES } from './guard-config-protection-constants.mts';
 import { expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
@@ -173,6 +174,23 @@ function onlyLaysNothing(command: string, cwd: string, depth = 0): boolean {
   if (scripts.unread?.length || (scripts.length && depth >= SCRIPT_DEPTH)) return false;
   return scripts.every((script) => onlyLaysNothing(script.text, script.cwd || cwd, depth + 1));
 }
+// A pathspec with magic or a glob, paths on stdin and `read-tree` reach the mode file in words this hook does not resolve. Where git tracks it, git says
+// whether the words name it, and what cannot be asked counts as named.
+function unnamedModeHit(sub: string, flags: string[], words: string[], folder: string): Hit | null {
+  const whole = sub === 'read-tree' || flags.some((a) => a === '--stdin' || a.startsWith('--pathspec-from-file'));
+  if (!whole && !words.some((w) => /^:|[*?[]/.test(w))) return null;
+  const file = settingsAt(path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.local));
+  if (!file || listTrust(file.abs) === 'untracked') return null;
+  if (!whole) {
+    try {
+      const named = execFileSync('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--full-name', '--', ...words], { cwd: folder, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+      if (!/(?:^|[\n/])\.claude\/settings\.local\.json(?:\n|$)/.test(named)) return null;
+    } catch { /* git cannot say: the words count as naming it */ }
+  }
+  const held = stateOf(readOr(file.abs));
+  const hit = switchedOff(file, NOTHING_OFF, { ...NOTHING_OFF, autoRun: held.autoRun, presence: held.presence });
+  return hit && { ...hit, untracks: true };
+}
 // `exempt` answers for the top command, and the scripts it carries are judged with that one answer.
 function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProtectionState.CWD, depth = 0, exempt: () => boolean = () => onlyLaysNothing(command, cwd)): Hit | null {
   for (const call of reader().gitCalls(command)) {
@@ -182,7 +200,7 @@ function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProte
     const words = [...flags.filter((a) => !a.startsWith('-')), ...(cut < 0 ? [] : call.argv.slice(cut + 1))];
     // the verbs that take a path out of the index and leave the file: `rm --cached`, `restore --staged` (a short cluster may hold the S), `reset` with paths, `update-index`'s removals
     const leavesFile = (sub === 'rm' && flags.includes('--cached')) || (sub === 'restore' && flags.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a))) || sub === 'reset'
-      || (sub === 'update-index' && flags.some((a) => a === '--force-remove' || a === '--remove'));
+      || (sub === 'update-index' && flags.some((a) => a === '--force-remove' || a === '--remove')) || sub === 'read-tree';
     if (call.opaque || (sub !== 'mv' && !leavesFile)) continue;
     let dry = false; // the last of `-n` / `--dry-run` and `--no-dry-run` wins
     for (const flag of flags) { if (flag === '--no-dry-run') dry = false; else if (flag === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(flag)) dry = true; }
@@ -195,6 +213,8 @@ function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProte
       for (const l of copyLanded('mv', reader().copyPlan('mv', call.argv), resolveWord)) { const hit = judgeLanded(l, { how: 'a git mv' }); if (hit) return hit; }
       continue;
     }
+    const unnamed = unnamedModeHit(sub, flags, words, folder || cwd);
+    if (unnamed) return unnamed;
     for (const word of words) {
       for (const abs of sourcesOf(word, resolveWord) || []) {
         for (const l of landedAt(abs, abs)) {

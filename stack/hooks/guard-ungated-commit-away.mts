@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import {
-  ADD_FLAGS, AWAY_NO_COMMITS, AWAY_WORDS, COMMIT_LONG_FLAGS, COMMIT_LONG_VALUES, COMMIT_SHORT_FLAGS, HEREDOC_MESSAGE, HEREDOC_MESSAGE_END, HEREDOC_OPEN,
-  PLAIN_CHAR, READ_PROGRAMS, READ_SUBCOMMANDS, READ_WRITES, SMART_QUOTE,
+  ADD_FLAGS, AWAY_NO_COMMITS, AWAY_WORDS, AWAY_WRITE_THIS, CDPATH_SEARCHED, COMMIT_LONG_FLAGS, COMMIT_LONG_VALUES, COMMIT_SHORT_FLAGS, HEREDOC_MESSAGE,
+  HEREDOC_MESSAGE_END, HEREDOC_OPEN, PAREN_THEN_LIVE, PLAIN_CHAR, READ_PROGRAMS, READ_SUBCOMMANDS, READ_WRITES, SMART_QUOTE,
 } from './guard-ungated-commit-away-constants.mts';
 import { MCP_COMMIT_TOOL } from './guard-ungated-commit-constants.mts';
 import { consentIn, readTurn } from './guard-ungated-commit-consent.mts';
@@ -20,7 +20,8 @@ import { refusesCommit } from './guard-ungated-commit-turns.mts';
 
 // A word as the shell hands it on; `message` is the commit message a quoted heredoc holds.
 type Word = { text: string, message?: boolean };
-type Statement = { words: Word[], heredoc: boolean, piped: boolean };
+// `and`: `&&` joins it to the next one.
+type Statement = { words: Word[], heredoc: boolean, piped: boolean, and: boolean };
 type Found = { dir: string, amend: boolean };
 
 // Where the heredoc body that starts at `from` ends: past its delimiter line, or -1. A line that only starts like the delimiter may end it in some shell.
@@ -45,10 +46,10 @@ function statementsOf(command: string, posix: boolean): Statement[] | null {
   let piped = false;
   const endWord = () => { if (word) words.push(word); word = null; };
   const add = (text: string) => { word ??= { text: '' }; word.text += text; };
-  const endStatement = (pipe: boolean): boolean => {
+  const endStatement = (pipe: boolean, and: boolean = false): boolean => {
     endWord();
     if (!words.length) return false;
-    out.push({ words, heredoc: holds, piped: piped || pipe });
+    out.push({ words, heredoc: holds, piped: piped || pipe, and });
     words = []; holds = false; piped = pipe;
     return true;
   };
@@ -68,7 +69,7 @@ function statementsOf(command: string, posix: boolean): Statement[] | null {
     } else if (char === ';') {
       if (heredoc || !endStatement(false)) return null;
     } else if (rest.startsWith('&&') || (char === '|' && !rest.startsWith('||'))) {
-      if (!endStatement(char === '|')) return null;
+      if (!endStatement(char === '|', char === '&')) return null;
       i += char === '|' ? 0 : 1;
     } else if (char === '<') {
       const open = HEREDOC_OPEN.exec(rest);
@@ -83,7 +84,7 @@ function statementsOf(command: string, posix: boolean): Statement[] | null {
       if (message) {
         const end = heredocEnd(command, i + message[0].length, message[1] as string);
         const close = end < 0 ? null : HEREDOC_MESSAGE_END.exec(command.slice(end));
-        if (!posix || !close || word || heredoc) return null;
+        if (!posix || !close || word || heredoc || PAREN_THEN_LIVE.test(command.slice(i + message[0].length, end))) return null;
         word = { text: '', message: true }; i = end + close[0].length - 1;
         continue;
       }
@@ -141,22 +142,27 @@ function commitsOf(ctx: UngatedCommitContext): Found[] | null {
     const call = ctx.commitMatch?.call;
     return call ? [{ dir: ctx.callDir(call), amend: false }] : null;
   }
-  const command = String((ctx.payload.tool_input || {}).command || '').replace(/\r\n/g, '\n');
   const posix = tool === 'Bash';
-  if ((!posix && tool !== 'PowerShell') || (!posix && SMART_QUOTE.test(command))) return null;
-  const statements = statementsOf(command, posix);
+  if (!posix && tool !== 'PowerShell') return null;
+  const raw = String((ctx.payload.tool_input || {}).command || '');
+  // PowerShell reads `\r\n` as a line end and parses nothing behind `--%`; a shell keeps `\r` as part of the word
+  if (posix ? raw.includes('\r') : raw.includes('--%') || SMART_QUOTE.test(raw)) return null;
+  const statements = statementsOf(posix ? raw : raw.replace(/\r\n/g, '\n'), posix);
   if (!statements) return null;
+  // a `cd` that fails leaves the shell where it was, so one counts only first in a call that `&&` joins throughout
+  const allJoined = statements.slice(0, -1).every((s) => s.and);
   const found: Found[] = [];
   let folder = ctx.gitCwd;
   const native = (word: string) => (ctx.nativePath as (p: string) => string)(word);
-  for (const { words, heredoc, piped } of statements) {
+  for (const [nth, { words, heredoc, piped }] of statements.entries()) {
     const program = (words[0] as Word).text;
     let args = words.slice(1);
     if (words.some((w) => w.message) && program !== 'git') return null;
     if (READ_PROGRAMS.has(program)) { if (heredoc) return null; continue; }
     if (program === 'cd') {
       const to = args[0]?.text;
-      if (piped || heredoc || args.length !== 1 || !to || to.startsWith('-')) return null;
+      if (nth || !allJoined || piped || heredoc || args.length !== 1 || !to || to.startsWith('-')) return null;
+      if (process.env.CDPATH && !path.isAbsolute(native(to)) && CDPATH_SEARCHED.test(to)) return null;
       folder = path.resolve(folder, native(to));
       if (!fs.statSync(folder).isDirectory()) return null;
       continue;
@@ -228,10 +234,10 @@ export function awayRefusal(ctx: UngatedCommitContext, shown: string): string | 
   if (typed !== 'away') return `the authorized: quote (${shown}) counts only while auto-run on away stands as the user typed it`;
   let commits: Found[] | null = null;
   try { commits = commitsOf(ctx); } catch { commits = null; }
-  if (!commits) return 'auto-run on away covers git commit alone - make the call git add and git commit with literal arguments, beside nothing but a cd or a git read';
+  if (!commits) return `auto-run on away covers git commit alone - make the call git add and git commit with literal arguments, beside nothing but a cd or a git read.\n${AWAY_WRITE_THIS}`;
   try {
     if (!commits.every((c) => ofProject(ctx, c.dir))) return 'auto-run on away covers a commit in this project\'s own repository only';
   } catch { return 'auto-run on away covers a commit in this project\'s own repository only, and git could not say which one this is'; }
   if (commits.some((c) => c.amend && pushed(ctx, c.dir))) return 'auto-run on away covers no amend of a pushed commit - make a new commit';
-  return takenBack(ctx) ? `the authorized: quote (${shown}) was taken back by a newer answer of the user - ask again before the commit` : null;
+  return takenBack(ctx) ? `the authorized: quote (${shown}) was taken back by a newer answer of the user - ask again before the commit; auto-run on away typed again gives the word back` : null;
 }

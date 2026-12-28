@@ -105,7 +105,8 @@ export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
     // the command rewrites the source first, so what the core's enable keys will be there is unknown: no dropped-key read
     if (carried) return switchedOff(file, before, { ...merged([carried, st && st.isFile() ? stateOf(readOr(l.from)) : NOTHING_OFF]), coreOn: undefined })
       // no settings text and no key in the command: what it makes of a saved presence word is unknown
-      || (before.presence && carried.presence === undefined ? unread(`${ctx.how || 'a write'} of a file this command makes`) : null);
+      // on the mode file any made file is unread: a filter or a generator may write the typed words with none of them in the command
+      || ((before.presence && carried.presence === undefined) || (!l.deep && path.basename(file.abs) === 'settings.local.json') ? unread(`${ctx.how || 'a write'} of a file this command makes`) : null);
     if (st && st.isDirectory()) return null; // a folder lands where the file was: nothing to read as settings
     if (!st) {
       // under a source folder that exists, a name it does not hold lands nothing

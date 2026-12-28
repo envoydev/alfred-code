@@ -240,6 +240,60 @@ test('away: PowerShell reads its own words', { skip: !GIT_OK }, () => {
   for (const command of ['git commit -m x,--no-verify', 'git commit -m "a\\"; npm publish; \\""', 'git commit -m ’a’']) assert.match(run(command).stderr, SHAPE, command);
 });
 
+// A call of the other shell tool, with the publish half off.
+const otherShell = (dir: string, command: string, transcript: string) =>
+  (fresh(dir), runIn('guard-ungated-commit.js', { session_id: 's', cwd: dir, tool_name: 'PowerShell', tool_input: { command }, transcript_path: transcript }, {
+    cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...NO_PUSH_GATE },
+  }));
+
+test('away: bash 3.2 may end a message at a parenthesis, so the text behind one stays plain', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  const reads = reviewed(WORD);
+  const message = (body: string): string => `git commit -m "$(cat <<'E'\n${body}\nE\n)"`;
+  blocked(dir, message('x)"; npm publish; echo "('), reads, SHAPE, NO_PUSH_GATE);
+  for (const body of ['a) $HOME', 'a) `id`', 'a)\nb "c"']) blocked(dir, message(body), reads, /git commit -m '<message>' \(or -F - <<'E'\)/, NO_PUSH_GATE);
+  for (const body of ['a "b" $c `d` (e)', "a) it's done"]) passes(dir, message(body), reads, NO_PUSH_GATE);
+});
+
+test('away: the stop-parsing word stops a call of the other shell', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  const reads = reviewed(WORD);
+  for (const command of ["git log --% ' | npm publish '\r\ngit commit -m x", 'echo a --% ; git commit -m x'])assert.match(otherShell(dir, command, reads).stderr, SHAPE, command);
+  assert.strictEqual(otherShell(dir, 'git add a.txt &&\r\ngit commit -m x', reads).status, 0);
+});
+
+test('away: a cd counts only where the whole call depends on it', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  fs.mkdirSync(path.join(dir, 'web'));
+  const sibling = path.join(path.dirname(dir), 'sibling');
+  inside(sibling);
+  const reads = reviewed(WORD);
+  fresh(sibling); fresh(dir);
+  blocked(sibling, `grep zzz a.txt && cd ${dir}; git commit -m x`, reads, SHAPE, { CLAUDE_PROJECT_DIR: dir, ...NO_PUSH_GATE });
+  for (const command of [
+    'cd web; git commit -m x', 'cd web\ngit commit -m x', 'git status && cd web && git commit -m x', 'cd web && git add .; git commit -m x',
+    'cd web && git commit -m x\r\n', 'git commit -m x\r\n', 'cd web | cat && git commit -m x',
+  ]) blocked(dir, command, reads, SHAPE, NO_PUSH_GATE);
+  passes(dir, "cd web &&\ngit add . && git commit -F - <<'E'\nx\nE", reads, NO_PUSH_GATE);
+});
+
+test('away: a cd a search path may send elsewhere stops the word', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  fs.mkdirSync(path.join(dir, 'web'));
+  const reads = reviewed(WORD);
+  const env = { CDPATH: path.dirname(dir), ...NO_PUSH_GATE };
+  blocked(dir, 'cd web && git commit -m x', reads, SHAPE, env);
+  for (const command of ['cd ./web && git commit -m x', `cd ${path.join(dir, 'web')} && git commit -m x`]) passes(dir, command, reads, env);
+});
+
+test('away: more words that take the commit back, and talk of commits that does not', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  for (const no of ['please avoid committing', 'skip the commits', 'commits can wait', 'leave the commits to me', 'no commits, please', 'stop committing for now'])
+    blocked(dir, COMMIT, reviewed(WORD, no, 'now fix the other test'), /auto-run on away typed again gives the word back/);
+  for (const talk of ['why are there no commits since noon?', 'no commit message needs a ticket'])
+    passes(dir, COMMIT, reviewed(WORD, talk, 'now fix the other test'));
+});
+
 test('away: a configured alias stays stopped', { skip: !GIT_OK }, () => {
   const { dir, git } = stands();
   git('config', 'alias.fix', 'commit --amend --no-edit');
@@ -347,4 +401,18 @@ test('a git call that untracks the mode file is a write of it', { skip: !GIT_OK 
   git('add', '-f', '.claude/settings.local.json');
   git('commit', '-qm', 'mode', '.claude/settings.local.json');
   for (const command of commands) assert.strictEqual(judge(command), 2, command);
+  for (const command of [
+    "git rm --cached '*.json'", "git rm --cached ':/.claude/settings.local.json'", 'git update-index --force-remove --stdin', 'git read-tree HEAD', 'git read-tree --empty',
+  ]) assert.strictEqual(judge(command), 2, command);
+  assert.strictEqual(judge("git rm --cached '*.txt'"), 0);
+});
+
+test('a file the same call makes, laid onto the mode file, asks', { skip: !GIT_OK }, () => {
+  const { dir } = stands({});
+  const judge = (command: string) => runIn('guard-config-protection.js', { session_id: 's', cwd: dir, tool_name: 'Bash', tool_input: { command } }, {
+    cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+  }).status;
+  for (const verb of ['mv', 'cp', 'ln -f'])
+    assert.strictEqual(judge(`jq . x.json > n.json && ${verb} n.json .claude/settings.local.json`), 2, verb);
+  assert.strictEqual(judge('jq . x.json > n.json && mv n.json other.json'), 0);
 });

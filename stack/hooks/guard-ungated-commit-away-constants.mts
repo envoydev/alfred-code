@@ -3,8 +3,19 @@
 
 // The receipt's word for local commits under a typed `auto-run on away`: the switch as the user can type it, nothing around it.
 export const AWAY_WORDS = /^\/?(?:alfred-code:mode:)?auto[- ]run on away\.?$/i;
-// A no to commits as a noun, which the act readers do not take for a refusal: it holds under the word until a later consent.
-export const AWAY_NO_COMMITS = /\bno\s+(?:more\s+)?commits?\b|\bcommit\s+nothing\b|\bhold\s+(?:off\s+(?:on\s+)?)?(?:the\s+|all\s+|any\s+)?commit(?:s|ting)?\b|\bstop\s+committing\b/i;
+// A no to commits as a noun, which the act readers do not take for a refusal: it holds under the word until a later consent. The noun counts where it
+// ends its sentence or a time word follows ('no commits for now'), so 'no commit message needs a ticket' is no refusal.
+const NOUN_END = String.raw`(?=[ \t]*(?:$|[.!?;:,)\n]|- |(?:for\s+now|yet|please|today|until)\b))`;
+const HELD_BACK = String.raw`no\s+(?:more\s+)?commits?|commit\s+nothing|stop\s+committing|(?:hold\s+(?:off\s+(?:on\s+)?)?|skip\s+|avoid\s+(?:making\s+)?)(?:(?:the|all|any)\s+)?commit(?:s|ting)?`;
+const PUT_OFF = String.raw`commits?\s+(?:can|should|must)\s+wait\b|leave\s+(?:(?:the|all)\s+)?commit(?:s|ting)\s+(?:to|for)\s+me\b`;
+export const AWAY_NO_COMMITS = new RegExp(String.raw`\b(?:(?:${HELD_BACK})${NOUN_END}|${PUT_OFF})`, 'i');
+
+// The line behind a refusal of the shape: what to write instead.
+export const AWAY_WRITE_THIS = "Write: git add <paths> && git commit -m '<message>' (or -F - <<'E'), single quotes, no redirect, pipe, variable or glob; run tests in a call of their own";
+// bash 3.2 ends a `"$(cat <<'E'` at a `)` in the body, so a quote, `$` or backtick behind one would run
+export const PAREN_THEN_LIVE = /\)[\s\S]*["$`]/;
+// a `cd` target the shell looks up in CDPATH: a relative one not led by `.` or `..`
+export const CDPATH_SEARCHED = /^(?!\.\.?(?:[\\/]|$))/;
 
 // A character a shell takes as itself outside quotes. `~` is read so only past a word's start.
 export const PLAIN_CHAR = /[\p{L}\p{N}_./:=,@%+^~-]/u;
