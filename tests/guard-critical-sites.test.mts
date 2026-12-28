@@ -25,7 +25,7 @@ const MINUTE_MS = 60 * 1000;
 // A new entry, or a higher count, needs a row in the plan's table of critical sites and a kind of the user's ruling 3 (a
 // secret, a discard of work, a push, money, a guard switched off, an rm check). Else the block carries class `routine`.
 const CRITICAL_SITES: Record<string, number> = {
-    'stack/hooks/away-acts-constants.mts': 4,   // the class a passed act's ledger row carries, by its kind; no site of its own
+    'stack/hooks/away-acts-constants.mts': 3,   // the class a passed act's ledger row carries, by its kind; no site of its own
     'stack/hooks/file-guards-command.mts': 1,
     'stack/hooks/file-guards.js': 1,
     'stack/hooks/guard-catastrophic-rm-command.mts': 2,
@@ -33,6 +33,7 @@ const CRITICAL_SITES: Record<string, number> = {
     'stack/hooks/guard-config-protection-command.mts': 5,
     'stack/hooks/guard-cross-project-write-command.mts': 4,   // the fourth: a find that follows links and writes, a discard past the workspace
     'stack/hooks/guard-cross-project-write-plugin.mts': 4,
+    'stack/hooks/guard-cross-project-write-reads.mts': 1,   // the away judge reads the class of the block it may answer; no site of its own
     'stack/hooks/guard-data-class-command.mts': 3,   // the third: the judge reads the mode of the same block, so that its text fits; no site of its own
     'stack/hooks/guard-protected-force-push-command.mts': 1,
     'stack/hooks/guard-protected-force-push.js': 1,

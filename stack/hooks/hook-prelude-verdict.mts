@@ -8,7 +8,7 @@ import type { BlockOptions, BlockOutput, Call, Env, Payload, Verdict } from './h
 import { canAsk, guardMode, presentDeny } from './hook-prelude-ask.mts';
 import { neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
 import { baseName, hookDisabled, isCliInvocation, profileOff } from './hook-prelude-gates.mts';
-import { classOf, cursorHost, guardLabel, guardLevel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
+import { classOf, cursorHost, guardLabel, guardLevel, joinLines, nestedGuard, pushLine,redactShapes, seatLine } from './hook-prelude-host.mts';
 import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, PARK_NO_PROMPT, ROUTE_LEAD,
     SENTENCE_END_RE, SPAN_SENTENCE_END_RE, STOPS } from './hook-prelude-constants.mts';
 import { parkAct, runIdOf } from './hook-prelude-park.mts';
@@ -43,7 +43,7 @@ function reasonText(reason: unknown, guard: unknown): string
 // capped at 400 characters (cut at a word, then '...').
 function firstSentence(text: string, input: Payload): string
 {
-    const joined = holdNames(text.trim().replace(BLOCK_LEAD_RE, '').replace(/\s*[\r\n]+\s*/g, ' ').trim(), input);
+    const joined = holdNames(joinLines(text.trim().replace(BLOCK_LEAD_RE, '')).trim(), input);
     const sentence = SPAN_SENTENCE_END_RE.exec(joined) || SENTENCE_END_RE.exec(joined);
     const cut = (sentence ? sentence[0] : joined).trim().replace(/[\ue000-\ue002]/g, (c) => STOPS[c.charCodeAt(0) - 0xe000] ?? c);
     if (cut.length <= ASK_SENTENCE_MAX) return cut;
@@ -108,7 +108,7 @@ function deliverVerdict(input: Payload, reason: unknown, opts?: BlockOptions | n
         }
         if (mode === 'deny')
         {
-            const routeText = typeof route === 'string' ? route.trim().replace(/\s*[\r\n]+\s*/g, ' ') : '';
+            const routeText = typeof route === 'string' ? joinLines(route.trim()) : '';
             if (cls === 'route' && routeText && !nestedGuard(env)) return denied(`${ROUTE_LEAD}${routeText}\n${text}`);
             const reach = forceDeny || nestedGuard(env) ? '' : presentDeny(input, env, cls);
             return denied(reach ? `${text}\n${reach}` : text);
