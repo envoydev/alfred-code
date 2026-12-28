@@ -234,12 +234,37 @@ function foreignProjectFolder(t: string, account: string): boolean {
   const [first, key] = path.relative(account, t).split(path.sep);
   return memFold(first) === 'projects' && (!key || !ownMemoryKeys().has(memFold(key)));
 }
-function inReadZone(absAsWritten: string): boolean {
+// A LINK THAT LEADS OUT is judged where it leads, as if that path were typed: where it lands, when only the written path
+// is inside the boundary; else null. A `node_modules` path, as written or as resolved (npm link, workspaces, a package
+// store), stays as written, and so does a link nothing resolves (realish keeps the written path).
+const NODE_MODULES = 'node_modules';
+const throughModules = (file: string): boolean => fold(file).split(path.sep).includes(NODE_MODULES);
+function linkedOut(abs: string): string | null {
+  const t = realish(abs);
+  if (fold(t) === fold(abs) || throughModules(abs) || throughModules(t)) return null;
+  const boundary = readBoundary();
+  return !inside(t, boundary) && !stackLink(abs, t) && reachesBoundary(abs, boundary) ? t : null;
+}
+// The stack's own skill and agent links: `.claude/<kind>/<name>` of this project leading to `.alfred/stack/<kind>/<name>`,
+// wherever that store is (the installer leaves them with the workspace off), the home one through its own links too.
+const STACK_KINDS: ReadonlySet<string> = new Set(['skills', 'agents']);
+function stackLink(abs: string, t: string): boolean {
+  const parts = abs.split(path.sep);
+  const at = parts.lastIndexOf('.claude');
+  const [kind, name] = [parts[at + 1] ?? '', parts[at + 2]];
+  if (at < 1 || !STACK_KINDS.has(kind) || !name || fold(realish(parts.slice(0, at).join(path.sep))) !== fold(guardCrossProjectWriteState.ROOT)) return false;
+  const lands = realish(parts.slice(0, at + 3).join(path.sep));
+  const store = ['.alfred', 'stack', kind, name];
+  return inside(t, lands) && (fold(lands).endsWith(fold(path.sep + store.join(path.sep))) || Boolean(HOME) && fold(lands) === fold(realish(path.join(HOME, ...store))));
+}
+const isLink = (abs: string): boolean => { try { return fs.lstatSync(abs).isSymbolicLink(); } catch { return false; } };
+const keptInside = (abs: string, follow: boolean): boolean => !(follow && linkedOut(abs)) && reachesBoundary(abs, readBoundary());
+function inReadZone(absAsWritten: string, follow = true): boolean {
   if (!guardCrossProjectWriteState.HOME_REAL) return false;
   const abs = resolveTarget(String(absAsWritten), guardCrossProjectWriteState.ROOT);
   const t = realish(abs);
   if (!inside(t, guardCrossProjectWriteState.HOME_REAL) || fold(t) === fold(guardCrossProjectWriteState.HOME_REAL)) return false;
-  if (reachesBoundary(abs, readBoundary())) return false;
+  if (keptInside(abs, follow)) return false;
   const opened = guardCrossProjectWriteState.effectiveAllow.filter((d) => !guardCrossProjectWriteState.CONFIG_DIRS.some((c) => fold(c) === fold(d)));
   if (opened.some((d) => inside(t, d)) || sessionScratchAllowed(t)) return false;
   // The running plugin's own folder (CLAUDE_PLUGIN_ROOT, a `--plugin-dir` under HOME included) is read-only open, unless it holds the home folder.
@@ -259,15 +284,15 @@ function userAppFile(absAsWritten: string): boolean {
   const [app, ...rest] = path.relative(apps, t).split(path.sep);
   return /\.app$/i.test(app || '') && rest.length > 0;
 }
-const readsProject = (abs: string): boolean => inReadZone(abs) && !userAppFile(abs);
+const readsProject = (abs: string, follow = true): boolean => inReadZone(abs, follow) && !userAppFile(abs);
 // HOME or any folder above it, or a folder that holds an account dir's `projects/` (the account dir itself, or a folder
 // above it under HOME): a search from there reaches every other project's memory.
-function searchRootInZone(abs: string): boolean {
+function searchRootInZone(abs: string, follow = true): boolean {
   if (!guardCrossProjectWriteState.HOME_REAL) return false;
   const resolved = resolveTarget(String(abs), guardCrossProjectWriteState.ROOT);
   const real = realish(resolved);
   const reachesProjects = (account: string) => inside(path.join(account, 'projects'), real) && (fold(real) === fold(account) || inside(real, guardCrossProjectWriteState.HOME_REAL));
-  return (inside(guardCrossProjectWriteState.HOME_REAL, real) || guardCrossProjectWriteState.CONFIG_DIRS.some(reachesProjects)) && !reachesBoundary(resolved, readBoundary());
+  return (inside(guardCrossProjectWriteState.HOME_REAL, real) || guardCrossProjectWriteState.CONFIG_DIRS.some(reachesProjects)) && !keptInside(resolved, follow);
 }
 const readWord = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null);
 // What a Read, Grep or Glob reaches: [{ tool, path, search }] for each root past the boundary. Grep and Glob search from
@@ -287,7 +312,8 @@ export function readHitsOf(): ReadHit[] {
   const hits: ReadHit[] = [];
   for (const abs of new Set(roots)) {
     const search = guardCrossProjectWriteState.tool !== 'Read' && searchRootInZone(abs);
-    if (search || readsProject(abs)) hits.push({ tool: guardCrossProjectWriteState.tool, path: abs, search });
+    const lands = linkedOut(abs);
+    if (search || readsProject(abs)) hits.push({ tool: guardCrossProjectWriteState.tool, path: abs, search, ...(lands ? { lands } : {}) });
   }
   return hits;
 }
@@ -324,8 +350,8 @@ export function shellReadHits() {
   const units = crossReader().scriptUnits(top, childOf);
   return crossReader().shellReadHits(units, {
     dequote: guardCrossProjectWriteState.shell.dequote, isVar: guardCrossProjectWriteState.isVar, platform: process.platform, tool: guardCrossProjectWriteState.tool, root: guardCrossProjectWriteState.ROOT, cwd: guardCrossProjectWriteState.SHELL_CWD,
-    resolve: (word, base) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
-    inZone: readsProject, searchZone: searchRootInZone,
+    resolve: (word, base, logical) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base, logical), exists: fs.existsSync, key: fold,
+    inZone: readsProject, searchZone: searchRootInZone, isLink, linkedOut,
   });
 }
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no
@@ -386,10 +412,10 @@ export function argvOf(cmd: ScanCommand, cand: ScanCandidate, next: ScanCandidat
   return own.map((word: { raw: string, s: number }) => guardCrossProjectWriteState.scan.expandVars(guardCrossProjectWriteState.shell.dequote(word.raw), word.s));
 }
 // Whether the read half already asks about this path (a project-zone database or file): its prompt covers the call, so the
-// write ask adds none.
+// write ask adds none. A hit a link put outside covers nothing: the write ask on that call stands beside it.
 export function readAsked(word: string, index: number): boolean {
   const base = guardCrossProjectWriteState.anchorAt(index);
   if (!base || !guardCrossProjectWriteState.readHits || !guardCrossProjectWriteState.readHits.length) return false;
   const abs = resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base);
-  return guardCrossProjectWriteState.readHits.some((hit) => fold(realish(hit.path)) === fold(realish(abs)));
+  return guardCrossProjectWriteState.readHits.some((hit) => !hit.lands && fold(realish(hit.path)) === fold(realish(abs)));
 }

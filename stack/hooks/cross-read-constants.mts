@@ -23,6 +23,41 @@ export const PROSE_VERBS = new Set(['echo', 'printf']);
 // The verbs that move the shell's folder (shell-writes-words-constants.mts CD_VERB). Their operand is judged at the verb's own index, so it
 // resolves from the folder before that move: `cd sub; cd ..` reads `..` from `sub`, once.
 export const CD_VERBS = new Set(['cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location']);
+// The commands that act on a link itself where it is the last part of the word, and so read nothing behind it: these, `ls`
+// with `-l` or `-d`, `find` and `du` unless a flag follows links, `test -L`, and git (a link is a link to git, save where it
+// reads the file or runs in the folder).
+export const LINK_VERBS = new Set(['rm', 'unlink', 'rmdir', 'mv', 'ln', 'readlink', 'realpath', 'stat', 'file', 'remove-item', 'ri', 'del', 'erase', 'move-item', 'mi', 'move']);
+export const LINK_UNLESS_FOLLOWED = new Set(['find', 'gfind', 'du']);
+export const FOLLOWS_LINKS = /^(?:-(?=[A-Za-z0-9]*$)[A-Za-z0-9]*[LH]|--dereference(?:-args|-command-line)?$|-follow$)/;
+export const LS_SHOWS_LINK = /^-(?=[A-Za-z0-9]*$)[A-Za-z0-9]*[ld]/;
+export const LINK_TEST_VERBS = new Set(['test', '[', '[[']);
+export const LINK_TEST_FLAG = /^-[Lh]$/;
+export const GIT_FOLDER_FLAGS = new Set(['-C', '--git-dir', '--work-tree']);
+export const TRAILING_SEPARATOR = /[\\/]\.?$/;
+// The programs for which a word with no separator in it is a name (a target, a service, a label), each with the
+// sub-commands whose words are paths after all. A word that is the value of a path flag is a path for any of them.
+const NO_PATH_SUBCOMMAND = /(?!)/;
+export const NAME_VERBS = new Map<string, RegExp>([
+  ...['make', 'gmake', 'npm', 'pnpm', 'yarn', 'bun', 'just', 'task', 'nx', 'turbo', 'cargo', 'rake', 'gradle', 'tox', 'nox', 'case', 'basename', 'dirname', 'which', 'type']
+    .map((verb): [string, RegExp] => [verb, NO_PATH_SUBCOMMAND]),
+  ['docker', /^(?:build|buildx|cp|import)$/], ['kubectl', /^cp$/], ['gh', /^(?:release|gist)$/], ['dotnet', /^(?!(?:new|tool)$)/],
+]);
+export const PATH_FLAGS = new Set(['-C', '--directory', '--prefix', '--cwd', '--dir', '-f', '--file', '--filename', '--makefile', '--justfile', '--taskfile', '-F', '--body-file',
+  '--env-file', '--manifest-path', '--path', '--project-dir', '--build-file', '--project-directory', '--from-file', '--kubeconfig', '-c', '--config', '-k', '-b', '-i', '--input']);
+export const PATH_SEPARATOR = /[\\/]/;
+export const STRING_COMPARE = /^(?:==?|!=)$/;
+// git reads the file a word names for these: the sub-command, or the flag before it.
+export const GIT_READING_VERBS = new Set(['apply', 'am']);
+export const GIT_READING_FLAGS = new Set(['-F', '--file', '--pathspec-from-file']);
+// A copy or an archive that stores the link and reads nothing behind it.
+export const CP_KEEPS_LINK = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*[PadR]|--(?:no-dereference|archive|recursive)$)/;
+export const RSYNC_KEEPS_LINK = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*[al]|--(?:archive|links)$)/;
+export const RSYNC_FOLLOWS = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*[Lk]|--copy-(?:links|dirlinks|unsafe-links)$)/;
+export const ZIP_KEEPS_LINK = /^(?:-(?=[A-Za-z0-9]*$)[A-Za-z0-9]*y|--symlinks$)/;
+export const TAR_CREATES = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*c|--create$)/;
+export const TAR_OLD_STYLE = /^(?=[A-Za-z]*$)[A-Za-z]*c/;
+export const TAR_FOLLOWS = /^(?:-?(?=[A-Za-z]*$)[A-Za-z]*[hLH]|--dereference$)/;
+export const TAR_PATH_FLAGS = new Set(['-C', '--directory', '-T', '--files-from', '-X', '--exclude-from']);
 // A step back up from a folder the guard does not know (stepsBack): the whole word of a `cd` into a plain variable, the
 // variables that name a known place, what counts as giving a variable a value, and the commands that may follow the step.
 export const PLAIN_VAR = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/;
