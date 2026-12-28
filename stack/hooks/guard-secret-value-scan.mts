@@ -94,7 +94,11 @@ const spelled: WeakMap<ShellEntry['sh'], Cd[]> = new WeakMap();
 function anchorFor(entry: ShellEntry, cwd: string): string | null {
   try {
     let cds = spelled.get(entry.sh);
-    if (!cds) spelled.set(entry.sh, (cds = spelledCds(entry.sh.P as ParsedShell, entry.sh.cwd, process.env.CLAUDE_PROJECT_DIR || cwd)));
+    if (!cds) {
+      // cds that cannot be spelled out are read as written
+      try { cds = spelledCds(entry.sh.P as ParsedShell, entry.sh.cwd, process.env.CLAUDE_PROJECT_DIR || cwd); } catch { cds = entry.sh.P.cds as Cd[]; }
+      spelled.set(entry.sh, cds);
+    }
     const a = guardSecretValueState.shellWrites.anchorAt(cds, entry.at, entry.sh.cwd) || entry.sh.cwd;
     return a && a !== cwd ? a : null;
   } catch { return null; }

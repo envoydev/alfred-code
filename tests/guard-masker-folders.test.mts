@@ -108,6 +108,32 @@ test('a heredoc body that no shell runs is data, and one a shell runs is read', 
   for (const command of ['bash <<EOF\ncd deep && cat .env\nEOF', 'ssh host bash <<EOF\ncd deep && cat .env\nEOF', 'cat <<EOF | sh\ncd deep && cat .env\nEOF', 'cat <<EOF\n$(cd deep && cat .env)\nEOF']) assert.strictEqual(shown(at, command, env(11)), masked(11), command);
 });
 
+test('a heredoc body that a later step runs still adds its folders to look in', () => {
+  const at = fixture({ 'deep/.env': env(16) });
+  const steps = 'cd deep\ncat .env\nE';
+  const code = 'cd deep && cat .env';
+  const printed = [
+    ...['bash s.sh', './s.sh', '. ./s.sh'].map((then) => `cat > s.sh <<'E'\n${steps}\n${then}`),
+    `tee s.sh <<'E'\n${steps}\nbash s.sh`,
+    `cat > s.sh <<'E' && chmod +x s.sh && ./s.sh\n${steps}`,
+    `python3 - <<'E'\nimport subprocess\nsubprocess.run("${code}", shell=True)\nE`,
+    `node - <<'E'\nrequire('child_process').execSync('${code}', { stdio: 'inherit' })\nE`,
+    `perl <<'E'\nsystem("${code}");\nE`,
+    `cat <<'E' |\n${steps}\nbash`,
+    `X=$(cat <<'E'\n${steps}\n)\neval "$X"`,
+    `"$BASH" <<'E'\n${steps}`,
+  ].filter((command) => shown(at, command, env(16)) !== masked(16));
+  assert.deepStrictEqual(printed, []);
+});
+
+test('where the folders cannot be spelled out, the check of a call reads the cds as written', () => {
+  const at = fixture({ 'deep/.env': `API_KEY=${value('kept')}\n` });
+  const preload = path.join(top, 'no-spelling.cjs');
+  fs.writeFileSync(preload, "const M = require('node:module'); const load = M._load;\nM._load = function (id, ...rest) { const out = load.call(this, id, ...rest); if (!/shell-writes\\.mts$/.test(String(id))) return out;\n  return { ...out, shellVars: (...a) => { if (/spelledCds/.test(new Error().stack)) throw new Error('no'); return out.shellVars(...a); } }; };\n");
+  const r = run(at, { hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: 'cd deep && cat .env', run_in_background: true } }, ['--require', preload]);
+  assert.strictEqual(legacyBlock(r).status, 2, r.stderr.slice(0, 300));
+});
+
 test('the project walk reads 200 files of one name and withholds past them', () => {
   const at = fixture(Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`p${i}/.env`, env(2000 + i)])));
   assert.strictEqual(shown(at, 'cd "$ELSEWHERE" && cat .env', env(2199)), masked(2199));

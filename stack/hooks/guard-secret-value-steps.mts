@@ -127,12 +127,22 @@ function cdFolders(command: string, cwd: string, project: string, dirs: (string 
   const queue = [{ text: command, from: cwd, depth: 0 }];
   const lost: Set<string> = new Set(); // the texts holding a `cd` whose folder cannot be told
   for (const { text, from, depth } of queue) { // the scripts found join the list being read
-    const P = shell.parseShell(withoutData(text)) as ParsedShell;
+    const read = withoutData(text);
+    const P = shell.parseShell(read) as ParsedShell;
     const cds = spelledCds(P, from, project);
     for (const c of cds) {
       const to = shell.anchorAt(cds, c.index + 1, from);
       if (to !== null && isDir(to)) dirs.push(to);
       else lost.add(text);
+    }
+    // A blanked body may still run a step later, so its folders are looked in too. One found only there is never lost:
+    // a body adds folders and withholds nothing.
+    if (read !== text) {
+      const all = spelledCds(shell.parseShell(text) as ParsedShell, from, project);
+      for (const c of all) {
+        const to = shell.anchorAt(all, c.index + 1, from);
+        if (to !== null && isDir(to)) dirs.push(to);
+      }
     }
     if (P.tooDeep) throw new Error('the command nests deeper than the reader follows');
     const run = shell.newRun({});
