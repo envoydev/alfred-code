@@ -118,3 +118,39 @@ export const wayEntry = (name: string): string => `Exclude ${name}, or name a na
 export const WAY_DASH = 'Put ./ in front of the glob sign: a name there opens with -, and the program reads it as a flag.';
 export const WAY_LOOK = 'Name a narrower folder: this one could not be looked through in time, so nobody knows what the command would open.';
 export const wayProgram = (scratch: string): string => `Copy what you need into the scratchpad (${scratch}) with cp, and run the program on the copy. Write a text file with the Write tool.`;
+
+// ---- the lines of an approved plan (away-acts-plan.mts) and the acts no line opens (away-acts-plan-never.mts) ----------------
+export const OUTSIDE_LINE_RE = /^[ \t]*(?:[-*][ \t]+)?(Outside:[ \t]+(read|write)[ \t]+(.+)[ \t]+-[ \t]+(\S.*?))[ \t]*$/;
+export const ACT_LINE_RE = /^[ \t]*(?:[-*][ \t]+)?(Act:[ \t]+(.+)[ \t]+-[ \t]+(\S.*?))[ \t]*$/;
+export const ROOTED_RE = /^(?:\/|~(?:[\\/]|$)|[A-Za-z]:[\\/])/;
+export const CANDIDATE_LINES: readonly string[] = ['Outside: ', 'Act: '];
+// A typed yes is a whole answer of these words, one of the first set among them. The commit gate's YES_WORDS (branch
+// fix/commit-gate-words) is the same kind of set: take that one here once it is in the tree.
+export const OPEN_SAID_RE = /^open these lines\s*\.?$/i;
+export const YES_CORE: ReadonlySet<string> = new Set(['yes', 'y', 'yep', 'yeah', 'ok', 'okay', 'sure', 'agreed', 'approved', 'confirmed', 'proceed', 'go']);
+export const YES_FILL: ReadonlySet<string> = new Set(['ahead', 'do', 'it', 'this', 'that', 'all', 'both', 'everything', 'please', 'now', 'just', 'and', 'build', 'fine', 'good']);
+export const YES_SHAPE_RE = /^[A-Za-z]+(?:[ \t\r\n]*[,.;!]*[ \t\r\n]+[A-Za-z]+)*[ \t]*[.!]*$/;
+// Words that close the lines beside what takenBack reads as a stop or a change.
+export const CLOSE_SAID_RE = /\b(?:don['’]?t|do not|never|stop|cancel|abort|wait|hold (?:off|on)|close (?:the |these )?lines?)\b/i;
+
+// The git verbs and the programs of an act no line opens.
+export const ACT_GIT: readonly string[] = ['push', 'merge', 'rebase', 'commit', 'tag', 'checkout', 'restore', 'reset', 'switch', 'clean', 'stash', 'branch', 'worktree', 'update-ref',
+    'filter-branch', 'gc', 'prune', 'reflog', 'send-email', 'svn', 'pull', 'cherry-pick', 'revert', 'am', 'config', 'remote', 'submodule', 'notes', 'replace'];
+export const ACT_SENDS: readonly string[] = ['rsync', 'sftp', 'ftp', 'nc', 'ncat', 'telnet', 'mail', 'sendmail', 'twine', 'upload', 'npx', 'bunx', 'dlx', 'gh', 'glab', 'aws', 'az', 'gcloud', 'kubectl', 'terraform'];
+// Refused by name: they fetch, publish, spend, hold credentials, change what runs later, or run what nobody can read here.
+export const ACT_NAMES: ReadonlySet<string> = new Set([...ACT_SENDS, 'curl', 'wget', 'claude', 'codex', 'openai', 'stripe', 'vercel', 'netlify', 'heroku', 'fly', 'flyctl', 'firebase',
+    'wrangler', 'serverless', 'pulumi', 'fastlane', 'security', 'op', 'pass', 'vault', 'gpg', 'ssh-add', 'ssh-keygen', 'printenv', 'sudo', 'doas', 'su', 'launchctl', 'crontab', 'systemctl',
+    'osascript', 'open', 'eval', 'source', '.', 'xargs']);
+// A program whose every operand is read for an outward word, and the ones among them that install by a short word.
+export const PACKAGE_TOOLS: ReadonlySet<string> = new Set(['npm', 'pnpm', 'yarn', 'bun', 'pip', 'pip3', 'pipx', 'uv', 'poetry', 'gem', 'cargo', 'composer', 'brew', 'apt', 'apt-get', 'go', 'dotnet', 'nuget']);
+export const OUTWARD_TOOLS: ReadonlySet<string> = new Set([...PACKAGE_TOOLS, 'docker', 'podman', 'docker-compose', 'mvn', 'gradle', 'gradlew', 'helm', 'make', 'just', 'flutter', 'dart']);
+export const INSTALL_WORDS: ReadonlySet<string> = new Set(['add', 'i', 'ci', 'update', 'upgrade', 'get', 'exec', 'x', 'create', 'init', 'version', 'bump', 'login', 'logout', 'token', 'owner', 'config', 'set']);
+export const SHELL_NAMES_RE = /^(?:sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|python[\d.]*|node|deno|bun|ruby|perl|php)$/;
+export const CODE_RUN_RE = /^(?:-[A-Za-z]*[cepE][A-Za-z]*|--(?:eval|print|command)(?:=.*)?|-enc\w*|\/c)$/i;
+export const VERSION_FILE_RE = /(?:^|[\\/])(?:package(?:-lock)?\.json|plugin\.json|marketplace\.json|pyproject\.toml|Cargo\.toml|VERSION|[^\\/]+\.(?:csproj|gemspec))$/i;
+export const GIT_DIR_RE = /(?:^|[\\/])\.git(?:[\\/]|$)/i;
+export const ACT_TEXT_MAX = 2000;
+
+// ---- one use of an Act line ---------------------------------------------------------------------------------------------------
+export const ACT_USE_PREFIX = 'AWAY-ACT';
+export const ACT_PROMPT_MS = 60_000;

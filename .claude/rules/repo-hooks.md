@@ -2168,6 +2168,14 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     here; a loopback GET can change a local service; `wget` reads `~/.netrc` by itself;
     a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
     size and time were put back reads as clean to git.
+    The `Outside:` and `Act:` lines of an approved plan (`away-acts-plan*.mts`): the session's transcript alone opens a
+    line - the person's own pick of an offered `Approve` label on a question that holds it, or a typed yes (a closed set of
+    whole answers, or `open these lines`) under the last text that holds it; a later stop, change or no closes all, and a
+    plan file changed since closes what it no longer holds. An `Outside:` folder passes the key's refusal rule and is no
+    credential place. An `Act:` line is one use of one command, compared as text; `neverOpened` refuses what leaves the
+    machine, loses work, installs, shows a secret or switches a guard off, and whatever it cannot read. Level `high` and the
+    part `permission-park:away-acts` close all of it. LIMITS: a guard reads the whole transcript from the first line that
+    holds such a word; a script an approved command runs is not read.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;

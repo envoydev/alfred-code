@@ -240,6 +240,18 @@ function awayDiscard(payload: Payload, read: GitRead, losses: Loss[], whole: boo
     return settle(call);
 }
 
+// The one command an approved plan's `Act:` line names, where all it deletes lies outside the project (away-acts-plan.mts).
+function actOpened(payload: Payload, command: string): boolean
+{
+    if (payload.tool_name !== 'Bash') return false;
+    try
+    {
+        const plan = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
+        return plan.removesOutside(payload, command) && plan.takeAct(payload, command);
+    }
+    catch { return false; }
+}
+
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
@@ -361,6 +373,7 @@ function main()
     }
     if (wipe.detail) global.BLOCK_DETAIL = wipe.detail;
 
+    if (!discards.size && !removals.length && actOpened(payload, rawCommand)) process.exit(0);
     blockCall(payload, 'critical', wipe.text);
 }
 

@@ -165,7 +165,7 @@ export function lazyAllowances(builtIns: string[], envValue: string | undefined)
         // target alone: held here, an allowance naming the link would resolve to the link and not to where it leads. The list resolves as it did at setup, with none held.
         const held = cell.linkHere;
         cell.linkHere = new Map();
-        try { own = ownAllowOf(envValue, () => (layout ? layout.allowOutsideOf(cell.ROOT) : NO_KEY)).filter((d) => !inside(cell.ROOT, d)); }
+        try { own = [...ownAllowOf(envValue, () => (layout ? layout.allowOutsideOf(cell.ROOT) : NO_KEY)), ...planFolders(['write'])].filter((d) => !inside(cell.ROOT, d)); }
         catch { own = []; }
         finally { cell.linkHere = held; }
         return own;
@@ -179,6 +179,24 @@ export function lazyAllowances(builtIns: string[], envValue: string | undefined)
     cell.keyResolved = false;
     replaceable('OWN_ALLOW', resolve);
     replaceable('effectiveAllow', () => effective ??= [...builtIns, ...resolve()]);
+}
+
+// The folders the `Outside:` lines of the session's approved plan open (away-acts-plan.mts), each by the key's own refusal
+// rule. A module that is not there, or any throw, gives none.
+export function planFolders(kinds: readonly string[]): string[]
+{
+    try
+    {
+        const { openLines } = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
+        const lines = openLines(guardCrossProjectWriteState.payload).filter((one) => kinds.includes(one.kind));
+        if (!lines.length) return [];
+        const ctx = refusalContext();
+        const { namedPlace } = require('./away-acts-places.mts') as typeof import('./away-acts-places.mts');
+        const { credentialByName } = require('./guard-secret-value-command.mts') as typeof import('./guard-secret-value-command.mts');
+        // The key takes a credential folder the user wrote there; a plan's line opens none.
+        return lines.flatMap((one) => { const said = keyEntry(one.value, ctx); return 'real' in said && !namedPlace(said.real, credentialByName) ? [said.real] : []; });
+    }
+    catch { return []; }
 }
 
 // The folders the guard opens past the workspace: the env list, and the key's part where git leaves the file untracked. Any throw in the merge - the file read,

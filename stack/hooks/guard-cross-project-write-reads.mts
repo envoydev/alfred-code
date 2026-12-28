@@ -34,19 +34,55 @@ function awayCall(kind: 'read' | 'program', hits: readonly string[]): import('./
     },
   };
 }
+// A plain read of folders the approved lines of a plan open, whoever is there: every hit lies in one, and the read judge
+// passes the call. A module that is not there or a throw leaves the ask.
+function readOpened(hits: readonly ReadHit[] | null): boolean {
+  try {
+    const { planFolders } = require('./guard-cross-project-write-allow.mts') as typeof import('./guard-cross-project-write-allow.mts');
+    const folders = hits?.length ? planFolders(['read', 'write']) : [];
+    if (!folders.length) return false;
+    const state = guardCrossProjectWriteState;
+    const { under } = require('./away-acts-lands.mts') as typeof import('./away-acts-lands.mts');
+    const { realAhead } = require('./away-acts-places.mts') as typeof import('./away-acts-places.mts');
+    if (!(hits as readonly ReadHit[]).every((hit) => folders.some((folder) => under(realAhead(hit.path), folder)))) return false;
+    const judge = require('./away-acts-reads.mts') as typeof import('./away-acts-reads.mts');
+    const written = planFolders(['write']);
+    const ctx = judge.readCtx(state.payload, state.ROOT, state.HOME_REAL, (hits as readonly ReadHit[]).map((hit) => hit.path));
+    const { toolsUntil } = require('./away-acts-tools.mts') as typeof import('./away-acts-tools.mts');
+    const { AWAY_BUDGET_MS } = require('./away-acts-constants.mts') as typeof import('./away-acts-constants.mts');
+    const open = { ...ctx, opened: (file: string) => written.some((folder) => under(realAhead(file), folder)) };
+    return judge.outsideRead(String(state.tool), state.input, state.SHELL_CWD, open, toolsUntil(performance.now() + AWAY_BUDGET_MS)).answer === 'pass';
+  } catch { return false; }
+}
 // The judge of a harmless read while the user is away. A module that is not there, or a throw on the way in, leaves the ask as it was.
 function clearedAway(kind: 'read' | 'program', hits: readonly ReadHit[] | null): boolean {
+  if (kind === 'read' && readOpened(hits)) return true;
   let settle: typeof import('./away-acts.mts').settleAway;
   let call: Parameters<typeof settle>[0];
   try { settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway; call = awayCall(kind, (hits ?? []).map((hit) => hit.path)); }
   catch { return false; }
   return settle(call);
 }
+// A critical block that is the guard's own, not the plugin walk's.
+const ownCritical = (cls: string): boolean => cls === 'critical' && !guardCrossProjectWriteState.PLUGIN_ONLY;
 // The block of a program on a path is the one critical block the judge may answer; a plugin walk's blocks are not.
-const aboutProgram = (cls: string, text: string): boolean => cls === 'critical' && !guardCrossProjectWriteState.PLUGIN_ONLY
+const aboutProgram = (cls: string, text: string): boolean => ownCritical(cls)
   && !String((global.BLOCK_DETAIL as { branch?: string } | undefined)?.branch ?? '').startsWith('plugin') && text.includes(INTERPRETER_PATH_WHAT);
+let actTaken = false;
+// The one command an approved plan's `Act:` line names, where the block is about a write of the shell or a program on a path.
+function actOpened(input: Payload, cls: string, text: string): boolean {
+  if (!ownCritical(cls) || input.tool_name !== 'Bash') return false;
+  const branch = String((global.BLOCK_DETAIL as { branch?: string } | undefined)?.branch ?? '');
+  if (branch !== 'shell-write' && !(aboutProgram(cls, text))) return false;
+  try {
+    const command = (input.tool_input as { command?: unknown }).command;
+    return typeof command === 'string' && (require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts')).takeAct(input, command);
+  } catch { return false; }
+}
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 export function blockCall(input: Payload, cls: string, text: string, route?: string) {
+  // The approved command's own reads are part of it: the command file judges them on the way out, so the word is kept.
+  if (actOpened(input, cls, text)) { actTaken = true; guardCrossProjectWriteState.readHits = null; process.exit(0); }
   if (aboutProgram(cls, text) && clearedAway('program', guardCrossProjectWriteState.readHits)) process.exit(0);
   if (hasReadHits(guardCrossProjectWriteState.readHits)) { text = crossReader().joinRead(text, readPrompt(guardCrossProjectWriteState.readHits)); guardCrossProjectWriteState.readHits = null; }
   let code = 2;
@@ -259,6 +295,7 @@ export function readHitsOf(): ReadHit[] {
 const readPrompt = (hits: ReadHitList): string => crossReader().readText(hits, { boundary: readBoundary(), homes: [HOME, guardCrossProjectWriteState.HOME_REAL], seat: guardCrossProjectWriteState.SEAT, platform: process.platform });
 // One ask for the hits: the block row names the branch and the basenames, never a content.
 export function askRead(hits: ReadHitList) {
+  if (actTaken) return;
   // A pass returns, so the caller's judging of the rest of the call goes on.
   if (clearedAway('read', hits)) { guardCrossProjectWriteState.readHits = null; return; }
   const { READ_BRANCH, READ_PATHS_SHOWN } = crossReader();

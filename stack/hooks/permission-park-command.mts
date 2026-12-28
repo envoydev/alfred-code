@@ -38,6 +38,8 @@ function judgedLine(payload: Payload, env: Env, facts: ParkFacts): string
     try
     {
         const { ALLOW_LINE, HOOK } = require('./permission-park-constants.mts') as Constants;
+        // The one command an approved plan's `Act:` line names, while the user is away.
+        if ((require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts')).takeAct(payload, command, env)) return ALLOW_LINE;
         const { judgeAway } = require('./away-acts.mts') as Away;
         const judge = (tools: Parameters<Prompts['promptVerdict']>[1]): ReturnType<Prompts['promptVerdict']> =>
             (require('./away-acts-prompts.mts') as Prompts).promptVerdict({ payload, command, cwd: facts.cwd, facts }, tools);

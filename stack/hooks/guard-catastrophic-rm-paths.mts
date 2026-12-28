@@ -1,5 +1,6 @@
 // Whether one path is a target no delete may name: the root, the home directory, the cwd, the project or a folder holding
 // one of them, a system folder, or a repository's `.git`.
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
 import { CONTENT_NAMED, GIT_REGENERABLE, GIT_TRANSIENT } from './guard-catastrophic-rm-constants.mts';
@@ -67,9 +68,21 @@ const ANCHORS: { cwd: string, project: string, dirs: string[], holds: string[] }
 // The members and the outside list, read once per payload and only for a target the anchors above did not settle: an
 // everyday command reads neither.
 const OUTSIDE: { root: string | null, members: boolean | null, listed: string[] | null } = { root: null, members: null, listed: null };
+const require = createRequire(import.meta.url);
+let asked: Payload | null = null;
+// The folders the approved plan of this session opens for writes: a whole delete of one asks as one of a listed folder does.
+function planWritten(): string[]
+{
+    try
+    {
+        const { openLines } = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
+        return asked ? openLines(asked).filter((one) => one.kind === 'write').map((one) => one.value) : [];
+    }
+    catch { return []; }
+}
 function listedNow(): string[]
 {
-    try { return OUTSIDE.listed ??= listedFolders(ANCHORS.project, OUTSIDE.root ?? ''); }
+    try { return OUTSIDE.listed ??= listedFolders(ANCHORS.project, OUTSIDE.root ?? '', planWritten()); }
     catch { return OUTSIDE.listed = []; }
 }
 // `written` is the target as the command spells it: a link named by itself is removed as a link, and takes nothing of the
@@ -98,6 +111,7 @@ function isAnchorPath(t: string, written: string): boolean
 export function setAnchors(payload: Payload): void
 {
     const { cwd, home, project } = placesOf(payload);
+    asked = payload;
     ANCHORS.cwd = cwd;
     ANCHORS.project = project;
     ANCHORS.dirs = [home, project, cwd].filter(Boolean);

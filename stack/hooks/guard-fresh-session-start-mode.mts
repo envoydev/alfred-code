@@ -6,7 +6,7 @@ import { layout, docsRootEnv, projectRoot } from './guard-fresh-session-start-ba
 import { addContext, ledgerRow } from './guard-fresh-session-start-block.mts';
 import { AUTO_ON, MODE_TYPO_RE, PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
 import { readTail } from './guard-fresh-session-start-files.mts';
-import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT, AUTO_SAID_LINE, AUTO_SAID_RE } from './mode-words-constants.mts';
+import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT, AUTO_SAID_LINE, AUTO_SAID_RE, closedText } from './mode-words-constants.mts';
 import type { Presence } from './hook-prelude-presence.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planStatusEngine } from './guard-fresh-session-start-ticks.mts';
@@ -49,7 +49,18 @@ function modeTypoWord(prompt: string) {
   return word && !more.length && MODE_TYPO_RE.test(word) ? word : '';
 }
 const scoringBadEnd = (prompt: string): boolean => /^\s*(?:on|off)[ \t]+\S/i.test(modeArgs(prompt)) && !/[\r\n]/.test(modeArgs(prompt).trim());
-function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: ApprovalStamp | null, markerFile: string | null) {
+// The newest open plan's lines that this session holds no approval of, on their own line; '' where there are none.
+export function closedHere(root: string): string
+{
+    try
+    {
+        const { closedLines } = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
+        const closed = closedLines(root, guardFreshSessionStartState.payload);
+        return closed.length ? `\n${closedText(closed)}` : '';
+    }
+    catch { return ''; }
+}
+function modeCommand(pre: Prelude,flags: ModeFlags, root: string, stamp: ApprovalStamp | null, markerFile: string | null) {
   if (flags.mode === 'guard-level') return '';   // communication-reminder.js saves it and says the line, a wrong word included
   if (flags.extra) {
     if (flags.mode === 'scoring' && scoringBadEnd(String(guardFreshSessionStartState.payload.prompt || ''))) return SCORING_GRAMMAR;
@@ -90,7 +101,7 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
   if (why) return `[mode] ${flags.mode} could not be saved: ${why} - nothing changed`;
   if (flags.autoRun === 'on') {
     const said = ms.said((r as WriteResult));
-    if (flags.presence) return (flags.presence === 'present' ? AUTO_ON_PRESENT : AUTO_ON_AWAY) + said;
+    if (flags.presence) return flags.presence === 'present' ? AUTO_ON_PRESENT + said : AUTO_ON_AWAY + said + closedHere(root);
     return AUTO_ON + said + AUTO_ON_HINT;
   }
   if (flags.autoRun === 'off')
