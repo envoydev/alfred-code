@@ -1733,8 +1733,9 @@ Nothing to do in an installed project beyond the update.
 - It also writes there, and onto a file it created, with Write, Edit, MultiEdit or NotebookEdit. A file that runs by
   itself or steers something (a shell profile, a hook, a workflow, agent settings) asks even so. A refusal in the words
   the guard knows ends both.
-- No word of a prompt opens an act. An outside read, create or edit is set aside and listed at the end, and the run goes
-  on with the rest. A folder you name in `AllowWriteOutside` needs no ask.
+- No word of a prompt opens an outside act. An outside read, create or edit is set aside and listed at the end, but for a
+  harmless read while you are away (see `on away` below), and the run goes on with the rest. A folder you name in
+  `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
   now ask. A removal by a bare name that fits no single worktree judges them all, one by a path that is no worktree's
   judges none, and a variable the command only fills from `mktemp` judges none. A glob asks only where it can match a
@@ -1803,13 +1804,11 @@ withheld, never printed unmasked. The guards on web calls and on subagent calls 
 (the rows in tests/floor-blocks.test.mts). A very long output or data file that the masker cannot read in time is
 withheld too.
 
-3.28.0 told nvm users to set `NVM_SYMLINK_CURRENT=true` and put `~/.nvm/current/bin` on PATH. That advice is reversed:
-take both out of your shell profile and run `nvm alias default <version>`, as the run's warning now says.
+What you do after the update: 3.28.0 told nvm users to set `NVM_SYMLINK_CURRENT=true` and put `~/.nvm/current/bin` on PATH.
+That advice is reversed: take both out of your shell profile and run `nvm alias default <version>`, as the run's warning now says.
 
 The update copies the hooks and skill scripts an install holds again, so they take the new check, and wires the two
 guards again.
-
-Nothing to do in an installed project beyond the update.
 
 ## after 3.28.0 - the three quality loops become loop-quality
 
@@ -1844,7 +1843,7 @@ An earlier run may have left one in this project's `.claude/settings.local.json`
 
 To change it, run `/alfred-code:configure` and at step 9 choose `default`, `plan`, `acceptEdits` or `dontAsk`. To drop it, delete `permissions.defaultMode` from `.claude/settings.local.json` by hand.
 
-**`/alfred-code:update` now stops on any word after its name** but `--docs-versioning git|local` or a request for it. To add or drop an item, use `/alfred-code:configure`.
+**`/alfred-code:update` now stops on a word it does not know after its name.** It takes `--docs-versioning git|local`, a request for it, and `add` or `drop` with item names.
 
 ## after 3.28.0 - switching the core plugin off now asks on a project or local install
 
@@ -1922,8 +1921,10 @@ finishes without you.** A plain `on` still answers the project's questions, and 
 - With auto-run on and you away, the stack now does a harmless act by itself, such as a plain read in another project, and lists it
   at the close. Before, each such act was parked. A credential place, a settings file, a push, a merge and a publish still wait.
 - A typed `on away` is also your word for local commits: never for a push, a merge, a tag or an amend of a pushed commit.
-- A plan can name what it needs outside the project, in `Outside: read`, `Outside: write` and `Act:` lines. Your approval of the plan
-  opens those lines and nothing else.
+- A plan can name what it needs outside the project, in `Outside: read`, `Outside: write` and `Act:` lines. Your own approval in this
+  session opens those lines for a day at most, never the run's. An `Act:` line is one run of that exact command, and most later
+  messages of yours close it. `Outside: write` lifts the stack's guard alone: while you are away, a permission prompt still parks
+  the write.
 - The four mode commands act at the next tool call while Claude works. From another device a command can wait for the turn's end.
   Typed as a plain message, such as `auto-run off`, a mode acts at once. After a switch, the run goes on with what waited.
 
@@ -1952,7 +1953,8 @@ What you do after the update: restart sessions that are open in a child.
 
 ## after 3.28.0 - an edit that changes layout alone is refused
 
-**A new hook, `guard-layout-edit`, refuses an edit that only moves line breaks, spaces or a trailing comma.** It reads TypeScript,
+**A new hook, `guard-layout-edit`, refuses an edit that only moves line breaks, spaces or a trailing comma.** It refuses once: the
+same edit sent again passes. It judges Edit and MultiEdit, not Write. It reads TypeScript,
 JavaScript, C#, Java, Go, JSON and CSS, and passes whatever it is not sure of. Ask for the layout in your own words and it passes. At
 a commit, `habits-commit-checkpoint` names such changes and can put them back.
 
@@ -1971,15 +1973,16 @@ What you do after the update: nothing.
 
 ## after 3.28.0 - the guards ask for less, and read a yes more exactly
 
-**Everyday commands that asked for no reason now pass:** a delete named in a comment, a search pattern or a printed line, and the dry
-run of a force push. On a slow machine the shell and file guards refuse a call after 10 seconds a guard, and Claude Code cuts them off
-at 20.
+**Everyday commands that asked for no reason now pass:** a delete named in a comment, a search pattern, a printed line or a commit
+message, and the dry run of a force push. On a slow machine the shell and file guards refuse a call after 10 seconds for each guard it
+runs, 110 for a shell call, and Claude Code cuts them off at twice that.
 
-**A yes opens only what was asked.** A picked option or a typed answer opens a commit, a push, a merge or a deletion on a remote only
-where the question or your own words name it. A push question that names a branch opens that branch alone.
+**A yes opens only what was asked.** A picked option or a typed answer opens a commit, a push or a merge only where the question,
+the option you picked or your own words name it. A pick opens a deletion on a remote only where the question names the branch.
+A push question that names a branch opens that branch alone.
 
 **Some commands now ask that passed before:** a discard of changed files handed over through `xargs`, `find -exec` or a list, a download
 redirected into the project's settings file, and a `cd` into a folder that is not there before a discard. The password guard also
-withholds a `.env` file printed from a folder that the command moved into through a variable, a `bash -c` script or `$(...)`.
+withholds a `.env` file printed from a folder that the command moved into through a variable or `$(...)`.
 
 What you do after the update: nothing.
