@@ -2213,7 +2213,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
     size and time were put back reads as clean to git.
     The `Outside:` and `Act:` lines of an approved plan (`away-acts-plan*.mts`): the session's transcript alone opens a
-    line, and everything outside a closed set closes it: the whole label `Approve` or `Build as planned` picked by the
+    line, and everything outside a closed set closes it: a whole approving label of the shipped flows (`ACT_APPROVE_LABEL_RE`) picked by the
     person, or `open these lines`, or a go-ahead (`liftsHold`) in the words of `YES_WORDS` alone, under the last text that
     holds it, has no code fence anywhere and does not say it stays closed. A refusal word or `auto-run off` closes all, and so
     does a rejection with words; an ask that holds a line and is answered otherwise, or rejected, closes that line; any
@@ -2224,16 +2224,16 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     An `Outside:` folder passes the key's refusal rule; no credential place, `.git` or file that runs by itself is opened
     in it, as named or where a link lands (`namesPlace`, by the call's words; a `read` line and a search also judge all a
     named folder holds, a recursive `cp` the top of its source). A `write` line opens deletes inside its folder, but no
-    git call, no `..`, and no `rm` or `mv` of a folder that holds such a place. An `Act:`
+    git call, no `..`, and no `rm`, `mv` or `--delete` of a folder that holds such a place. An `Act:`
     line is one use of one command, compared as text, and earlier transcript calls of that text count as uses; it may name
     only `rm`, `rmdir`, `mkdir`, `touch`, `sleep` with their listed flags, a named container's `start`, `stop`,
     `restart`, or `compose stop`, joined by `;` or `&&` - no glob, expansion, redirect, pipe, `--` or `..`. A copy or a move outside
     takes an `Outside: write` line. `neverOpened` refuses on top the account folders, credentials and what switches a
     guard off; `rm` and `rmdir` keep clear of the project, the home folder, every repository (in it, itself or two folders
-    down, bare ones too), a disk's top and the home folder's top. Level `high` and the part `permission-park:away-acts` close all of it. LIMITS:
+    down, bare ones too), a disk's top, `/System` and the home folder's top. Level `high` and the part `permission-park:away-acts` close all of it. LIMITS:
     a guard reads the whole transcript from the first line that holds such a word; a container's name may be any
     container's; a person who answers in words outside the closed set types `open these lines`; the fork and rewind rows
-    were tried with made-up rows only. A message that only puts the work off by a time leaves an approved line open; say stop, or auto-run off. A go-ahead opens the lines of the last text, whatever that text says of them in other words. What a copy or an archive brings into an opened folder is not read, but for the top of a plain `cp -R` source. A rejection whose row is torn before its error key keeps the line open. `Outside: write` lifts the guard alone: while the user is away in a mode that prompts, the prompt still parks the write.
+    were tried with made-up rows only. A message that only puts the work off by a time leaves an approved line open; say stop, or auto-run off. A go-ahead opens the lines of the last text, whatever that text says of them in other words. What a copy or an archive brings into an opened folder is not read, but for the top of a plain `cp -R` source. A rejection whose row is torn before its error key keeps the line open. `Outside: write` lifts the guard alone: while the user is away in a mode that prompts, the prompt still parks the write. A delete that a script or another program makes inside an opened folder is not seen as one. Under a write line a call that holds `git` and a space is refused whole, and so is `cd W && rm file` where W holds a repository: run them as separate calls, or name the full path. Where a plan's status.json can be neither read nor dated, all lines are closed and the text does not say why.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;

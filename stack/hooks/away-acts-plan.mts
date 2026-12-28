@@ -422,7 +422,7 @@ export function removesOutside(payload: Payload, command: string, env: Env = pro
             const lands = realAhead(path.resolve(part.cwd, atHome(word, home)));
             const names = lands.split(path.sep).filter(Boolean);
             // macOS mounts a disk under /Volumes, so a folder right under one is at its top.
-            return names.length > (names[0]?.toLowerCase() === 'volumes' ? 3 : 2) && folded(path.dirname(lands)) !== folded(held[1] as string)
+            return names[0]?.toLowerCase() !== 'system' && names.length > (names[0]?.toLowerCase() === 'volumes' ? 3 : 2) && folded(path.dirname(lands)) !== folded(held[1] as string)
                 && !under(folded(lands), folded(project))
                 && !held.some((one) => under(folded(one), folded(lands))) && !inRepo(lands) && !holdsRepo(lands);
         }));

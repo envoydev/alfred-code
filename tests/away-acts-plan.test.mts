@@ -69,6 +69,38 @@ test('a pick that is not the person\'s Approve opens nothing', () =>
     assert.deepStrictEqual(open([text(PLAN), ...ask('Approve the plan?')]), []);
 });
 
+// The labels the shipped flows put on an approval, read out of their ask blocks.
+const shippedLabels = (): string[] =>
+{
+    const found: string[] = [];
+    for (const top of ['stack', 'setup-plugin'])
+        for (const rel of fs.readdirSync(path.join(import.meta.dirname, '..', top), { recursive: true, encoding: 'utf8' }))
+        {
+            if (!rel.endsWith('.md')) continue;
+            const body = fs.readFileSync(path.join(import.meta.dirname, '..', top, rel), 'utf8');
+            for (const [, block] of body.matchAll(/^[ \t]*```ask\r?\n([\s\S]*?)^[ \t]*```/gm))
+                for (const [, label] of block!.matchAll(/^[ \t]*- '((?:Approve|Build as planned).*)' - /gm)) found.push(label!);
+        }
+    return found;
+};
+
+test('every approving label a flow puts opens the lines its question holds, and no other label does', () =>
+{
+    const labels = shippedLabels();
+    assert.ok(labels.length >= 14, String(labels.length));
+    for (const label of [...labels, 'Approve', 'Approve - build in this session (Recommended)', 'Approve - dispatch the agent seats', 'Build as planned - in this session (Recommended)', 'Approve and build (Recommended)'])
+        for (const answer of [label, label.replace(/ \(Recommended\)$/, '')])
+            assert.deepStrictEqual(open(ask(`${PLAN}Approve it?`, { answer, labels: [answer, 'Revise'] })), BOTH, answer);
+    for (const answer of ['Approve the rest later', 'Approve - but not the delete', 'Approve all outward acts', 'Approve - ship it too (Recommended)', 'Build as planned - tomorrow'])
+        assert.deepStrictEqual(open(ask(`${PLAN}Approve it?`, { answer, labels: [answer, 'Revise'] })), [], answer);
+});
+
+test('the closed lines shown in a reply are opened by the words its text asks for', () =>
+{
+    const shown = closedText(BOTH.map((line) => ({ line })));
+    assert.deepStrictEqual(open([text(shown), user('open these lines')]), BOTH);
+});
+
 test('a plan file holding a new line opens nothing of it', () =>
 {
     const rows = ask(`${PLAN}Approve it?`);
@@ -81,7 +113,7 @@ test('a plan file holding a new line opens nothing of it', () =>
         const payload = payloadOf(rows);
         assert.deepStrictEqual(openLines(payload, env()).map((line) => line.line), BOTH);
         assert.deepStrictEqual(closedLines(root, payload, env()).map((line) => line.line), ['Act: docker run --rm img - added later']);
-        assert.strictEqual(closedText(closedLines(root, payload, env())), "Closed in this session: Act: docker run --rm img - added later - reply 'open these lines' to open them");
+        assert.strictEqual(closedText(closedLines(root, payload, env())), "Closed in this session:\nAct: docker run --rm img - added later\nReply 'open these lines' to open them");
         fs.writeFileSync(file, `Outside: read ${W}/logs - the logs\n`);
         assert.deepStrictEqual(openLines(payload, env()).map((line) => line.line), [BOTH[0]], 'a line the changed plan no longer holds is closed');
     }
@@ -174,7 +206,7 @@ test('rm takes only places clear of the project, the home folder, a repository a
 {
     const holds = fs.mkdtempSync(path.join(w.tmp, 'holds-'));
     fs.mkdirSync(path.join(holds, 'a', 'b', '.git'), { recursive: true });
-    for (const command of [`rm -rf ${holds}`, `rm -rf ${holds}/a`, 'rm -rf /Volumes/Disk/data', 'rm a.txt', `rm -rf ${W}/old ${root}`])
+    for (const command of [`rm -rf ${holds}`, `rm -rf ${holds}/a`, 'rm -rf /Volumes/Disk/data', `rm -rf /System/Volumes/Data${process.env.HOME}/Library`, 'rm a.txt', `rm -rf ${W}/old ${root}`])
     {
         const payload = payloadOf(ask(`Act: ${command} - x\nApprove it?`), { hook_event_name: 'PermissionRequest' });
         assert.strictEqual(takeAct(payload, command, env()), false, command);

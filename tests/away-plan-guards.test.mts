@@ -134,9 +134,11 @@ test('a write line opens no git call, and no delete or move of a folder that hol
     {
         for (const dir of ['src', 'sub']) fs.mkdirSync(path.join(w.O, dir), { recursive: true });
         fs.mkdirSync(path.join(w.W, 'r0', '.git'), { recursive: true });
-        for (const command of [`cd ${w.O} && git reset --hard`, `git -C ${w.O} checkout -- .`, `rm -rf ${w.W}/r0`, `mv ${w.W}/r0 ${w.W}/r1`, `rm -rf ${w.W}/sub/../r0`, `touch ${w.O}/src/../x`])
+        for (const command of [`cd ${w.O} && git reset --hard`, `git -C ${w.O} checkout -- .`, `rm -rf ${w.W}/r0`, `mv ${w.W}/r0 ${w.W}/r1`, `rm -rf ${w.W}/sub/../r0`, `touch ${w.O}/src/../x`,
+            `/bin/rm -rf ${w.W}/r0`, `cd ${w.W} && /bin/rm -rf r0`, `/bin/mv ${w.W}/r0 ${w.W}/r1`, `RM -rf ${w.W}/r0`, `GIT -C ${w.O} reset --hard`, `git</dev/null -C ${w.O} checkout -- .`,
+            `find ${w.W}/r0 -delete`, `rsync -a --delete docs/ ${w.W}/r0/`])
             assert.notStrictEqual(guards(w, { ...bash(command), tool_use_id: command }, next()), '', command);
-        for (const command of [`cd ${w.O} && touch x`, `rm -rf ${w.O}/src`, `rm ${w.O}/sub/a`, `cp a ${w.O}/`])
+        for (const command of [`cd ${w.O} && touch x`, `rm -rf ${w.O}/src`, `rm ${w.O}/sub/a`, `cp a ${w.O}/`, `/bin/rm -rf ${w.W}/old`, `rm ${w.W}/new.txt`])
             assert.strictEqual(guards(w, { ...bash(command), tool_use_id: command }, next()), '', command);
     });
 });
@@ -246,7 +248,7 @@ test('typing on away and resuming the plan name the lines that are closed here',
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, '2026-01-01-one.md'), `# One\nOutside: write ${w.W} - x\nAct: docker run --rm img - added\n`);
         const start = path.join(HOOKS, 'guard-fresh-session-start.js');
-        const closed = /Closed in this session: Act: docker run --rm img - added - reply 'open these lines' to open them/;
+        const closed = /Closed in this session:\\nAct: docker run --rm img - added\\nReply 'open these lines' to open them/;
         const typedOn = hook(w, start, { hook_event_name: 'UserPromptSubmit', prompt: '/alfred-code:mode:auto-run on away' }, next());
         assert.match(typedOn.out, closed, typedOn.said);
         assert.doesNotMatch(typedOn.out, /Outside: write|deletes inside it/);

@@ -126,7 +126,11 @@ export const ROOTED_RE = /^(?:\/|~(?:[\\/]|$)|[A-Za-z]:[\\/])/;
 export const CANDIDATE_LINES: readonly string[] = ['Outside: ', 'Act: '];
 // A line opens on a closed set and closes on everything else: the whole label of the pick, the words that name the lines or a
 // go-ahead (liftsHold).
-export const ACT_APPROVE_LABEL_RE = /^(?:Approve|Build as planned)(?: \(Recommended\))?$/;
+// The whole labels the shipped flows put on an approval of a plan (tests/away-acts-plan reads them from the ask blocks).
+const APPROVE_LABELS = ['Approve', 'Build as planned', 'Approve and build', 'Approve - build in this session', 'Approve - dispatch the agent seats',
+    'Approve - dispatch the seats one at a time', 'Approve - execute through the seats', 'Approve - execute in this session', 'Approve - execute the stages',
+    'Approve - build task 1', 'Build as planned - in this session', 'Build as planned - dispatch the agent seats', 'Build as planned - dispatch the seats one at a time'];
+export const ACT_APPROVE_LABEL_RE = new RegExp(`^(?:${APPROVE_LABELS.join('|')})(?: \\(Recommended\\))?$`);
 export const OPEN_SAID_RE = /^open these lines\s*\.?$/i;
 // A typed go-ahead holds these words alone, so `with no deletes` and `with only the read` open nothing.
 export const YES_WORDS: ReadonlySet<string> = new Set('yes yep ok okay go ahead do it build start please now approved the plan proceed'.split(' '));
@@ -135,8 +139,8 @@ export const SAID_CLOSED_RE = /\b(?:stays? closed|closed|parked|will not|won['â€
 // A code fence anywhere in a text, quoted or in a list too: typed words open none of its lines, but those that name them.
 export const FENCE_RE = /```|~~~/;
 // In a call's text under a write line: a git call, and a command that takes a folder away.
-export const GIT_CALL_RE = /\bgit\s/;
-export const FOLDER_TAKEN_RE = /(?:^|[\s;&|(])(?:rm|mv)\s/;
+export const GIT_CALL_RE = /\bgit[\s<>]/i;
+export const FOLDER_TAKEN_RE = /(?:^|[\s;&|(/])(?:rm|mv)[\s<>]|\s--?delete\b/i;
 // Words that close every line, beside what takenBack reads as a stop or a change.
 export const CLOSE_SAID_RE = /\b(?:no|nope|not|don['â€™]?t|never|stop|cancel|abort|wait|hold (?:off|on)|skip|forget|leave|reject|refuse|deny|decline|revise|close (?:them|it|these|those|(?:the |these )?lines?))\b/i;
 // The only other whole messages that leave an `Act:` line open: thanks, a go-ahead word, and a word that the user leaves or

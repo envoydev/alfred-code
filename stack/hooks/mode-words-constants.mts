@@ -13,7 +13,7 @@ export const AUTO_ON_PRESENT = '[mode] auto-run is ON with you present until /al
 export const AUTO_ON_AWAY = '[mode] auto-run is ON while you are away until /alfred-code:mode:auto-run off, new sessions included: each question takes its (Recommended) option and is logged, a harmless act is done and listed at the close, the rest waits for you - local commits included, nothing leaves this machine. auto-compact is ON with it';
 // The lines of the newest open plan that this session holds no approval of (away-acts-plan.mts closedLines).
 export const closedText = (lines: ReadonlyArray<{ line: string }>): string =>
-    `Closed in this session: ${lines.map((one) => one.line).join('; ')} - reply 'open these lines' to open them${lines.some((one) => one.line.startsWith('Outside: write ')) ? ' (a write line opens its folder, deletes inside it included)' : ''}`;
+    `Closed in this session:\n${lines.map((one) => one.line).join('\n')}\nReply 'open these lines' to open them${lines.some((one) => one.line.startsWith('Outside: write ')) ? ' (a write line opens its folder, deletes inside it included)' : ''}`;
 export const AUTO_ON_HINT = ' - type auto-run on present to be asked, or auto-run on away for a run that finishes without you';
 
 // ---- what a hook says during a run, by who is there ------------------------------------------------------------------------
