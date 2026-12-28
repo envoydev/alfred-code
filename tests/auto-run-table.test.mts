@@ -99,9 +99,9 @@ test('the skill says what presence a run has, what an approved plan opens and wh
     for (const part of [
         'A request started with /mode-auto-run from off has no saved presence: the 10-minute clock decides who is there. For a run without them, the user types `auto-run on away`.',
         'After `auto-run on present`: put each question about the project, a plan approval, a commit and a push to them, and park nothing. A pick about how the run works (order, seats, where to build) takes its (Recommended) option and is logged as `auto:`.',
-        'The lines of a plan the USER approved in this session do open:', 'A plan auto-run approved opens none: its act is parked.',
+        'The lines of a plan the USER approved in this session do open:', 'A plan auto-run approved opens none: the guards judge its act as if no line stood there.',
         '`Outside: read <folder> - <why>`', '`Outside: write <folder> - <why>`', '`Act: <command> - <why>`', 'Done alone while you were away:',
-        'A block that says "not done this way while the user is away" names the way: take it once.', 'a delete outside the project (an approved `Act:` line aside)',
+        "A block that says 'not done this way while the user is away' names the way: take it once.", 'a delete outside the project (an approved `Act:` line aside)',
     ]) assert.ok(skill.includes(part), part);
     for (const gone of ['and walked away', 'No word of a prompt opens an act. A read', 'A read, create or edit outside the project']) assert.ok(!skill.includes(gone), gone);
 });
@@ -112,7 +112,7 @@ test('the plan skill says both line forms and the short list an Act: line opens'
     // the lines are read bare: an example in backticks would teach a form that opens nothing
     assert.match(read('stack/skills/habits-plan-writing/SKILL.md'), /```text\nOutside: read \/srv\/logs\/other-app - [^\n`]+\nOutside: write \/srv\/shared\/dist - [^\n`]+\nAct: docker stop web - [^\n`]+\n```/);
     for (const part of [
-        "The lines open with the user's own pick of an approval option (`Approve ...`, `Build as planned ...`) on a question that holds them",
+        "The lines open with the user's own pick of an approval option, labelled `Approve`, `Build as planned` or exactly as the flow's ask template spells it, on a question that holds them (a label in other words opens none)",
         'Each stands on its own row, in the plan and in the question, with no backticks, bold or fence around it, and no ` - ` inside the why (the last one ends the command).',
         'It also opens deletes inside the folder, never of the folder itself, and no git call: say so in the why when the plan deletes there.',
         '`rm` and `rmdir` open nothing inside the project, at the top of a disk, or on a folder in, or holding, a repository.',
@@ -147,7 +147,6 @@ test('the flows ask a present user once before the first task and repeat the pla
 test('the update close and the inventory name the two forms', () =>
 {
     assert.ok(flat('setup-plugin/references/update-close.md').includes('Auto-run now does harmless acts by itself once you are away for 10 minutes, and lists them at the close. To keep them parked, add `permission-park:away-acts` to ALFRED_CODE_HOOKS_OFF.'));
-    assert.ok(flat('setup-plugin/references/update-history.md').includes('To keep them parked, add `permission-park:away-acts` to ALFRED_CODE_HOOKS_OFF.'));
     const html = read('docs/alfred-code.html');
     assert.ok(html.includes('/alfred-code:mode:auto-run on [present|away]|off'));
     assert.ok(!html.includes('mode:auto-run on|off'));

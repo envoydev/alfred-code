@@ -34,7 +34,7 @@ export const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option
 export const inheritedAutoLine = (from: string | undefined): string => `auto-run: on, inherited from ${from} - each ask takes its (Recommended) option or is parked; /alfred-code:mode:auto-run off here stops it for this folder`;
 const WHO_LINE = Object.freeze({
     present: 'the user is present - each project question and each guard prompt goes to them',
-    away: 'the user is away - each ask takes its (Recommended) option, a harmless act is done, the rest is parked',
+    away: 'the user is away - each ask takes its (Recommended) option, a harmless act and a local commit are done, the rest is parked',
 });
 export function autoLineFor(who: Presence, from?: string): string
 {

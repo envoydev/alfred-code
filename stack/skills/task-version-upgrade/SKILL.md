@@ -78,7 +78,7 @@ Stage <N> hit a hard stop: <the resolver's BLOCKED_CONTRACT_CHANGE | the red tha
 - 'Stop here' - nothing more runs; the landed stages stay
 ```
 
-Under auto-run put the same options with the safe one marked `(Recommended)`, the question opening 'waits for you: a hard stop.' - auto-run never answers it.
+Under auto-run, unless the user typed `auto-run on present`, put the same options with the safe one marked `(Recommended)`, the question opening 'waits for you: a hard stop.' - auto-run never answers it.
 They go in the close's `Left for you:` lines, never in an AskUserQuestion call, which the ask hook refuses while auto-run is on: nothing more runs, the landed stages stay, the tree stays as the stop left it, and step 6 reports the stop.
 
 ### 6. VERIFY + REPORT

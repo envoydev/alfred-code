@@ -492,7 +492,7 @@ test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the use
     assert.match(t, /Hard stops, auto-run included:/);
     assert.ok(t.includes('Under auto-run, unless the user typed `auto-run on present`, nothing more runs and no ask is put: the lines below the options say where they go. In any other run stop and put it through ONE AskUserQuestion'), 'the ask is the attended run\'s');
     assert.match(t, /commit: held - the diff is uncommitted Left for you: none/, 'the report has the line a hard stop goes on');
-    assert.match(t, /Under auto-run put the same options with the safe one marked `\(Recommended\)`, the question opening 'waits for you: a hard stop\.' - auto-run never answers it\./);
+    assert.match(t, /Under auto-run, unless the user typed `auto-run on present`, put the same options with the safe one marked `\(Recommended\)`, the question opening 'waits for you: a hard stop\.' - auto-run never answers it\./);
     // the attended ask keeps its mark, and the modes paragraph is untouched
     assert.match(t, /- 'Re-plan from this stage \(Recommended\)' - .* - 'Roll back to the last stage's rollback point' - .* - 'Stop here' - /);
     assert.match(t, /\*\*Modes\.\*\* Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands/);

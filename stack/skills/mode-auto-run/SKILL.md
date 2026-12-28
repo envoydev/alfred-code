@@ -52,7 +52,7 @@ user names in `AllowWriteOutside` needs no ask.
 
 The lines of a plan the USER approved in this session do open: `Outside: read <folder> - <why>`, `Outside: write <folder> - <why>` and
 `Act: <command> - <why>`, which takes a short list of commands only (the plan-writing skill holds it). An `Outside: write` line lifts the
-guard alone: a permission prompt can still park that write while the user is away. A plan auto-run approved opens none: its act is parked.
+guard alone: a permission prompt can still park that write while the user is away. A plan auto-run approved opens none: the guards judge its act as if no line stood there.
 
 Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash drop, a delete outside
 the project (an approved `Act:` line aside), a secret, a guard switched off, remote or encoded code, a force push, the commit gate (a typed `auto-run on away` is the word for a local commit), a recursive delete
@@ -61,7 +61,7 @@ of a root, home, project or current folder. A seat gets no pass: the main sessio
 A guard block goes by its class:
 
 - A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
-- A block that says "not done this way while the user is away" names the way: take it once.
+- A block that says 'not done this way while the user is away' names the way: take it once.
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
   force-push to a protected branch) asks the user while they are present. It is parked when they are away (they typed
   `auto-run on away`, or, with neither form typed, 10 minutes with no typed or queued message and no answered ask) or the

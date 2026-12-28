@@ -253,7 +253,7 @@ test('the mid-run note, the bare on line and the reminder line follow the word',
     }
     assert.strictEqual(autoLineFor('clock'), 'auto-run: on - each ask takes its (Recommended) option or is parked; only /alfred-code:mode:auto-run off ends it');
     assert.strictEqual(autoLineFor('present', 'app'), 'auto-run: on, inherited from app, the user is present - each project question and each guard prompt goes to them; /alfred-code:mode:auto-run off here stops it for this folder');
-    assert.strictEqual(autoLineFor('away', 'app'), 'auto-run: on, inherited from app, the user is away - each ask takes its (Recommended) option, a harmless act is done, the rest is parked; /alfred-code:mode:auto-run off here stops it for this folder');
+    assert.strictEqual(autoLineFor('away', 'app'), 'auto-run: on, inherited from app, the user is away - each ask takes its (Recommended) option, a harmless act and a local commit are done, the rest is parked; /alfred-code:mode:auto-run off here stops it for this folder');
 });
 
 // ---- 'ask me before you choose' -------------------------------------------------------------------------------------------
