@@ -33,10 +33,23 @@ export const HANGING = /\b(?:if|when|once|after|unless|until)\b/i;
 
 // the WHOLE typed answer is a request for the act: 'commit it', 'yes, push it now'
 export const BARE_REQUEST = new RegExp(String.raw`^(?:(?:yes|yeah|yep|ok|okay|sure|please|now|and|then|just|go ahead(?: and)?)[ ,.!-]+){0,4}(?:(?:can|could) you (?:please )?)?${PHRASE}[.! ]*$`, 'i');
-// EVERY word of a typed answer, and of a picked label that names no act, is one of these, or a branch, a remote or a pull
-// request number that its question names
-export const ANSWER_WORDS: ReadonlySet<string> = new Set([
+// an answer whose whole text is no request is these words alone, or a pull request number its question names
+export const YES_WORDS: ReadonlySet<string> = new Set([
   'yes', 'y', 'yep', 'yeah', 'ok', 'okay', 'sure', 'agreed', 'approved', 'confirmed', 'fine', 'good', 'go', 'ahead', 'proceed',
+  'do', 'it', 'this', 'that', 'all', 'both', 'everything', 'please', 'now', 'just', 'and', 'you', 'may', 'can',
+]);
+// the flags of a push the gate reads; any other holds it, since git also takes a long flag cut short ('--mirr')
+export const KNOWN_PUSH_FLAG = /^(?:-[a-z]+|--(?:set-upstream|quiet|verbose|progress|no-progress|porcelain|dry-run|atomic|thin|no-thin|no-verify|force|force-with-lease|force-if-includes|delete|mirror|prune|all|branches|tags|follow-tags|repo|push-option|receive-pack|exec)(?:=.*)?)$/;
+// the only git calls that may stand beside a push the question names: none of them moves what the push sends
+export const BESIDE_PUSH = /^(?:push|commit|add|fetch|status|log|diff|show|rev-parse|rev-list|ls-files|describe|ls-remote)$/;
+// a merge of a pull request that passes its branch's rules, and one in a repository written on the call
+export const ADMIN_MERGE = /\bgh\b[^;&|\n]*\s--admin\b/;
+export const MERGE_REPO = /\bgh\b[^;&|\n]*?\s(?:--repo|-R)[ =]?["']?([\w.-]+(?:\/[\w.-]+)+)/;
+// 'push all', 'push all the branches to origin': what '--all' needs
+export const PUSH_ALL = /\bpush all(?: (?:the )?branches)?(?= to |[.?! ]*$)/im;
+// EVERY word of a typed request is one of these, or a branch, a remote or a pull request number that its question names
+export const ANSWER_WORDS: ReadonlySet<string> = new Set([
+  'to', 'yes','y', 'yep', 'yeah', 'ok', 'okay', 'sure', 'agreed', 'approved', 'confirmed', 'fine', 'good', 'go', 'ahead', 'proceed',
   'commit', 'commits', 'push', 'pushes', 'force', 'publish', 'merge', 'merges', 'delete', 'deletes',
   'do', 'it', 'this', 'that', 'them', 'both', 'all', 'everything', 'the', 'changes', 'fix', 'please', 'now', 'just', 'and', 'then', 'with', 'you', 'may', 'can',
   'locally', 'local',

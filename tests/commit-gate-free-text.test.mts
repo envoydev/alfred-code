@@ -366,3 +366,63 @@ for (const t of templates) {
     assert.equal(got.passed, !HOLD.test(bare), got.said);
   });
 }
+
+// ---- the closing rows: a push flag the gate does not know, the answer's own words, a picked push, the refspec and the calls beside it ----
+
+const CLOSING_PUSH = 'Push develop to origin?';
+const pushing = (answer = 'yes') => ask(CLOSING_PUSH, answer);
+for (const flag of ['--mirr', '--delet', '--force-w', '--al', '--prun', '--tag']) {
+  shut(`a push flag the gate does not know: ${flag}`, pushing(), ['push'], 'yes', `git push ${flag} origin develop`);
+}
+for (const flag of ['-u', '--no-verify', '--porcelain']) open(`a push flag the gate knows: ${flag}`, pushing(), ['push'], 'yes', `git push ${flag} origin develop`);
+for (const words of ['fix it, then commit', 'go ahead with the fix', 'yes, fix it', 'commit?', 'yes, delete all the changes', 'you can commit it']) {
+  shut(`no request and more than a yes: ${words}`, ask('Commit this?', words), ['small', 'large']);
+}
+for (const words of ['yes, just the commit', 'yes, locally', 'push?', 'yes, origin']) shut(`no request and more than a yes: ${words}`, pushing(words), ['push']);
+open('a whole request that names the branch and the remote', pushing('yes, push develop to origin'), ['push']);
+test('a branch that is named like a word of no consent', () => {
+  for (const r of [small, large]) spawnSync('git', ['-C', r.dir, 'branch', 'wait']);
+  assert.equal(passes('push', [ask('Push wait to origin?', 'yes, wait')], 'yes, wait', 'git push origin wait').passed, false);
+  const bare = passes('push', [ask('Push wait to origin?', 'yes')], 'yes', 'git push origin wait');
+  assert.equal(bare.passed, true, bare.said);
+});
+
+const picking = ask(CLOSING_PUSH, 'Push', ['Push', 'Hold']);
+open('a picked push of the named branch', picking, ['push'], 'answered: Push');
+for (const flag of ['--force', '--tags', '--all', '--mirr']) shut(`a picked push with ${flag}`, picking, ['push'], 'answered: Push', `git push ${flag} origin develop`);
+
+for (const command of ['git push origin develop:other', 'git push origin other:develop', 'git push origin develop refs/tags/v1', 'git tag v1 && git push origin develop', 'git branch -f x && git push origin develop']) {
+  shut(`beside or behind the named push: ${command}`, pushing(), ['push'], 'yes', command);
+}
+for (const read of ['git rev-list --count HEAD', 'git ls-files', 'git describe --always', 'git ls-remote origin']) {
+  open(`a plain read beside the push: ${read}`, pushing(), ['push'], 'yes', `${read} && git push origin develop`);
+}
+open('every branch, asked as push all', ask('Push all to origin?', 'yes'), ['push'], 'yes', 'git push --all origin');
+shut('every branch, asked as all the changes', ask('Should I push all the changes to origin?', 'yes'), ['push'], 'yes', 'git push --all origin');
+
+const PULL = 'gh pr merge 5 --merge';
+for (const [flag, context] of [['--admin', 'It needs admin.'], ['--repo other/x', 'It lives in other/x.'], ['-R other/x', 'It lives in other/x.']] as const) {
+  shut(`a merge with ${flag} the question does not name`, ask('Merge pull request 5?', 'yes'), ['push'], 'yes', `${PULL} ${flag}`);
+  open(`a merge with ${flag} the question names`, ask(`${context} Merge pull request 5?`, 'yes'), ['push'], 'yes', `${PULL} ${flag}`);
+}
+
+// the remote of a push with none written is read for the branch as it is written, and where git cannot say, it is unknown
+test('a branch with capitals sends to its own remote', () => {
+  const git = (...a: string[]) => spawnSync('git', ['-C', large.dir, ...a], { encoding: 'utf8' });
+  git('remote', 'add', 'upstream', large.dir); git('checkout', '-qb', 'Feature/Cased'); git('config', 'branch.Feature/Cased.remote', 'upstream');
+  try {
+    assert.equal(passes('push', [ask('Push to origin?', 'yes')], 'yes', 'git push').passed, false);
+    const own = passes('push', [ask('Push to upstream?', 'yes')], 'yes', 'git push');
+    assert.equal(own.passed, true, own.said);
+  } finally { git('checkout', '-q', 'develop'); git('remote', 'remove', 'upstream'); }
+});
+test('a push whose remote git cannot say is held where the question names one', { skip: process.platform === 'win32' }, () => {
+  const shim = fs.mkdtempSync(path.join(TMP, 'shim-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\ncase "$*" in *pushremote*) exit 3;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const before = process.env['PATH'];
+  process.env['PATH'] = `${shim}${path.delimiter}${before}`;
+  try {
+    assert.equal(passes('push', [ask('Push to origin?', 'yes')], 'yes', 'git push').passed, false);
+  } finally { process.env['PATH'] = before; }
+});

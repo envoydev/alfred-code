@@ -4,8 +4,9 @@
 // opens is what the question names. It narrows consent only: a reader of a refusal reads every answer.
 // What the hook is for: see guard-ungated-commit-command.mts.
 import {
-  ANSWER_WORDS, BARE_REQUEST, DELETING_FLAG, EVERY_BRANCH_FLAG, FIRST_VERB, FORCE_FLAG, HANGING, LONE_VERBS, MERGE_PART, NAMES_ACT, NAMES_PUBLISH,
-  NEXT_STEP, PERMISSION_QUESTIONS, PHRASE_SPLIT, PULL_NUMBER, PUSH_PART, TAGS_FLAG, TAGS_TOO, TARGET, VALUE_FLAG, WH_QUESTION,
+  ADMIN_MERGE, ANSWER_WORDS, BARE_REQUEST, BESIDE_PUSH, DELETING_FLAG, EVERY_BRANCH_FLAG, FIRST_VERB, FORCE_FLAG, HANGING, KNOWN_PUSH_FLAG, LONE_VERBS,
+  MERGE_PART, MERGE_REPO, NAMES_ACT, NAMES_PUBLISH, NEXT_STEP, PERMISSION_QUESTIONS, PHRASE_SPLIT, PULL_NUMBER, PUSH_ALL, PUSH_PART, TAGS_FLAG,
+  TAGS_TOO, TARGET, VALUE_FLAG, WH_QUESTION, YES_WORDS,
 } from './guard-ungated-commit-free-constants.mts';
 import { NO_PICK } from './guard-ungated-commit-consent-constants.mts';
 import { bareLabel, consentIn, straightText } from './guard-ungated-commit-consent.mts';
@@ -20,7 +21,7 @@ type Wanted = Act | 'delete';
 /** What the command does: its acts, and what each of them takes. */
 type Command = {
   acts: Wanted[], deleted: string[], push: string[], remotes: string[], merge: string[],
-  force: boolean, all: boolean, tags: boolean, moves: boolean,
+  force: boolean, all: boolean, tags: boolean, moves: boolean, odd: boolean, line: string,
 };
 /** What a question names for a push and a merge. */
 type Named = { push: Set<string>, remotes: Set<string>, merge: Set<string> };
@@ -46,11 +47,22 @@ const noNames = (): Named => ({ push: new Set(), remotes: new Set(), merge: new 
 // The request a whole answer or an option label makes, or '' where it is more than a request.
 const requestOf = (text: string): string => BARE_REQUEST.exec(flat(bareLabel(text)))?.groups?.['phrase'] || '';
 
-// What git says, or '' where it cannot say; its timeout is the hook's.
-function gitSays(ctx: UngatedCommitContext, args: string[]): string {
-  try { return readGitText(ctx, args, { cwd: ctx.gitCwd }).trim().toLowerCase(); } catch (e) {
+// What git says, in lower case unless `raw`, or '' where it cannot say; its timeout is the hook's.
+function gitSays(ctx: UngatedCommitContext, args: string[], raw = false): string {
+  try {
+    const said = readGitText(ctx, args, { cwd: ctx.gitCwd }).trim();
+    return raw ? said : said.toLowerCase();
+  } catch (e) {
     if (ctx.gitTimedOut(e)) throw e;
     return '';
+  }
+}
+
+// The value of one config key: '' where it is unset (git ends with 1), '?' where git cannot say.
+function configOf(ctx: UngatedCommitContext, key: string): string {
+  try { return readGitText(ctx, ['config', '--get', key], { cwd: ctx.gitCwd }).trim().toLowerCase(); } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    return (e as { status?: number }).status === 1 ? '' : '?';
   }
 }
 
@@ -113,7 +125,7 @@ function namesIn(phrases: readonly string[], said: string, here: () => Here): Na
   return out;
 }
 
-// Is every word of the answer in the closed set, or a branch, a remote or a pull request number the question names?
+// Is every word of the answer in its closed set, or for a request a branch, a remote or a pull request number the question names?
 function closedWords(answer: string, question: string, here: () => Here): boolean {
   const asked = flat(question).toLowerCase();
   const numbers = new Set([...asked.matchAll(PULL_NUMBER)].map((m) => m[1] as string));
@@ -125,13 +137,18 @@ function closedWords(answer: string, question: string, here: () => Here): boolea
     return here().remotes.has(word) || here().branches.has(word) || (here().remotes.has(first) && here().branches.has(rest.join('/')));
   };
   const words = flat(bareLabel(answer)).toLowerCase().split(/[\s,;:!?"'()]+/).map((word) => word.replace(/^[.-]+|[.-]+$/g, '')).filter(Boolean);
-  return words.length > 0 && words.every((word) => ANSWER_WORDS.has(word) || named(word));
+  // a whole request may name its branch and its remote; any other answer is a yes, and a question back is none
+  const request = !!requestOf(answer);
+  return words.length > 0 && !answer.includes('?') && words.every((word) => (request ? ANSWER_WORDS.has(word) || named(word)
+    : YES_WORDS.has(word) || (numbers.size > 0 && numbers.has(word.replace(/^#/, '')))));
 }
 
-// The remote a push with none written sends to, as git picks it.
-const ownRemote = (ctx: UngatedCommitContext, current: string): string =>
-  gitSays(ctx, ['config', '--get', `branch.${current}.pushremote`]) || gitSays(ctx, ['config', '--get', 'remote.pushdefault'])
-  || gitSays(ctx, ['config', '--get', `branch.${current}.remote`]) || 'origin';
+// The remote a push with none written sends to, as git picks it for the branch as it is written; '?', which no question
+// names, where git cannot say.
+function ownRemote(ctx: UngatedCommitContext): string {
+  const current = gitSays(ctx, ['rev-parse', '--abbrev-ref', 'HEAD'], true);
+  return configOf(ctx, `branch.${current}.pushremote`) || configOf(ctx, 'remote.pushdefault') || configOf(ctx, `branch.${current}.remote`) || 'origin';
+}
 
 // One `git push` added to what the command does.
 function addPush(ctx: UngatedCommitContext, command: Command, argv: readonly string[], here: () => Here): void {
@@ -146,7 +163,7 @@ function addPush(ctx: UngatedCommitContext, command: Command, argv: readonly str
   }
   const [remote, ...specs] = words;
   const remotes = remote ? [...repos, remote] : repos;
-  command.remotes.push(...(remotes.length ? remotes : [ownRemote(ctx, here().current)]).map((r) => r.toLowerCase()));
+  command.remotes.push(...(remotes.length ? remotes : [ownRemote(ctx)]).map((r) => r.toLowerCase()));
   const flagged = argv.some((a) => DELETE_FLAG.test(a));
   const gone = specs.filter((spec) => flagged || spec.startsWith(':'));
   const sent = specs.filter((spec) => !gone.includes(spec));
@@ -155,7 +172,12 @@ function addPush(ctx: UngatedCommitContext, command: Command, argv: readonly str
   if (argv.some((a) => DELETING_FLAG.test(a))) command.deleted.push('*');
   command.force ||= argv.some((a) => FORCE_FLAG.test(a)) || sent.some((spec) => spec.startsWith('+'));
   command.all ||= argv.some((a) => EVERY_BRANCH_FLAG.test(a));
-  command.tags ||= argv.some((a) => TAGS_FLAG.test(a));
+  command.tags ||= argv.some((a) => TAGS_FLAG.test(a)) || sent.some((spec) => spec.includes('refs/tags/'));
+  // a flag the gate does not read, or a refspec whose two sides differ
+  command.odd ||= argv.some((a) => a.startsWith('-') && !KNOWN_PUSH_FLAG.test(a)) || sent.some((spec) => {
+    const [from = '', to = from] = spec.replace(/^\+/, '').split(':').map((side) => side.replace(/^refs\/heads\//, ''));
+    return from !== to && !/^head$/i.test(from);
+  });
   if (gone.length || argv.some((a) => DELETING_FLAG.test(a))) command.acts.push('delete');
   if (gone.length && gone.length === specs.length) return;
   command.acts.push('push');
@@ -177,7 +199,7 @@ function forgeMerges(ctx: UngatedCommitContext, here: () => Here): string[] {
 // sources and the current branch.
 function commandOf(ctx: UngatedCommitContext, gate: string | undefined, here: () => Here): Command {
   const gitMerge = ctx.calls.filter((c) => c.sub === 'merge').flatMap((c) => [...(c.argv || []).map(String).filter((a) => !a.startsWith('-')).map((a) => a.toLowerCase().replace(/^origin\//, '')), here().current]);
-  const command: Command = { acts: [], deleted: [], push: [], remotes: [], merge: gitMerge, force: false, all: false, tags: false, moves: false };
+  const command: Command = { acts: [], deleted: [], push: [], remotes: [], merge: gitMerge, force: false, all: false, tags: false, moves: false, odd: false, line: ctx.command };
   if (gate !== PUSH_GATE) {
     if (!gitMerge.length || ctx.calls.some((c) => c.sub === 'commit')) command.acts.push('commit');
     if (gitMerge.length) command.acts.push('merge');
@@ -189,7 +211,7 @@ function commandOf(ctx: UngatedCommitContext, gate: string | undefined, here: ()
   if (command.merge.length) command.acts.push('merge');
   if (ctx.createsPr) command.acts.push('pr');
   if (ctx.createsRelease) command.acts.push('release');
-  command.moves = ctx.calls.some((c) => /^(?:reset|merge|rebase|pull)$/.test(String(c.sub)) || movesHead(c.sub, (c.argv || []).map(String)));
+  command.moves = ctx.calls.some((c) => !BESIDE_PUSH.test(String(c.sub)) || movesHead(c.sub, (c.argv || []).map(String)));
   command.acts = [...new Set(command.acts)];
   return command;
 }
@@ -230,6 +252,7 @@ function answerGrant(q: AskedQuestion, gate: string | undefined, command: Comman
   const said = `${q.question} ${q.answer}`;
   const named = namesIn([...phrases, ...(own || request.length ? [requestOf(answer)] : [])], said, here);
   const elsewhere = !named || goesElsewhere(named, command);
+  const lacks = (need: boolean, word: RegExp) => need && !word.test(said);
   const none: Grant = { acts: [], named: noNames(), elsewhere };
   if (!named || (!own && !closedWords(q.answer, q.question, here))) return none;
   const { asked: sentence } = askedSentence(q.question);
@@ -241,10 +264,12 @@ function answerGrant(q: AskedQuestion, gate: string | undefined, command: Comman
     ? [...opened(wants.filter((verb) => OWN_WORD.test(verb))), ...asked.filter((act) => wants.some((verb) => OPENS[verb]?.includes(act)))]
     : asked;
   const names = (branch: string) => new RegExp(`(?<![\\w./-])(?:origin/)?${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|[./]\\w)`).test(said);
-  const lacks = (need: boolean, word: RegExp) => need && !word.test(said);
-  const unsaid = lacks(command.force, /\bforce/i) || lacks(command.all, /\ball\b/i) || lacks(command.tags, /\btags?\b/i);
-  const kept = acts.filter((act) => !(act === 'delete' && !command.deleted.every(names)) && !(act === 'push' && (elsewhere || unsaid)) && !(act === 'merge' && elsewhere));
-  return { acts: kept, named, elsewhere };
+  const unsaid = command.odd || lacks(command.force, /\bforce/i) || lacks(command.all, PUSH_ALL) || lacks(command.tags, /\btags?\b/i);
+  // a forge merge past its branch's rules, or in a repository the call writes, needs that said too
+  const repository = MERGE_REPO.exec(command.line)?.[1];
+  const unsaidMerge = lacks(ADMIN_MERGE.test(command.line), /\badmin\b/i) || (!!repository && !said.toLowerCase().includes(repository.toLowerCase()));
+  const kept = acts.filter((act) => !(act === 'delete' && !command.deleted.every(names)) && !(act === 'push' && (elsewhere || unsaid)) && !(act === 'merge' && (elsewhere || unsaidMerge)));
+  return { acts: kept, named, elsewhere: elsewhere || unsaid || unsaidMerge };
 }
 
 // Is every branch the command's push or merge takes one the questions granting it named (or did one of them name none)?
