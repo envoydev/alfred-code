@@ -142,9 +142,11 @@ test('the stack\'s skill and agent links stay quiet with the workspace off, and 
 
 test('a task runner or git reading through a link asks as the typed path does', withFixture((fx) => {
   linkDir(fx, 'lnk', outside(fx));
-  linkDir(fx, 'mk', fx.put('other-proj/Makefile'));
-  for (const command of ['make -C lnk', 'make --directory=lnk', 'make -f mk', 'npm --prefix lnk test', 'npm --prefix=lnk test', 'pnpm -C lnk i', 'yarn --cwd lnk test',
-    'just -f mk', 'git commit -F mk', 'git apply mk', 'git am mk', 'git config -f mk -l', 'git -c a=b apply mk']) asks(fx, bash(command), {}, command);
+  const makefile = fx.put('other-proj/Makefile');
+  const files = ['lnk/Makefile'];
+  if (!NEEDS_FILE_LINKS) { linkFile(fx, 'mk', makefile); files.push('mk'); }
+  for (const command of ['make -C lnk', 'make --directory=lnk', 'npm --prefix lnk test', 'npm --prefix=lnk test', 'pnpm -C lnk i', 'yarn --cwd lnk test',
+    ...files.flatMap((file) => [`make -f ${file}`, `just -f ${file}`, `git commit -F ${file}`, `git apply ${file}`, `git am ${file}`, `git config -f ${file} -l`, `git -c a=b apply ${file}`])]) asks(fx, bash(command), {}, command);
   for (const command of ['make lnk', 'npm run lnk', 'git add lnk', 'git checkout -f lnk', 'git log -- lnk']) passes(fx, bash(command), {}, command);
 }));
 
