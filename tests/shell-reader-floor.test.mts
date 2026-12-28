@@ -194,8 +194,8 @@ test('a guarded act followed by a very long chain of prefixes is stopped within 
   // the lowest of three: a cold first start is over twice the rest, and it would loosen the bound below twice
   const start = Math.min(...[1, 2, 3].map(() => hookCpuMs(() => judged(`rm -rf ${OUT}`))));
   // What the bound keeps: the reading ends far inside the hook's own limit (220 s for shell-guards), past which Claude Code
-  // runs the call unasked. It follows the machine: the worst row (eval) costs about five starts on a Mac and on a Windows
-  // runner alike, so ten starts, never under 2 s - under 6 s of 220 on that runner.
+  // runs the call unasked. It follows the machine: the worst row costs about five starts on a Mac, and the rows a Windows
+  // runner reached cost no more, so ten starts, never under 2 s - under 6 s of 220 on that runner.
   const bound = Math.max(2000, 10 * start);
   const taken = new Map<string, number>();
   for (const [name, tail] of rows) {
