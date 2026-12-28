@@ -30,7 +30,7 @@ export const PIPE_NEXT = /^[ \t]*\|(?!\|)/;
 export const LOOP_TOKEN = /(?<![\w$./-])(?:do|done|while|until|for|select)(?![\w./=-])/g;
 // What takes a background job back into the foreground, the quoted word as a command of its own.
 export const REJOIN_WORD = /(?<![\w$./-])(?:wait|fg)(?![\w./=-])/g;
-export const QUOTED_REJOIN = /(?<=(?:^|[;\n&|({])[ \t]*)(["'])(?:wait|fg)\1(?![\w./=-])/g;
+export const QUOTED_REJOIN = /(["'])(?:wait|fg)\1(?![\w./=-])(?<=(?:^|[;\n&|({])[ \t]*["'](?:wait|fg)["'])/g;
 
 // ---- the PowerShell wait ----
 export const PS_TOKEN = /[(){};|]|[^\s(){};|]+/g;

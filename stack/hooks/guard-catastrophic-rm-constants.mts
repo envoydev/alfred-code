@@ -111,7 +111,7 @@ export const WHOLE_GROUP = /\([^()]*\)|\{[^{}]*\}/g;
 export const OPEN_GROUP = /[({][\s\S]*$/;
 // A loop, an `if` or a `case` where a command starts is one command of the chain: whole, or still open at the end.
 export const WHOLE_COMPOUND = /(?<![\w$./-])(?:for|while|until|if|case|select)(?![\w./=-])(?:(?!(?<![\w$./-])(?:for|while|until|if|case|select|done|fi|esac)(?![\w./=-]))[\s\S])*(?<![\w$./-])(?:done|fi|esac)(?![\w./=-])/g;
-export const OPEN_COMPOUND = /(?<=(?:^|&&|[;|({\n])[ \t]*)(?:for|while|until|if|case|select)(?![\w./=-])[\s\S]*$/;
+export const OPEN_COMPOUND = /(?:for|while|until|if|case|select)(?<=(?:^|&&|[;|({\n])[ \t]*(?:for|while|until|if|case|select))(?![\w./=-])[\s\S]*$/;
 export const CHAIN_BREAK =/;|\n|\|\||(?<![&<>])&(?![&>])/;
 export const MADE_FOLDER = '(?:^|[;\\n])[ \\t]*(?:mkdir|git[ \\t]+init)(?:[ \\t]+[^\\s;&|]+)*?[ \\t]+(?:"%"|\'%\'|%(?!["\']))(?![\\w./-])';
 export const MOVES_RE =/(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
