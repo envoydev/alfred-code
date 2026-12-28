@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
-import { powershellWait } from '../stack/hooks/shell-guards-wait.mts';
+import { backgroundJobs, powershellWait } from '../stack/hooks/shell-guards-wait.mts';
 import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, own, ZSH, DECLINED, type HookSpecific, type LedgerRow } from './shell-guards-fixture.mts';
 
 const rowsIn = (dir: string): LedgerRow[] => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'own.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
@@ -27,14 +27,34 @@ test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quo
   // the guards judge the fixed command: the commit gate still blocks an unreceipted commit, and nothing else changes
   assert.equal(own(dir, 'echo ===== && git commit -am x', ZSH).verdict, 'ask', 'a block wins over the quoting');
 });
+// The one call a rewrite cannot reach in auto mode: one that asks to run outside the sandbox. Its own log folder, so
+// each case is a session's first.
+const unsandboxed = (dir: string, env: Record<string, string> = {}) => ({ env: { ...ZSH.env, ALFRED_CODE_HOOK_LOG_DIR: dir, ...env }, mode: 'auto', extra: { dangerouslyDisableSandbox: true } });
+test('in auto permission mode a bare pattern is rewritten as in every other mode', () => {
+  const dir = project('zshauto-');
+  for (const [command, quoted] of [['grep -rn --include=*.cs foo .', "grep -rn --include='*.cs' foo ."], ['echo =====', "echo '====='"]] as const) {
+    const res = own(dir, command, { ...ZSH, mode: 'auto' });
+    assert.deepEqual([res.verdict, res.command], [0, quoted], command);
+  }
+});
+test('outside the sandbox in auto mode the first bare pattern of a session is refused alone, later ones run as written', () => {
+  const dir = project('zshauto-');
+  assert.equal(own(dir, 'echo =====', unsandboxed(dir)).verdict, 'deny');
+  for (const command of ['echo =====', 'find . -name *.md']) {
+    const res = own(dir, command, unsandboxed(dir));
+    assert.deepEqual([res.verdict, res.command], [0, null], command);
+  }
+  // what runs as written is still judged by every guard
+  assert.equal(own(dir, 'echo ===== && git commit -am x', unsandboxed(dir)).verdict, 'ask');
+});
 const AUTO_QUOTED: Array<[string, string, string]> = [
   ['a tool-owned glob', 'grep -n --include=*.ts foo a.txt', "grep -n --include='*.ts' foo a.txt"],
   ['a bare =word', 'echo =====', "echo '====='"],
 ];
 for (const [label, command, quoted] of AUTO_QUOTED) {
-  test(`in auto permission mode ${label} is given back quoted, not rewritten`, () => {
+  test(`outside the sandbox in auto mode ${label} is given back quoted, not rewritten`, () => {
     const dir = project('zshauto-');
-    const res = own(dir, command, { ...ZSH, mode: 'auto' });
+    const res = own(dir, command, unsandboxed(dir));
     assert.equal(res.verdict, 'deny');
     assert.equal(res.command, null, 'no updatedInput');
     assert.ok(res.text.split('\n').includes(quoted), `the quoted command on its own line: ${res.text}`);
@@ -54,10 +74,10 @@ test('outside auto mode a bare =word is still rewritten, and a quoted glob passe
 });
 test('in auto permission mode the quoted command is given beside the commit gate\'s own reason', () => {
   const dir = project('zshauto-');
-  const gate = own(dir, "echo '=====' && git commit -am x", { ...ZSH, mode: 'auto' });
+  const gate = own(dir, "echo '=====' && git commit -am x", unsandboxed(dir));
   const reason = /Blocked: git commit[^\n]*/.exec(gate.text)?.[0];
   assert.ok(reason, `the gate blocks the quoted command alone: ${gate.text}`);
-  const res = own(dir, 'echo ===== && git commit -am x', { ...ZSH, mode: 'auto' });
+  const res = own(dir, 'echo ===== && git commit -am x', unsandboxed(dir));
   assert.equal(res.verdict, 'deny');
   assert.ok(res.text.split('\n').includes("echo '=====' && git commit -am x"), res.text);
   assert.ok(res.text.includes(reason), res.text);
@@ -67,7 +87,7 @@ test('in auto permission mode the quoted command is given beside the commit gate
 });
 test('in auto permission mode a poll loop beside a bare glob is not recommended to run either', () => {
   const dir = project('zshauto-');
-  const res = own(dir, 'until grep -q READY run.log; do sleep 5; done; echo =====', { ...ZSH, mode: 'auto' });
+  const res = own(dir, 'until grep -q READY run.log; do sleep 5; done; echo =====', unsandboxed(dir));
   assert.equal(res.verdict, 'deny');
   assert.ok(res.text.indexOf('FOREGROUND wait') >= 0 && res.text.indexOf('FOREGROUND wait') < res.text.indexOf("echo '====='"), res.text);
   assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/);
@@ -75,7 +95,7 @@ test('in auto permission mode a poll loop beside a bare glob is not recommended 
 test('in auto permission mode the bare glob is a deny at every guard level', () => {
   for (const level of ['high', 'medium', 'low']) {
     const dir = project('zshauto-');
-    const res = own(dir, 'echo =====', { env: { ...ZSH.env, ALFRED_CODE_GUARD_LEVEL: level }, mode: 'auto' });
+    const res = own(dir, 'echo =====', unsandboxed(dir, { ALFRED_CODE_GUARD_LEVEL: level }));
     assert.equal(res.verdict, 'deny', level);
     assert.ok(res.text.split('\n').includes("echo '====='"), `${level}: ${res.text}`);
     assert.doesNotMatch(res.text, /credential is masked/);
@@ -84,7 +104,7 @@ test('in auto permission mode the bare glob is a deny at every guard level', () 
 test('in auto permission mode a credential shape in the quoted command is masked', () => {
   const dir = project('zshauto-');
   const made = 'made-up-pass';
-  const res = own(dir, `echo ===== https://user:${made}@example.test/x`, { ...ZSH, mode: 'auto' });
+  const res = own(dir, `echo ===== https://user:${made}@example.test/x`, unsandboxed(dir));
   assert.ok(!res.text.includes(made) && !res.asked.includes(made), res.text);
   assert.match(res.text, /echo '=====' https:\/\/[^\n]*<redacted>/);
   assert.match(res.text, /A credential is masked here: put your own value back before you run it\./);
@@ -92,7 +112,7 @@ test('in auto permission mode a credential shape in the quoted command is masked
 test('in auto permission mode a masked credential beside another refusal recommends no run', () => {
   const dir = project('zshauto-');
   const made = `ghp_${'a1B2'.repeat(9)}`;
-  const res = own(dir, `echo ===== ${made}`, { ...ZSH, mode: 'auto' });
+  const res = own(dir, `echo ===== ${made}`, unsandboxed(dir));
   assert.equal(res.verdict, 'deny');
   assert.ok(!res.text.includes(made), res.text);
   assert.match(res.text, /A credential is masked here\./);
@@ -135,6 +155,64 @@ test('a body the parse reads counts: fed to a shell, unquoted, or written to a f
   const dir = project('long-');
   for (const command of [note("bash <<'EOF'", 300_000), note('cat > notes.md <<EOF', 300_000), note("cat <<'EOF' | sh", 300_000), note("cat > b.sh <<'EOF'", 300_000, '\nsh b.sh')])
     assert.match(own(dir, command).text, TOO_LONG, command.slice(0, 40));
+});
+test('a loop the command itself puts in the background is no foreground wait', () => {
+  const dir = project('poll-');
+  for (const command of [
+    'while true; do date >> t.log; sleep 2; done &',
+    'until test -f f; do sleep 2; done > w.log 2>&1 &\necho started',
+    '(until grep -q READY run.log; do sleep 5; done; echo ok) &',
+    '{ while true; do sleep 5; done; } >/dev/null 2>&1 &',
+    'nohup sh -c "while true; do date; sleep 2; done" > "w.log" 2>&1 &',
+    'tail -f run.log > copy.log &',
+  ]) assert.equal(own(dir, command).verdict, 0, command);
+  for (const command of [
+    'while true; do sleep 2; done & wait',
+    '(until test -f f; do sleep 2; done) &\nwait $!',
+    'nohup sh -c "while true; do sleep 2; done" &\nfg',
+    'while true; do sleep 2; done && echo ok',
+    'until test -f f; do sleep 2; done; sleep 1 &',
+    'while true; do sleep 5 & wait; done',
+    '(sleep 1 &); until test -f f; do sleep 2; done',
+    'until test -f f; do sleep 2; done |& cat',
+    'until test -f f; do sleep 2; done &> w.log',
+    'until test -f f; do sleep 2; done 2>&1',
+    'echo "x ) &"; until test -f f; do sleep 2; done',
+  ]) assert.equal(own(dir, command).verdict, 'ask', command);
+});
+test('a wait behind a `&` that something still waits for is a foreground wait', () => {
+  const dir = project('poll-held-');
+  for (const command of [
+    'x=$(while true; do sleep 2; done &)',
+    'x="y"; echo "$x" $( (while true; do sleep 2; done) & )',
+    '{ while true; do sleep 2; done & } | cat',
+    '(while true; do sleep 2; done &) 2>&1 | tee w.log',
+    'while true; do sleep 2; done; echo done &',
+    '{ while true; do sleep 2; done; } & "wait"',
+    "(while true; do sleep 2; done) & 'fg'",
+  ]) assert.equal(own(dir, command).verdict, 'ask', command);
+  for (const command of [
+    'echo "$(date)"; while true; do sleep 2; done &',
+    '(while true; do sleep 2; done) & echo "wait"',
+    '{ while true; do sleep 2; done & } || true',
+    'for f in a b; do while true; do sleep 2; done; done &',
+  ]) assert.equal(own(dir, command).verdict, 0, command);
+});
+test('the background job reader takes time in step with the command', () => {
+  const shapes = {
+    digits: (n: number) => `a ${'1'.repeat(n)} &`,
+    redirects: (n: number) => `a ${'>f '.repeat(n / 3)}&`,
+    'redirect jobs': (n: number) => 'a>b & '.repeat(n / 6),
+    'sleep jobs': (n: number) => 'sleep 1 & '.repeat(n / 10),
+    closers: (n: number) => ') & '.repeat(n / 4),
+    dones: (n: number) => 'done & '.repeat(n / 7),
+  };
+  for (const [name, make] of Object.entries(shapes)) {
+    const took = (text: string) => Math.min(...[1, 2, 3].map(() => { const from = process.hrtime.bigint(); backgroundJobs(text, text); return Number(process.hrtime.bigint() - from) / 1e6; }));
+    const small = Math.max(took(make(15_000)), 5);
+    const large = took(make(45_000));
+    assert.ok(large <= 4 * small, `${name}: ${large.toFixed(0)}ms against ${small.toFixed(0)}ms`);
+  }
 });
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');

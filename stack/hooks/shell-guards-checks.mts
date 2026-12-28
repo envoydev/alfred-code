@@ -11,7 +11,7 @@ import { blockResult, firstLine, ledgerRow } from './shell-guards-merge.mts';
 import { readOnlySeatWrite } from './shell-guards-seat.mts';
 import { sedNote } from './shell-guards-sed.mts';
 import type { GuardResult, Hso, LedgerFields, OwnCall, OwnChecks, Prelude, ReadCommand, ShellWrites, Word } from './shell-guards-types.mts';
-import { pollLoopIn, powershellWait } from './shell-guards-wait.mts';
+import { backgroundJobs, pollLoopIn, powershellWait } from './shell-guards-wait.mts';
 import { bashToolShell, edited, zshEdits } from './shell-guards-zsh.mts';
 const require = createRequire(import.meta.url);
 
@@ -23,8 +23,9 @@ const require = createRequire(import.meta.url);
 //     word opening with `=` that no command name follows (`=====` looks up a command `====`); a tool-owned glob (`--include=*.ts`, `-name *.md`) and
 //     a `=word` are quoted before any guard reads the command, so every guard judges what runs (sessions 5e550118: 25
 //     aborted steps; 5e550039: 44; 5e550032, 5e550034, 5e550137: `echo =====`). A brace list after `--include=` is
-//     expanded the way the shell would have, one quoted word per alternative. In `auto` permission mode the call is
-//     blocked with the quoted command instead: Claude Code can deny a call a hook changed there.
+//     expanded the way the shell would have, one quoted word per alternative. In `auto` permission mode a call that asks
+//     to run outside the sandbox cannot be rewritten: the session's first is blocked with the quoted command, later
+//     ones run as written.
 //   - a FOREGROUND `until` / `while` loop that sleeps holds the turn and every queued message until it ends (5e550063:
 //     a question waited 6m58s; 5e550043: a sentinel that never matched ran the full 600s): blocked, naming
 //     run_in_background and the Monitor tool. A `while read` loop reads input and is no poll; the command's `timeout`s
@@ -129,23 +130,52 @@ function isBounded(words: Word[]): boolean
     const limits = words.filter((w) => /^g?timeout$/.test(w.name)).map((w) => timeoutSeconds(w.argv));
     return limits.length > 0 && limits.every(Number.isFinite) && limits.reduce((a, b) => a + b, 0) <= WAIT_MAX_S;
 }
-// Whether a command holds the turn until something else happens: a loop that sleeps, a follow (`timeout 280 tail -f` is the same
-// wait), or either in the script a shell is handed.
-function waits({ masked, spans, words }: ReadCommand): boolean
+// The text with each span turned to spaces, its newlines kept, so every index still stands where it did.
+function blanked(text: string, spans: ReadonlyArray<[number, number]>): string
 {
-    if (words.some((w) => w.name === 'tail' && w.argv.some((a) => /^-[A-Za-z0-9]*[fF][A-Za-z0-9]*$|^--follow(?:=|$)/.test(a)))) return true;
-    const chars = masked.split('');
+    const chars = text.split('');
     for (const [a, b] of spans) for (let i = a; i < b && i < chars.length; i++) if (chars[i] !== '\n') chars[i] = ' ';
+    return chars.join('');
+}
+// Whether a command holds the turn until something else happens: a loop that sleeps, a follow (`timeout 280 tail -f` is the same
+// wait), or either in the script a shell is handed. A job the command puts in the background holds nothing.
+function waits({ command, sw }: OwnCall, read: ReadCommand): boolean
+{
+    let code = blanked(read.masked, read.spans);
+    let { words } = read;
+    const jobs = read.masked.length === command.length ? backgroundJobs(code, command) : [];
+    if (jobs.length)
+    {
+        code = blanked(code, jobs);
+        try { words = sw.commandWords(blanked(command, jobs)); } catch { /* every word judged */ }
+    }
+    if (words.some((w) => w.name === 'tail' && w.argv.some((a) => /^-[A-Za-z0-9]*[fF][A-Za-z0-9]*$|^--follow(?:=|$)/.test(a)))) return true;
     const scripts = words.filter((w) => /^(?:ba|z|da|k)?sh$/.test(w.name)).map((w) => w.argv[w.argv.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a)) + 1] || '').filter(Boolean);
     // a command past LOOP_MAX_CHARS is not judged for a loop, as before the linear scan
-    return [chars.join(''), ...scripts].some((text) => text.length <= LOOP_MAX_CHARS && pollLoopIn(text));
+    return [code, ...scripts].some((text) => text.length <= LOOP_MAX_CHARS && pollLoopIn(text));
 }
 // -- the poll loop on the Bash tool (a Monitor command IS the background watch) --
-function refuseWait({ payload, tool, input, out, row }: OwnCall, read: ReadCommand): void
+function refuseWait(call: OwnCall, read: ReadCommand): void
 {
-    if (tool !== 'Bash' || input.run_in_background === true || isBounded(read.words) || !waits(read)) return;
+    const { payload, tool, input, out, row } = call;
+    if (tool !== 'Bash' || input.run_in_background === true || isBounded(read.words) || !waits(call, read)) return;
     out.results.push(blockResult(payload, FOREGROUND_WAIT, SELF_FILE, 'route', FOREGROUND_WAIT_ROUTE));
     row(waitRow);
+}
+
+// -- what is said once: an exclusive marker in the hook's log folder, else the temp folder --
+const markerPart = (v: unknown): string => String(v || '').replace(/[^\w.-]/g, '_').slice(-80);
+// Whether this call is the first to claim `name`; false where it was claimed before, or no marker can be written.
+function claimOnce(prelude: Prelude | null, name: string): boolean
+{
+    try
+    {
+        const dir = (prelude && typeof prelude.envOf === 'function' && prelude.envOf(process.env, 'HOOK_LOG_DIR')) || os.tmpdir();
+        fs.writeFileSync(path.join(dir, `${NOTE_PREFIX}${name}`), new Date().toISOString(), { flag: 'wx' });
+        if (prelude && typeof prelude.sweepStale === 'function') prelude.sweepStale(dir, NOTE_PREFIX);
+        return true;
+    }
+    catch { return false; }
 }
 
 // -- the first background call: how to watch it (audit 2026-10-14 RU04) --
@@ -158,28 +188,22 @@ function watchNote({ payload, tool, input, prelude, out, row }: OwnCall): void
 {
     const watch = tool === 'Bash' && input.run_in_background === true ? { kind: '', branch: 'bg-note', note: BACKGROUND_NOTE }
         : tool === 'Monitor' ? { kind: 'mon-', branch: 'monitor-note', note: MONITOR_NOTE } : null;
-    if (!watch) return;
-    try
-    {
-        const dir = (prelude && typeof prelude.envOf === 'function' && prelude.envOf(process.env, 'HOOK_LOG_DIR')) || os.tmpdir();
-        const part = (v: unknown): string => String(v || '').replace(/[^\w.-]/g, '_').slice(-80);
-        fs.writeFileSync(path.join(dir, `${NOTE_PREFIX}${watch.kind}${part(payload.session_id || 'nosession')}-${part(payload.agent_id || 'main')}`), new Date().toISOString(), { flag: 'wx' });
-        if (prelude && typeof prelude.sweepStale === 'function') prelude.sweepStale(dir, NOTE_PREFIX);
-    }
-    catch { return; }   // told before, or no marker can be written
+    if (!watch || !claimOnce(prelude, `${watch.kind}${markerPart(payload.session_id || 'nosession')}-${markerPart(payload.agent_id || 'main')}`)) return;
     row({ mode: 'probe', kind: watch.branch, reason: `probe: ${watch.branch}`, detail: { branch: watch.branch } });
     out.results.push(passing({ additionalContext: watch.note }));
 }
 
 // -- the zsh traps: quote what zsh would expand and abort on --
-function quoteForZsh({ payload, input, command, out, row }: OwnCall, read: ReadCommand): void
+function quoteForZsh({ payload, input, command, prelude, out, row }: OwnCall, read: ReadCommand): void
 {
     const edits = bashToolShell(process.env) === 'zsh' ? zshEdits(read) : [];
     if (!edits.length) return;
     const fixed = edited(command, edits);
     const mode = typeof payload.permission_mode === 'string' && payload.permission_mode ? { permissionMode: payload.permission_mode } : {};
     const detail = { branch: 'zsh-quote', fixes: edits.length, ...mode };
-    if (payload.permission_mode !== 'auto')
+    // In `auto` mode Claude Code takes a plugin hook's rewrite of a shell call, except for one that asks to run outside
+    // the sandbox (code.claude.com/docs/en/hooks, 'PreToolUse updatedInput in auto mode').
+    if (payload.permission_mode !== 'auto' || input.dangerouslyDisableSandbox !== true)
     {
         row({ mode: 'rewrite', reason: 'rewrite: zsh-quote', detail });
         const next = { ...input, command: fixed };
@@ -187,8 +211,9 @@ function quoteForZsh({ payload, input, command, out, row }: OwnCall, read: ReadC
         out.results.push(passing({ updatedInput: next }));
         return;
     }
-    // In `auto` mode Claude Code can deny a call a hook changed, since its server reviewed the input the model wrote: the
-    // command is given back instead, and every guard judges it as written.
+    // There the session's first such command is given back quoted, to teach the form, and later ones run as written:
+    // a bare pattern costs one retry, and every guard judges what runs.
+    if (!claimOnce(prelude, `zsh-${markerPart(payload.session_id || 'nosession')}`)) return;
     // the prelude is loaded here: shell-writes.mts, required for the call, imports it
     const shown = (require('./hook-prelude.mts') as Prelude).redactShapes(fixed);
     const isMasked = shown !== fixed;

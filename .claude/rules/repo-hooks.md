@@ -24,7 +24,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   rulings`); `plan-status.js` (PF1, 3.12) is copied the same way, since the plan skills write a plan folder's
   `status.json` through `node .claude/hooks/plan-status.js`, and `plan-time.js` (with its `plan-time-*.mts` siblings) beside it keeps the `## Time` section and the `.alfred-mods/plans/<slug>.json` plan file of a superpowers plan in a project with no claude-kit, through the pure module `plan-status-time.mts`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
   own two per event (`mergeHooks`, lint check 48); every hook carries `"timeout": 10` (a hook with none
-  gets Claude Code's 600s) except the `SessionStart`, `SubagentStart`, `UserPromptSubmit` and `Stop` rows, which take 30 (`EVENT_TIMEOUTS`: three compactions lost 11-12 of 12 start hooks at 10 s on a loaded machine, and 30 s still ends a real hang; a fail-closed row keeps its own bound, and the plugin entry leaves out the Cursor-only `rules-session.js --part 2` to `--part 5` rows, which the copy route keeps), and except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-stop-contract.js`'s 20 on its `PreToolUse` wiring (a would-be blind-approval denial waits up to 4 s, `ASK_ROW_WAIT_MS`, inside the row), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 110 and `file-guards.js`'s 100 (10 for each guard a dispatcher runs), from the
+  gets Claude Code's 600s) except the `SessionStart`, `SubagentStart`, `UserPromptSubmit` and `Stop` rows, which take 30 (`EVENT_TIMEOUTS`: three compactions lost 11-12 of 12 start hooks at 10 s on a loaded machine, and 30 s still ends a real hang; a fail-closed row keeps its own bound, and the plugin entry leaves out the Cursor-only `rules-session.js --part 2` to `--part 5` rows, which the copy route keeps), and except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-stop-contract.js`'s 20 on its `PreToolUse` wiring (a would-be blind-approval denial waits up to 4 s, `ASK_ROW_WAIT_MS`, inside the row), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at 110, `shell-guards.js`'s 220 and `file-guards.js`'s 200 (20 for each guard a dispatcher runs; at 10 a starved machine had 32 calls refused by the row running out; each dispatcher row carries a `statusMessage`), from the
   `HOOK_TIMEOUTS` table (per file, per event) the seed writes, and launches in exec form - `"command": "node"`, `"args":
   ["${CLAUDE_PLUGIN_ROOT}/<file>", ...]` (`build-marketplace/hooks-block.mts` `launch`, Claude Code 2.1.139+) - so no shell starts it: on
   Windows a shell-form hook ran Git Bash's launcher, bash and then node, three processes a hook, and the user reported bash
@@ -479,9 +479,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   (`--include=` / `--exclude=` / `--exclude-dir=`, `-name` / `-path` and their `i` forms, a brace list expanded one
   word per alternative) and a bare word opening with `=` (`=====`, a `==` outside `[[ ]]` / `(( ))`) are single-quoted
   and every guard judges the fixed command (`updatedInput`, a guard's own rewrite of it wins; zsh aborts the whole
-  command on either - 44 aborted scans in one session; in `auto` permission mode no input is changed: the call is denied
-  at every guard level and the command given back quoted); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
-  `tail -f` / `-F` / `--follow` - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
+  command on either - 44 aborted scans in one session; in `auto` permission mode a call with
+  `dangerouslyDisableSandbox` cannot be changed: the session's first is denied at every guard level and the command
+  given back quoted, later ones run as written - the refusal comes a single time per `session_id`); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
+  `tail -f` / `-F` / `--follow`, unless the command puts that group, loop, `nohup`, shell or tail behind a `&` with no
+  later `wait` or `fg` (`backgroundJobs`) - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
   `Get-Content -Wait`, read with its strings and comments blanked, a sleep counted between the loop's own brackets alone, and no bound (hooks audit 2026-11-29 B13-RG1) - is
   blocked, naming `run_in_background` and the Monitor tool (a `while read` loop, a
   background run and `timeout`s that SUM to 120s or less pass - one `timeout 60` per poll in an unbounded loop summed to
@@ -613,7 +615,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     literal `find <target> -delete` / `-exec rm` with no filter test before the action in its `-o` branch, or a piped `Get-ChildItem <target> | Remove-Item`
     with `-Recurse` on either side - 2.1.5 M1; read past any wrapper of shell-writes.mts's list, an `if` / `do` body, a subshell
     or group (`(cd d && rm -rf x)`, `{ ...; }`, `! rm`, whose parens `groupsAsCuts` reads as cuts), `bash -c`,
-    a heredoc into a shell and `eval`; `xargs rm` fed a listing and `find -exec sh -c` stay out of model; a folder on the user's outside list and a workspace
+    a heredoc into a shell and `eval`; a member's script under `pnpm -r` too, whose `**` walk stops at 2,000 folders
+    without a word; `xargs rm` fed a listing and `find -exec sh -c` stay out of model; a folder on the user's outside list and a workspace
     member are such a target as the project is, whole or `/*` only, never a delete inside one or a folder that only holds one. Both
     are read lazily, for a target the home, project and cwd anchors did not settle (`isOutsideFolder`), and on macOS and Linux a link
     named by itself is no match - it goes as a link, while `link/`, `link/*`, `link/.`, `link/x/..`, a piped listing of the link
@@ -1985,7 +1988,14 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     cp's `/.` laying down contents, a last-name glob expanded, `ln -s` read from the link's folder), a recursive copy or
     move by the file at the same place under its source, an extract by the archive's own entry (tar plain or gzipped and
     zip, read in the hook - `--strip-components`, `-P`, unzip's `-j`; `tarPlan` / `unzipPlan`, and `scanShell`'s `landing`
-    option reports an extract with no destination as one into the working folder), `dd` by its `if=`. Content this hook
+    option reports an extract with no destination as one into the working folder), `dd` by its `if=`. A `robocopy` with
+    `/MIR` or `/PURGE` (not `/L`) takes every watched path under its destination, whatever its source holds, `cmd /c`
+    and `powershell -c` text included (`robocopyMirror`). A `find` that renames or removes (`-exec mv`, `-exec rm`,
+    `-delete`) asks where its `-name` is a protected name itself (`settings.json`, `settings.local.json`, `.mcp.json`,
+    `variables.json`, `.claude`, a leading `*` aside) from the project root, above it or a config folder, unless a
+    `-path` test keeps the file out; a removal that starts in `.claude` or at `.alfred` asks too, unless its `-name`
+    matches no protected name (`findOverGuards`). Not read: `-path` with no `-name`, `'settings.json*'`, `| xargs`,
+    `-exec sh -c`. Content this hook
     CANNOT read asks the same question: a source the shell computes, a missing file no earlier step of the command fills,
     another compressor, a link inside an archive, a download, by `-o` or by its own `>` (what `curl` writes does not exist yet) - so a download and
     extract in the project root asks, the stated cost. A source an earlier step fills is judged on what the command
@@ -2179,7 +2189,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     drop-ins one by one - makes the hook park every call and allow none. A `hooks.PreToolUse` entry in any of those scopes does
     the same, since another hook's 'ask' reaches this hook like any prompt - except an entry the installer wrote:
     its keys are `matcher` and `hooks` only, and every hook in it has `type` 'command', only the keys `type`, `command`, `timeout`,
-    `async` and `onFailure` (no `args`, no `shell`), and a `command` equal, character for character, to one the installer writes for a
+    `async`, `onFailure` and `statusMessage` (no `args`, no `shell`), and a `command` equal, character for character, to one the installer writes for a
     PreToolUse row (`"$CLAUDE_PROJECT_DIR/.claude/hooks/<file>"`, no argument). Those strings are `STACK_PRETOOL_COMMANDS` in
     `permission-park-constants.mts`, a hand-kept list that a test holds equal to what `writeSettings` writes for the whole manifest,
     so a new hook or a changed argument fails there. Anything else parks: another command, one with an extra argument (the hook

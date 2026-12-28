@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { ABORTS, CD_CHAIN, CD_JOINED,DIFF_AS_READ, LOSS_VERBS, MOVES_RE, OVER_CAP_READS } from './guard-catastrophic-rm-constants.mts';
+import { ABORTS, CD_AGAIN, CD_CHAIN, CD_WORD_FOLDER, CHAINED, CHAIN_BREAK, CONDITION_OPEN, DIFF_AS_READ, ERREXIT, ERREXIT_OFF, JOINED_LINE, LOSS_VERBS, MADE_FOLDER, MOVES_RE, NEST_ROUNDS, OPEN_COMPOUND, OPEN_GROUP, OVER_CAP_READS, QUOTED_WORD, STATEMENT_END, STATEMENT_START, WHOLE_COMPOUND, WHOLE_GROUP } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import { argvsOf, wordValue } from './guard-catastrophic-rm-path-words.mts';
@@ -39,6 +39,32 @@ function folderAlone(read: GitRead, call: GitCall): boolean
     // `xargs` and `parallel` add pathspecs nobody read
     if (call.xargs || call.via === 'runner' || call.dirs.some((dir) => /[$`]/.test(dir))) return false;
     return CD_CHAIN.test(before) || (call.dirs.length > 0 && !MOVES_RE.test(before));
+}
+
+// Whether the shell surely stands in the folder of the last `cd` of `before`, or runs nothing, when the text there ends:
+// a `cd` that fails stops an errexit shell, where it is a statement of its own, and its own `&&` chain; and a folder
+// the text makes is there by then.
+function cdHolds(before: string): boolean
+{
+    const cd = [...before.matchAll(CD_WORD_FOLDER)].at(-1);
+    if (!cd) return false;
+    const rest = before.slice(cd.index + 2 + (cd[1] as string).length + (cd[2] as string).length);
+    if (CD_AGAIN.test(rest)) return false; // a later `cd` with no folder of its own
+    const folder = (cd[2] as string).replace(/^["']|["']$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // a `mkdir` in a heredoc body or behind a separator in quotes is text, and makes nothing
+    const plain = reader().blankHeredocs(before.slice(0, cd.index)).replace(QUOTED_WORD, (word) => (CHAIN_BREAK.test(word) ? '""' : word)).replace(JOINED_LINE, ' ');
+    if (new RegExp(MADE_FOLDER.replaceAll('%', () => folder)).test(plain)) return true;
+    const head = before.slice(0, cd.index).replace(JOINED_LINE, ' ');
+    if (ERREXIT.test(head) && !ERREXIT_OFF.test(before) && STATEMENT_START.test(head) && !CONDITION_OPEN.test(head) && STATEMENT_END.test(rest)) return true;
+    if (!CHAINED.test(rest)) return false;
+    let chain = rest.replace(QUOTED_WORD, (word, double?: string, single?: string) => (double === '"' || single === "'" ? '""' : word)).replace(JOINED_LINE, ' ');
+    for (let round = 0, last = ''; last !== chain; round++)
+    {
+        if (round === NEST_ROUNDS) return false;
+        last = chain;
+        chain = chain.replace(WHOLE_GROUP, ' ').replace(WHOLE_COMPOUND, ' ');
+    }
+    return !CHAIN_BREAK.test(chain.replace(OPEN_GROUP, '').replace(OPEN_COMPOUND, ''));
 }
 
 function lossOfCall(verb: string, argv: string[], gitCwd: string, aborted: Set<string | null>, refuse: Refuse, alone: boolean): Loss[]
@@ -114,12 +140,12 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         const judged = argvsOf(read, call, refuse);
         listed ||= judged.listed;
         const alone = folderAlone(read, call);
-        // `cd nope; git checkout -- .` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not at
-        // all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
+        // `cd nope; git checkout -- a.txt` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not
+        // at all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
         const moved = read.callDir(call);
+        const gitCwd = !alone && !onDisk(moved) && !cdHolds(read.command.slice(0, call.at)) ? shellDir : moved;
         for (const argv of judged.argvs)
         {
-            const gitCwd = !alone && argv.includes('.') && !onDisk(moved) && !CD_JOINED.test(read.command.slice(0, call.at)) ? shellDir : moved;
             for (const item of lossOfCall(verb, argv, gitCwd, aborted, refuse, alone)) losses.push(item);
         }
     }

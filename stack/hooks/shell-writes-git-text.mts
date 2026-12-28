@@ -11,7 +11,7 @@ import { anchorAt, anchorer } from './shell-writes-anchor.mts';
 import { gitCalls } from './shell-writes-rules.mts';
 import { namesGit, newRun } from './shell-writes-effects.mts';
 import { carriedScripts } from './shell-writes-carry.mts';
-import { realFolder, workTreeOf } from './shell-writes-scripts-effects.mts';
+import { folderThrough, realFolder, workTreeOf } from './shell-writes-scripts-effects.mts';
 import { shellVars } from './shell-writes-vars.mts';
 import { expandGitAliases } from './shell-writes-alias.mts';
 import { failedRead } from './shell-writes-git.mts';
@@ -108,7 +108,7 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
       regionCds.set(k, own);
     }
     let dir = anchorAt(regionCds.get(k) as Cd[], call.at, r.cwd, cdTarget) || r.cwd;
-    for (const d of call.dirs) if (GIT_TOP.test(String(d).trim())) dir = workTreeOf(dir) || dir; else if (!isVar(d)) dir = path.resolve(dir, nativePath(d));
+    for (const d of call.dirs) if (GIT_TOP.test(String(d).trim())) dir = workTreeOf(dir) || dir; else if (!isVar(d)) dir = folderThrough(dir, nativePath(d));
     return realFolder(dir);
   }
   // the one expander, each carried script starting from its own directory (audit 2026-10-30 a0)
