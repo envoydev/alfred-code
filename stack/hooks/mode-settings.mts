@@ -42,7 +42,7 @@ const AUTO_RUN = layout.AUTO_RUN_KEY;
 const COMPACT = 'ALFRED_CODE_AUTO_COMPACT';
 export const WHY: Record<string, string> = { unreadable: 'the file is not valid JSON', tracked: 'git tracks the file', unvouched: 'git cannot say the file is yours alone',
   unwritable: 'the file cannot be written' };
-const readObj = (file: string): unknown => { try { return parseJson(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+const readObj = (file: string): unknown => { try { return parseJson(whileHeld(() => fs.readFileSync(file, 'utf8'))); } catch { return null; } };
 const windowOf = (o: unknown, id: string): unknown => (isPlainObject(o) && isPlainObject(o.modelSettings) && isPlainObject(o.modelSettings[id]) ? o.modelSettings[id].autoCompactWindow : undefined);
 // One model's window row; `undefined` takes it out, with the entry and the modelSettings it leaves empty.
 function setWindow(data: Settings, id: string, value?: unknown) {

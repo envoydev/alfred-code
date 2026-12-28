@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { layout } from './guard-fresh-session-start-base.mts';
-import { lockRecord, releaseRecord } from './hook-lock.mts';
+import { lockRecord, releaseRecord, whileHeld } from './hook-lock.mts';
 import { BUSY_LINE, CLOSED_BESIDE_MS, COMMAND_FORM_RE, LEVEL_RANK, SCHEDULED_LINE, SCORING_KEYS } from './mode-queue-constants.mts';
 import { emptyRecord, paths, queueFile, readQueue, sane, saveQueue } from './mode-queue-record.mts';
 import { scheduled, sized, standing, wordsOf } from './mode-texts.mts';
@@ -146,7 +146,7 @@ function fileEnv(root: string): Record<string, unknown>
 {
     try
     {
-        const data = JSON.parse(fs.readFileSync(paths().modeFile(root), 'utf8')) as { env?: unknown };
+        const data = JSON.parse(whileHeld(() => fs.readFileSync(paths().modeFile(root), 'utf8'))) as { env?: unknown };
         return data.env && typeof data.env === 'object' ? data.env as Record<string, unknown> : {};
     }
     catch { return {}; }
