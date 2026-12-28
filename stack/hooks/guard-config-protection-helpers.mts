@@ -4,6 +4,36 @@ import path from 'node:path';
 import { ARCHIVE_MAX, EXPAND_ARCHIVE_PARAMS, EXPAND_VALUE_PARAMS, FOLDER_CHANGE, GLOB_SOURCES_MAX, HOOKS_OFF_KEY, PLUGIN_OFF_VERBS, PLUGIN_SCOPE_ORDER } from './guard-config-protection-constants.mts';
 import type { Edit, PluginAct, Resolver, ToolInput } from './guard-config-protection-types.mts';
 
+// The glob `find` reads for `-name` and `-path`, where `*` crosses a `/`. One it cannot build answers `unbuilt`, which
+// each caller sets to the side that asks: it may name a guard, and it keeps nothing out. The parts between
+// the stars are found one after the other, each at its first place: one pattern over all of them backtracks without end.
+// With `isFolder` it is enough that a folder `value` stands in matches: the match may end at any of its slashes.
+export function findGlob(glob: string, value: string, isFolder = false, unbuilt = true): boolean {
+  const parts = [''];
+  for (const [token] of glob.matchAll(/\[[^\][]*\]|\*+|[^*[]+|\[/g)) {
+    if (token.startsWith('*')) parts.push('');
+    else parts[parts.length - 1] += token.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\?/g, '.').replace(/\[!/g, '[^');
+  }
+  const last = parts.length - 1;
+  let from = 0;
+  try {
+    return parts.every((part, i) => {
+      const end = isFolder ? '(?=/|$)' : '$';
+      const found = new RegExp(`${i ? '' : '^'}(?:${part})${i === last ? end : ''}`, 'gi');
+      found.lastIndex = from;
+      const isThere = found.test(value);
+      from = found.lastIndex;
+      return isThere;
+    });
+  } catch { return unbuilt; }
+}
+// Whether the `-path` tests of a `find` still take `file`: one of those that must match does, and none that keeps it out.
+// A pruned folder keeps out what stands in it.
+export function findTakes(paths: ReadonlyArray<{ glob: string; isOut: boolean; isPruned: boolean }>, file: string): boolean {
+  const isKeptOut = paths.some((p) => p.isOut && findGlob(p.glob, file, p.isPruned, false));
+  const wanted = paths.filter((p) => !p.isOut);
+  return !isKeptOut && (!wanted.length || wanted.some((p) => findGlob(p.glob, file)));
+}
 // JSONC's comments and trailing commas removed OUTSIDE strings. Two string-aware passes, so a `//` or `/*` inside a
 // string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
 // the line's end (JSON allows no raw newline in one), so a torn string swallows no later line. The result may still not
@@ -95,7 +125,7 @@ export function sedApplied(command: string, before: string): { text: string, app
 // Both sides as REAL paths: the same file spelled through a symlinked root read as outside (audit 2026-10-08). A file not
 // created yet resolves through its deepest existing folder, the rest re-attached: left as spelled, a short 8.3 parent
 // (RUNNER~1) or a symlinked one read as outside a root that resolved long (3.6.0 CI).
-export const real = (p: string): string => {
+const climbed = (p: string): string => {
   const abs = path.resolve(p);
   const rest: string[] = [];
   for (let dir = abs; ;) {
@@ -105,6 +135,15 @@ export const real = (p: string): string => {
     rest.unshift(path.basename(dir));
     dir = up;
   }
+};
+// Each path is asked of the disk once: a hook process judges one call, nothing moves under it, and one long command can
+// name the same path in every word.
+const resolved = new Map<string, string>();
+export const real = (p: string): string => {
+  const abs = path.resolve(p);
+  let out = resolved.get(abs);
+  if (out === undefined) resolved.set(abs, (out = climbed(abs)));
+  return out;
 };
 // Case folds on win32 and on darwin (APFS and HFS+ fold case by default), so a case variant of a watched name is the same file there (whole-branch review C3).
 export const foldCase = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));

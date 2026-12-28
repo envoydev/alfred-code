@@ -1,5 +1,5 @@
 // The hooks block of the core entry: the manifest's wiring rows read, each hook's launch line, and the one merge of two blocks. Pure.
-import { asyncFor, onFailureFor, timeoutFor } from '../install/settings.mts';
+import { asyncFor, onFailureFor, statusFor, timeoutFor } from '../install/settings.mts';
 import { CURSOR_ONLY_PARTS, DEFAULT_EVENT } from './constants.mts';
 import type { HookCommand, HookGroup, HooksBlock, Wiring } from './types.mts';
 
@@ -46,7 +46,8 @@ export const wiringsOf = (rows: readonly string[]): Wiring[] => rows.map(wiringO
 function groupOf({ file, event, matcher, args }: Wiring): HookGroup
 {
     const onFailure = onFailureFor(file, event);
-    const hook: HookCommand = { type: 'command', ...launch(`stack/hooks/${file}`, args), timeout: timeoutFor(file, event), ...(asyncFor(file, event) ? { async: true } : {}), ...(onFailure ? { onFailure } : {}) };
+    const statusMessage = statusFor(file, event);
+    const hook: HookCommand = { type: 'command', ...launch(`stack/hooks/${file}`, args), timeout: timeoutFor(file, event), ...(asyncFor(file, event) ? { async: true } : {}), ...(onFailure ? { onFailure } : {}), ...(statusMessage ? { statusMessage } : {}) };
     return { ...(matcher === undefined ? {} : { matcher }), hooks: [hook] };
 }
 

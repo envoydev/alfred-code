@@ -1174,6 +1174,23 @@ test("stack-select --table marks a row the parent holds 'from root' in fresh mod
     assert.deepStrictEqual(['sqlite', 'javascript', 'npm'].map((n) => statusOf(installed, n)), ['from root', 'ignored', 'yes'], installed);
 });
 
+// A child copies no rule its parent holds, so a rule missing from its inventory is ignored only where its record says so.
+test("stack-select --table: a parent's rule is 'ignored' in a child only where the child ignores it", () => {
+    const child = tempDir('inherited-rules-');
+    const file = (name: string, value: unknown) => { const f = path.join(child, name); fs.writeFileSync(f, JSON.stringify(value)); return f; };
+    const none = { skills: [], rules: [], agents: [], mcps: [], plugins: [], hooks: [] };
+    const sel = file('raw.json', none);
+    const inv = file('inv.json', none);
+    const inh = file('parent.json', { ...none, rules: ['javascript-conventions', 'angular-conventions'], root: 'x', failures: 0 });
+    fs.mkdirSync(path.join(child, '.alfred'));
+    fs.writeFileSync(path.join(child, '.alfred', 'workspace.json'), JSON.stringify({ parent: '..', ignore: { rule: ['angular-conventions'] } }));
+    const script = path.join(import.meta.dirname, '..', 'scripts', 'stack-select.js');
+    const run = (...extra: string[]) => execFileSync(process.execPath, [script, '--selection', sel, '--table', 'rules', '--installed', inv, '--inherited', inh, ...extra], { encoding: 'utf8', cwd: child, env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
+    const statusOf = (out: string, name: string) => out.split('\n').map((l) => l.split('|').map((c) => c.trim())).find((c) => c[1] === name)?.[2];
+    assert.deepStrictEqual(['javascript-conventions', 'angular-conventions', 'sql-conventions'].map((n) => statusOf(run(), n)), ['from root', 'ignored', '-']);
+    assert.strictEqual(statusOf(run('--ignored-in', child), 'angular-conventions'), 'ignored', 'a child named from elsewhere');
+});
+
 // R066 (burn-down 2026-11-04): a parent read-back that exited 0 while reporting failures, unreadable files or a blind
 // plugin listing still marked rows `from root` the install then never inherits (its readPlan refuses such a plan).
 test('R066: an inherited plan reporting failures prints one !! line and is treated as none', () => {

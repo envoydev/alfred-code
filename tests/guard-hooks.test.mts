@@ -6582,3 +6582,60 @@ test('L2-30: no spawn of node in this file runs without hookSpawn and its timeou
   assert.deepStrictEqual(bare, [], 'every node spawn uses hookSpawn');
   assert.match(source, /const SPAWN_TIMEOUT_MS = 30000;/);
 });
+
+// A typed `/name` that stands after attached files runs no command, so the model calls the skill. The call stays refused
+// (Claude Code refuses it too); the text says to read the file, since the words ARE the user's.
+test('guard-fresh-session-start: a user-only skill typed after attached files is refused with its file to read', () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'dmi-files-'));
+    const dir = path.join(root, '.claude', 'skills', 'loop-quality');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: loop-quality\ndescription: a test skill\ndisable-model-invocation: true\n---\n\nbody\n');
+    const row = (content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', message: { role: 'user', content }, ...extra });
+    let n = 0;
+    const callAs = (extra: object, ...rows: string[]) =>
+    {
+        const file = path.join(root, `t${++n}.jsonl`);
+        fs.writeFileSync(file, rows.join('\n') + '\n');
+        return runIn('guard-fresh-session-start.js',
+            { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, cwd: root, session_id: `dmi-files-${n}`, transcript_path: file, ...extra },
+            { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+    };
+    const call = (...rows: string[]) => callAs({}, ...rows);
+    const queued = (prompt: string) => JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt } });
+    const seat = callAs({ agent_id: 'a1' }, row('@"a.md" /loop-quality'));
+    assert.equal(seat.status, 'deny', 'a seat\'s call');
+    assert.doesNotMatch(seat.stderr, /after attached files/, 'a seat\'s call: the words are not its user\'s');
+    assert.match(call(row('@"a.md" /loop-quality\nlook at /tmp/x first')).stderr, /after attached files/, 'a later line with a path is no command');
+    assert.match(call(row('@"a.md" /loop-quality'), row('<task-notification>\n<task-id>x</task-id>\n</task-notification>')).stderr, /after attached files/, 'a task notice after it');
+    const answered = row([{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]);
+    const typed = call(row('@"a.md" @"b c.md" @src/x.ts /loop-quality now'), answered);
+    assert.equal(typed.status, 'deny', 'the call itself stays refused');
+    assert.match(typed.stderr, /after attached files/);
+    assert.match(typed.stderr, /Read .*SKILL\.md/);
+    for (const [what, ...rows] of [
+        ['another command', row('@"a.md" /loop-coverage')],
+        ['a name in the middle of a sentence', row('@"a.md" why does /loop-quality fail?')],
+        ['pasted text that names it', row('<pasted_content id="1">\n@"a.md" /loop-quality\n</pasted_content>')],
+        ['an older message', row('@"a.md" /loop-quality'), row('wait, not yet')],
+        ['a row nobody typed', row('@"a.md" /loop-quality', { isMeta: true })],
+        ['a longer name', row('@"a.md" /loop-quality-all')],
+        ['a message from another session', row('@"a.md" /loop-quality', { origin: { kind: 'peer' } })],
+        ['a tool result that names it', row([{ type: 'tool_result', tool_use_id: 't1', content: '@"a.md" /loop-quality' }])],
+        ['a newer queued message', row('@"a.md" /loop-quality'), queued('wait, not yet')],
+        ['the command on the second line', row('@"a.md"\n/loop-quality')],
+        ['a paste with a second command', row('@"a.md" /loop-quality\n@"b.md" /loop-coverage')],
+        ['a newer message opening on a tag', row('@"a.md" /loop-quality now'), row('<div> is broken, look at it')],
+        ['a newer framed paste', row('@"a.md" /loop-quality'), row('<pasted_content id="1">\nlog\n</pasted_content>\nwhy?')],
+        ['a newer image-only message', row('@"a.md" /loop-quality'), row([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'x' } }])],
+        ['a newer queued row with no origin', row('@"a.md" /loop-quality'), JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'wait' } })],
+        ['a second command on the first line', row('@"a.md" /loop-quality /task-solve x')],
+        ['a paste with a command row', row('@"a.md" /loop-quality\n<command-name>/clear</command-name>')],
+    ] as const)
+    {
+        const got = call(...rows);
+        assert.equal(got.status, 'deny', what);
+        assert.match(got.stderr, /hand the turn back/, what);
+        assert.doesNotMatch(got.stderr, /after attached files/, what);
+    }
+});

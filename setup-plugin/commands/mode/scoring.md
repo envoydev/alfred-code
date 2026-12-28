@@ -12,3 +12,6 @@ The user typed `/alfred-code:mode:scoring $ARGUMENTS`.
   new session starts without it; then hold to it until they say otherwise:
   grade each plan, ticket, verdict or final answer with the skill that covers output scoring before
   handing it over.
+
+One case says one line more, after the first: the arguments turn scoring on with a level and without `floor` - then say
+'The level is a target: auto-run may release under it. End the line with floor to make it a minimum.'

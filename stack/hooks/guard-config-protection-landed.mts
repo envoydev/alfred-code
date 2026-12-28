@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, DROP_INS_MAX, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, WATCHED_NAMES } from './guard-config-protection-constants.mts';
-import { archiveBytes, endsOff, entryKey, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_EXPRESSION, FIND_HOMES, FIND_NAME, FIND_NOT, FIND_OPTION, FIND_OR, FIND_PATH, HERE_HEAD, HERE_WORD, MOVE_COMMAND, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, REMOVE_COMMAND, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, ROBOCOPY_SWITCH, SCRIPT_DEPTH, STORE_DIR, TRAILING_SLASHES, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { archiveBytes, endsOff, entryKey, findGlob, findTakes, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
 import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Resolver, Watched } from './guard-config-protection-types.mts';
@@ -118,6 +118,73 @@ export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
   }
   if (afterText == null) return unread(`${ctx.how || 'an extract'} whose entry this hook cannot read`);
   return switchedOff(file, before, wholeState(afterText));
+}
+// `robocopy <source> <dest> /MIR` or `/PURGE` deletes what the source lacks and overwrites the rest, so every watched
+// path under the destination is one it can take, whatever the source holds. Read as a command word of the text, or of
+// the text `cmd /c` or `powershell -c` is handed; `/L` only lists. A destination the shell builds stays unread.
+export function robocopyMirror(command: string, cwd: string, depth = 0): Hit | null {
+  if (!/robocopy/i.test(command)) return null;
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
+  const cds = reader().scanShell(command, { cwd, landing: true }).cds;
+  for (const call of reader().commandWords(command)) {
+    const name = call.name.toLowerCase();
+    const at = reader().anchorAt(cds, call.at, cwd, norm);
+    const textAt = call.argv.findIndex((word) => COMMAND_SWITCH[name]?.test(word));
+    if (textAt >= 0 && depth < SCRIPT_DEPTH) {
+      const hit = robocopyMirror(call.argv.slice(textAt + 1).join(' '), at || cwd, depth + 1);
+      if (hit) return hit;
+    }
+    if (name !== 'robocopy' || !call.argv.some((word) => ROBOCOPY_REMOVES.test(word)) || call.argv.some((word) => ROBOCOPY_LISTS.test(word))) continue;
+    // the destination is the second word that is no switch, wherever the switches stand
+    const dest = (call.argv.filter((word) => !ROBOCOPY_SWITCH.test(word))[1] || '').replace(HERE_HEAD, '.');
+    if (!dest || /[$%`]/.test(dest) || (at === null && !path.isAbsolute(dest))) continue;
+    for (const l of landedAt(path.resolve(at || cwd, norm(dest)), null, { any: true, recursive: true })) {
+      const hit = judgeLanded(l, { how: 'a robocopy mirror' });
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+// `find . -name settings.json -delete` (or `-exec mv` / `rm`) takes every protected file of that name: the pattern is the
+// file, and no path in the text names it. Read where the pattern is a protected name itself (a leading `*` aside) and a
+// start folder is the project root, a folder above it, or a config folder, and no `-path` test keeps the file out. A
+// removal that starts in a config folder asks too, unless its `-name` tests match no protected name.
+export function findOverGuards(command: string, cwd: string): Hit | null {
+  if (!/\bfind\b/.test(command)) return null;
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
+  const cds = reader().scanShell(command, { cwd, landing: true }).cds;
+  const root = foldCase(real(guardConfigProtectionState.ROOT));
+  for (const call of reader().commandWords(command)) {
+    if (call.name !== 'find') continue;
+    const words = call.argv;
+    const runs = (verb: RegExp) => words.some((w, i) => FIND_EXEC.test(w) && (verb.test(words[i + 1] || '') || (words[i + 1] === 'git' && verb.test(words[i + 2] || ''))));
+    const removes = words.includes('-delete') || runs(REMOVE_COMMAND);
+    if (!removes && !runs(MOVE_COMMAND)) continue;
+    const names = words.filter((_, i) => FIND_NAME.test(words[i - 1] || '') && !FIND_NOT.test(words[i - 2] || ''));
+    const named = names.map((n) => n.replace(/^\*|\*$/g, '')).find((n) => FIND_HOMES.has(n.toLowerCase()));
+    const tests = words.flatMap((glob, i) => (FIND_PATH.test(words[i - 1] || '') ? [{ glob, isOut: FIND_NOT.test(words[i - 2] || '') || words[i + 1] === '-prune', isPruned: words[i + 1] === '-prune' }] : []));
+    // behind an `-o` a path test binds one branch alone, so only a pruned folder is surely left out
+    const paths = words.some((w) => FIND_OR.test(w)) ? tests.filter((t) => t.isPruned) : tests;
+    const isAnyGuard = !words.includes('-empty') && (!names.length || names.some((n) => [...FIND_HOMES.keys()].some((guard) => findGlob(n, guard))));
+    const at = reader().anchorAt(cds, call.at, cwd, norm);
+    const first = words.findIndex((w) => FIND_EXPRESSION.test(w));
+    const starts = words.slice(0, first < 0 ? words.length : first).filter((w) => !FIND_OPTION.test(w));
+    for (const start of starts.length ? starts : ['.']) {
+      const spelled = start.replace(HERE_WORD, '.').replace(TRAILING_SLASHES, '');
+      if (/[$`]/.test(spelled) || (at === null && !path.isAbsolute(spelled))) continue;
+      const abs = foldCase(real(path.resolve(at || cwd, norm(spelled))));
+      const parts = (under(root, abs) ?? abs).split('/');
+      const isConfig = parts.includes(CLAUDE_DIR) || parts.includes(STORE_DIR);
+      const hit = (file: string, shown: string): Hit => ({ abs: file, shown, added: [], twins: [], all: false, unread: `a find that ${removes ? 'removes' : 'renames'} every match` });
+      if (named && (abs === root || under(abs, root) !== null || isConfig)) {
+        const home = under(abs, path.join(root, FIND_HOMES.get(named.toLowerCase()) as string));
+        if (findTakes(paths, `${spelled}/${home ?? named}`)) return hit(path.join(abs, named), named);
+      }
+      // the store's own folder holds the variables file; what stands below it is scratch
+      else if (!named && removes && isAnyGuard && (parts.includes(CLAUDE_DIR) || parts.at(-1) === STORE_DIR)) return hit(abs, spelled);
+    }
+  }
+  return null;
 }
 // What one copy / move / link / install / rsync / Copy-Item lands.
 export function copyLanded(verb: string, plan: CopyPlan, resolveWord: Resolver): Landing[] {

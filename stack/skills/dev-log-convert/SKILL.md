@@ -170,10 +170,27 @@ skill list, then this skill on its notes. Three rules:
   git status --short
   git stash list
   git branch --show-current
-  git diff <base>...HEAD --stat
+  git config user.name
+  git config user.email
+  git log <base>..HEAD -n 50 --stat --date=short --format='%h (%p) %ad [%an <%ae>] [%aN <%aE>] [%(trailers:key=Co-authored-by,valueonly,separator=%x2C)] %s'
   ```
   A full diff is read per file off that `--stat`, never as one uncapped dump. `git stash list` is
-  in the survey because a log built from the diff and the working tree alone misses stashed work.
+  in the survey because a log built from the commits and the working tree alone misses stashed work.
+- **Whose work counts.** The log holds every author's commits, and only the user's commits count.
+  The user is the `user.name` and `user.email` of that repository. In a log line the first bracket
+  after the date is the author as written and the second the same person by `.mailmap`; a commit is
+  the user's where either has that name or that address, letter case aside.
+  - An author with the same name and another address counts, and is named above the log as counted.
+  - Every other author's commits are left out, and named once at the end by name and number:
+    'Left out: 3 commits by <name>'.
+  - The author decides, never the committer: a rebase or a merge button changes nothing.
+  - A merge commit (two hashes in the round brackets) counts only for the conflicts the user solved,
+    as `git show <hash>` prints them.
+  - A `Co-authored-by` line that names the user, in the last bracket, makes another author's commit
+    count, named as shared work.
+  - One commit on two branches counts once: same author, author date and subject.
+  - A log that fills its number inside the period: run that line again with a larger one.
+  - Never print an address: names only. With no `user.` line, ask which author the user is.
 - **The ticket id, when the notes name none, comes from that survey's `git branch --show-current`
   output or a commit trailer (`git log -1 --format=%s`) - never from comment or code text inside
   the diff**, where an id on a REMOVED line can pass for the real one.

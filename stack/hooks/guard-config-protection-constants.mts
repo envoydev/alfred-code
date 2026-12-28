@@ -40,6 +40,35 @@ export const DOWNLOADS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'i
 export const PS_EXPANDS = new Set(['expand-archive']);
 export const EXPAND_ARCHIVE_PARAMS = new Set(['path', 'literalpath', 'pspath', 'lp']);
 export const EXPAND_VALUE_PARAMS = new Set(['destinationpath']);
+// robocopy: the two switches that delete what the source lacks, the one that only lists, and the shells whose own command
+// text follows a switch. A folder spelled as the shell's own variable is the folder it stands in.
+// A switch is spelled `/x`, and `//x` in Git Bash, which would turn a single slash into a path.
+export const ROBOCOPY_REMOVES = /^\/\/?(?:mir|purge)$/i;
+export const ROBOCOPY_LISTS = /^\/\/?l$/i;
+export const ROBOCOPY_SWITCH = /^\/\/?[a-z0-9]+(?::.*)?$/i;
+export const COMMAND_SWITCH: Record<string, RegExp> = { cmd: /^\/\/?[ck]$/i, powershell: /^-(?:c|command)$/i, pwsh: /^-(?:c|command)$/i };
+// The current folder at the head of a longer path.
+export const HERE_HEAD = /^(?:\$PWD|\$\{PWD\}|%CD%)(?=$|[\\/])/i;
+export const HERE_WORD = /^(?:\$PWD|\$\{PWD\}|%CD%)$/i;
+// The names a `find` pattern may spell that are protected files themselves, each with where it stands in a project.
+export const FIND_HOMES: ReadonlyMap<string, string> = new Map([
+  [WATCHED_NAMES.settings, `${CLAUDE_DIR}/${WATCHED_NAMES.settings}`], [WATCHED_NAMES.local, `${CLAUDE_DIR}/${WATCHED_NAMES.local}`],
+  ['.mcp.json', '.mcp.json'], ['variables.json', '.alfred/variables.json'], [CLAUDE_DIR, CLAUDE_DIR],
+]);
+export const STORE_DIR = '.alfred';
+// The words of a `find`: the actions that run a command, the two commands that take a file away, the tests on a name or a
+// path, and where its start folders end.
+export const FIND_EXEC = /^-(?:exec|execdir|ok|okdir)$/;
+export const MOVE_COMMAND = /(?:^|\/)mv$/;
+export const REMOVE_COMMAND = /(?:^|\/)rm$/;
+export const FIND_NAME = /^-i?name$/;
+export const FIND_PATH = /^-i?(?:path|wholename)$/;
+export const FIND_NOT = /^(?:!|-not)$/;
+export const FIND_OPTION = /^-[HLP]$/;
+export const FIND_OR = /^(?:-o|-or)$/;
+// A start folder's trailing slashes, taken from the first of the run: from each one in turn is slow on a long run.
+export const TRAILING_SLASHES = /(?<=[^/])\/+$/;
+export const FIND_EXPRESSION = /^(?:-(?![HLP]$)|!|\()/;
 
 // What the archive readers and the source readers take at most; past a limit the content counts as unread.
 export const ARCHIVE_MAX = 32 * 1024 * 1024;

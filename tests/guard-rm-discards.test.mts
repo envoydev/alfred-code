@@ -69,6 +69,66 @@ test('`.` is the folder alone only where the move into it cannot be skipped', ()
         'git clone u x && cd x && git checkout .', 'git worktree add ../wt2 feature && cd ../wt2 && git checkout -- .'])
         assert.equal(judge(command), PASS, command);
 });
+test('behind a `cd` to a missing folder a discard of a named path is judged where the shell stays', () =>
+{
+    for (const command of ['cd nope; git checkout -- a.txt', 'cd nope\ngit restore a.txt', 'cd nope; git reset --hard', 'cd nope || git checkout -- pkg/b.txt'])
+        assert.equal(judge(command), 'ask', command);
+    for (const command of ['cd nope && git checkout -- a.txt', 'git clone u x && cd x && git reset --hard', 'cd nope; git checkout -- clean.txt', 'cd nope; git status'])
+        assert.equal(judge(command), PASS, command);
+});
+test('a `cd` that cannot move holds for its own `&&` chain alone', () =>
+{
+    // a loop or an `if` behind the `&&` is one command of the chain, its own `;` included
+    for (const command of ['cd nope && for f in a b; do git checkout -- a.txt; done', 'cd nope && if true; then git reset --hard; fi', 'cd nope &&\n  while false; do ls; git reset --hard; done'])
+        assert.equal(judge(command), PASS, command);
+    assert.equal(judge('cd nope && for f in a b; do ls; done; git checkout -- a.txt'), 'ask', 'after the loop the chain has ended');
+    for (const command of ['cd nope && ls; git checkout -- a.txt','cd nope && ls\ngit checkout -- a.txt', 'cd nope && ls || git checkout -- a.txt', 'cd nope && (ls; ls); git reset --hard'])
+        assert.equal(judge(command), 'ask', command);
+    for (const command of [
+        'set -e; cd nope; git reset --hard', 'set -euo pipefail\ncd nope\ngit checkout -- a.txt', 'set -o errexit\ncd nope 2>/dev/null\ngit reset --hard',
+        'cd nope && ls && git checkout -- a.txt', 'cd nope &&\n  git checkout -- a.txt', 'cd nope && git commit -m "a; b" && git reset --hard',
+        'cd nope && (git fetch; git reset --hard)', 'cd nope && { ls; git reset --hard; }',
+        'mkdir -p t; cd t; git init && git reset --hard', 'mkdir "t u"\ncd "t u"\ngit reset --hard', 'git init t2; cd t2; git reset --hard',
+        'mkdir "nope"; cd "nope"; git reset --hard', 'git init nope; cd nope; git reset --hard',
+    ]) assert.equal(judge(command), PASS, command);
+});
+test('`set -e` and a folder the text makes hold only where the shell surely does not go on in its own folder', () =>
+{
+    for (const command of [
+        'set -e; cd nope || true; git checkout -- a.txt', 'set -euo pipefail\ncd nope 2>/dev/null || echo missing\ngit reset --hard', 'set -e; if cd nope; then ls; fi; git reset --hard',
+        'set -e; set +e; cd nope; git reset --hard', 'set -E; cd nope; git reset --hard', 'set -e; cd nope && ls; git checkout -- a.txt', 'set -e; ! cd nope; git reset --hard',
+        'git clone u x; cd x; git reset --hard', 'git worktree add w; cd w; git checkout -- .', 'echo "then mkdir nope"; cd nope; git reset --hard', 'mkdir other; cd nope; git reset --hard',
+        'echo "a; mkdir nope"; cd nope; git reset --hard', "cat > s.sh <<'EOF'\nmkdir nope\nEOF\ncd nope; git reset --hard",
+        'false && mkdir nope; cd nope; git reset --hard', '(cd sub && mkdir nope); cd nope; git reset --hard',
+    ]) assert.equal(judge(command), 'ask', command);
+});
+test('nesting past the reader\'s rounds counts as a broken chain', () =>
+{
+    assert.equal(judge(`cd nope && ${'('.repeat(40)}ls${')'.repeat(40)} && git reset --hard`), 'ask');
+    assert.equal(judge('cd nope && ((ls)) && git reset --hard'), PASS);
+});
+// git follows a link before the `..` behind it, so a path folded as text named a clean folder while a dirty one lost its changes.
+test('a `-C` with `..` behind a link is judged where git really runs', { skip: process.platform === 'win32' }, () =>
+{
+    const root = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-link-')));
+    try
+    {
+        const dirty = repo();
+        const clean = repo();
+        spawnSync('git', ['-C', clean, 'checkout', '-q', '--', '.']);
+        const here = path.join(root, 'here');
+        fs.mkdirSync(path.join(here, 'sub'), { recursive: true });
+        spawnSync('git', ['-C', here, 'init', '-q']);
+        fs.symlinkSync(path.join(dirty, 'pkg'), path.join(here, 'link'));
+        fs.symlinkSync(clean, path.join(root, 'other'));
+        for (const command of ['git -C link/.. reset --hard', `git -C ${here}/link/../pkg reset --hard`, 'cd link && git -C .. reset --hard'])
+            assert.equal(judge(command, here), 'ask', command);
+        // a folder that cannot be resolved is a missing one: git fails there and nothing runs
+        for (const command of ['git -C ../other reset --hard', 'git -C sub/.. checkout -- a.txt', 'git -C sub/../newdir checkout main', 'git -C sub/../newdir switch -c y', 'git -C ../gone stash list', 'git -C gone/../sub reset --hard'])
+            assert.equal(judge(command, here), PASS, command);
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 test('the session\'s own line reverts unasked in a file with an accent, whatever the diff settings say', () =>
 {
     const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'rm-own-')));

@@ -1,6 +1,5 @@
 // shell-writes-git-text.mts - a command with its aliases and carried scripts joined, its git calls and where each one runs (gitText).
 // A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
-import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { Cd, GitCall, GitRegion, GitText, Parsed, ShellVars } from './shell-writes-types.mts';
 import { NAMES_GIT, nativePath } from './shell-writes-constants.mts';
@@ -12,7 +11,7 @@ import { anchorAt, anchorer } from './shell-writes-anchor.mts';
 import { gitCalls } from './shell-writes-rules.mts';
 import { namesGit, newRun } from './shell-writes-effects.mts';
 import { carriedScripts } from './shell-writes-carry.mts';
-import { realFolder, workTreeOf } from './shell-writes-scripts-effects.mts';
+import { folderThrough, realFolder, workTreeOf } from './shell-writes-scripts-effects.mts';
 import { shellVars } from './shell-writes-vars.mts';
 import { expandGitAliases } from './shell-writes-alias.mts';
 import { failedRead } from './shell-writes-git.mts';
@@ -109,9 +108,7 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
       regionCds.set(k, own);
     }
     let dir = anchorAt(regionCds.get(k) as Cd[], call.at, r.cwd, cdTarget) || r.cwd;
-    // git follows a link before the `..` behind it, so such a `-C` path is resolved on disk; Windows folds `..` first itself
-    const through = (from: string, to: string): string => { try { if (process.platform !== 'win32' && /(?:^|\/)\.\.(?:\/|$)/.test(to)) return realpathSync.native(path.isAbsolute(to) ? to : `${from}/${to}`); } catch { /* git reports the missing folder */ } return path.resolve(from, to); };
-    for (const d of call.dirs) if (GIT_TOP.test(String(d).trim())) dir = workTreeOf(dir) || dir; else if (!isVar(d)) dir = through(dir, nativePath(d));
+    for (const d of call.dirs) if (GIT_TOP.test(String(d).trim())) dir = workTreeOf(dir) || dir; else if (!isVar(d)) dir = folderThrough(dir, nativePath(d));
     return realFolder(dir);
   }
   // the one expander, each carried script starting from its own directory (audit 2026-10-30 a0)

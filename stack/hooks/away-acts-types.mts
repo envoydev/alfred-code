@@ -5,7 +5,7 @@ import type { Env, Payload } from './hook-prelude-types.mts';
 
 export type { Env, Payload };
 
-export type AwayKind = 'read' | 'program' | 'data-file' | 'query' | 'discard' | 'prompt';
+export type AwayKind = 'read' | 'program' | 'query' | 'discard' | 'prompt';
 // `note` is a key kept for the session; a way whose `unless` key was kept before is a stop, so one act gets one way.
 export type AwayVerdict =
     | { answer: 'pass' }
@@ -19,8 +19,9 @@ export interface AwayTools
     /** One git answer inside the budget. It throws where git fails or times out; an empty output is its answer. */
     git(cwd: string, argv: string[]): string;
 }
-// `act` is `actOf(payload)`, as a parked row holds it, so that a done row and a parked row of one act hold one text.
-export interface AwayCall { payload: Payload; guard: string; kind: AwayKind; act: string; judge(tools: AwayTools): AwayVerdict }
+// A done row takes its text from `actOf(payload)`, as a parked row does, only once the judge has passed the act: no caller
+// reads it for a call that is not judged.
+export interface AwayCall { payload: Payload; guard: string; kind: AwayKind; judge(tools: AwayTools): AwayVerdict }
 // What a walk of a folder leaves out: glob patterns on the entry's name, as `--include`, `--exclude` and `--exclude-dir` take them.
 export interface WalkFilter
 {
@@ -33,15 +34,32 @@ export interface WalkFilter
 // One line of AWAY-DONE: an act the judge let pass. It says that the judge passed the act, not that the act ran.
 export interface DoneRow { ts: string; guard: string; kind: AwayKind; agent: string; act: string; tool_use_id: string }   // agent and tool_use_id '' where the call has none
 
+// One piece of a word as away-acts-lex.mts reads it: text, a variable, `$?` or a `$(...)`.
+export type Segment =
+    | { kind: 'lit'; text: string; quoted: boolean }
+    | { kind: 'status'; quoted: boolean }
+    | { kind: 'var'; name: string; quoted: boolean }
+    | { kind: 'sub'; body: ShellNode; quoted: boolean };
+export type ShellWord = Segment[];
+// `body` is a heredoc's text.
+export interface ShellRedirect { op: 'read' | 'write' | 'heredoc' | 'herestring'; word: ShellWord | null; body?: string }
+export type ShellNode =
+    | { kind: 'cmd'; assigns: { name: string; value: ShellWord }[]; words: ShellWord[]; redirects: ShellRedirect[]; text: string }
+    | { kind: 'list'; items: { node: ShellNode; op: string }[] }
+    | { kind: 'pipe'; stages: ShellNode[] }
+    | { kind: 'for'; name: string; words: ShellWord[]; body: ShellNode; redirects: ShellRedirect[]; text: string }
+    | { kind: 'while'; cond: ShellNode; body: ShellNode; redirects: ShellRedirect[] };
+
 export interface Redirect { target: string; reads: boolean }
 export interface Part
 {
-    name: string; rawName: string; argv: string[];   // `name` is '' for an assignment alone, whose `inner` is judged
+    name: string; rawName: string; argv: string[];   // `name` is '' for an assignment alone, whose `inner` is judged; `argv` follows the name
+    fed: string;            // the text a heredoc or a `<<<` hands to the command
     cwd: string;            // absolute, after every cd before it
     next: Part[];           // the commands of every later stage of its pipe
     piped: boolean;         // it reads a pipe
     looped: boolean;        // it stands in a loop, or in a loop that reads what a pipe prints
-    spoiled: boolean;       // an assignment before it can change which program it is, or what that program reads
+    variable: boolean;      // a variable names it: a program, never a reader
     bare: boolean[];        // for each word of `argv`: an unread value stands in it outside quotes
     dash: boolean;          // a glob sign gives it a name that opens with `-`
     redirects: Redirect[];
@@ -50,10 +68,13 @@ export interface Part
     linked: boolean;        // `&&` alone stands between it and the cd before it
     text: string;           // as typed
 }
+// The flags of one reader that pass: a whole word, or a flag with the next word as its value.
+export interface FlagRow { bare: RegExp; values: Readonly<Record<string, RegExp>> }
 export interface ReadCtx
 {
     root: string; scratch: string; home: string;
     hits: readonly string[];           // the paths the guard itself found in this call
+    heads: { count: number; ms: number };   // the file heads this call has read, and the time they took
     outside(abs: string): boolean;     // not under the project, nor under the scratchpad, nor `/dev/null`, by the typed path and by the real one
     shared(abs: string): boolean; opened(abs: string): boolean;
 }
