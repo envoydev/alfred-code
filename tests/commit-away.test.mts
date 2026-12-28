@@ -129,7 +129,7 @@ test('away: an amend of a commit a remote holds is blocked, an unpushed one pass
   blocked(dir, 'git commit --amend --no-edit', reviewed(WORD), /covers no amend of a pushed commit/);
   passes(dir, COMMIT, reviewed(WORD));
   // HEAD is read before the command runs, so a command that may move it first carries no amend
-  blocked(dir, 'git reset --soft HEAD && git commit --amend --no-edit', reviewed(WORD), /covers no amend of a pushed commit/);
+  blocked(dir, 'git reset --soft HEAD && git commit --amend --no-edit', reviewed(WORD), /covers git commit alone/);
 });
 
 test('away: an amend is blocked where git cannot say whether a remote holds HEAD', { skip: !GIT_OK || process.platform === 'win32' }, () => {
@@ -204,4 +204,147 @@ test('a trivial commit takes the same receipt, and a do not commit still holds i
   blocked(dir, COMMIT, reviewed(WORD, 'do not commit'));
   blocked(dir, `${COMMIT} && git push`, reviewed(WORD));
   blocked(small(saved('present')).dir, COMMIT, reviewed(WORD));
+});
+
+// The publish half off, so the commit half alone decides each call below.
+const NO_PUSH_GATE = { ALFRED_CODE_HOOKS_OFF: 'guard-ungated-commit:push' };
+const SHAPE = /covers git commit alone/;
+const OUTSIDE_SHAPE = [
+  'git commit -m x && git send-pack origin main', 'git commit -m x && git subtree push --prefix=a origin main', 'git commit -m x && git lfs push origin main',
+  'git commit -m x && npm publish', 'git commit -m x && ./release.sh', 'git commit -m x && npm run lint', 'git commit -m x && git switch side',
+  'git checkout side && git commit -m x', 'git commit -m x; git reset --soft HEAD~1', 'git rebase side && git commit -m x', 'git cherry-pick side && git commit -m x',
+  'git merge side && git commit -m x', 'git commit -m x && git tag v1', 'git update-ref refs/heads/z HEAD && git commit -m x', 'git -c user.name=a commit -m x',
+  'git -c alias.z=push commit -m x', 'GIT_DIR=.git git commit -m x', 'GIT_WORK_TREE=. git commit -m x', 'git --git-dir=.git commit -m x',
+  'git --work-tree=. commit -m x', 'git commit -m "$MSG"', 'git commit -m "`date`"', 'git commit $A -m x', 'git commit ${A:---amend} -m x',
+  'echo --amend | xargs git commit -m x', 'git commit -m x --no-verify', 'git commit -n -m x', 'git commit -nm x', 'git commit --no-veri -m x',
+  'git commit -m x > out.txt', 'git add *.txt && git commit -m x', 'git commit -m x & git status', 'git commit -m x || git status',
+  'git commit -F - <<E\nx\nE', "git commit -F - <<'E'\nx\nE\nnpm publish", 'git commit -m "$(cat <<\'E\'\nx\nE)\nnpm publish\nE\n)"',
+  'git diff --output=x.patch && git commit -m x', 'git branch z && git commit -m x', 'bash -c "git commit -m x"',
+];
+
+test('away: a call outside the closed shape gets the answer it got before the word', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  const reads = reviewed(WORD);
+  const let_through = OUTSIDE_SHAPE.filter((command) => !SHAPE.test(gate(dir, command, reads, NO_PUSH_GATE).stderr));
+  assert.deepStrictEqual(let_through, []);
+});
+
+test('away: PowerShell reads its own words', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  const transcript = reviewed(WORD);
+  const run = (command: string) => (fresh(dir), runIn('guard-ungated-commit.js', { session_id: 's', cwd: dir, tool_name: 'PowerShell', tool_input: { command }, transcript_path: transcript }, {
+    cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...NO_PUSH_GATE },
+  }));
+  assert.strictEqual(run('git add a.txt b.txt; git commit -m "x"').status, 0);
+  // a comma makes a list whose items reach git as words of their own, and a backslash is no escape inside quotes
+  for (const command of ['git commit -m x,--no-verify', 'git commit -m "a\\"; npm publish; \\""', 'git commit -m ’a’']) assert.match(run(command).stderr, SHAPE, command);
+});
+
+test('away: a configured alias stays stopped', { skip: !GIT_OK }, () => {
+  const { dir, git } = stands();
+  git('config', 'alias.fix', 'commit --amend --no-edit');
+  blocked(dir, 'git fix', reviewed(WORD), SHAPE);
+});
+
+test('away: the everyday shapes pass', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  fs.writeFileSync(path.join(dir, 'msg.txt'), 'feat: x\n');
+  fs.mkdirSync(path.join(dir, 'web'));
+  for (const command of [
+    'git add a.txt b.txt && git commit -m "x"',
+    'git commit -m "$(cat <<\'EOF\'\nfeat: x\n\nit\'s $HOME and `tick`\nEOF\n)"',
+    "git commit -F - <<'E'\nfeat: x\nE",
+    'git commit -F msg.txt',
+    'cd web && git add . && git commit -m x',
+    'git status --short; git commit -m x; git log --oneline -1',
+    'git diff --stat | head -5 &&\ngit commit -am x',
+  ]) passes(dir, command, reviewed(WORD));
+});
+
+test('away: a commit in a linked worktree or in a repository inside the project passes', { skip: !GIT_OK }, () => {
+  const { dir, git } = stands();
+  const tree = path.join(path.dirname(dir), 'tree');
+  git('worktree', 'add', '-q', '-b', 'other', tree);
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(tree, `${f}.txt`), forty());
+  spawnSync('git', ['-C', tree, 'add', 'a.txt', 'b.txt', 'c.txt']);
+  receipt(tree, receiptBody());
+  const inner = path.join(dir, 'inner');
+  inside(inner);
+  const transcript = reviewed(WORD);
+  fresh(tree); fresh(inner);
+  passes(dir, `git -C ${tree} commit -m x`, transcript);
+  passes(dir, 'git -C inner commit -m x', transcript);
+  passes(dir, 'cd inner && git commit -m x', transcript);
+});
+
+// A repository of its own with three staged files and a receipt for them.
+function inside(at: string): void {
+  spawnSync('git', ['init', '-q', '-b', 'main', at]);
+  const git = (...words: string[]) => assert.strictEqual(spawnSync('git', ['-C', at, ...words]).status, 0, words.join(' '));
+  git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(at, '.gitignore'), '.alfred/\n');
+  git('add', '-A'); git('commit', '-qm', 'seed');
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(at, `${f}.txt`), forty());
+  git('add', 'a.txt', 'b.txt', 'c.txt');
+  receipt(at, receiptBody());
+}
+
+test('away: a commit in another repository is not covered', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  const sibling = path.join(path.dirname(dir), 'sibling');
+  inside(sibling);
+  const other = /this project's own repository only/;
+  const transcript = reviewed(WORD);
+  fresh(sibling);
+  blocked(dir, 'git -C ../sibling commit -m x', transcript, other);
+  blocked(dir, 'cd ../sibling && git commit -m x', transcript, other);
+  blocked(dir, `${COMMIT} && git -C ../sibling commit -m x`, transcript, other);
+});
+
+test('away: a typed row that cannot be read, or one too long, is a no', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  const cut = reviewed(WORD);
+  fs.appendFileSync(cut, '{"type":"user","message":{"role":"user","content":"do not com\n');
+  blocked(dir, COMMIT, cut, /taken back/);
+  blocked(dir, COMMIT, reviewed(WORD, `fix the tests. ${'x '.repeat(600_000)}`), /taken back/);
+});
+
+test('away: a no to commits as a noun holds until a later consent', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  for (const no of ['no commits please', 'hold off on commits', 'commit nothing for now', 'no more commits']) {
+    blocked(dir, COMMIT, reviewed(WORD, no, 'now fix the other test'), /taken back/);
+    passes(dir, COMMIT, reviewed(WORD, no, 'commit it'));
+  }
+});
+
+test('away: the switch typed after a no is the newest word, a bare on is not', { skip: !GIT_OK }, () => {
+  const { dir } = stands();
+  passes(dir, COMMIT, reviewed('do not commit', WORD));
+  passes(dir, COMMIT, reviewed(WORD, 'do not commit', '/alfred-code:mode:auto-run on away'));
+  blocked(dir, COMMIT, reviewed('do not commit', 'auto-run on'), /taken back/);
+  const trivial = stands(AWAY, 'seed\nx\n');
+  passes(trivial.dir, COMMIT, reviewed('do not commit', WORD));
+});
+
+test('the word is not read through a linked mode file or folder', { skip: !GIT_OK || process.platform === 'win32' }, () => {
+  for (const name of ['settings.local.json', '']) {
+    const { dir } = stands();
+    const from = path.join(dir, '.claude', name);
+    const to = path.join(path.dirname(dir), `moved${name}`);
+    fs.renameSync(from, to);
+    fs.symlinkSync(to, from);
+    blocked(dir, COMMIT, reviewed(WORD), NOT_AWAY);
+  }
+});
+
+test('a git call that untracks the mode file is a write of it', { skip: !GIT_OK }, () => {
+  const { dir, git } = stands();
+  const judge = (command: string) => runIn('guard-config-protection.js', { session_id: 's', cwd: dir, tool_name: 'Bash', tool_input: { command } }, {
+    cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+  }).status;
+  const commands = ['git rm --cached .claude/settings.local.json', 'git rm -r --cached .claude', 'git update-index --force-remove .claude/settings.local.json'];
+  for (const command of commands) assert.strictEqual(judge(command), 0, `untracked, ${command} changes nothing`);
+  git('add', '-f', '.claude/settings.local.json');
+  git('commit', '-qm', 'mode', '.claude/settings.local.json');
+  for (const command of commands) assert.strictEqual(judge(command), 2, command);
 });

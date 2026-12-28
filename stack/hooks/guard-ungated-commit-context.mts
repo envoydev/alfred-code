@@ -28,6 +28,7 @@ export type UngatedCommitContext = {
   createsRelease: string;
   askMatch: AskMatch | null;
   forgeLib: ForgeLib | null;
+  awaySince?: number | undefined;
   isMcpCall: boolean;
   chainedPublish: ForgeAct[];
   addCalls: Call[];

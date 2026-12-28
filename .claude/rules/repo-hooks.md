@@ -1091,6 +1091,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     continuation only. A lock not taken passes with one `agent-cap-unjudged` row, a started file that expired with no
     stop writes `agent-cap-expired`. Revisit (14 days of rows): continue rows past 1 in 10 denials, expired rows past 1
     in 10 transcripts, any unjudged row, or a reported stall.
+  - The receipt word `authorized: "auto-run on away"` (`guard-ungated-commit-away.mts`) opens local commits under the typed
+    `away`, in one closed shape of call (`git add`, `git commit`, `cd`, a few reads) in the project's repository. Its limits:
+    the mode file alone cannot prove that the user typed it (a script, `writeModes` run from node or the mode hook run by
+    hand writes the same file); a typed 'do not commit' holds in its own session's transcript only; a commit pushed only to
+    a URL no remote names, or only as a tag, reads as unpushed; a post-commit hook of the project that pushes is not seen.
   - `guard-ungated-commit.js` (PreToolUse, the shell route) and the same gate on every MCP server (`^mcp__.*` - the stack's own
     exemption went with its servers, 2026-10-24) - blocks a non-trivial `git commit` without the
     `<data root>/state/approvals/COMMIT-GATE` receipt (a git server's `git_commit` naming its repo by `repo_path`, `repoPath` or

@@ -199,7 +199,10 @@ function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProte
       for (const abs of sourcesOf(word, resolveWord) || []) {
         for (const l of landedAt(abs, abs)) {
           const file = settingsAt(l.at);
-          const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
+          const held = file ? stateOf(readOr(file.abs)) : NOTHING_OFF;
+          // the mode file's auto-run words count only while git does not track it, so untracking it lays them down
+          const laid = file?.kind === 'variables' ? held : file && path.basename(file.abs) === 'settings.local.json' ? { ...NOTHING_OFF, autoRun: held.autoRun, presence: held.presence } : null;
+          const hit = file && laid ? switchedOff(file, NOTHING_OFF, laid) : null;
           if (hit && (!exempt() || listTrust((file as { abs: string }).abs) !== 'untracked')) return { ...hit, untracks: true };
         }
       }

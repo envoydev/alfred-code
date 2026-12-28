@@ -3,19 +3,19 @@
 import type { Call, Receipt, ReceiptWord, Scan } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { CONSENT_QUOTE_CAP, DELETE_ASK, FOREIGN_HINT, KEEP_PICK, KEPT_BRANCH, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS } from './guard-ungated-commit-consent-constants.mts';
-import { AWAY_WORDS, GIT_READS } from './guard-ungated-commit-constants.mts';
+import { awayRefusal } from './guard-ungated-commit-away.mts';
+import { AWAY_WORDS } from './guard-ungated-commit-away-constants.mts';
 import { allowsAct, consentIn, foreignQuote, matchKey } from './guard-ungated-commit-consent.mts';
 import { ANSWERED_WORDS, DELETE_FLAG, DELETE_PUSH_FLAG, ENGLISH_ACT, HEAD, MADE_PR, OPTION_NUMBER, ORIGIN_REFS, PENDING, PICK_ROUTE_FILE, PLAIN_REF, PUSH_GATE, QUOTE_MARKS, SHOWN_QUOTE } from './guard-ungated-commit-gate-constants.mts';
 import { typedElsewhere } from './guard-ungated-commit-free.mts';
 import { deletionAlone } from './guard-ungated-commit-shape.mts';
 import { readGitText } from './guard-ungated-commit-git.mts';
-import { commitArgs } from './guard-ungated-commit-git-words.mts';
 import { changedSince } from './guard-ungated-commit-late.mts';
-import { commitHeld, cutFromConsent, quoteTakenBack } from './guard-ungated-commit-newest-word.mts';
+import { cutFromConsent, quoteTakenBack } from './guard-ungated-commit-newest-word.mts';
 import { pickRouteLoads } from './guard-ungated-commit-pick-route.mts';
 import { answerHint, answeredWaiver, isOwnOptionLabel, noAskProblem, pickedAt } from './guard-ungated-commit-picks.mts';
 import { quoteTyped, wordsOnly } from './guard-ungated-commit-quote.mts';
-import { prelude, receiptRoute } from './guard-ungated-commit-receipts.mts';
+import { receiptRoute } from './guard-ungated-commit-receipts.mts';
 import { transcriptScan } from './guard-ungated-commit-scan.mts';
 
 // The words in quote marks on a line, or null: no line, no quote, or a line still PENDING.
@@ -137,34 +137,10 @@ function deletionAsked(ctx: UngatedCommitContext, quote: string): 'yes' | 'name'
   }
 }
 
-// The typed `auto-run on away` is the user's word for local commits, as its [mode] line says. It is proven from the vouched mode file, so
-// it holds in a new session with no typed row. Every read that fails leaves the commit blocked.
-function awayRefusal(ctx: UngatedCommitContext, quote: string): string | null {
-  let typed: string | undefined;
-  try { typed = prelude().typedPresence?.(ctx.payload); } catch { typed = ''; }
-  if (typed !== 'away') return `the authorized: quote (${shownQuote(quote)}) counts only while auto-run on away stands as the user typed it`;
-  // the word opens `git commit` alone: a call the reader cannot read may be any git call, and a publish beside it is its own act
-  if (ctx.commitMatch?.opaque || ctx.publishMatch || ctx.createsPr || ctx.createsRelease || ctx.chainedPublish?.length || ctx.calls.some((c) => c.opaque || c.sub === 'push'))
-    return 'auto-run on away covers git commit alone - run the commit in its own command, with nothing that publishes beside it';
-  if (amendsPushed(ctx)) return 'auto-run on away covers no amend of a pushed commit - make a new commit';
-  return commitHeld(ctx) ? `the authorized: quote (${shownQuote(quote)}) was taken back by a newer answer of the user - ask again before the commit` : null;
-}
-
-// Does the command amend a commit a remote holds? HEAD is read before the command runs, so a git call beside the amend that may move HEAD
-// counts as one, and so does a read that fails or times out.
-function amendsPushed(ctx: UngatedCommitContext): boolean {
-  const amends = ctx.calls.filter((c) => c.sub === 'commit' && commitArgs(c.argv).flags.has('--amend'));
-  if (!amends.length) return false;
-  if (ctx.calls.some((c) => c.sub !== 'commit' && c.sub !== 'add' && !GIT_READS.has(c.sub))) return true;
-  try {
-    return amends.some((call) => readGitText(ctx, ['branch', '-r', '--contains', 'HEAD'], { cwd: ctx.callDir(call) }).trim() !== '');
-  } catch { return true; }
-}
-
 // Why the authorized: quote is no consent to this act, or null where it is.
 function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string): string | null {
   const { gate, forPush } = receipt;
-  if (!forPush && AWAY_WORDS.test(quote)) return awayRefusal(ctx, quote);
+  if (!forPush && AWAY_WORDS.test(quote)) return awayRefusal(ctx, shownQuote(quote));
   const deletion = forPush ? deletionAsked(ctx, quote) : 'no';
   if (deletion === 'yes') return null;
   if (deletion === 'name') return `the authorized: quote (${shownQuote(quote)}) does not say which branch - origin holds more than one it could mean, so ask the user to name the branch`;

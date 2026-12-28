@@ -85,7 +85,11 @@ export function pushRefused(ctx: UngatedCommitContext, acts: readonly Act[]): bo
 
 export const prRefusedLast = (ctx: UngatedCommitContext): boolean => lastWordIsNo(ctx, -1, 'pr');
 
-export const commitHeld = (ctx: UngatedCommitContext): boolean => lastWordIsNo(ctx, -1, 'commit', undefined, false);
+// Under the typed away a no older than the switch is lifted by it (awaySince, set by guard-ungated-commit-away.mts).
+export const commitHeld = (ctx: UngatedCommitContext): boolean => lastWordIsNo(ctx, ctx.awaySince ?? -1, 'commit', undefined, false);
+
+// The same reader for the away word, where a turn that cannot be read is a no.
+export const lastWordOnCommitIsNo = (ctx: UngatedCommitContext, since: number): boolean => lastWordIsNo(ctx, since, 'commit');
 
 // Is the message a quote is cut from itself a yes to the gate's act? A cut can leave the refusal behind ('do not open a PR'
 // quoted as 'open a PR'), so some turn, or a person's answer, holding the quote must read as a consent and no refusal whole.
