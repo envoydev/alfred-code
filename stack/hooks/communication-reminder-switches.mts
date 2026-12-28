@@ -7,7 +7,7 @@ import { SCORING_UNUSABLE, autoRunNow, compactAt, inheritedAutoFrom, scoringFrom
 import { autoLineFor } from './mode-words-constants.mts';
 import { communicationReminderState } from './communication-reminder-state.mts';
 import { SCORING_LEVEL, SCORING_ROUNDS, SCORING_STALL } from './hook-prelude-scoring-constants.mts';
-import type { AgentCap, ModeFlags, ModeSettings, ModesHost, ModesText, ScoringView } from './communication-reminder-types.mts';
+import type { AgentCap, ModeFlags, ModesHost, ModesText, ScoringView } from './communication-reminder-types.mts';
 const require = createRequire(import.meta.url);
 
 // An ignored ALFRED_CODE_SCORING_OUTPUTS name is ledgered once per session and name: the names already reported sit in
@@ -59,13 +59,9 @@ function scoringNow(host: ModesHost, flags: ModeFlags | null, sid: string | unde
     }
     const end = flags.end === 'level' || flags.end === 'rounds' ? flags.end : null;
     const floor = flag === 'on' && flags.floor === true;
-    const modeSettings = require('./mode-settings.mts') as ModeSettings;
-    const written = modeSettings.writeModes(root, { ALFRED_CODE_SCORING: flag === 'on' ? '1' : '0', ...(level ? { ALFRED_CODE_SCORING_LEVEL: String(level) } : {}), ...(rounds ? { ALFRED_CODE_SCORING_ROUNDS: String(rounds) } : {}),
-      ...(end ? { ALFRED_CODE_SCORING_END: end } : {}), ...(stall ? { ALFRED_CODE_SCORING_STALL: String(stall) } : {}),
-      ALFRED_CODE_SCORING_FLOOR: floor ? '1' : '0' });   // the floor word sets it; any other on or off line clears it
-    if (written.why) return { ...state, flag: null, said: `[mode] scoring could not be saved: ${modeSettings.WHY[written.why]} - nothing changed` };
-    if (written.changed) ledgerRow({ mode: 'probe', kind: 'scoring-flag', reason: `probe: scoring ${flag} saved to the mode file`, detail: { state: flag, level, rounds, end, stall } });
-    return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, end: end || state.end, stall: stall || state.stall, floor, flag, saved: modeSettings.said(written), source: 'env' };   // this prompt wrote the child's own value
+    const written = (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).writeScoring({ root, ledgerRow }, { flag, level, rounds, end, stall, floor });
+    if (written.why) return { ...state, flag: null, said: `[mode] scoring could not be saved: ${written.why} - nothing changed` };
+    return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, end: end || state.end, stall: stall || state.stall, floor, flag, saved: written.said, source: 'env' };   // this prompt wrote the child's own value
   } catch { return null; }
 }
 // The guard level for this prompt: the saved ALFRED_CODE_GUARD_LEVEL the loader gave, then the typed word saved to the mode
@@ -77,11 +73,9 @@ function guardLevelNow({ prelude, root, ledgerRow }: ModesHost, flags: ModeFlags
     if (flags.extra) return { level: read(), said: '[mode] the guard level is high, medium or low - nothing changed' };
     const word = flags.guardLevel;
     if (!word) return { level: read(), said: `[mode] guard level is ${read().toUpperCase()}` };
-    const settings = require('./mode-settings.mts') as ModeSettings;
-    const saved = settings.writeModes(root, { ALFRED_CODE_GUARD_LEVEL: word === 'medium' ? null : word });
-    if (saved.why) return { level: read(), said: `[mode] guard level could not be saved: ${settings.WHY[saved.why]} - nothing changed` };
-    if (saved.changed) ledgerRow({ mode: 'probe', kind: 'guard-level-flag', reason: `probe: guard level ${word} saved to the mode file`, detail: { level: word } });
-    return { level: word, said: `[mode] guard level is ${word.toUpperCase()}${settings.said(saved)}` };
+    const saved = (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).writeGuard({ root, ledgerRow }, word);
+    if (saved.why) return { level: read(), said: `[mode] guard level could not be saved: ${saved.why} - nothing changed` };
+    return { level: word, said: `[mode] guard level is ${word.toUpperCase()}${saved.said}` };
   } catch { return { level: 'medium', said: '' }; }
 }
 // The modes for this payload, once: `prompt` is the typed text (null on the compaction route - no typed line, no stack,

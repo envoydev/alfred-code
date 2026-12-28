@@ -4,13 +4,14 @@ import { createRequire } from 'node:module';
 import nodePath from 'node:path';
 import { layout, docsRootEnv, projectRoot } from './guard-fresh-session-start-base.mts';
 import { addContext, ledgerRow } from './guard-fresh-session-start-block.mts';
-import { AUTO_ON, MODE_TYPO_RE, PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
+import { MODE_TYPO_RE,PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
 import { readTail } from './guard-fresh-session-start-files.mts';
-import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT, AUTO_SAID_LINE, AUTO_SAID_RE, closedText } from './mode-words-constants.mts';
+import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_SAID_LINE, AUTO_SAID_RE } from './mode-words-constants.mts';
+import type { ModeHost } from './mode-apply.mts';
 import type { Presence } from './hook-prelude-presence.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planStatusEngine } from './guard-fresh-session-start-ticks.mts';
-import type { ApprovalStamp, Prelude, ModeFlags, WriteResult } from './guard-fresh-session-start-types.mts';
+import type { ApprovalStamp, Prelude, ModeFlags }from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
 // THE MODE PROMPT (the mode-commands spec of 2026-11-12, section 3): a mode is switched by its command alone -
 // `/alfred-code:mode:<auto-run|auto-compact|scoring> on|off`, typed on its own line (scoring is communication-reminder.js's to
@@ -49,15 +50,10 @@ function modeTypoWord(prompt: string) {
   return word && !more.length && MODE_TYPO_RE.test(word) ? word : '';
 }
 const scoringBadEnd = (prompt: string): boolean => /^\s*(?:on|off)[ \t]+\S/i.test(modeArgs(prompt)) && !/[\r\n]/.test(modeArgs(prompt).trim());
-// The newest open plan's lines that this session holds no approval of, on their own line; '' where there are none.
+// The newest open plan's lines this session holds no approval of (mode-apply.mts), over this hook's payload.
 export function closedHere(root: string): string
 {
-    try
-    {
-        const { closedLines } = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
-        const closed = closedLines(root, guardFreshSessionStartState.payload);
-        return closed.length ? `\n${closedText(closed)}` : '';
-    }
+    try { return (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).closedHere(root, guardFreshSessionStartState.payload); }
     catch { return ''; }
 }
 function modeCommand(pre: Prelude,flags: ModeFlags, root: string, stamp: ApprovalStamp | null, markerFile: string | null) {
@@ -69,64 +65,12 @@ function modeCommand(pre: Prelude,flags: ModeFlags, root: string, stamp: Approva
     return flags.mode === 'auto-run' ? AUTO_EXTRA : '[mode] type the command alone on its line, then on or off';
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
-  // required on use, never imported at the top: an update that runs this hook before mode-settings.mts lands (as with
-  // fresh-session.mts in the command file) still answers every other route
-  const ms = require('./mode-settings.mts') as typeof import('./mode-settings.mts');
-  if (flags.mode === 'auto-compact' && flags.compact && !ms.claudeServed(root, process.env)) return ms.COMPACT_NOT_SERVED;   // Claude Code's own keys: nothing written
-  const [input, held, envIs] = [{ ...guardFreshSessionStartState.payload, cwd: root }, ms.autoRunHeld(root), (k: string) => String(pre.envOf(process.env, k) ?? '').trim()];
-  const inherited = flags.mode === 'auto-run' && !held ? ms.autoRunInherited(root, process.env) : null;   // D2: read before the write below, which it never sees
-  const refusal = flags.autoRun === 'on' ? pre.autoRunRefusal(input, undefined, flags) : '';   // a seat: the prompt never gets here
-  const r: { why?: string } | WriteResult | null = refusal ? { why: refusal }
-    : flags.autoRun ? ms.writeModes(root, flags.autoRun === 'on' ? { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: flags.presence, ALFRED_CODE_AUTO_COMPACT: '1' }
-      : { ALFRED_CODE_AUTO_RUN: '0', ALFRED_CODE_AUTO_RUN_PRESENCE: null })
-      : flags.compact === 'off' && pre.autoRunFor(input, undefined, flags) ? { why: 'held' }   // D11: auto-run holds it on, nothing written
-        : flags.compact ? ms.writeModes(root, { ALFRED_CODE_AUTO_COMPACT: flags.compact === 'on' ? '1' : '0' }) : null;
-  const why = r && r.why ? ms.WHY[r.why] || r.why : '';
-  if (flags.autoRun === 'on') ledgerRow({ mode: 'auto', kind: why ? 'auto-start-refused' : 'auto-start',
-    reason: `auto-run: the mode command - ${why || 'the variable written'}` });
-  if (why === 'held') return '[mode] auto-compact stays ON: auto-run is on - type /alfred-code:mode:auto-run off first';
-  // D7: off ends it for the checkout - any session's hook-written stamp goes; a hand-written one (no session line) stays.
-  // Off is the safe direction, so the run's stamp and marker go even when the file could not be saved (final review, 2).
-  let ended = false;
-  if (flags.autoRun === 'off') {
-    const file = (stamp && stamp.file) || (layout ? layout.findState(root, 'approvals', 'APPROVAL', process.env) : '');
-    try { const text = fs.readFileSync(file, 'utf8').slice(0, 4096);
-      if (/^AUTO\b/.test(text) && /^session:/m.test(text)) { fs.rmSync(file); ended = true; } } catch { /* none, or left: an old reader */ }
-    if (markerFile && fs.existsSync(markerFile)) try { fs.rmSync(markerFile); ended = true; } catch { /* left: the hold reads it */ }
-    if (ended || (held && !why) || (inherited && inherited.held === 'own' && !why)) ledgerRow({ mode: 'auto', kind: 'auto-end', reason: 'auto-run ended: the user typed /alfred-code:mode:auto-run off' });
-  }
-  if (flags.autoRun === 'off' && inherited && inherited.held === 'own')   // D3: an off over an inherited on
-    return why ? ms.offRefused(inherited.from, (r as { why: string }).why) : ms.offHere(inherited.from) + ms.said((r as WriteResult));
-  if (why && ended) return `[mode] ${flags.mode} could not be saved: ${why} - this session's run is ended, the file is unchanged`;
-  if (why) return `[mode] ${flags.mode} could not be saved: ${why} - nothing changed`;
-  if (flags.autoRun === 'on') {
-    const said = ms.said((r as WriteResult));
-    if (flags.presence) return flags.presence === 'present' ? AUTO_ON_PRESENT + said : AUTO_ON_AWAY + said + closedHere(root);
-    return AUTO_ON + said + AUTO_ON_HINT;
-  }
-  if (flags.autoRun === 'off')
-    return `[mode] auto-run is OFF${envIs('AUTO_COMPACT') === '1' ? ' - auto-compact stays ON until /alfred-code:mode:auto-compact off' : ''}${ms.said((r as WriteResult))}`;
-  if (held && held !== 'own' && flags.mode === 'auto-run')   // a 1 nobody vouches for is said, never taken
-    return `[mode] auto-run is OFF: the file holds it, but ${ms.WHY[held === 'tracked' ? held : 'unvouched']} - asks stay with you`;
-  if (!r && inherited && ['tracked', 'unvouched'].includes(inherited.held))   // the same, for the member's file
-    return `[mode] auto-run is OFF: ${inherited.from}'s file holds it, but ${ms.WHY[inherited.held]} - asks stay with you`;
-  if (!r) {
-    const on = Boolean((flags.mode === 'auto-run' ? pre.autoRunFor : pre.compactCause)(input, undefined, flags));
-    const word = on && flags.mode === 'auto-run' ? ms.presenceHeld(root, process.env) : '';
-    return `[mode] ${flags.mode} is ${on ? 'ON' : 'OFF'}${word ? ` (${word})` : ''}${ms.fromTag(root, flags.mode === 'auto-run' ? 'ALFRED_CODE_AUTO_RUN' : 'ALFRED_CODE_AUTO_COMPACT', on, process.env)}`;
-  }
-  ledgerRow({ mode: 'auto', kind: 'compact-flag', reason: `auto-compact ${flags.compact}` });
-  const allOff = ['FOR_1M', 'FOR_300K', 'FOR_200K', 'DEFAULT'].every((k: string) => envIs(`CONTEXT_WINDOW_${k}`) === '0');
-  const windowNote = flags.window ? '. The window is not set here: Claude Code reads autoCompactWindow from your account settings (~/.claude/settings.json).' : '';   // D3
-  if (flags.compact === 'off') return '[mode] auto-compact is OFF: fresh-session asks are back. From the next session Claude Code no longer compacts'
-    + ` by itself here - /compact still works${allOff ? ' - the fresh-session offer is off here too, so nothing else relieves a full context' : ''}`
-    + ms.said((r as WriteResult)) + windowNote;
-  // Claude Code reads the window when claude launches: a /clear in the same process kept the old one (usage audit
-  // 2026-11-19, 5e550105: the mode was saved 21 s before its /clear, and the session compacted at 967.6k of 1M).
-  const id = (() => { try { return guardFreshSessionStartState.fresh.sessionModelId(); } catch { return null; } })();   // no engine: its own point
-  const windowOf = id ? (r as WriteResult).windows[id] : undefined;
-  return `[mode] auto-compact is ON: no fresh-session ask is made. From the next launch of claude - a /clear keeps the window this launch read - Claude Code compacts at ${
-    windowOf ? `${Math.round(windowOf / 1000)}k on ${id}` : 'its own point'}${ms.said((r as WriteResult))}${windowNote}`;
+  return (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).commandLine(switchHost(pre, root, stamp, markerFile), flags);
+}
+// What mode-apply.mts needs from this hook.
+function switchHost(prelude: Prelude, root: string, stamp: ApprovalStamp | null, markerFile: string | null): ModeHost {
+  const sessionModelId = () => { try { return guardFreshSessionStartState.fresh.sessionModelId(); } catch { return null; } };   // no engine: its own point
+  return { payload: guardFreshSessionStartState.payload, root, prelude, ledgerRow, sessionModelId, stamp, markerFile };
 }
 // Who is there under auto-run, for this hook's texts: a prelude that cannot say reads as the clock.
 export function whoIsThere(): Presence {

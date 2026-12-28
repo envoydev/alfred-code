@@ -14,7 +14,7 @@ export const AUTO_ON_AWAY = '[mode] auto-run is ON while you are away until /alf
 // The lines of the newest open plan that this session holds no approval of (away-acts-plan.mts closedLines).
 export const closedText = (lines: ReadonlyArray<{ line: string }>): string =>
     `Closed in this session: ${lines.map((one) => one.line).join('; ')} - reply 'open these lines' to open them`;
-export const AUTO_ON_HINT =' - type auto-run on present to be asked, or auto-run on away for a run that finishes without you';
+export const AUTO_ON_HINT = ' - type auto-run on present to be asked, or auto-run on away for a run that finishes without you';
 
 // ---- what a hook says during a run, by who is there ------------------------------------------------------------------------
 export const ASK_FIRST_LINE = 'The user asked to be asked before you choose: put the next choice to them through the question tool, a pick about how the run works included, and log no pick of your own until their next request.';
