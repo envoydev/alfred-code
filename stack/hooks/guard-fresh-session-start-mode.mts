@@ -78,8 +78,8 @@ function statusAfter(pre: Prelude, root: string): void {
 }
 // What mode-apply.mts needs from this hook.
 function switchHost(prelude: Prelude, root: string, stamp: ApprovalStamp | null, markerFile: string | null): ModeHost {
-  const sessionModelId = () => { try { return guardFreshSessionStartState.fresh.sessionModelId(); } catch { return null; } };   // no engine: its own point
-  return { payload: guardFreshSessionStartState.payload, root, prelude, ledgerRow, sessionModelId, stamp, markerFile };
+  const modelIdOf = () => { try { return guardFreshSessionStartState.fresh.sessionModelId(); } catch { return null; } };   // no engine: its own point
+  return { payload: guardFreshSessionStartState.payload, root, prelude, ledgerRow, sessionModelId: modelIdOf, stamp, markerFile };
 }
 // Who is there under auto-run, for this hook's texts: a prelude that cannot say reads as the clock.
 export function whoIsThere(): Presence {
