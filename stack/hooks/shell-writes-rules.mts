@@ -6,7 +6,7 @@ import { COPY_VERBS, FS_CHANGE, FS_VALUE, GIT_READ_STASH, GIT_VALUE_LONG, IN_PLA
 import { blankComments, blankHeredocs, isVar, joinContinuations } from './shell-writes-quote.mts';
 import { parseShell } from './shell-writes-walk.mts';
 import { FOLDS_CASE } from './shell-writes-tok.mts';
-import { copyPlan, extractsHere, gitDestinations, gitPathWrites, verbDestinations } from './shell-writes-verbs.mts';
+import { copyPlan, extractsHere, gitDestinations, gitPathWrites, longName, verbDestinations } from './shell-writes-verbs.mts';
 import { findTargets } from './shell-writes-find.mts';
 
 // ---- the write rules ---------------------------------------------------------------------------------------------
@@ -175,13 +175,17 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     // --delete`); with `-t <dir>` / `--target-directory` it is named first (review M3)
     const last = args.findLastIndex(plain);
     // With `mv -t <dir>` the last word is a source: it is moved away, and the folder named by the flag is written into.
-    const movedLast = name === 'mv' && args.some((a) => /^(?:--target-directory(?:=|$)|-[A-Za-z]*t)/.test(a));
+    const movedLast = name === 'mv' && args.some((a) => longName(a, ['--target-directory']) || /^-[A-Za-z]*t/.test(a));
     if (last >= 1 && plain(args[last] as string)) push((args[last] as string), movedLast ? 'a move OUT of another project' : 'a copy/move destination');
     if (name !== 'rsync') {
       for (let i = 0; i < args.length; i++) {
         const a = args[i] as string;
-        const long = /^--target-directory(?:=(.*))?$/.exec(a);
-        if (long) { const v = long[1] !== undefined ? long[1] : args[i + 1]; if (v) push(v, 'a copy/move destination'); continue; }
+        if (longName(a, ['--target-directory'])) {
+          const at = a.indexOf('=');
+          const v = at < 0 ? args[i + 1] : a.slice(at + 1);
+          if (v) push(v, 'a copy/move destination');
+          continue;
+        }
         const short = /^-([A-Za-z]*?)t(.*)$/.exec(a);
         if (short && !a.startsWith('--') && /^[A-Za-z]*$/.test(short[1] as string)) { const v = short[2] || args[i + 1]; if (v) push(v, 'a copy/move destination'); }
       }
@@ -189,6 +193,7 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     // an option's value written last (`rsync a b --exclude x`, `install a b -m 755`) is no destination: copyPlan knows which options take one
     const named = copyPlan(name, args).dest;
     if (named && args.includes(named) && !out.slice(before).some((t) => t.raw === named)) push(named, 'a copy/move destination');
+    for (const file of verbDestinations(name, args)) push(file, 'a copy/move destination');
     // `mv` REMOVES its source, so an out-of-tree source is a write to that tree even when the destination is local
     if (name === 'mv') { const src = args.find(plain); if (src) push(src, 'a move OUT of another project'); }
   } else if (PS_OUT.has(lower)) {
