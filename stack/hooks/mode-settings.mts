@@ -147,6 +147,7 @@ export const autoRunHeld = (root: string | null, file: string = layout.modeFile(
 // The two words of InheritedVerdict.held that are no trust: no 1 in the member's file, and writeModes' word for git's 'unknown'.
 const HELD = Object.freeze({ off: '0', unknown: 'unvouched' });
 const inheritedAt: Map<string, InheritedVerdict | null> = new Map();
+export const forgetInherited = (): void => { inheritedAt.clear(); };
 function inheritedRecord(root: string, key: string, env: Env, applyVariables: typeof layout.applyVariables = layout.applyVariables)
 {
     const record = layout.inheritedModes(env);

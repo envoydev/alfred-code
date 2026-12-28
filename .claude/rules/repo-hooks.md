@@ -122,6 +122,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   scoring keys (three) - and the mode stays on, new sessions included, until its off; every hook reads it through
   `layout.applyVariables`, and an auto-run `1` counts only from the checkout's own untracked file
   (`mode-settings.mts autoRunHeld` / `hook-prelude-approval.mts autoRunStanding`: a tracked or unvouched one is said, never taken). A joined child with no value of its own reads each mode key from the nearest workspace member that holds it, that member's mode file before its `variables.json` (`layout.inheritedModes`, `mode-settings.mts autoRunInherited`), an inherited `1` under the same untracked-and-vouched bar, and every state line names the member (`ON (from <rel>)`, `inherited from <rel>`). A session started in a child's sub-folder reads the child's chain: `layout.applyVariables` first resolves the folder it is handed to the project that owns it (`owningProject`, the nearest folder up to the git top holding the install record), and the mode file stays the one Claude Code reads for the launch folder (`modeFile`).
+  ONE WRITER FOR A TYPED SWITCH (`mode-apply.mts applySwitch`): both prompt hooks hand it every switch. It takes the
+  session's lock (`hook-lock.mts`), keeps each mode's typed time in `MODE-QUEUED-<session>.json`, applies a switch once, lets
+  an older word change nothing, and refuses one that takes a stop away while its text stands in a scheduled task or an
+  agent's message. A closing word is written even while the lock is held. LIMIT: a prompt's hook cannot tell a schedule's
+  text from a typed one where no `CronCreate`-like call or schedule file holds it.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own
   row's `permissionDecision.source` opens `user` (`hook-prelude-answers.mts byUser`, D25), so under the standing variable no
@@ -2308,8 +2313,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     - each ask takes its (Recommended) option or is parked; only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
     user-visible `systemMessage`, `Modes ON: auto-run, scoring <level> rounds <r>, auto-compact` (`scoring <level> level <s>` in level mode), listing only the modes on (`auto-compact` for every cause, the project's
     variable included) - each computed
-    from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read
-    back after the start hook's write, since the two run in parallel; a compaction's start re-emits both context lines and
+    from the stored state after this hook's own writes. A prompt that switches auto-run or auto-compact names neither: the start
+    hook applies it beside this one, says what became of it and writes the status file; a compaction's start re-emits both context lines and
     no `systemMessage`. A seat's prompt carries none: the session that receives its report grades what it acts on.
     After its stdout write it hands `modesText`'s own `autoRun` and `scoring` to `session-status.mts onPrompt`, under
     `standDown('history-session')`, which rewrites the status file only when one of the two changed (spec section 4).

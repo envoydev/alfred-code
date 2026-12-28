@@ -636,12 +636,12 @@ const clearStamp = () => fs.rmSync(APPROVAL, { force: true });
 test('ON line: lists exactly the modes on, on the prompt that turns one on or off, /mode-auto-run fix X included (AC8)', () => {
     clearStamp();
     assert.strictEqual(msgOf('e1', 'plain', OFF), undefined, 'nothing on - no message');
-    assert.strictEqual(msgOf('e1', `${AUTO_CMD} on`, OFF), 'Modes ON: auto-run, auto-compact');
+    assert.strictEqual(msgOf('e1', `${AUTO_CMD} on`, OFF), undefined, 'the switching prompt: the start hook says what became of it');
     assert.strictEqual(msgOf('e2', '/mode-auto-run fix X', OFF), 'Modes ON: auto-run, auto-compact');
     assert.strictEqual(msgOf('e3', `${SCORING} on`, OFF), 'Modes ON: scoring 80 rounds 3');
     assert.strictEqual(msgOf('e3', 'next', OFF), 'Modes ON: scoring 80 rounds 3');
     clearMode();   // the scoring command wrote the mode file, which outranks the env the lines below set
-    assert.strictEqual(msgOf('e4', `${AUTO_CMD} on`, { ALFRED_CODE_SCORING_LEVEL: '90' }), 'Modes ON: auto-run, scoring 90 rounds 3, auto-compact');
+    assert.strictEqual(msgOf('e4', `${AUTO_CMD} on`, { ALFRED_CODE_SCORING_LEVEL: '90' }), 'Modes ON: scoring 90 rounds 3');
     autoStamp('e5');
     assert.strictEqual(msgOf('e5', 'next', ON), 'Modes ON: auto-run, scoring 80 rounds 3, auto-compact');
     assert.ok(prompt('e5', 'next', OFF).endsWith(` ${AUTO_LINE}`));
@@ -670,11 +670,11 @@ test('ON line: a plugin walk turn says auto-run does not answer its asks - the t
     assert.ok(prompt('w1', 'next', OFF).endsWith(` ${AUTO_LINE}`), 'no walk in the transcript');
     clearStamp();
 });
-test('ON line: auto-compact is listed for the variable, auto-run and a typed on; a typed off takes it out', () => {
+test('ON line: auto-compact is listed for the variable and auto-run, never on the prompt that switches it', () => {
     clearStamp();
     const COMPACT = '/alfred-code:mode:auto-compact';
     assert.strictEqual(msgOf('p1', 'plain', { ...OFF, ALFRED_CODE_AUTO_COMPACT: '1' }), 'Modes ON: auto-compact', 'the variable is the mode now');
-    assert.strictEqual(msgOf('p1', `${COMPACT} on`, OFF), 'Modes ON: auto-compact', 'on the very prompt that types it, before the write');
+    assert.strictEqual(msgOf('p1', `${COMPACT} on`, OFF), undefined, 'the start hook writes and says it');
     assert.strictEqual(msgOf('p1', `${COMPACT} on`, { ...OFF, ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start' }), undefined, 'the writer is off: nothing is stored');
     assert.strictEqual(msgOf('p1', `${COMPACT} off`, { ...OFF, ALFRED_CODE_AUTO_COMPACT: '1' }), undefined, 'the typed off, before the write');
     putMode({ env: { ALFRED_CODE_AUTO_COMPACT: '1' } });
@@ -686,7 +686,7 @@ test('ON line: with the start hook switched off a typed on claims no auto-run, s
     const startOff = { ...OFF, ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start' };
     assert.strictEqual(msgOf('r92', `${AUTO_CMD} on`, startOff), undefined);
     autoStamp('r92');
-    assert.strictEqual(msgOf('r92', `${AUTO_CMD} on`, startOff), 'Modes ON: auto-run, auto-compact', 'a live stamp still reads');
+    assert.strictEqual(msgOf('r92', 'next', startOff), 'Modes ON: auto-run, auto-compact', 'a live stamp still reads');
     clearStamp();
 });
 test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists auto-run and carries its line', async () => {
@@ -719,7 +719,7 @@ test('ON line: a refused start (another session running, empty /mode-auto-run) d
     fs.mkdirSync(path.dirname(APPROVAL), { recursive: true });
     fs.writeFileSync(APPROVAL, 'AUTO - "/alfred-code:mode:auto-run on"\nsession: other-sid\nskill: alfred-code:mode:auto-run\n');
     assert.strictEqual(msgOf('f2', '/mode-auto-run fix X', OFF, { transcript_path: path.join(tdir, 'f2.jsonl') }), undefined, 'another session running');
-    assert.strictEqual(msgOf('f2', `${AUTO_CMD} on`, OFF, { transcript_path: path.join(tdir, 'f2.jsonl') }), 'Modes ON: auto-run, auto-compact', 'D4: the variable');
+    assert.strictEqual(msgOf('f2', `${AUTO_CMD} on`, OFF, { transcript_path: path.join(tdir, 'f2.jsonl') }), undefined, 'D4: the start hook says the command\'s own outcome');
     clearStamp();
 });
 // A folder's mode bits do not make it read-only on Windows, and root writes through them.
@@ -737,8 +737,8 @@ test('ON line: the typed line beats the stored state, so the parallel start hook
     assert.strictEqual(msgOf('g1', `${AUTO_CMD} off`, OFF), undefined);
     assert.doesNotMatch(prompt('g1', `${AUTO_CMD} off`, OFF), /auto-run: on/);
     clearStamp();      // no stamp yet: the start hook's write has not landed
-    assert.strictEqual(msgOf('g2', `${AUTO_CMD} on`, OFF), 'Modes ON: auto-run, auto-compact');
-    assert.ok(prompt('g2b', `${AUTO_CMD} on`, OFF).endsWith(` ${AUTO_LINE}`));
+    assert.strictEqual(msgOf('g2', `${AUTO_CMD} on`, OFF), undefined);
+    assert.doesNotMatch(prompt('g2b', `${AUTO_CMD} on`, OFF), /auto-run: on/);
     assert.strictEqual(fs.existsSync(APPROVAL), false, 'communication-reminder writes no stamp');
 });
 test('ON line: a seat or a harness prompt gets no message', () => {
@@ -760,11 +760,14 @@ test('compaction: both context lines come back, no systemMessage', () => {
 const statusPath = (sid: string) => path.join(ROOT, '.alfred', 'state', 'sessions', 'status', `${sid}.json`);
 const statusRead = (sid: string) => JSON.parse(fs.readFileSync(statusPath(sid), 'utf8'));
 const typed = (sid: string, text: string, env: NodeJS.ProcessEnv = {}) => run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid }, { ...SCORING_CFG, CLAUDE_CONFIG_DIR: statusAccount(), ...env });
+// An auto-run switch is written and put in the status file by the start hook, which applies it.
+const START = path.join(path.dirname(HOOK), 'guard-fresh-session-start.js');
+const switched = (sid: string, text: string) => spawnSync(process.execPath, [START], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, cwd: ROOT }), encoding: 'utf8', env: { ...process.env, ...SCORING_CFG, CLAUDE_CONFIG_DIR: statusAccount() } });
 test('T4 autoRun at the prompt', () => {
     clearStamp();
-    typed('st1', `${AUTO_CMD} on`);
+    switched('st1', `${AUTO_CMD} on`);
     assert.strictEqual(statusRead('st1').autoRun, true, 'written at the prompt that turns it on');
-    typed('st1', `${AUTO_CMD} off`);
+    switched('st1', `${AUTO_CMD} off`);
     assert.strictEqual(statusRead('st1').autoRun, false);
     fs.mkdirSync(path.dirname(APPROVAL), { recursive: true });
     fs.writeFileSync(APPROVAL, 'AUTO - "x"\n');
@@ -786,9 +789,9 @@ test('T4 autoRun at the prompt', () => {
     assert.strictEqual(statusRead('st3').schema, 1, 'a garbage file is replaced by a full write');
     const kept = { ...statusRead('st3'), handoffPrompt: 'X' };
     fs.writeFileSync(statusPath('st3'), JSON.stringify(kept));
-    typed('st3', `${AUTO_CMD} on`);
+    switched('st3', `${AUTO_CMD} on`);
     assert.deepStrictEqual([statusRead('st3').autoRun, statusRead('st3').handoffPrompt], [true, 'X'], 'the file\'s handoffPrompt rides an auto-run flip');
-    typed('st3', `${AUTO_CMD} off`);
+    switched('st3', `${AUTO_CMD} off`);
     clearStamp();
     const plan = path.join(ROOT, '.alfred', 'docs', 'work', 'plans', 'st4.md');
     fs.mkdirSync(path.dirname(plan), { recursive: true });
@@ -912,7 +915,7 @@ test('guard level: the loader carries the saved key into a hook env', async () =
 test('guard level: the next prompt reads the saved level, and the Modes ON line lists it unless medium', () => {
     outOf('gl5', `${GUARD_LEVEL} low`);
     autoStamp('gl5');
-    assert.match(msgOf('gl5', `${AUTO_CMD} on`, OFF), /^Modes ON: auto-run, .*guard level low$/);
+    assert.match(msgOf('gl5', 'next', ON), /^Modes ON: auto-run, .*guard level low$/);
     assert.match(msgOf('gl5', 'next', OFF), /guard level low$/);
     outOf('gl5', `${GUARD_LEVEL} medium`);
     assert.doesNotMatch(msgOf('gl5', 'next', OFF), /guard level/);

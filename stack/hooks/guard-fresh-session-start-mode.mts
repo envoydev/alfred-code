@@ -65,7 +65,16 @@ function modeCommand(pre: Prelude,flags: ModeFlags, root: string, stamp: Approva
     return flags.mode === 'auto-run' ? AUTO_EXTRA : '[mode] type the command alone on its line, then on or off';
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
-  return (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).commandLine(switchHost(pre, root, stamp, markerFile), flags);
+  return (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).applyPrompt(switchHost(pre, root, stamp, markerFile), flags, Date.now()).line;
+}
+// The status file after a typed auto-run switch: the state the mode file holds, since the reminder, which runs beside this
+// hook, cannot know what became of the switch.
+function statusAfter(pre: Prelude, root: string): void {
+  try {
+    const payload = guardFreshSessionStartState.payload;
+    const scoring = pre.scoringState(root, payload.session_id, process.env);
+    (require('./session-status.mts') as typeof import('./session-status.mts')).onPrompt(payload, { autoRun: Boolean(pre.autoRunStanding(root)), scoring }, () => !pre.standDown('history-session'));
+  } catch { /* the status file never costs the prompt */ }
 }
 // What mode-apply.mts needs from this hook.
 function switchHost(prelude: Prelude, root: string, stamp: ApprovalStamp | null, markerFile: string | null): ModeHost {
@@ -96,6 +105,7 @@ export function modePrompt() {
   let stamp = null;
   try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }
   const lines = flags.mode ? [modeCommand(pre, flags, root, stamp, markerFile)].filter(Boolean) : [];
+  if (flags.mode === 'auto-run' && flags.autoRun && !flags.extra) statusAfter(pre, root);
   // a retired flag: the parser strips a flow command's leading run into `old`, and one typed with no command before
   // it is the prompt's first word. Each gets the pointer; with auto-run off for this prompt the run is said attended,
   // which outranks an older copied skill body that still reads the flag; with it on, a retired off flag is told it
