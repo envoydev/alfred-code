@@ -44,7 +44,7 @@ const PWD_ROOT = /^(?:\$PWD|\$\{PWD\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+
 // `$PWD` or `pwd` another meaning.
 const STAYS_PUT = /^(?:echo|ls|mkdir|pwd|true|:)(?![^ \t])[^;&|<>()$`'"{}\\#\n]*$/;
 // `set` with plain option words alone: zsh's `set -A PWD <folder>` sets the name.
-const SET_STEP = /^set(?:[ \t]+[-+]?[a-z]+)*$/;
+const SET_STEP = /^set(?![^ \t])[a-z \t+-]*$/;
 // A quoted word the shell takes as written, set aside before the step is read.
 const LITERAL_QUOTED = /'[^'\n]*'|"[^"$`\\\n]*"/g;
 const CD_STEP = /^cd[ \t]+("[^"\n]*"|'[^'\n]*'|[^\s;&|<>()`'"{}\\#]+)$/;
