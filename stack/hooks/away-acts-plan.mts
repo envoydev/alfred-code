@@ -18,6 +18,7 @@ import { readCtx } from './away-acts-reads.mts';
 import type { Env, Payload, PlanLine } from './away-acts-types.mts';
 import { takenBack } from './auto-approval-words.mts';
 import { APPROVE_LABEL_RE } from './guard-stop-contract-ask-constants.mts';
+import { AWAY_NO_COMMITS } from './guard-ungated-commit-away-constants.mts';
 import { answerSource, byUser, fromUser, queuedText } from './hook-prelude-answers.mts';
 import { safeSession } from './hook-prelude-constants.mts';
 import { rootOfCall } from './hook-prelude-host.mts';
@@ -57,7 +58,8 @@ function saysYes(said: string): boolean
     return words.some((word) => YES_CORE.has(word)) && words.every((word) => YES_CORE.has(word) || YES_FILL.has(word));
 }
 
-const closes = (said: string): boolean => CLOSE_SAID_RE.test(said) || takenBack(said, 'plan') !== '';
+// The typed `away`'s own take-back words of the commit gate close the lines too.
+const closes = (said: string): boolean => CLOSE_SAID_RE.test(said) || AWAY_NO_COMMITS.test(said) || takenBack(said, 'plan') !== '';
 
 type Block = { type?: string; id?: string; name?: string; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown;
     input?: { questions?: Array<{ question?: unknown; options?: Array<{ label?: unknown }> }> } };

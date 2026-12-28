@@ -110,7 +110,7 @@ test('anything else typed, queued or returned by a tool opens nothing', () =>
 test('a later no closes the lines, a later thanks does not, a later yes over them opens them again', () =>
 {
     const approved = ask(`${PLAN}Approve it?`);
-    for (const no of ['do not build it', 'stop', 'no', 'don\'t run that', 'cancel', 'close these lines'])
+    for (const no of ['do not build it', 'stop', 'no', 'don\'t run that', 'cancel', 'close these lines', 'no commits for now'])
     {
         assert.deepStrictEqual(open([...approved, user(no)]), [], no);
         assert.deepStrictEqual(open([...approved, queued(no)]), [], `queued ${no}`);
