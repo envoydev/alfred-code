@@ -13,7 +13,7 @@ import { folded, under } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { realAhead } from './away-acts-places.mts';
 import { atHome, everyPart, neverOpened } from './away-acts-plan-never.mts';
-import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, FENCE_RE, FOLDER_TAKEN_RE, GIT_CALL_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, RECURSIVE_COPY_RE, REJECTED_CALL_RE,
+import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, FENCE_RE, FOLDER_TAKEN_RE, GIT_CALL_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, RECURSIVE_COPY_RE, REJECTED_CALL_RE, OFFER_ROW_RE,
     REPO_DEPTH, REPO_LOOK_MAX, ROOTED_RE, SAID_CLOSED_RE, STAY_PHRASE_RE, STAY_REST_RE, STAY_WORDS, YES_WORDS } from './away-acts-reads-constants.mts';
 import { readCtx } from './away-acts-reads.mts';
 import type { Env, Payload, PlanLine } from './away-acts-types.mts';
@@ -79,7 +79,7 @@ interface Asked { question: string; labels: string[] }
 // `pos` is the row's place among the rows read, `at` its time.
 interface Approved { line: PlanLine; at: number; pos: number }
 interface Ran { command: string; pos: number; done: boolean }
-interface Seen { open: Approved[]; text: string; textPos: number; calls: Map<string, Asked[]>; ran: Map<string, Ran>; rows: Map<string, number>; pos: number }
+interface Seen { open: Approved[]; shown: string; text: string; textPos: number; calls: Map<string, Asked[]>; ran: Map<string, Ran>; rows: Map<string, number>; pos: number }
 
 // One question or text is one approval: a line written twice in it is two uses, and approved again it is not more.
 const addLines = (seen: Seen, lines: PlanLine[], at: number): void =>
@@ -96,6 +96,7 @@ const closeActs = (seen: Seen): void => { seen.open = seen.open.filter((one) => 
 function heard(seen: Seen, said: string): void
 {
     if (stays(said)) return;
+    seen.shown = '';
     if (refuses(said)) seen.open = [];
     else closeActs(seen);
 }
@@ -104,9 +105,10 @@ function heard(seen: Seen, said: string): void
 function turnedDown(row: Row, block: Block, seen: Seen): void
 {
     if (answerSource(row) === 'hook') return;
-    if (rejectedWords(block.content)) { seen.open = []; return; }
+    if (rejectedWords(block.content)) { seen.open = []; seen.shown = ''; return; }
     const content = Array.isArray(block.content) ? (block.content as { text?: unknown }[]).map((one) => String(one?.text ?? '')).join('\n') : String(block.content ?? '');
     if (!REJECTED_CALL_RE.test(content)) return;
+    seen.shown = '';
     const id = String(block.tool_use_id);
     closeThese(seen, (seen.calls.get(id) ?? []).flatMap((one) => planLinesIn(one.question)));
     const command = seen.ran.get(id)?.command;
@@ -132,6 +134,7 @@ function answered(row: Row, seen: Seen): void
             // the person's own pick of an offered approving label: a typed answer and a pick with a note say more than the label
             if (byUser(row) && !notes && labels.includes(answer) && ACT_APPROVE_LABEL_RE.test(answer)) { addLines(seen, planLinesIn(question), tsOfRow(row)); continue; }
             closeThese(seen, planLinesIn(question));
+            if (planLinesIn(question).length) seen.shown = '';
             if (!labels.includes(answer)) heard(seen, answer);
             if (notes) heard(seen, notes);
             if (refuses(answer)) seen.open = [];
@@ -146,23 +149,33 @@ function rewound(row: Row, seen: Seen): void
     if (row.parentUuid === undefined) return;
     const from = typeof row.parentUuid === 'string' ? seen.rows.get(row.parentUuid) ?? -1 : -1;
     if (seen.open.some((one) => one.pos > from)) seen.open = [];
-    if (seen.textPos > from) seen.text = '';
+    if (seen.textPos > from) { seen.text = ''; seen.shown = ''; }
 }
 
-// Whether a text says of its own lines that they stay closed or were parked.
-const saysClosed = (text: string): boolean => SAID_CLOSED_RE.test(text.split('\n').filter((row) => !planLinesIn(row).length).join('\n'));
+// Whether a text says of its own lines that they stay closed or were parked. A row that offers the naming words, and the
+// hook's own heading over the closed rows, say it of nothing.
+const saysClosed = (text: string): boolean => SAID_CLOSED_RE.test(text.split('\n').filter((row) => !planLinesIn(row).length && !OFFER_ROW_RE.test(row)).join('\n'));
+
+// The words that name the lines open those of the last text that showed any, whatever was said since; true where `said` is
+// those words.
+function openShown(seen: Seen, said: string, row: Row): boolean
+{
+    if (!OPEN_SAID_RE.test(said.trim())) return false;
+    if (!saysClosed(seen.shown)) addLines(seen, planLinesIn(seen.shown), tsOfRow(row));
+    return true;
+}
 
 function readRow(row: Row, seen: Seen): void
 {
     if (typeof row.uuid === 'string') seen.rows.set(row.uuid, seen.pos);
     const queued = queuedText(row);
-    if (queued) { heard(seen, queued); seen.text = ''; return; }
+    if (queued) { if (!openShown(seen, queued, row)) heard(seen, queued); seen.text = ''; return; }
     if (row.isSidechain || row.isMeta) return;
     if (row.type === 'assistant')
     {
         const blocks = blocksOf(row);
         const text = blocks.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n');
-        if (text.trim()) { seen.text = text; seen.textPos = seen.pos; }
+        if (text.trim()) { seen.text = text; seen.textPos = seen.pos; if (planLinesIn(text).length) seen.shown = text; }
         for (const b of blocks)
         {
             if (b.type === 'tool_use' && b.name === 'Bash') seen.ran.set(String(b.id), { command: String(b.input?.command ?? '').trim(), pos: seen.pos, done: false });
@@ -178,13 +191,12 @@ function readRow(row: Row, seen: Seen): void
     rewound(row, seen);   // before the look at the words: an image alone is a message too
     const said = typedRowText(row);
     if (!said) return;
-    if (saysYes(said))
+    if (!openShown(seen, said, row))
     {
-        // A text that shows its lines in a fence, or says they stay closed, opens them by the words that name them alone.
-        const lines = planLinesIn(seen.text);
-        if (lines.length && (OPEN_SAID_RE.test(said.trim()) || !(FENCE_RE.test(seen.text) || saysClosed(seen.text)))) addLines(seen, lines, tsOfRow(row));
+        // A go-ahead opens the lines of the text just before it, one with no fence that does not say they stay closed.
+        if (!saysYes(said)) heard(seen, said);
+        else if (planLinesIn(seen.text).length && !(FENCE_RE.test(seen.text) || saysClosed(seen.text))) addLines(seen, planLinesIn(seen.text), tsOfRow(row));
     }
-    else heard(seen, said);
     seen.text = '';
 }
 
@@ -194,7 +206,7 @@ function proved(file: string, session: string): Pick<Seen, 'open' | 'ran'>
 {
     const bytes = fs.readFileSync(file);
     const found = CANDIDATE_LINES.map((word) => bytes.indexOf(word)).filter((at) => at >= 0);
-    const seen: Seen = { open: [], text: '', textPos: 0, calls: new Map(), ran: new Map(), rows: new Map(), pos: 0 };
+    const seen: Seen = { open: [], shown: '', text: '', textPos: 0, calls: new Map(), ran: new Map(), rows: new Map(), pos: 0 };
     if (!found.length) return seen;
     // From the first row that holds a line: no row before it can open one.
     let at = bytes.lastIndexOf(10, Math.min(...found)) + 1;
@@ -210,7 +222,7 @@ function proved(file: string, session: string): Pick<Seen, 'open' | 'ran'>
         {
             if (!row.forkedFrom && (!row.sessionId || row.sessionId === session)) readRow(row, seen);
         }
-        else if (isTypedCandidate(line) || line.includes('"queued_command"') || line.includes('"answers"') || line.includes('"is_error":true')) { seen.open = []; seen.text = ''; }
+        else if (isTypedCandidate(line) || line.includes('"queued_command"') || line.includes('"answers"') || line.includes('"is_error":true')) { seen.open = []; seen.text = ''; seen.shown = ''; }
         else   // a result too long to parse still ends its call
         {
             const ran = seen.ran.get(/"tool_use_id"\s*:\s*"([^"]+)"/.exec(line.subarray(0, 4096).toString('utf8'))?.[1] ?? '');

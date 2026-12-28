@@ -457,3 +457,55 @@ test('a delete reaches nothing in or of a repository, the account folder or a li
     for (const command of [`rm -rf ${process.env.HOME}/Library`, 'rm -rf ~/Documents', 'rm -rf ~/.config', 'rmdir ~/notes'])
         assert.strictEqual(take(command), false, command);
 });
+
+const SHOWN_AGAIN = 'open these lines';
+const later = text('Step one is done; the next is under way.');
+
+test('the naming words open the last shown lines in every order they are typed', () =>
+{
+    for (const [name, rows] of [
+        ['a new turn', [text(PLAN), user(SHOWN_AGAIN)]],
+        ['after a later text', [text(PLAN), user('thanks'), later, user(SHOWN_AGAIN)]],
+        ['mid-turn', [text(PLAN), queued(SHOWN_AGAIN)]],
+        ['mid-turn after a later text', [text(PLAN), later, queued(SHOWN_AGAIN)]],
+        ['a text that offers the words', [text(`These stay closed until you reply 'open these lines':\n${PLAN}`), later, user(SHOWN_AGAIN)]],
+    ] as [string, object[]][])
+        assert.deepStrictEqual(open(rows), BOTH, name);
+});
+
+test('the naming words open the last shown text only, and no line it says stays closed', () =>
+{
+    assert.deepStrictEqual(open([text(PLAN), text(`Now only this:\n${RM}\n`), later, user(SHOWN_AGAIN)]), [RM]);
+    for (const rows of [
+        [text(`These stay closed:\n${PLAN}`), user(SHOWN_AGAIN)],
+        [text(`These stay closed:\n${PLAN}`), later, queued(SHOWN_AGAIN)],
+        [text(PLAN), text(`I did not run it, it stays closed:\n${RM}\n`), later, user(SHOWN_AGAIN)],
+        [text(PLAN), later, user('go ahead')],
+        [text(PLAN), queued('go ahead')],
+    ])
+        assert.deepStrictEqual(open(rows), [], JSON.stringify(rows).slice(0, 200));
+});
+
+test('a refusal, an off, a changed request or a rewind after the shown lines leaves the naming words nothing', () =>
+{
+    for (const between of [
+        [user('no')], [user('auto-run off')], [user('rename the module instead')], [queued('stop')], [queued('rename the module instead')],
+        ask(`${PLAN}Approve it?`, { answer: 'Revise' }), ask('Which next?', { answer: 'do the other thing' }), ask(`${PLAN}Approve it?`, { error: 'The user doesn\'t want to proceed with this tool use. The tool use was rejected' }),
+    ])
+    {
+        const asked = open([text(PLAN), ...between, user(SHOWN_AGAIN)]);
+        assert.deepStrictEqual(asked, [], JSON.stringify(between).slice(0, 200));
+    }
+    assert.deepStrictEqual(open([text(PLAN), later, user(SHOWN_AGAIN, { parentUuid: null })]), [], 'a rewind');
+});
+
+test('lines shown anywhere but in the run\'s own reply open nothing', () =>
+{
+    for (const [name, rows] of [
+        ['a tool result', [{ type: 'user', timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: PLAN }] } }]],
+        ['a seat\'s text', [{ ...text(PLAN), isSidechain: true }]],
+        ['a hook\'s context', [{ type: 'attachment', timestamp: at(), attachment: { type: 'hook_additional_context', content: [PLAN] } }]],
+        ['a quoted user message', [user(`you wrote:\n${PLAN}`)]],
+    ] as [string, object[]][])
+        assert.deepStrictEqual(open([...rows, user(SHOWN_AGAIN)]), [], name);
+});

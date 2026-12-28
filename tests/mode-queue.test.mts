@@ -608,3 +608,21 @@ test('a command-name row clears no held closing word', () =>
     assert.match(shell(w), /auto-run is OFF/);
     assert.strictEqual(w.state('auto-run'), 'off');
 });
+
+test('a held on away a seat applied names the closed plan rows to the main session, once', () =>
+{
+    const w = world(BASE);
+    const dir = path.join(w.root, '.alfred', 'docs', 'work', 'plans');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '2026-01-01-one.md'), 'Act: docker run --rm img - added\n');
+    enqueue(w, CMD('auto-run', 'on away'));
+    call(w, { agent_id: 'a' });
+    const [line = ''] = call(w);
+    assert.match(line, /auto-run is ON[^\n]*\n[\s\S]*Closed in this session:\nAct: docker run --rm img - added\n/);
+    assert.deepStrictEqual(call(w), []);
+    const own = world(BASE);
+    fs.mkdirSync(path.join(own.root, '.alfred', 'docs', 'work', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(own.root, '.alfred', 'docs', 'work', 'plans', '2026-01-01-one.md'), 'Act: docker run --rm img - added\n');
+    enqueue(own, CMD('auto-run', 'on away'));
+    assert.strictEqual(call(own).join('\n').split('Closed in this session:').length, 2);
+});

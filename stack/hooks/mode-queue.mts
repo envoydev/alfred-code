@@ -207,14 +207,15 @@ function untold(payload: Payload, prelude: Prelude, root: string, session: strin
         if (locked && names.length) saveQueue(root, session, { ...record, said: { ...record.said, ...Object.fromEntries(names.map((name) => [name, record.typed[name]!])) } });
     }
     finally { if (locked) releaseRecord(); }
-    const { refreshSaid, stateLine } = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
+    const { closedHere, refreshSaid, stateLine } = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
     // another call may have written since this one first read its modes
     refreshSaid(root);
     const host: ModeHost = { payload, root, prelude, ledgerRow: () => { /* a state line writes nothing */ }, sessionModelId: () => null, stamp: null, markerFile: null };
     const lines = names.map((name) =>
     {
         const flags = prelude.modeFlags(`/alfred-code:mode:${name} ${record.words[name]}`);
-        const line = written[name] ?? stateLine(host, flags);
+        // a seat applied it: the closed rows its own line named never reached the main session
+        const line = written[name] ?? stateLine(host, flags) + (name === 'auto-run' && flags.presence === 'away' ? closedHere(root, payload) : '');
         if (name !== 'auto-run' || !flags.autoRun) return line;
         const { goOn } = require('./mode-go-on.mts') as typeof import('./mode-go-on.mts');
         const next = goOn(payload, flags.autoRun as 'on' | 'off', flags.presence ?? '', root);

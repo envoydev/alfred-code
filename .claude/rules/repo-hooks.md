@@ -2218,8 +2218,10 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     size and time were put back reads as clean to git.
     The `Outside:` and `Act:` lines of an approved plan (`away-acts-plan*.mts`): the session's transcript alone opens a
     line, and everything outside a closed set closes it: a whole approving label of the shipped flows (`ACT_APPROVE_LABEL_RE`) picked by the
-    person, or `open these lines`, or a go-ahead (`liftsHold`) in the words of `YES_WORDS` alone, under the last text that
-    holds it, has no code fence anywhere and does not say it stays closed. A refusal word or `auto-run off` closes all, and so
+    person; or `open these lines`, typed or queued mid-turn at any point after the last text that showed lines, unless that
+    text says they stay closed; or a go-ahead (`liftsHold`) in the words of `YES_WORDS` alone, under the text just before it,
+    which has no code fence anywhere and does not say they stay closed. A message that is no go-ahead, thanks or switch on, a
+    refusing or typed answer, a rejection and a rewind leave the naming words nothing until lines are shown again. A refusal word or `auto-run off` closes all, and so
     does a rejection with words; an ask that holds a line and is answered otherwise, or rejected, closes that line; any
     other later message closes the `Act:` lines, unless it is thanks, a go-ahead, a switch that turns auto-run on or a
     word that the user leaves or how far it is (`STAY_WORDS`). Also closed: a rewind (a typed row, an image too, with no
@@ -2236,7 +2238,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     guard off; `rm` and `rmdir` keep clear of the project, the home folder, every repository (in it, itself or two folders
     down, bare ones too), a disk's top, `/System` and the home folder's top. Level `high` and the part `permission-park:away-acts` close all of it. LIMITS:
     a guard reads the whole transcript from the first line that holds such a word; a container's name may be any
-    container's; a person who answers in words outside the closed set types `open these lines`; the fork and rewind rows
+    container's; a person who answers in words outside the closed set types `open these lines` (before any such other message); the fork and rewind rows
     were tried with made-up rows only. A message that only puts the work off by a time leaves an approved line open; say stop, or auto-run off. A go-ahead opens the lines of the last text, whatever that text says of them in other words. What a copy or an archive brings into an opened folder is not read, but for the top of a plain `cp -R` source. A rejection whose row is torn before its error key keeps the line open. `Outside: write` lifts the guard alone: while the user is away in a mode that prompts, the prompt still parks the write. A delete that a script or another program makes inside an opened folder is not seen as one. Under a write line a call that holds `git` and a space is refused whole, and so is `cd W && rm file` where W holds a repository: run them as separate calls, or name the full path. Where a plan's status.json can be neither read nor dated, all lines are closed and the text does not say why.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
