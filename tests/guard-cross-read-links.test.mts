@@ -189,6 +189,9 @@ test('a word whose text is outside the project keeps the answer of its text', PO
   fx.put('work/other/x.js');
   fs.symlinkSync(path.join(fx.tmp, 'sub'), fx.at('work', 'other', 'tl'), 'junction');
   for (const command of ['node ../other/tl/../x.js', 'npm --prefix ../other/tl/.. test']) asks(fx, bash(command), {}, command);
+  linkDir(fx, 'lnk', fx.at('work', 'other'));
+  fs.symlinkSync(fx.proj, fx.at('work', 'alias'), 'junction');
+  for (const command of ['node lnk/tl/../x.js', `echo x > ${fx.at('work', 'alias')}/lnk/../n.txt`]) asks(fx, bash(command), {}, command);
 }));
 
 test('a `..` in a path of a stack link stays quiet where both spellings are one place', POSIX_WALK, withFixture((fx) => {
@@ -275,7 +278,7 @@ test('while the user is away a read through a link gets the answer of the typed 
   denies(fx, read(inProj(fx, 'innocent'), more), away, 'a Read of it');
 }));
 
-test('a write through a link is judged where it lands, as before',withFixture((fx) => {
+test('a write through a link is judged where it lands, as before', withFixture((fx) => {
   const lnk = linkDir(fx, 'lnk', outside(fx));
   asks(fx, { tool_name: 'Write', tool_input: { file_path: path.join(lnk, 'new.md'), content: 'x' } }, {}, 'Write');
   asks(fx, bash('echo x > lnk/new.md'), {}, 'a redirect');
