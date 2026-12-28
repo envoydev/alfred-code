@@ -612,14 +612,16 @@ test('auto-mode asks: a holding pick, a negated act and a photo rotation are ans
 {
     const p = project();
     autoStamp(p, 'hold1');
-    const holdAsks: [string, string, string?][] = [['Push both develop branches?', 'Hold (Recommended)'],
+    // a bare hold is the user's to give: no run answers it for them (spec 4.2), whatever the question asks
+    for (const [question, label] of [['Push both develop branches?', 'Hold (Recommended)'], ['A token leaked last week. Rotate the photo thumbnails?', 'Skip it (Recommended)']] as const)
+        assert.match(ask(p, 'hold1', [q(question, [label, 'Publish now'])]).stdout, /only the user can hold work/, `${question} ${label}`);
+    const holdAsks: [string, string, string?][] = [
         ['4 commits on develop are not pushed. Push them?', 'Hold - push later (Recommended)'],
         ['8a5cb01 is pushed but not on the live desk. Publish it?', 'Hold the publish (Recommended)'],
         ['Next for tab cap 1.1.0 (not pushed)?', 'Hold - push and publish later (Recommended)'],
         // B14 (2026-11-27): a hold whose act sits inside a deferral - when, once, after, until - does nothing outward either
         ['Next?', 'Hold, push after CI passes (Recommended)'], ['Next?', 'Hold the push until CI is green (Recommended)'],
         ['Publish 7 commits to the live desk?', 'Hold - publish when rooms 1-3 are empty (Recommended)'],
-        ['A token leaked last week. Rotate the photo thumbnails?', 'Skip it (Recommended)'],
         ['A memory failure while the server rotates, shrinks or saves a photo is never marked. Fix?', 'Fix it in this run (Recommended)'],
         // 2026-11-27: 'uploads' as the files, not the act
         ['Resize the older HEIC uploads too?', 'Resize them (Recommended)'], ['The uploads folder holds 40 files. Clean it?', 'Clean it (Recommended)'],
@@ -907,9 +909,10 @@ test('auto-mode asks: a hold label is answered when its act sits inside a deferr
     const p = project();
     autoStamp(p, 'b14c');
     const question = 'a tab cap publish leaves the rooms on the old package. Publish it now?';
-    for (const label of ['Hold - publish when rooms are empty (Recommended)', 'Keep holding, ask when empty (Recommended)', 'Hold both for now (Recommended)',
+    for (const label of ['Hold - publish when rooms are empty (Recommended)', 'Keep holding, ask when empty (Recommended)',
         'Hold the push until CI is green (Recommended)', 'Hold, push after CI passes (Recommended)', 'Hold - push later (Recommended)'])
         assert.deepStrictEqual(answered(ask(p, 'b14c', [q(question, [label, 'Publish now'])])), { [question]: label }, label);
+    assert.match(ask(p, 'b14c', [q(question, ['Hold both for now (Recommended)', 'Publish now'])]).stdout, /only the user can hold work/, 'a bare hold');
     // a hold that goes on to an act outside its deferral still waits
     for (const label of ['Hold - push later, then open the PR (Recommended)', 'Hold, then push (Recommended)', 'Hold - push when green, then merge (Recommended)',
         'Skip the push, publish to npm (Recommended)', 'Hold, publish to npm (Recommended)',

@@ -69,9 +69,16 @@ test('a wait on a fact only the user holds parks with no hint', async (t) =>
     const cases: [string, Question][] = [
         ['their machine', q(W('a design choice. Did the build pass on your machine?'), ['It passed (Recommended)', 'It failed'])],
         ['their account', q(W('a design choice. Which account should the deploy key use?'), ['The team account (Recommended)', 'Mine'])],
-        ['a first-person label', q(W('a design choice. Is the app still open?'), ['I checked, close it (Recommended)', "I'll close it myself"])],
     ];
     for (const [name, question] of cases) await t.test(name, () => { assertNoHint([question], question.question); });
+    // 'I checked' says what the user did (spec 4.2): the ask is refused as a step only they can do, and no hint goes out
+    await t.test('a first-person label', () =>
+    {
+        const { r } = ask([q(W('a design choice. Is the app still open?'), ['I checked, close it (Recommended)', "I'll close it myself"])]);
+        assert.strictEqual(decision(r), 'deny', r.stdout);
+        assert.match(reason(r), /a step only the user can do/);
+        assert.ok(!reason(r).includes(WAIT_DESIGN_HINT), reason(r));
+    });
 });
 
 test('a hinted wait beside a held wait carries no hint', () =>

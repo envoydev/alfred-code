@@ -2,8 +2,8 @@
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for. The commit gate reads commitConsentPick from here too.
 import { createRequire } from 'node:module';
 import type { AskOption, Why } from './guard-stop-contract-types.mts';
-import { actsOnAsked, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, isPlanApproval, waitsForUser, withoutStaleCounts } from './guard-stop-contract-ask.mts';
-import { AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, COMMIT_ACT_RE, COUNTED_COMMITS_RE, DECIDE_HOLD_RE, HOLD_ALONE_RE, MARK_TAIL_RE, NEGATED_ACT_LIST_RE, SEND_NAMES_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX } from './guard-stop-contract-ask-constants.mts';
+import { actsOnAsked, actsOnLive, actsOnQuestion, approvalClause, approvalDescription, approvalRead, autoBilled, cutAtDeferral, isPlanApproval, isTimePick, localCommit, localCommitOption, ownRemoval, ownStop, waitsForUser, withoutPastActs, withoutStaleCounts } from './guard-stop-contract-ask.mts';
+import { APPROVE_OBJECT_RE, BARE_HOLD_RE, DATA_GONE_RE, HELD_LIST_RE, SENT_FACT_OWN_RE, SENT_FACT_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, COMMIT_ACT_RE, COUNTED_COMMITS_RE, DECIDE_HOLD_RE, HOLD_ALONE_RE, MARK_TAIL_RE, NEGATED_ACT_LIST_RE, SEND_NAMES_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX } from './guard-stop-contract-ask-constants.mts';
 import { recommendsLoss } from './guard-stop-contract-loss.mts';
 import { gradeUnderPass } from './guard-stop-contract-machine.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
@@ -53,14 +53,32 @@ function withoutPlanLine(question: string): string {
 // `readQuestion` is true for a plan approval pick (D1.2): its label ('Approve - build it') names no act, but its question can ('Approve the plan and push to origin?').
 function outwardAsk(question: string, own: string, pickLabel: unknown = '', readQuestion = false)
 {
+    if (actsOnLive(question, String(pickLabel))) return true;
     const keyed = (text: string) => withoutNegatedLists(text).replace(AUTO_TICKET_KEY_RE, 'ticket');
+    const asked = keyed(withoutPastActs(question, SENT_FACT_RE));
     // each alone, before the join: a list that ends the question ends it there, not against the pick's words
-    const plain = `${keyed(question)} ${keyed(own)}`;
+    const mine = keyed(withoutPastActs(own, SENT_FACT_OWN_RE));
+    const plain = `${asked} ${mine}`;
     // a series ask for N outward writes names them in the question, whatever its label says (final review 2026-11-18)
-    const read = readQuestion || actsOnQuestion(pickLabel) ? plain : actsOnAsked(pickLabel, question) ? plain.replace(SEND_NAMES_RE, ' ') : keyed(own);
+    const read = readQuestion || actsOnQuestion(pickLabel) ? plain : actsOnAsked(pickLabel, question) ? plain.replace(SEND_NAMES_RE, ' ') : mine;
     if (AUTO_OUTWARD_RE.test(read) || AUTO_SERIES_RE.test(question)) return true;
     return /\buploads\b/i.test(plain) && (!AUTO_UPLOADS_LOCAL_RE.test(String(pickLabel)) || AUTO_UPLOADS_ACT_RE.test(plain)
         || AUTO_UPLOADS_MORE_RE.test(String(pickLabel)));
+}
+
+// A pick that loses something the user answers for: the run's own named container, image or network and a stop of a local test service
+// are none, and data removed with the thing is one whatever the verb.
+function loses(question: string, pick: { label: string, description?: unknown }): boolean
+{
+    if (DATA_GONE_RE.test(`${question} ${pick.label} ${String(pick.description || '')}`)) return true;
+    return recommendsLoss(question, pick) && !ownRemoval(question, pick) && !ownStop(question, pick);
+}
+
+// The typed `away` covers the run's local commits. A prelude that cannot say covers nothing.
+export function awayCovers(ctx: StopContractContext): boolean
+{
+    try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).typedPresence(ctx.payload) === 'away'; }
+    catch { return false; }
 }
 
 // THE DECIDE GATE (2026-12-19, D1.1): a decide ask has the run take the act itself, so before a question gets route decide the question and
@@ -76,11 +94,15 @@ function decideGate(ctx: StopContractContext, q: { question: string, options: Ar
     if (!holds && outwardAsk(q.question, own, o.label)) return 'an outward pick';
   }
   if (options.some((o) => autoBilled(q.question, o))) return 'a billed run';
-  if (options.some((o) => recommendsLoss(q.question, o))) return LOSS_WHY;
+  if (options.some((o) => loses(q.question, o))) return LOSS_WHY;
   if (ctx.unreadable(`${q.question} ${options.map((o) => o.label).join(' ')}`)) return 'an ask the English list cannot read';
-  if (DECIDE_HOLD_RE.test(`${q.question} ${options.map((o) => `${o.label} ${String(o.description || '')}`).join(' ')}`)) return 'a deletion or an overwrite';
+  // a removal of what this run made, by name, is no deletion to hold: each option that names one has to be such a removal
+  const words = (o: AskOption & { label: string }): string => `${o.label} ${String(o.description || '')}`;
+  const ownOnly = options.some((o) => ownRemoval(q.question, o)) && options.every((o) => !DECIDE_HOLD_RE.test(words(o)) || ownRemoval(q.question, o));
+  if (!ownOnly && DECIDE_HOLD_RE.test(`${q.question} ${options.map(words).join(' ')}`)) return 'a deletion or an overwrite';
   // an option that is a commit or push consent is the user's word to give: the run takes it only where their typed prompt already gave it
-  try { if (options.some((o) => commitConsentPick(q.question, o.label)) && !covers()) return COMMIT_CONSENT_WHY; } catch { return COMMIT_CONSENT_WHY; }   // an unread consent parks: the safe side
+  // the typed `away` covers a plain local commit and no other consent
+  try { if (options.some((o) => commitConsentPick(q.question, o.label) && !(awayCovers(ctx) && localCommitOption(q.question, o.label))) && !covers()) return COMMIT_CONSENT_WHY; } catch { return COMMIT_CONSENT_WHY; }   // an unread consent parks: the safe side
   return '';
 }
 
@@ -123,6 +145,8 @@ export const isDevTimeAsk = (questions: unknown): boolean =>
 // read in what its held clauses leave, and only where the label as written is no refusal either ('Don't commit' leaves 'commit' but refuses it).
 export function commitConsentPick(rawQuestion: string, label: string): boolean {
   const plain = label.replace(MARK_TAIL_RE, '');
+  // a time picked under 'When' consents to nothing
+  if (isTimePick(rawQuestion, plain)) return false;
   // a plan, spec or design approval (D1.2) is read on its own ask: the commit words a question holds after its '?' describe the plan, not the act asked
   const counted = withoutStaleCounts(rawQuestion);
   const asked = COMMIT_ACT_RE.test(counted) ? counted : counted.replace(COUNTED_COMMITS_RE, '$1$2 ');
@@ -156,7 +180,9 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
   const park = (text: string): null => { why.text = text; why.route = 'park'; return null; };
   if (!Array.isArray(questions) || !questions.length) return park('a question the hook cannot read');
   const answers: Record<string, string> = {};
+  const away = awayCovers(ctx);
   let decided = '';
+  let held = false;
   for (const q of questions) {
     if (!q || typeof q.question !== 'string' || !Array.isArray(q.options)) return park('a question the hook cannot read');
     const marked = q.options.filter((o: AskOption | null) => o && typeof o.label === 'string' && RECOMMENDED_RE.test(o.label));
@@ -172,8 +198,8 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
     // a set, a grade under its pass level and a missing or doubled mark have no one pick: the run decides, once the gate finds nothing held
     const unpicked = approves ? '' : q.multiSelect ? 'a multi-select question' : gradeUnderPass(q.question) ? 'a grade under its pass level' : marked.length !== 1 ? 'no single Recommended option' : '';
     if (unpicked) {
-      const held = decideGate(ctx, q, covers);
-      if (held) return park(held);
+      const hit = decideGate(ctx, q, covers);
+      if (hit) return park(hit);
       decided ||= unpicked;
       continue;
     }
@@ -183,21 +209,29 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
       ? q.options.find((o: AskOption | null) => o && typeof o.label === 'string' && o !== marked[0] && !AUTO_FRESH_RE.test(o.label)) : marked[0];
     if (!pick) {
       if (waitsForUser(q.question)) return park('no option left after the fresh-session hand-off');
-      const held = decideGate(ctx, q, covers);
-      if (held) return park(held);
+      const hit = decideGate(ctx, q, covers);
+      if (hit) return park(hit);
       decided ||= 'no option left after the fresh-session hand-off';
       continue;
     }
-    const holds = holdLabel(pick.label) && !AUTO_FORWARD_ACT_RE.test(withoutHeldClauses(pick.description));
-    const own = `${pick.label} ${withoutHeldClauses(pick.description)}`.replace(AUTO_PICK_SCOPE_RE, ' ');
-    const read = approves ? withoutPlanLine(q.question) : q.question;
-    if (!holds && outwardAsk(read, own, pick.label, approves)) return park('an outward pick');
+    // under the typed `away` a local commit is covered, so its description ('undo with reset') approves and holds nothing
+    if (away && !approves && localCommit(q.question, pick.label)) { answers[q.question] = pick.label; continue; }
+    const described = approves ? approvalDescription(pick.description) : pick.description;
+    const holds = holdLabel(pick.label) && !AUTO_FORWARD_ACT_RE.test(withoutHeldClauses(described));
+    const own = `${pick.label} ${withoutHeldClauses(described)}`.replace(AUTO_PICK_SCOPE_RE, ' ');
+    // a time picked under 'When' is no act: the asking sentence is read, and the description for an act ahead
+    const timed = isTimePick(q.question, pick.label);
+    const read = approves ? approvalRead(q.question) : timed ? (q.question.split('?')[0] ?? '') : q.question;
+    if (timed ? AUTO_OUTWARD_RE.test(read) || AUTO_FORWARD_ACT_RE.test(String(pick.description || '')) : !holds && outwardAsk(read, own, pick.label, approves)) return park('an outward pick');
     if (autoBilled(read, pick)) return park('a billed run');
-    if (recommendsLoss(read, pick)) return park(LOSS_WHY);
+    if (loses(read, { label: pick.label, description: String(pick.description || '').replace(HELD_LIST_RE, ' ') })) return park(LOSS_WHY);
     // an ask the English list cannot read waits for the user: a miss could push or post for them, a wait costs one click
     if (ctx.unreadable(`${read} ${pick.label}`)) return park('an ask the English list cannot read');
+    // only the user holds work: a pick that does nothing is not answered in their name
+    if (BARE_HOLD_RE.test(pick.label.replace(MARK_TAIL_RE, '')) && !APPROVE_OBJECT_RE.test(q.question)) held = true;
     answers[q.question] = pick.label;
   }
+  if (held) { why.text = 'a hold is the user\'s to give'; why.route = 'hold'; return null; }
   if (decided) { why.text = decided; why.route = 'decide'; return null; }
   return answers;
 }

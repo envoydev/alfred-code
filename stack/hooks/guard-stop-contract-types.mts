@@ -54,7 +54,7 @@ export type Run = { at: number, kind: string };
 export type StrategyFacts = { noStrategyLogged?: unknown, editFiles?: unknown, strategyAt: number, firstEditAt: number, approvedReadAt: number };
 export type AskOption = { label?: unknown, description?: unknown };
 /** why an auto-run ask is not answered: the reason text, the route (park: the act waits for the user; decide: the run takes the pick itself), and a note the deny adds after the park text */
-export type Why = { text?: string, route?: 'park' | 'decide', note?: string };
+export type Why = { text?: string, route?: 'park' | 'decide' | 'hold', note?: string };
 /** an AskUserQuestion payload as the hook reads it: each question and option checked where it is used */
 export type AskQ = { question?: unknown, header?: unknown, options?: Array<AskOption | null>, multiSelect?: unknown };
 /** what the solve-task flow reader keeps for a transcript (flowState): each field is a time (a byte offset) or a flag */

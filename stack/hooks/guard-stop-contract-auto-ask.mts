@@ -5,16 +5,16 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Scan } from './guard-ungated-commit-types.mts';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
-import { isPlanApproval } from './guard-stop-contract-ask.mts';
+import { isPlanApproval, localCommit } from './guard-stop-contract-ask.mts';
 import { AUTO_FILING_RE, AUTO_TICKET_KEY_RE } from './guard-stop-contract-ask-constants.mts';
 import { classifierDeniedThisTurn, lastWorkCallId } from './guard-stop-contract-transcript.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { COMMIT_CONSENT_WHY, COVERED_TEXT, DECIDE_TEXT, PARK_TEXT, REPEAT_TEXT } from './guard-stop-contract-auto-ask-constants.mts';
+import { AWAY_COMMIT_REST, AWAY_COMMIT_TEXT, COMMIT_CONSENT_WHY, COVERED_TEXT, DECIDE_TEXT, HOLD_TEXT, PARK_TEXT, REPEAT_TEXT } from './guard-stop-contract-auto-ask-constants.mts';
 import { newestTypedPrompt, userPresent } from './guard-stop-contract-prompts.mts';
 import { claimMarker, logDir, projectRoot, sessionName } from './guard-stop-contract-state.mts';
 import { ledgerRow } from './guard-stop-contract-ledger.mts';
 import { redactShapes } from './guard-stop-contract-steps-3.mts';
-import { autoAnswers, commitConsentPick, commitGateReader, isDevTimeAsk, isProjectAsk, joinedProjects } from './guard-stop-contract-steps-4.mts';
+import { autoAnswers, awayCovers, commitConsentPick, commitGateReader, isDevTimeAsk, isProjectAsk, joinedProjects } from './guard-stop-contract-steps-4.mts';
 import { newestConsentText, turnProseBeforeAsk } from './guard-stop-contract-steps-5.mts';
 import { flowFieldNotes } from './guard-stop-contract-steps-6.mts';
 import { RECOMMENDED_RE } from './guard-stop-contract-turn-constants.mts';
@@ -103,6 +103,7 @@ export function routeAutoAsk(ctx: StopContractContext): void {
   const devTime = isDevTimeAsk(input.questions);
   try { present = !denied && (devTime || isProjectAsk(input.questions, () => joinedProjects(projectRoot(ctx)))) && !ctx.askerAway(ctx.payload); } catch { present = false; }
   if (present) waited.text = devTime ? 'the questions of a time estimate' : 'the projects of a workspace run';
+  const away = awayCovers(ctx);
   let answers = denied || present ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
   // A plan approval a message holds back is the person's (branch review G3): neither answered nor left to the run.
   let shown = false;   // the person is there: the ask goes to them
@@ -116,10 +117,17 @@ export function routeAutoAsk(ctx: StopContractContext): void {
   let routed = false;
   try {
     if (answers) {
-      const consents = Object.entries(answers).some(([question, label]) => commitConsentPick(question, label));
-      if (consents && typedCovers(ctx)) denyAutoAsk(ctx, input, 'auto-ask-covered', COVERED_TEXT, 'the user\'s typed word covers it');
-      else if (consents) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(COMMIT_CONSENT_WHY), COMMIT_CONSENT_WHY);
-    } else if (present) { /* neither answered nor denied */ } else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
+      // under the typed `away` a plan approval that names no commit in its pick asks for none: the local commits it speaks of are covered
+      const consenting = Object.entries(answers).filter(([question, label]) =>
+        commitConsentPick(question, label) && !(away && isPlanApproval(question, label) && !/commit/i.test(label)));
+      if (consenting.length && typedCovers(ctx)) denyAutoAsk(ctx, input, 'auto-ask-covered', COVERED_TEXT, 'the user\'s typed word covers it');
+      else if (consenting.length && away && consenting.every(([question, label]) => localCommit(question, label))) {
+        const rest = Object.keys(answers).length > consenting.length ? AWAY_COMMIT_REST : '';
+        denyAutoAsk(ctx, input, 'auto-ask-covered', `${AWAY_COMMIT_TEXT}${rest}`, 'the typed away covers a local commit');
+      }
+      else if (consenting.length) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(COMMIT_CONSENT_WHY), COMMIT_CONSENT_WHY);
+    } else if (present) { /* neither answered nor denied */ } else if (waited.route === 'hold') denyAutoAsk(ctx, input, 'auto-ask-hold', HOLD_TEXT, waited.text || 'no reason recorded');
+    else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
     else if (!shown) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded') + (waited.note ? ` ${waited.note}` : ''), waited.text || 'no reason recorded', Boolean(waited.note));
     routed = true;
   } catch { routed = false; }

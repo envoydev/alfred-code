@@ -82,8 +82,12 @@ export const USER_STATE_RE = new RegExp(String.raw`\bwhere (?:are|were) you${USE
   + String.raw`|^\s*stay paused\s*[?!.]*\s*$|^\s*stay paused\b[^?!.]*\buntil you\b`, 'i');
 export const USER_STEP_VERBS = new Set(['type', 'run', 'do', 'push', 'commit', 'paste', 'send', 'click', 'open', 'start', 'restart', 'decide',
   'choose', 'pick', 'approve', 'fix', 'handle', 'enter', 'write', 'copy', 'log', 'sign', 'say', 'tell', 'merge', 'deploy', 'install',
-  'edit', 'review', 'test', 'check']);
-export const USER_STEP_I_RE = /^\s*I(?:\s+(?:type|run|do|will)\b|['\u2019]ll\b)/;
+  'edit', 'review', 'test', 'check', 'add', 'release', 'use', 'reconnect',
+  // what they did already is as much theirs to say as what they will do
+  'typed', 'ran', 'did', 'pushed', 'committed', 'pasted', 'sent', 'clicked', 'opened', 'started', 'restarted', 'decided', 'chose', 'picked',
+  'approved', 'fixed', 'handled', 'entered', 'wrote', 'copied', 'logged', 'signed', 'merged', 'deployed', 'installed', 'edited', 'reviewed',
+  'tested', 'checked', 'added', 'released', 'used', 'reconnected']);
+export const USER_STEP_I_RE = new RegExp(String.raw`^\s*I(?:['\u2019]ll\b|(?:['\u2019]ve|\s+have)?\s+(?:will|${[...USER_STEP_VERBS].join('|')})\b)`);
 export const USER_STEP_YOU_RE = /^\s*You\s+([a-z]+)\b/i;
 export const USER_STEP_REASON = 'name the step in the reply - a command for their own terminal - and end the turn, or go on with other work';
 export const MARK_TAIL_RE = /\s*\(Recommended\)\s*$/i;
@@ -143,6 +147,9 @@ export const AUTO_SERIES_RE = new RegExp(AUTO_SERIES_ACTS, 'i');
 export const AUTO_BILL_RE = new RegExp(String.raw`(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:bill(?:s|ed)?|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|`
   + String.raw`spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)`
   + String.raw`)\b`, 'i');
+// The money of the project's own domain, the one shape cut before the bill is read: what its users or members spend, and the bill of
+// one. Spending that goes on tokens, credits, a quota or an API is the run's, whoever the sentence names.
+export const DOMAIN_MONEY_RE = /\b(?:users?|members?|customers?|clients?|visitors?|shoppers?)\s+spends?\b(?!(?:\s+[\w-]+){0,3}?\s+(?:tokens?|credits|quota|API)\b)|\bthe\s+bill\s+of\s+(?:each|every|a|one)\s+(?:users?|members?|customers?|clients?)\b/gi;
 // ONE release for data, a closed shape: the ask is the data act and nothing else - one data verb, its spend object ('the spend
 // column', 'a chart of spend'), and an optional place, order or 'by/per <word>'. A second clause or a joined act ends it, and so
 // does a number, an amount or a price, cost, budget, run, call, token or model word anywhere. 'Add to the spend total' and 'add
@@ -264,3 +271,67 @@ export const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+|\n+/;
 export const HANDOFF_PLACE_RE = /\bin (?:a )?(?:fresh|new) (?:session|chat)\b/i;
 export const HANDOFF_OPEN_RE = /^\s*(?:resume|start|continue|build)\b/i;
 export const HANDOFF_NEGATED_RE = /(?:^|\s)(?:no|not|never|without)\s/i;
+
+// ---- the closed shapes an ask is read without (spec 4.2): each cut keeps every other word, so an act beside it still parks --
+/** a plan's own path, which may carry an outward word ('release-notes') and asks for nothing */
+export const PLAN_PATH_RE = /`?(?<![\w./~-])[\w./~-]*[\w-]\.(?:md|page\.html)(?![\w-])`?/g;
+// a word that joins or moves an act: a scope clause holding one is no plain statement of what stays undone
+const SCOPE_BREAK = String.raw`\b(?:and|then|but|until|unless|once|before|after|except|I|we)\b`;
+const SCOPE_VERB = String.raw`(?:committed|pushed|merged|published|released|deployed|sent|tagged|shipped)`;
+/** 'no ... happens' or 'no ... is made', whole, at a sentence's start or after a comma */
+export const SCOPE_NO_RE = new RegExp(String.raw`(?<=^|[.!?;]\s*)no(?:[\s,]+(?!${SCOPE_BREAK})[\w'-]+){1,10}\s+(?:happens|is\s+made)(?=\s*(?:\.|$))`
+  + String.raw`|,\s*(?:and\s+)?no(?:\s+(?!${SCOPE_BREAK})[\w'-]+){1,10}\s+(?:happens|is\s+made)(?=\s*(?:\.|$))`, 'gi');
+/** 'nothing is pushed', one verb or a list, and at most a tail that says by or to what */
+export const SCOPE_NOTHING_RE = new RegExp(String.raw`\bnothing\s+(?:is|gets|will\s+be)\s+${SCOPE_VERB}(?:(?:\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+)${SCOPE_VERB})*`
+  + String.raw`(?:\s+(?:to|on|by|without|in|from|here|yet)\b(?:(?!${SCOPE_BREAK})[^.;]){0,100})?(?=\s{0,8}(?:[.;]|$))`, 'gi');
+/** acts a pick's description holds back for a later ask */
+export const HELD_LIST_RE = /\bthe\s+[\w-]+(?:\s*,\s*the\s+[\w-]+){0,8}(?:\s*,)?\s+and\s+the\s+[\w-]+\s+each\s+still\s+asks?\s+first\b/gi;
+export const HELD_YOURS_RE = /\bthe\s+(?:[\w-]+\s+)??(?:push|merge|deploy|release|publish)\s*,?\s+stays\s+yours\s+to\s+(?:start|run|make)\b/gi;
+// an outward word used as a noun ('a shop purchase', '2 sends') names a thing the code handles, not an act of the run
+export const THING_RE = /\b(?:a|an|the|\d+)\s+(?:(?!(?:and|or|then)\b)[\w-]+\s+){0,2}?(?:purchase|send|charge|post|upload)s?\b/gi;
+export const THING_ACT_RE = /\b(?:make|place|complete|submit|confirm|start|run|do)(?:s|es|ing)?\b[^.]{0,80}\b(?:purchase|send|charge|post|upload)s?\b|\b(?:buys?|pays?|we|then|once)\b/i;
+export const THING_SELF_RE = /\bI\b/;
+export const THING_OPEN_RE = /^\s*(?:it|this|the|each|every)\b/i;
+/** 'sent' told as a past fact, and the narrower list a pick's own words are read by */
+export const SENT_FACT_RE = /\b(?:somebody|someone|they|he|she|who|users?|clients?|was|were|been|already)\s+(?:\w+\s+)?sent\b/i;
+export const SENT_FACT_OWN_RE = /\b(?:somebody|someone|they|he|she|who)\s+(?:\w+\s+)?sent\b/i;
+export const QUOTED_SPAN_RE = /(?<!\p{L})'[^'\n]*'(?!\p{L})|"[^"\n]*"|\u2018[^\u2018\u2019\n]*\u2019|\u201c[^\u201c\u201d\n]*\u201d/gu;
+/** a release that is a time ('after the first store release'), never one that is, gets or goes anything */
+export const RELEASE_TIME_RE = /\b(?:from|after|before|until|since)\s+(?:the|that|this)\s+(?:(?!(?:push|merge|deploy|publish|release|ship|send|run|start)\b)[\w-]+\s+){0,3}?release\b(?!\s+(?:is|gets|goes)\b)/gi;
+/** a merge already done, named by its pull request */
+export const MERGED_DONE_RE = /(?<!\b(?:be|is|are|get)\s+)\bmerged\s+(?:with|in|by)\s+pull\s+request\s+#?\d+/gi;
+export const WHEN_OPEN_RE = /^\s*when\b/i;
+export const TIME_PICK_RE = /^\s*(?:after|before) the [\w .-]+$/i;
+/** a pick that only holds: the hold word, at most what it holds by pronoun, and 'now' or 'here'. One that defers an act says more */
+export const BARE_HOLD_RE = /^\s*(?:hold|skip|defer|leave|postpone|park|not\s+now|later|keep\s+holding|stop\s+here)(?:\s+(?:it|them|this|that|both|all))?(?:\s+(?:(?:for\s+)?now|here))?[.!]?\s*$/i;
+
+// ---- the run's own container, image or network, and a stop of a local test service ------------------------------------------
+export const OWN_MADE_RE = /\bthis (?:run|round) (?:started|made|created|built|pulled)\b/i;
+export const OWN_UNTOUCHED_RE = /[^.;,]{0,80}\b(?:is|are)\s+not\s+touched\b|\bno\s+other\s+[\w-]+\s+is\s+touched\b|\bits\s+(?:scratch|throwaway)\s+data\b/gi;
+// The closed object of a removal: nothing, a pronoun, or a list of the container, image and network words and of names. Which names
+// are the run's is read apart; an object of any other word ('and the uploads folder') is no such removal.
+export const OWN_VERB_RE = /\b(?:remov(?:e|es|ing)|delet(?:e|es|ing)|drop(?:s|ping)?|wip(?:e|es|ing)|eras(?:e|es|ing)|discard(?:s|ing)?|destroy(?:s|ing)?|purg(?:e|es|ing)|reset(?:s|ting)?|overwrit(?:e|es|ing)|rm)\b/gi;
+const OWN_NAME = String.raw`(?:'[^'\n]{1,80}'|\x60[^\x60\n]{1,80}\x60|(?=[\w./:-]{0,80}?(?:[\d_/:-]|\w\.\w))[\w-](?:[\w./:-]{0,78}[\w-])?)`;
+const OWN_ITEM = String.raw`(?:(?:(?:the|its|that|this)\s+)?(?:(?:test|local)\s+)?(?:(?:containers?|images?|networks?)(?:[\s,:]+${OWN_NAME})?|${OWN_NAME}(?:\s+(?:container|image|network))?))`;
+export const OWN_OBJECT_RE = new RegExp(String.raw`^\s*(?:(?:it|them|both|${OWN_ITEM})(?:(?:\s*,\s*|\s+and\s+)(?:it|them|${OWN_ITEM})){0,8})?(?:\s+now)?(?:\s+and)?\s*$`, 'i');
+export const OWN_CLAUSE_END_RE = /[;?!()\n]|\.(?=\s|$)/;
+/** words that reach past what the ask names; any of them parks a removal */
+export const OWN_WIDER_RE = /\b(?:volumes?|databases?|db|data|prune|all|every|other|old|unused)\b|(?<!\S)-v\b/i;
+export const OWN_KIND_RE = /\b(container|image|network)s?\b/gi;
+export const OWN_BOTH_RE = /\b(?:both|them)\b/i;
+export const NAME_TOKEN_RE = /'[^'\n]+'|`[^`\n]+`|[\w-](?:[\w./:-]*[\w-])?/g;
+/** what makes a word a name: a digit, '-', '_', '/', ':' or a dot inside it */
+export const NAME_SHAPE_RE = /^['`]|[\d_/:-]|\w\.\w/;
+export const OWN_STOP_PICK_RE = /^\s*Stop (?:it|them|both|all)\s*$/i;
+export const OWN_STOP_ASK_RE = /^\s*Stop (?:the|my) (?:local|test|throwaway)\b/i;
+export const OWN_STOP_NOT_RE = /\b(?:remov|delet|drop|prun|wip|destroy|purg|eras)\w*|\brm\b|\b(?:live|prod|production|staging|guard|hook|backup|watch|audit)\b/i;
+/** data named as removed with the thing: a loss whatever the pick's verb is */
+export const DATA_GONE_RE = /\b(?:removed|deleted|dropped) with (?:its|their|the|all) data\b/i;
+/** acts on a live service that no outward verb names; the sentence opens with one or asks for it */
+export const LIVE_ACT_RE = /(?:^|[.!?;:]\s*|\b(?:should|shall|can|may|want me to)\s+(?:(?:I|we)\s+)?)(?:(?:update|change|migrate|patch|restart)\b[^.?;]{0,40}?|(?:import\b[^.?;]{0,40}?\binto|write\b[^.?;]{0,40}?\bto)\s+)\b(?:the|your|our)\s+live\s+(?:app|site|database|server|service|data)\b/i;
+export const MAKE_PRIVATE_RE = /^\s*make\s+it\s+private\b/i;
+export const REPO_NAMED_RE = /\brepo(?:sitor(?:y|ies))?\b/i;
+
+// ---- a local commit, which the typed `away` covers --------------------------------------------------------------------------
+export const LOCAL_COMMIT_LABEL_RE = /^commit(?:\s+(?:now|it|them|all|both|this|these|locally|(?:the\s+)?\d+(?:\s+files)?|the\s+files))*(?:,?\s*\(?no\s+push\)?)?$/i;
+export const LOCAL_COMMIT_NOT_RE = /\b(?:amend\w*|squash\w*|rebas\w*|reset\w*|forc\w*|then)\b/i;

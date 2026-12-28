@@ -68,6 +68,8 @@ const TEXTS: Record<string, { says: RegExp } | { why: string }> = {
   DECIDE_TEXT: { why: DENY },
   REPEAT_TEXT: { why: DENY },
   COVERED_TEXT: { why: DENY },
+  HOLD_TEXT: { why: DENY },
+  AWAY_COMMIT_TEXT: { why: DENY },
   QUOTED_TEXT: { why: 'a pattern, not a text' },
   SHELL_TAKES_TEXT: { why: 'a pattern, not a text' },
 };

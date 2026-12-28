@@ -1,6 +1,6 @@
 // guard-stop-contract-typed.mts - the words of a typed prompt, and whether they ask a question.
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for.
-import { INFO_OPEN_RE, OTHER_SCRIPT_QUESTION_RE, OVERLAP, PASTED_RE, PIECE, QUOTED_TYPED_RE, REQUEST_QUESTION_RE, TYPED_ASKS_RE, TYPED_AUX_RE, TYPED_BARE_RE, TYPED_LEAD_RE, TYPED_OPEN_RE, TYPED_ORDER_RE, TYPED_REQUEST_RE, TYPED_WH_RE } from './guard-stop-contract-typed-constants.mts';
+import { INFO_OPEN_RE, OTHER_SCRIPT_QUESTION_RE, OVERLAP, PASTE_BODY_RE, PASTED_RE, PIECE, QUOTED_TYPED_RE, REQUEST_QUESTION_RE, TYPED_ASKS_RE, TYPED_AUX_RE, TYPED_BARE_RE, TYPED_LEAD_RE, TYPED_OPEN_RE, TYPED_ORDER_RE, TYPED_REQUEST_RE, TYPED_WH_RE } from './guard-stop-contract-typed-constants.mts';
 
 // A long text in pieces that overlap (PIECE, OVERLAP).
 export function textPieces(text: string): string[] {
@@ -15,6 +15,12 @@ export function typedWords(prompt: unknown): string {
   const typed = /^\s*<command-(?:message|name)>/.test(raw) ? (/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(raw)?.[1] ?? '') : raw;
   return typed.replace(/[^\S\n]+/g, ' ').replace(PASTED_RE, ' ').replace(/^ ?>.*$/gm, ' ').replace(QUOTED_TYPED_RE, ' ').replace(/ ?\n\s*/g, '\n');
 }
+
+// The text inside the paste marks of a prompt, '' where it holds no paste.
+export const ownPaste = (prompt: unknown): string => [...String(prompt || '').matchAll(PASTE_BODY_RE)].map((m) => m[1] ?? '').join('\n');
+
+// What a request says: its own words, and where the message is nothing but a paste, the paste - the user put it there as the request.
+export const requestText = (prompt: unknown): unknown => (typedWords(prompt).trim() ? prompt : ownPaste(prompt));
 
 // Whether every sentence of a typed prompt asks, and none orders.
 export function typedQuestion(prompt: unknown) {
