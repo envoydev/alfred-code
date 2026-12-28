@@ -115,9 +115,12 @@ function printTable(cmd: string) {
   if (!layerTableState.ownId || !resp || resp.is_error) return;
   const raw = typeof resp === 'string' ? resp : typeof resp.stdout === 'string' ? resp.stdout : '';
   const text = raw.replace(/\r\n/g, '\n');
-  // Only a command word runs a table script: a heredoc body that names one is text. A throw prints nothing.
-  const { blankHeredocs } = require('../../stack/hooks/shell-writes-quote.mts') as typeof import('../../stack/hooks/shell-writes-quote.mts');
-  const run = blankHeredocs(cmd);
+  // Only a command word runs a table script: a heredoc body that names one is text, unless a shell is fed it. A throw
+  // prints nothing. `carriedScripts` is the reader the shell guards have for what a shell is handed to run.
+  const { blankHeredocs, heredocBody, heredocsOf } = require('../../stack/hooks/shell-writes-quote.mts') as typeof import('../../stack/hooks/shell-writes-quote.mts');
+  const { carriedScripts } = require('../../stack/hooks/shell-writes-carry.mts') as typeof import('../../stack/hooks/shell-writes-carry.mts');
+  const fed = new Set(carriedScripts(cmd).map((s) => s.text.trim()));
+  const run = blankHeredocs(cmd, heredocsOf(cmd).filter((h) => !fed.has(heredocBody(cmd, h).trim())));
   if (!text.trim() || !tableCall(run)) return;
   const spec = tableSpec(run, text);
   if (!spec || !spec.proof || !spec.proof.test(text)) return;

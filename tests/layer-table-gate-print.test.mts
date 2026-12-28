@@ -142,6 +142,14 @@ test('print: a table script named only inside a heredoc body is no table call', 
   assert.ok(runPrint(`${TABLE_CMD('rules')} && echo "<<EOF"`, RULES_OUT).out);
 });
 
+test('print: a heredoc fed to a shell is run, so its table call prints', () => {
+  const fed = (opener: string) => runPrint([opener, TABLE_CMD('rules'), 'E'].join('\n'), RULES_OUT).out;
+  for (const opener of ["bash <<'E'", 'sh -s <<E', "cat <<'E' | bash", 'bash <<E | head -50'])
+    assert.ok(fed(opener), opener);
+  for (const opener of ['node - <<E', 'python3 <<E', 'grep -c x <<E'])
+    assert.ok(!fed(opener), opener);
+});
+
 test('print: CRLF output and a string tool_response print; an empty response prints nothing', () => {
   const crlf = runPrint(TABLE_CMD('rules'), RULES_OUT.replace(/\n/g, '\r\n'));
   assert.ok(crlf.out, crlf.stdout);
