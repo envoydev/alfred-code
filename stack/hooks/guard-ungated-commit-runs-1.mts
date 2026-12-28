@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Call, CommitMatch, ForgeAct, ForgeLib, Prelude, PublishMatch, ShellWrites } from './guard-ungated-commit-types.mts';
-import { blockCall } from './guard-ungated-commit-block.mts';
+import { blockCall, refuseTimedOut } from './guard-ungated-commit-block.mts';
 import { CONSENT_PR, CONSENT_VERB } from './guard-ungated-commit-consent-constants.mts';
 import { HISTORY_MOVER, MCP_COMMIT_TOOL, NEVER } from './guard-ungated-commit-constants.mts';
 import { commitArgs, createdPr, createdRelease, mcpCommitCall, pushDry } from './guard-ungated-commit-git-words.mts';
@@ -36,8 +36,10 @@ export function readActs(ctx: UngatedCommitContext): void {
   ctx.command = ctx.gitRead.command;
   ctx.parsed = ctx.gitRead.parsed;
   ctx.calls = ctx.gitRead.calls.map((c) => (c.sub === 'stage' ? { ...c, sub: 'add' } : c)); // `git stage` is git's own name for add
-  // An alias made on the command line (`-c alias.am='commit --amend'`, `--config-env=alias.x=V`) may run anything, so nobody can read that call.
-  ctx.calls = ctx.calls.map((c) => ([...(c.config || []), ...(c.configEnv || [])].some((v) => /^alias\./i.test(String(v))) ?{ ...c, opaque: true } : c));
+  // An alias made on the command line that the reader did not expand (`-c alias.am='commit --amend' am`, `--config-env=alias.x=V`) may run anything,
+  // so nobody can read that call. One it did expand stands under the command it names.
+  const madeAlias = (c: Call): boolean => [...(c.config || []), ...(c.configEnv || [])].some((v) => String(v).toLowerCase().startsWith(`alias.${String(c.sub).toLowerCase()}=`));
+  ctx.calls = ctx.calls.map((c) => (madeAlias(c) ? { ...c, opaque: true } : c));
   ctx.bareText = null; // the command with heredoc bodies and comments blanked, positions kept
   // A commit dry run commits nothing (R3-m7). A git call whose SUBCOMMAND is not a plain literal - `git $C`,
   // `git $(echo commit)` - cannot be judged at all, and reading it as 'not a commit' is what an obfuscation leans on, so it
@@ -154,8 +156,11 @@ function refuseUnreadRepo(ctx: UngatedCommitContext): void {
   let why = 'it named no work tree';
   try {
     const [program, argv, opts] = ctx.gitSafe(['rev-parse', '--show-toplevel'], { cwd: ctx.root, timeout: ctx.gitTimeout(), stdio: ['ignore', 'ignore', 'pipe'] });
-    execFileSync(program, argv, { ...opts, env: { ...(opts.env || process.env), LC_ALL: 'C' } });
-  } catch (e) { why = String((e as { stderr?: unknown }).stderr || (e as Error).message).trim().split('\n')[0] as string; }
+    execFileSync(program, argv, { ...opts, env: { ...(opts.env || process.env), LC_ALL: 'C' }, windowsHide: true });
+  } catch (e) {
+    refuseTimedOut(e, ctx.payload, undefined, ctx);
+    why = (String((e as { stderr?: unknown }).stderr || '').trim() || (e as Error).message).split('\n')[0] as string;
+  }
   if (/not a git repository|must be run in a work tree/i.test(why)) return;
   blockCall(ctx.payload, 'route', `Blocked: git commit - \`git rev-parse --show-toplevel\` failed in ${ctx.root}, so the commit cannot be judged: ${why}.\nFix what git reports, or ask the user to run the commit themselves.`,
     'fix what git reports, then run the commit again');

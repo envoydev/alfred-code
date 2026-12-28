@@ -1098,8 +1098,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     a URL no remote names, or only as a tag, reads as unpushed; a post-commit hook of the project that pushes is not seen; a zsh
     `cdpath` set and not exported is not seen; 'stop committing dist files' still takes the word back, since the verb reader
     reads it as a refusal; `guard-config-protection` does not read `git update-index --index-info` or `--cacheinfo` for the
-    mode file.
-  - The commit gate reads a `-c alias.*` call as one nobody can read, a call folder that is not on disk as the shell's own,
+    mode file; where no word is saved, a file made from the mode file itself and moved back onto it passes while the command names no
+    auto-run key.
+  - The commit gate reads a `-c alias.*` call it cannot expand as one nobody can read, a call folder that is not on disk as the shell's own,
     and a `-C` path with `..` on disk. A commit whose `git rev-parse --show-toplevel` fails for any reason but 'no repository'
     or 'no work tree' is refused.
   - `guard-ungated-commit.js` (PreToolUse, the shell route) and the same gate on every MCP server (`^mcp__.*` - the stack's own

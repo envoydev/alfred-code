@@ -183,7 +183,7 @@ function unnamedModeHit(sub: string, flags: string[], words: string[], folder: s
   if (!file || listTrust(file.abs) === 'untracked') return null;
   if (!whole) {
     try {
-      const named = execFileSync('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--full-name', '--', ...words], { cwd: folder, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+      const named = execFileSync('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--full-name', '--', ...words], { cwd: folder, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
       if (!/(?:^|[\n/])\.claude\/settings\.local\.json(?:\n|$)/.test(named)) return null;
     } catch { /* git cannot say: the words count as naming it */ }
   }
@@ -268,6 +268,8 @@ function guardOffShell(): Hit | null {
     const a = foldCase(real(abs));
     return written.some((w) => w.index < step.index && (!step.argv || w.argv !== step.argv) && (w.at === a || under(w.at, a) !== null || under(a, w.at) !== null)) ? carriedNow() : null;
   };
+  // a call that reads the mode file, names it twice for that, and names no auto-run key makes its new text from the old one
+  const ownInput = !command.includes('AUTO_RUN') && command.split('settings.local.json').length > 2;
   const done: Set<unknown> = new Set();
   for (const t of scan.targets) {
     const resolveWord = (word: string | undefined) => wordAt(scan, t, word);
@@ -279,7 +281,7 @@ function guardOffShell(): Hit | null {
       if (hit) return hit;
       continue;
     }
-    const ctx = { carried: writtenBefore(t), how: `a ${verb}` };
+    const ctx = { carried: writtenBefore(t), how: `a ${verb}`, ownInput };
     if (Array.isArray(t.argv) && (COPY_FAMILY.has(verb) || reader().PS_COPY.has(verb) || EXTRACTS.has(verb) || PS_EXPANDS.has(verb))) {
       if (done.has(t.argv)) continue; // one call names several targets: its plan is read once
       done.add(t.argv);

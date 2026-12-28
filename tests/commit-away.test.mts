@@ -414,5 +414,7 @@ test('a file the same call makes, laid onto the mode file, asks', { skip: !GIT_O
   }).status;
   for (const verb of ['mv', 'cp', 'ln -f'])
     assert.strictEqual(judge(`jq . x.json > n.json && ${verb} n.json .claude/settings.local.json`), 2, verb);
+  assert.strictEqual(judge(`jq '.env.ALFRED_CODE_AUTO_RUN="1"' .claude/settings.local.json > n.json && mv n.json .claude/settings.local.json`), 2, 'the key named');
   assert.strictEqual(judge('jq . x.json > n.json && mv n.json other.json'), 0);
+  assert.strictEqual(judge('jq . .claude/settings.local.json > n.json && mv n.json .claude/settings.local.json'), 0, 'the file made from itself');
 });

@@ -41,9 +41,9 @@ const status = (cwd: string, command: string): number | null => gate(cwd, comman
 
 test('an alias made on the command line is a call nobody can read', { skip: !GIT_OK }, () => {
   const dir = staged(path.join(base(), 'repo'));
-  for (const command of ["git -c alias.am='commit --amend' am", "git -c alias.ci=commit ci -m x", 'git -c Alias.z=status z'])
+  for (const command of ["git -c alias.am='commit --amend' am", 'git -c Alias.AM=status am', 'git -c alias.ci=commit ci -m x'])
     assert.strictEqual(status(dir, command), 2, command);
-  assert.strictEqual(status(dir, 'git -c user.name=a status'), 0);
+  for (const command of ['git -c user.name=a status', 'git -c alias.zz=status zz']) assert.strictEqual(status(dir, command), 0, command);
 });
 
 test('a call folder that is not on disk is read as the folder the shell stands in', { skip: !GIT_OK }, () => {
