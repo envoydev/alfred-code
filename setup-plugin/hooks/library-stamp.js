@@ -115,6 +115,13 @@ function floorWarning(input)
 /** @param {string} project */
 function updateAdvice(project)
 {
+    const root = memberRoot(project);
+    return root ? ` - run /alfred-code:update in ${root} - it updates its members` : PLAIN_ADVICE;
+}
+
+/** The listing root's relative path, or '' for a project no root lists. @param {string} project */
+function memberRoot(project)
+{
     try
     {
         let rootRel = '..';
@@ -124,13 +131,13 @@ function updateAdvice(project)
             const above = path.dirname(folder);
             if (above === folder) break;
             const member = path.relative(above, path.resolve(project)).split(path.sep).join('/');
-            if (fs.existsSync(path.join(above, '.claude', 'alfred-code.stamp')) && listsMember(above, member)) return ` - run /alfred-code:update in ${rootRel} - it updates its members`;
+            if (fs.existsSync(path.join(above, '.claude', 'alfred-code.stamp')) && listsMember(above, member)) return rootRel;
             folder = above;
             rootRel = `${rootRel}/..`;
         }
     }
     catch { /* an unreadable folder: the plain advice */ }
-    return PLAIN_ADVICE;
+    return '';
 }
 
 // True when the folder's workspace record lists `member` (a path below it, `/` separated) among its children and does not ignore it.
@@ -195,10 +202,14 @@ function libraryWarning(input, root)
     const seatsGone = older && seatsMoved(stampFile, project, stack.readSeatsRoute);
     const shadowed = shadowedSkills(Object.keys(lib.skills || {}), stack.validItemName);
     const parts = [];
-    if (moved) parts.push(`this project's skills and seats are from ${from}, and 2.1.0 moved every skill into the project, and every seat is now a library copy linked per pick, the core carries none (the stack is ${stack.version}) - until /alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run /alfred-code:update now`);
+    // A member's two update instructions name the root too.
+    const listing = moved || seatsGone ? memberRoot(project) : '';
+    const inRoot = listing ? ` in ${listing}` : '';
+    const forMembers = listing ? ' - it updates its members' : '';
+    if (moved) parts.push(`this project's skills and seats are from ${from}, and 2.1.0 moved every skill into the project, and every seat is now a library copy linked per pick, the core carries none (the stack is ${stack.version}) - until /alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run /alfred-code:update${inRoot} now${forMembers}`);
     // The seats' loss names the update once: its own line ends in the instruction, so the stale-copy line leaves its own off.
     else if (older) parts.push(`this project's library copies are from ${from}, the stack is ${stack.version}${seatsGone ? '' : updateAdvice(project)}`);
-    if (seatsGone) parts.push(SEATS_GONE);
+    if (seatsGone) parts.push(`${SEATS_GONE}${inRoot}${forMembers}`);
     if (shadowed.length) parts.push(`an account skill overrides this project's own copy of the same name (Claude Code runs personal over project): ${shadowed.join(', ')} - remove the account copy once every project has updated`);
     return parts.length ? `alfred-code: ${parts.join('; ')}.` : '';
 }
