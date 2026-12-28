@@ -2,7 +2,7 @@
 // A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
 import type { CopyPlan, FlagValue, GitCall, TarPlan, UnzipPlan } from './shell-writes-types.mts';
 import { present, PS_VALUE_PARAMS } from './shell-writes-constants.mts';
-import { CLONE_VALUE, COPY_SHORT_LONG, COPY_VALUE_LONG, INSTALL_SHORT_LONG, TAR_ABSOLUTE_LONG, TAR_SHORT_LONG,COPY_VALUE_SHORT, CURL_FLAGS, GH_CLONE_VALUE, INIT_VALUE, LONG_WHOLE, NO_VALUES, PATCH_VALUE, RESTORE_VALUE, SORT_FLAGS, TAR_MODE_LONG, TAR_MODES, TAR_VALUE_LONG, TAR_VERBS, WGET_FLAGS, ZIP_OUT, ZIP_VALUE } from './shell-writes-verbs-constants.mts';
+import { CLONE_VALUE, COPY_SHORT_LONG, COPY_VALUE_LONG, CP_VALUE_LONG, TAR_ABSOLUTE_LONG, TAR_SHORT_LONG, COPY_VALUE_SHORT, CURL_FLAGS, GH_CLONE_VALUE, INIT_VALUE, LONG_WHOLE, NO_VALUES, PATCH_VALUE, RESTORE_VALUE, SORT_FLAGS, TAR_MODE_LONG, TAR_MODES, TAR_VALUE_LONG, TAR_VERBS, WGET_FLAGS, ZIP_OUT, ZIP_VALUE } from './shell-writes-verbs-constants.mts';
 
 // ---- the other write verbs' destinations (audit 2026-10-30 HK-14) --------------------------------------------------
 // `curl -o`, `wget -O`, `tar -C` / `tar cf`, `unzip -d`, `dd of=`, `patch <file>`, `ditto <src> <dst>`, `zip <archive>`, `7z a <archive>`,
@@ -174,8 +174,8 @@ export function copyPlan(verb: string, argv: string[]): CopyPlan {
     const a = argv[i] as string;
     if (a === '--') { for (const item of argv.slice(i + 1)) operands.push(item); break; }
     if (a.startsWith('--')) {
-      // rsync takes none of these shortened here; `--strip-program` stays whole, since `--strip` is a flag of its own
-      const short = verb === 'rsync' ? [] : verb === 'install' ? INSTALL_SHORT_LONG : COPY_SHORT_LONG;
+      // rsync takes none shortened here; `--strip` is a whole flag of install, not the first letters of --strip-program
+      const short = a === '--strip' ? [] : COPY_SHORT_LONG[verb] ?? [];
       const name = longName(a, short) || a.replace(/=.*$/, '');
       const inline = a.includes('=') ? a.slice(a.indexOf('=') + 1) : null;
       if (name === '--target-directory') tdir = inline !== null ? inline : argv[++i];
@@ -183,7 +183,7 @@ export function copyPlan(verb: string, argv: string[]): CopyPlan {
       else if (name === '--recursive' || name === '--archive') recursive = true;
       else if (name === '--parents' || name === '--relative') parents = true;
       else if (name === '--symbolic') symbolic = true;
-      else if (COPY_VALUE_LONG.has(name) && inline === null) i++;
+      else if (inline === null && (COPY_VALUE_LONG.has(name) || (verb === 'cp' && CP_VALUE_LONG.includes(name)))) i++;
       continue;
     }
     if (a.length < 2 || a[0] !== '-') { operands.push(a); continue; }
@@ -299,7 +299,7 @@ export function gitDestinations(call: GitCall): string[] {
       const a = argv[i] as string;
       if (a === '--') { for (const word of argv.slice(i + 1)) pos.push(word); break; }
       if (longName(a, ['--separate-git-dir'])) { const at = a.indexOf('='); out.push(at < 0 ? argv[++i] : a.slice(at + 1)); continue; }
-      if (values.has(a)) { i++; continue; }
+      if (!a.includes('=') && (values.has(a) || longName(a, [...values]))) { i++; continue; }
       if (a.startsWith('-')) continue;
       pos.push(a);
     }

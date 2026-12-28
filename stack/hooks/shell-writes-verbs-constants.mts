@@ -16,11 +16,20 @@ export const LONG_WHOLE: ReadonlySet<string> = new Set(['--list', '--checkpoint'
 export const TAR_MODES: Record<string, string> = { '--extract': 'x', '--get': 'x', '--create': 'c', '--append': 'r', '--update': 'u' };
 export const TAR_MODE_LONG: readonly string[] = Object.keys(TAR_MODES);
 export const TAR_ABSOLUTE_LONG: readonly string[] = ['--absolute-names', '--absolute-paths'];
-// The names with a value that count shortened: every program of the verb reads such a word as that option, or refuses it.
-export const TAR_SHORT_LONG: readonly string[] = ['--directory', '--file', '--strip-components', '--transform', '--xform'];
-export const COPY_SHORT_LONG: readonly string[] = ['--target-directory', '--no-target-directory', '--parents', '--suffix'];
-export const INSTALL_SHORT_LONG: readonly string[] = [...COPY_SHORT_LONG, '--mode', '--owner', '--group'];
-export const TAR_VALUE_LONG =['--directory', '--file', '--strip-components', '--transform', '--xform', '--exclude', '--exclude-from', '--files-from',
+// The names that count shortened, a list per program: the program that runs reads such a word as that option, or refuses it.
+// A name in another program's list is read wrong: `--p` is --parents for cp and --physical for ln.
+export const TAR_SHORT_LONG: readonly string[] = ['--directory', '--file', '--strip-components', '--transform', '--xform', '--owner', '--group', '--files-from',
+  '--use-compress-program'];
+const MV_SHORT_LONG = ['--target-directory', '--no-target-directory', '--suffix'];
+// cp alone takes the next word for these two: rsync's --sparse is a flag
+export const CP_VALUE_LONG: readonly string[] = ['--sparse', '--no-preserve'];
+export const COPY_SHORT_LONG: Readonly<Record<string, readonly string[]>> = {
+  mv: MV_SHORT_LONG,
+  cp: [...MV_SHORT_LONG, '--parents', '--recursive', '--archive', ...CP_VALUE_LONG],
+  ln: [...MV_SHORT_LONG, '--symbolic'],
+  install: [...MV_SHORT_LONG, '--mode', '--owner', '--group', '--strip-program'],
+};
+export const TAR_VALUE_LONG = ['--directory', '--file', '--strip-components', '--transform', '--xform', '--exclude', '--exclude-from', '--files-from',
   '--use-compress-program', '--owner', '--group', '--mode', '--mtime', '--newer', '--after-date', '--format', '--blocking-factor', '--record-size',
   '--label', '--volno-file', '--to-command', '--checkpoint-action', '--suffix', '--rsh-command', '--index-file', '--level', '--listed-incremental'];
 export const COPY_VALUE_SHORT: Record<string, string> = { cp: 'S', mv: 'S', ln: 'S', install: 'mogSt', rsync: 'eBfMT@' };
@@ -33,6 +42,6 @@ export const COPY_VALUE_LONG = new Set(['--suffix', '--target-directory', '--mod
 export const PS_COPY = new Set(['copy-item', 'cpi', 'copy', 'move-item', 'mi', 'move']);
 export const PATCH_VALUE = 'pFDBYzVgrodi';
 export const CLONE_VALUE = new Set(['-b', '--branch', '-o', '--origin', '--depth', '--reference', '--reference-if-able', '-c', '--config', '--template',
-  '--separate-git-dir', '-u', '--upload-pack', '-j', '--jobs', '--filter', '--shallow-since', '--shallow-exclude', '--bundle-uri', '--server-option', '--ref-format']);
+  '--separate-git-dir', '-u', '--upload-pack', '-j', '--jobs', '--filter', '--shallow-since', '--shallow-exclude', '--bundle-uri', '--server-option', '--ref-format', '--revision']);
 export const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial-branch', '--object-format', '--ref-format']);
 export const RESTORE_VALUE = new Set(['--source', '--conflict', '--pathspec-from-file']);

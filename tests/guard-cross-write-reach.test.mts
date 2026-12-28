@@ -418,6 +418,30 @@ test('a shortened option of cp, mv, ln, install and git init is read as the whol
   ]);
 });
 
+// One list per program: `--p` is --physical for ln and --parents for cp, and `--sparse` takes a word in cp only.
+test('a shortened word is read by the option list of the program that runs', posix, () => {
+  settle('ws/api/flat/settings.json', OFF);
+  settle('ws/api/off.json', '{}\n');
+  settle('ws/api/.claude/off.json', OFF);
+  settle('ws/api/.claude/settings.json', '{}\n');
+  put('ws/api/tree/a.txt');
+  expect('stopped', [
+    'ln -f --p flat/settings.json .claude', 'ln -f --par flat/settings.json .claude',
+    'cp --recurs "$X" .', 'cp --recursi "$X" .', 'cp --arch "$X" .', 'cp --archi "$X" .', 'cp --recurs $(ls -d tree) .', 'cp --arch $(ls -d tree) .',
+    'ln -f --symb off.json .claude/settings.json', 'ln -f --symbol off.json .claude/settings.json',
+    `git init --initial main ${OUT}/g`, `git init --object-f sha1 ${OUT}/g`,
+    `git clone --bran main ./src ${OUT}/g`, `git clone --dep 1 ./src ${OUT}/g`, `git clone --orig up ./src ${OUT}/g`, `git clone --revision main ./src ${OUT}/g`, `git clone --revis main ./src ${OUT}/g`,
+    `install build/a.txt ${OUT}/z --strip-p strip`, `install build/a.txt ${OUT}/z --strip-program strip`, `install --strip build/a.txt ${OUT}/z`,
+    `tar --own -t -cf ${OUT}/z.tar src`, `tar --gro -t -cf ${OUT}/z.tar src`, `tar --use -t -cf ${OUT}/z.tar src`, `tar --files -t -cf ${OUT}/z.tar src`,
+    `cp build/a.txt ${OUT}/z --sparse always`, `cp build/a.txt ${OUT}/z --spars always`, `cp build/a.txt ${OUT}/z --no-preserve mode`, `cp build/a.txt ${OUT}/z --no-pres mode`,
+    // rsync's --sparse is a flag
+    `rsync build/a.txt --sparse ${OUT}/z`,
+  ]);
+  expect('pass', [
+    'cp build/a.txt build/z --sparse always', 'cp build/a.txt build/z --no-preserve mode', 'install build/a.txt build/z --strip-p strip', 'git clone --dep 1 ./src build/g', 'git init --initial main build/g',
+  ]);
+});
+
 test('the same words inside the project pass', posix, () => {
   archives();
   put('ws/api/flat/notes.txt');
