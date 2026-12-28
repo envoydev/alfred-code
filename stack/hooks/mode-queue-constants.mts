@@ -10,6 +10,12 @@ export const COMMAND_FORM_RE = /^\s*(?:\/|<command-(?:message|name)>)/;
 export const SCHEDULED_LINE = 'was not switched: this text stands in a scheduled task or an agent\'s message of this session - type it yourself in other words, or as the command after Esc';
 export const BUSY_LINE = 'was not switched: another switch of this session holds the lock - type it again';
 export const SCORING_KEYS: readonly string[] = ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS', 'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR'];
+// The queue reader: how far back it starts with no stored byte, how much one call reads, the growth worth storing with no
+// switch found, and the removals that deliver a queued text rather than take it back.
+export const QUEUE_BACK_BYTES = 256 << 10;
+export const QUEUE_READ_MAX_BYTES = 8 << 20;
+export const QUEUE_STORE_BYTES = 64 << 10;
+export const QUEUE_DELIVERED: ReadonlySet<string> = new Set(['absorbed_mid_turn', 'delivered_to_agent']);
 // How far past now a recorded time may lie and still be one.
 export const AHEAD_MS = 60_000;
 // A guard level that goes up closes, one that goes down opens.

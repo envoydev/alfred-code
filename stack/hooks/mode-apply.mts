@@ -206,7 +206,7 @@ export function refreshModes(root: string, keys: readonly string[], before: Reco
 }
 
 // The state line of the bare command.
-function stateLine(host: ModeHost, flags: ModeFlags): string
+export function stateLine(host: ModeHost, flags: ModeFlags): string
 {
     const name = flags.mode as ModeName;
     if (name === 'auto-run' || name === 'auto-compact') return commandLine(host, { ...flags, autoRun: null, compact: null, presence: null, window: null });

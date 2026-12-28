@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { SCHEDULE_TOOLS, SCHEDULED_FILE, STANDING_TAIL_BYTES } from './mode-queue-constants.mts';
+import { SCORING_LEVEL, SCORING_ROUNDS, SCORING_STALL } from './hook-prelude-scoring-constants.mts';
 import type { ModeFlags } from './guard-fresh-session-start-types.mts';
 import type { ModeHost, Standing, Waiting } from './mode-types.mts';
 const require = createRequire(import.meta.url);
@@ -81,8 +82,23 @@ export function scheduled(host: ModeHost, text: string, rowAt?: number): boolean
     return called || fired > 0;
 }
 
+// The line a typed scoring size outside its range gets; '' where every size may be written. `on level 90` reads as
+// stall 90: with an on, no level typed and a number in the level range, the order the user may have meant is named.
+export function scoringRefusal(flags: ModeFlags): string
+{
+    const level = sized(flags.level);
+    const rounds = sized(flags.rounds);
+    const stall = sized(flags.stall);
+    if (level !== null && (level < SCORING_LEVEL.min || level > SCORING_LEVEL.max)) return `[mode] the level is a whole number from ${SCORING_LEVEL.min} to ${SCORING_LEVEL.max} - nothing changed`;
+    if (rounds !== null && (rounds < SCORING_ROUNDS.min || rounds > SCORING_ROUNDS.max)) return `[mode] the rounds are a whole number from ${SCORING_ROUNDS.min} to ${SCORING_ROUNDS.max} - nothing changed`;
+    if (stall === null || (stall >= SCORING_STALL.min && stall <= SCORING_STALL.max)) return '';
+    const levelLike = stall >= SCORING_LEVEL.min && stall <= SCORING_LEVEL.max;
+    const order = flags.scoring === 'on' && level === null && levelLike ? ' - to set the level, type on <level> level <stall>' : '';
+    return `[mode] the stall is a whole number from ${SCORING_STALL.min} to ${SCORING_STALL.max}${order} - nothing changed`;
+}
+
 // The words a text types of one mode, so a waiting row is matched by what it switches and not by its spelling.
-function keyOf(host: ModeHost, text: string): string
+export function keyOf(host: ModeHost, text: string): string
 {
     const flags = host.prelude.modeFlags(text);
     const words = flags.mode ? wordsOf(flags) : '';

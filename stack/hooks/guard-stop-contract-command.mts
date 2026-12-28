@@ -433,6 +433,11 @@ if (ctx.payload.hook_event_name === 'Stop') {
   process.exit(2); // guard-ask: Stop hold
 }
 
+// A mode command held during the turn is applied before the ask is judged; its line rides with the ask's notes.
+let held: string[] = [];
+if (ctx.payload.tool_name === 'AskUserQuestion') {
+  try { held = (require('./mode-queue.mts') as typeof import('./mode-queue.mts')).applyQueued(ctx.payload as unknown as Record<string, unknown>); } catch { held = []; }
+}
 readAutoRun(ctx);
 // A2b runs first: the deny comes before any auto-answer. A throw while judging fails open; the denial's own exit stays outside the try.
 if (ctx.payload.tool_name === 'AskUserQuestion') {
@@ -471,7 +476,7 @@ function reAskDeny() {
 }
 if (ctx.payload.tool_name === 'AskUserQuestion') { try { reAskDeny(); } catch (e) { if (ctx.reaskDenied) throw e; } }
 if (ctx.payload.tool_name === 'AskUserQuestion') {
-  const notes = [];
+  const notes = [...held];
   ctx.askFixed = null;
   // the user's answer to a waited ask is theirs: the model must not log it as an `auto:` pick (second-pass audit C4, N03)
   if (ctx.autoAskWaits) notes.push('This ask waits for the user. Their answer is their own: never report it as an auto-run pick.');

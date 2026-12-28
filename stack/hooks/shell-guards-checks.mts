@@ -65,7 +65,7 @@ function isOn(prelude: Prelude | null, guard: string): boolean
 
 const SELF_FILE = `${SELF}.js`;
 // An answer that lets the call go on and tells the model or Claude Code something.
-const passing = (hso: Hso): GuardResult => ({ guard: SELF_FILE, code: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...hso } }) });
+export const passing = (hso: Hso): GuardResult => ({ guard: SELF_FILE, code: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...hso } }) });
 const reasonOf = (text: string): string => firstLine(text).slice(0, 200);
 
 // -- a command the guards cannot read in the hook's time: a hook that times out lets the call through --

@@ -134,6 +134,13 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   schedule's text from a typed one where no `CronCreate`-like call or schedule file holds it, or where it stands inside a
   longer value; two closing words written without the lock at once can still write over each other; typed `medium` cannot
   override a `high` or a `low` that another layer gives.
+  THE HELD COMMAND (`mode-queue.mts applyQueued`): a mode command typed during a turn waits in the transcript's queue rows.
+  The two dispatchers read them before the first guard, the stop contract before an ask, and both prompt hooks before their
+  own switch; each goes through `applySwitch`. A row taken back (a removal with no delivery reason, `popAll`) or delivered
+  (a typed row with the same words) is dropped. One call reads at most 8 MB, from 256 KB back at first. A seat's call
+  applies and says nothing; the main session is told at its next call. Off: `guard-stop-contract:mode-queue`. LIMITS: the
+  rows of a word taken back with Esc are not measured; a held word behind more than 256 KB is missed where no call had
+  read 64 KB before it; a line beside an exit-2 block or a denied ask is not seen, though the switch is applied.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own
   row's `permissionDecision.source` opens `user` (`hook-prelude-answers.mts byUser`, D25), so under the standing variable no

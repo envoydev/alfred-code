@@ -102,10 +102,14 @@ export function modePrompt() {
   // Of the parked and the done lists only a seen list goes: each list is a close's to print, however old.
   if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'AUTO-APPROVED-', 'PARKED-', 'AWAY-DONE-', 'AWAY-WAYS-', 'AWAY-ACT-', 'MODE-QUEUED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' || prefix === 'AWAY-DONE-' ? { suffix: '.seen' } : {});
   const flags = pre.modeFlags(prompt);
+  // a command held during the turn is applied ahead of this prompt's own switch; this hook says its own two modes
+  let held: string[] = [];
+  try { held = (require('./mode-queue.mts') as typeof import('./mode-queue.mts')).applyQueued(guardFreshSessionStartState.payload as Record<string, unknown>, process.env, ['auto-run', 'auto-compact']); } catch { held = []; }
   let stamp = null;
   try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }
-  const lines = flags.mode ? [modeCommand(pre, flags, root, stamp, markerFile)].filter(Boolean) : [];
-  if (flags.mode === 'auto-run' && flags.autoRun && !flags.extra) statusAfter(pre, root);
+  const own = flags.mode ? modeCommand(pre, flags, root, stamp, markerFile) : '';
+  const lines = [...held.filter((line) => line !== own), own].filter(Boolean);
+  if ((flags.mode === 'auto-run' && flags.autoRun && !flags.extra) || held.length) statusAfter(pre, root);
   // a retired flag: the parser strips a flow command's leading run into `old`, and one typed with no command before
   // it is the prompt's first word. Each gets the pointer; with auto-run off for this prompt the run is said attended,
   // which outranks an older copied skill body that still reads the flag; with it on, a retired off flag is told it
