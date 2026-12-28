@@ -83,6 +83,8 @@ test('carriedScripts: pnpm -r reads a list with comments, and judges what exec r
     assert.deepStrictEqual(texts('pnpm --recursive exec --parallel -- eslint .'), ["'eslint' '.'"]);
     assert.deepStrictEqual(texts("pnpm -r exec -c 'git reset --hard'"), ['git reset --hard']);
     assert.deepStrictEqual(texts('pnpm -r exec'), []);
+    assert.deepStrictEqual(texts('pnpm exec -r git reset --hard'), ["'git' 'reset' '--hard'"]);
+    assert.deepStrictEqual(texts('pnpm --filter web exec git reset --hard'), ["'git' 'reset' '--hard'"]);
   }
 });
 
