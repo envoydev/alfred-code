@@ -16,7 +16,7 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readVersion, stampFiles } from './stamp-command.mts';
-import { BLANK_LINE, HEADING, NOTES_MAX, WHAT_YOU_DO } from './release-notes-constants.mts';
+import { BLANK_LINE, HEADING, LEADS_ON, NOTES_MAX, WHAT_YOU_DO } from './release-notes-constants.mts';
 import type { Section } from './release-notes-types.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./release-notes.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -63,14 +63,17 @@ export function owed(sections: Section[], since: unknown, { table = false }: { t
     });
 }
 
-// A section as its heading, its first paragraph and, where it has one, what the user does after the update.
+// A section as its heading, its first paragraph and, where it has one, what the user does after the update; each with
+// what it announces where it ends in a colon.
 function shortText(text: string): string
 {
     const [heading = '', ...body] = text.split('\n');
     const paragraphs = body.join('\n').split(BLANK_LINE).map((p) => p.replace(/^\n+/, '').trimEnd()).filter(Boolean);
-    const first = paragraphs[0];
-    const todo = paragraphs.find((p) => p.startsWith(WHAT_YOU_DO));
-    return [heading, first, todo === first ? '' : todo].filter(Boolean).join('\n\n');
+    const todo = paragraphs.findIndex((p) => p.startsWith(WHAT_YOU_DO));
+    const kept = new Set([0, todo]);
+    // A set visits what is added while it is walked, so a colon behind a colon is followed too.
+    for (const i of kept) if (LEADS_ON.test(paragraphs[i] ?? '')) kept.add(i + 1);
+    return [heading, ...paragraphs.filter((_, i) => kept.has(i))].join('\n\n');
 }
 
 // The texts to print and, past NOTES_MAX, the line that says so: each dated section short, and where that is still past it

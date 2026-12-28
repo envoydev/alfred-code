@@ -4,8 +4,13 @@
 export const HEADING = /^## (in|after|table)\b(?:\s+(\d+\.\d+\.\d+))?/;
 
 // The most characters of owed sections printed whole. Claude Code cuts a command's output at about 30,000, and the notes
-// share the update's one command with the workspace plan.
-export const NOTES_MAX = 16_000;
+// share the update's one command with the preflight and the workspace plan. The hop from 3.28.0 needs 16,654 to keep every
+// section's first paragraph. The rest of the command, measured on that hop on 2026-12-28: 605 characters for a project
+// alone, and 24,803 for a root with three children, 22,513 of them update-workspace.md. So the root's command passes
+// 30,000 whatever this value is.
+export const NOTES_MAX = 18_000;
 // The paragraph the short form of a section keeps beside its first one.
 export const WHAT_YOU_DO = 'What you do after the update:';
 export const BLANK_LINE = /\n[ \t]*\n/;
+// A paragraph that ends in a colon, bold or not: the short form keeps the one after it too.
+export const LEADS_ON = /:\**$/;

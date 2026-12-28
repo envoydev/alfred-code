@@ -71,8 +71,8 @@ test('the shipped history: every heading places, the newest release owes nothing
 });
 
 // The long hop (2026-12-28): Claude Code cuts a command's output at about 30,000 characters, and the notes share the
-// update's one command with the workspace plan, so past 16,000 they print short.
-const LIMIT = 16000;
+// update's one command with the workspace plan, so past 18,000 they print short.
+const LIMIT = 18000;
 const printed = (md: string, ...extra: string[]): { file: string; out: string } =>
 {
     const file = path.join(tmp(), 'h.md');
@@ -90,7 +90,7 @@ const pair = (total: number): string[] =>
     return [first, `${head}${'x'.repeat(total - first.length - 2 - head.length)}`];
 };
 
-test('short form: at 16,000 characters the sections print whole, byte for byte', () =>
+test('short form: at 18,000 characters the sections print whole, byte for byte', () =>
 {
     const [a, b] = pair(LIMIT) as [string, string];
     assert.equal(`${a}\n\n${b}`.length, LIMIT);
@@ -112,6 +112,23 @@ test('short form: a first paragraph that is a list stays whole, and a what-you-d
     const { out } = printed(`${list}\n\n${only}\n`);
     assert.ok(out.includes('## in 2.0.0 - list\n\n- one\n- two\n  still two\n\n## in 2.0.0 - only\n\nWhat you do after the update: restart.\n\nrelease notes: shortened'), out.slice(0, 400));
     assert.equal(out.split('restart.').length, 2);
+});
+
+test('short form: a kept paragraph that ends in a colon keeps what it announces', () =>
+{
+    const first = section('colon', '**These now ask:**', '- one\n- two', 'detail'.repeat(4000));
+    const chain = section('chain', 'intro:', 'then:', '- three', 'detail', 'What you do after the update: run these:', '- four', 'last detail');
+    const { out } = printed(`${first}\n\n${chain}\n`);
+    assert.ok(out.includes('## in 2.0.0 - colon\n\n**These now ask:**\n\n- one\n- two\n\n## in 2.0.0 - chain\n\nintro:\n\nthen:\n\n- three\n\n' +
+        'What you do after the update: run these:\n\n- four\n\nrelease notes: shortened'), out.slice(0, 500));
+});
+
+test('short form: the hop from 3.28.0 keeps every section\'s first paragraph', () =>
+{
+    const out = execFileSync(process.execPath, [SCRIPT, '--since', '3.28.0'], { encoding: 'utf8' });
+    assert.doesNotMatch(out, /as a heading alone/);
+    for (const s of owed(sectionsOf(fs.readFileSync(HISTORY, 'utf8')), '3.28.0'))
+        assert.ok(out.includes(s.text.split(/\n[ \t]*\n/).slice(0, 2).join('\n\n')), s.text.split('\n')[0]);
 });
 
 test('short form: far over, the oldest sections are a heading alone and the newest stay short', () =>
