@@ -33,7 +33,7 @@ function fixtureOf(proj: string): Fixture
         return file;
     };
     fs.mkdirSync(at('tmp-area'), { recursive: true });
-    return { home, proj: path.join(home, path.basename(proj)), other: at('other-repo'), at, put };
+    return { home, proj: path.join(home, path.basename(proj)), other: at('other-repo'), began: Date.now(), at, put };
 }
 
 // The run-made pass route with a twin that must still hold, and a prompt that names a file and opens nothing, through the
