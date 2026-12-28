@@ -350,3 +350,14 @@ test('mode:scoring: a level typed without floor is said to be a target', () =>
 {
     assert.match(squash(read('setup-plugin/commands/mode/scoring.md')), /with a level and without `floor` - then say 'The level is a target: auto-run may release under it\. End the line with floor to make it a minimum\.'/);
 });
+
+// an update asks for the children only where a child would change, ignores are asked once, and the two files left for the commit are named
+test('update: no cascade ask where no child row changes or the join was just answered, and one git ignore ask for all', () =>
+{
+    const workspace = squash(read('setup-plugin/references/update-workspace.md'));
+    assert.match(workspace, /no child row changes: each has one version on both sides of its `->`, `add=-`, `drop=-`, no indented ask, and the plan names no `rescan:` row/);
+    assert.match(workspace, /join ask \(`workspace-include\.md`\) was just answered with children to include, and no child row carries an indented ask/);
+    const close = squash(read('setup-plugin/references/update-close.md'));
+    assert.match(close, /ONE ask names them all[^.]*never one ask per child/);
+    assert.match(close, /`<data root>\/variables\.json` as untracked, say once that both are for the project's commit/);
+});

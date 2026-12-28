@@ -116,7 +116,9 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   ```
 
   and apply the answer with `--apply gitignore` or `--apply exclude`, reporting its `applied` /
-  `current` line. A `none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was
+  `current` line. Where more than one project of this run has an offer, ONE ask names them all, and the answer is applied
+  to each with its own `--root <rel>` - never one ask per child. Where git newly lists `<data root>/.gitignore` or
+  `<data root>/variables.json` as untracked, say once that both are for the project's commit, on purpose. A `none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was
   written: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure`. Unattended, take the Recommended option and log
   it.
 - **NESTED** - read only when step 2 had a `nested:` row: each `remove-nested:` line its removal printed, verbatim. A nested

@@ -31,8 +31,16 @@ Paste the plan's table in your message verbatim, its `total:` line included, bef
 Asked whenever a project below would run: the plan names a second project, or a `rescan:` row (it counts as a project
 below; the join comes after this ask is answered, and one that prints a `!!` line is reported and skipped); a plan whose
 only rows below are `gone:` asks nothing and runs the cascade, which only removes their lines. `<n>` is the plan's count
-less this project, plus the `rescan:` rows. In the same AskUserQuestion
-call as step 2's own asks while it holds fewer than four questions, else a call of its own right after. When a child
+less this project, plus the `rescan:` rows.
+
+Two cases ask nothing and take 'Yes, update them too', said in one line:
+
+- no child row changes: each has one version on both sides of its `->`, `add=-`, `drop=-`, no indented ask, and the plan
+  names no `rescan:` row;
+- this run's join ask (`workspace-include.md`) was just answered with children to include, and no child row carries an
+  indented ask: that answer is the yes for them.
+
+Else ask. In the same AskUserQuestion call as step 2's own asks while it holds fewer than four questions, else a call of its own right after. When a child
 row carries its own asks:
 
 ```ask
