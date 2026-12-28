@@ -193,9 +193,11 @@ test('a guarded act followed by a very long chain of prefixes is stopped within 
   // the hook's own start is no part of the reading: Node 22 strips the types again at each start
   // the lowest of three: a cold first start is over twice the rest, and it would loosen the bound below twice
   const start = Math.min(...[1, 2, 3].map(() => hookCpuMs(() => judged(`rm -rf ${OUT}`))));
-  // The reading's bound follows the machine: its own plain start, four times over, and never under 2 s. A Mac reads the
-  // worst row in under twice its start, and a slow CI runner passed 2 s with the act stopped.
-  const bound = Math.max(2000, 4 * start);
+  // What the bound keeps: the reading ends far inside the hook's own limit (220 s for shell-guards), past which Claude Code
+  // runs the call unasked. It follows the machine: the worst row (eval) costs about five starts on a Mac and on a Windows
+  // runner alike, so ten starts, never under 2 s - under 6 s of 220 on that runner.
+  const bound = Math.max(2000, 10 * start);
+  const taken = new Map<string, number>();
   for (const [name, tail] of rows) {
     let stopped = false;
     let cpu = Infinity;
@@ -207,6 +209,12 @@ test('a guarded act followed by a very long chain of prefixes is stopped within 
     } catch { stopped = false; /* a killed reading is no verdict */ }
     if (!stopped || cpu > bound) wrong.push(`${name}: stopped ${stopped}, ${Math.round(cpu)} ms of ${Math.round(bound)}`);
     if (wrong.length > 2) break;
+    taken.set(name, cpu);
+  }
+  // and it grows with the chain, not with its square: four times the prefixes cost about four times the reading
+  for (const [name] of FORMS) {
+    const [short, long] = [taken.get(`${name} sudo x 10000`), taken.get(`${name} sudo x 40000`)];
+    if (short !== undefined && long !== undefined && long > 6 * Math.max(short, start)) wrong.push(`${name} sudo: ${Math.round(short)} ms at 10000, ${Math.round(long)} at 40000`);
   }
   assert.deepStrictEqual(wrong, []);
 });
