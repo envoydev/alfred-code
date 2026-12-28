@@ -265,7 +265,7 @@ export function gitCallOf(cmd: Cmd, c: Cand): GitCall {
     const long = eq < 0 ? a : a.slice(0, eq);
     if (GIT_VALUE_LONG.has(long)) {
       const v = eq < 0 ? (k + 1 < argv.length ? (argv[++k] as string) : '') : a.slice(eq + 1);
-      if (long === '--git-dir') call.gitDir = v; else if (long === '--work-tree') call.workTree = v;
+      if (long === '--git-dir') call.gitDir = v; else if (long === '--work-tree') call.workTree = v; else if (long === '--config-env') call.configEnv.push(v);
       continue;
     }
     if (a.startsWith('-')) continue;

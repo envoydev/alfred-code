@@ -1098,8 +1098,10 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     a URL no remote names, or only as a tag, reads as unpushed; a post-commit hook of the project that pushes is not seen; a zsh
     `cdpath` set and not exported is not seen; 'stop committing dist files' still takes the word back, since the verb reader
     reads it as a refusal; `guard-config-protection` does not read `git update-index --index-info` or `--cacheinfo` for the
-    mode file; where no word is saved, a file made from the mode file itself and moved back onto it passes while the command names no
-    auto-run key.
+    mode file, so `--index-info` and `git reset HEAD~1` can untrack it; an alias written into `.git/config` in the same call is not
+    seen; 'I will do the commits' does not hold the word. Where no word is saved, `jq|sed '<filter>' <mode file> > X && mv|cp X <mode
+    file>` passes; `cat n.json > <mode file>`, `sed -i.bak -f s.sed <mode file>`, a `sed` filter that reads a file and a script can
+    turn the mode to `away`.
   - The commit gate reads a `-c alias.*` call it cannot expand as one nobody can read, a call folder that is not on disk as the shell's own,
     and a `-C` path with `..` on disk. A commit whose `git rev-parse --show-toplevel` fails for any reason but 'no repository'
     or 'no work tree' is refused.

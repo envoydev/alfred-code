@@ -36,9 +36,12 @@ export function readActs(ctx: UngatedCommitContext): void {
   ctx.command = ctx.gitRead.command;
   ctx.parsed = ctx.gitRead.parsed;
   ctx.calls = ctx.gitRead.calls.map((c) => (c.sub === 'stage' ? { ...c, sub: 'add' } : c)); // `git stage` is git's own name for add
-  // An alias made on the command line that the reader did not expand (`-c alias.am='commit --amend' am`, `--config-env=alias.x=V`) may run anything,
+  // An alias made on the command line that the reader did not expand (`-c alias.zq.command='commit' zq`, `--config-env=alias.x=V`) may run anything,
   // so nobody can read that call. One it did expand stands under the command it names.
-  const madeAlias = (c: Call): boolean => [...(c.config || []), ...(c.configEnv || [])].some((v) => String(v).toLowerCase().startsWith(`alias.${String(c.sub).toLowerCase()}=`));
+  const madeAlias = (c: Call): boolean => {
+    const name = `alias.${String(c.sub).toLowerCase()}`;
+    return [...(c.config || []), ...(c.configEnv || [])].some((v) => [`${name}=`, `${name}.command=`].some((key) => String(v).toLowerCase().startsWith(key)));
+  };
   ctx.calls = ctx.calls.map((c) => (madeAlias(c) ? { ...c, opaque: true } : c));
   ctx.bareText = null; // the command with heredoc bodies and comments blanked, positions kept
   // A commit dry run commits nothing (R3-m7). A git call whose SUBCOMMAND is not a plain literal - `git $C`,

@@ -258,7 +258,9 @@ test('away: bash 3.2 may end a message at a parenthesis, so the text behind one 
 test('away: the stop-parsing word stops a call of the other shell', { skip: !GIT_OK }, () => {
   const { dir } = stands();
   const reads = reviewed(WORD);
-  for (const command of ["git log --% ' | npm publish '\r\ngit commit -m x", 'echo a --% ; git commit -m x'])assert.match(otherShell(dir, command, reads).stderr, SHAPE, command);
+  for (const command of ["git log --% ' | npm publish '\r\ngit commit -m x", 'echo a --% ; git commit -m x']) assert.match(otherShell(dir, command, reads).stderr, SHAPE, command);
+  // the other shell has no heredoc to be offered
+  assert.doesNotMatch(otherShell(dir, 'git commit -m x; npm publish', reads).stderr, /<<'E'/);
   assert.strictEqual(otherShell(dir, 'git add a.txt &&\r\ngit commit -m x', reads).status, 0);
 });
 
@@ -416,5 +418,11 @@ test('a file the same call makes, laid onto the mode file, asks', { skip: !GIT_O
     assert.strictEqual(judge(`jq . x.json > n.json && ${verb} n.json .claude/settings.local.json`), 2, verb);
   assert.strictEqual(judge(`jq '.env.ALFRED_CODE_AUTO_RUN="1"' .claude/settings.local.json > n.json && mv n.json .claude/settings.local.json`), 2, 'the key named');
   assert.strictEqual(judge('jq . x.json > n.json && mv n.json other.json'), 0);
-  assert.strictEqual(judge('jq . .claude/settings.local.json > n.json && mv n.json .claude/settings.local.json'), 0, 'the file made from itself');
+  const mode = '.claude/settings.local.json';
+  assert.strictEqual(judge(`jq . ${mode} > n.json && mv n.json ${mode}`), 0, 'the file made from itself');
+  // one shape alone is exempt: anything that may feed the new text from elsewhere asks
+  for (const made of [
+    `jq --slurpfile a n.json . ${mode}`, `sed -f s.sed ${mode}`, `jq --arg k "$K"_RUN '.env[$k]="1"' ${mode}`, `jq -s '.[0] * .[1]' ${mode} n.json`,
+    `jq 'input' ${mode}`, `jq '.env + env' ${mode}`,
+  ]) assert.strictEqual(judge(`${made} > n2.json && mv n2.json ${mode}`), 2, made);
 });

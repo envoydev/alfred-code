@@ -268,8 +268,9 @@ function guardOffShell(): Hit | null {
     const a = foldCase(real(abs));
     return written.some((w) => w.index < step.index && (!step.argv || w.argv !== step.argv) && (w.at === a || under(w.at, a) !== null || under(a, w.at) !== null)) ? carriedNow() : null;
   };
-  // a call that reads the mode file, names it twice for that, and names no auto-run key makes its new text from the old one
-  const ownInput = !command.includes('AUTO_RUN') && command.split('settings.local.json').length > 2;
+  // one shape makes the mode file's new text from its old one alone: a `jq` or `sed` filter with no option that reads only it, then a move back onto it
+  const made = /^\s*(?:jq|sed) (?:'([^'$]*)'|[\w.|]+) (\S*settings\.local\.json) > (\S+)(?: &&|;) (?:mv|cp) \3 \2\s*$/.exec(command);
+  const ownInput = !!made && !/ALFRED|AUTO_|\binputs?\b|(?<![.\w])env\b/.test(made[1] || '');
   const done: Set<unknown> = new Set();
   for (const t of scan.targets) {
     const resolveWord = (word: string | undefined) => wordAt(scan, t, word);

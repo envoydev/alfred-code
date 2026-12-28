@@ -234,7 +234,7 @@ export function awayRefusal(ctx: UngatedCommitContext, shown: string): string | 
   if (typed !== 'away') return `the authorized: quote (${shown}) counts only while auto-run on away stands as the user typed it`;
   let commits: Found[] | null = null;
   try { commits = commitsOf(ctx); } catch { commits = null; }
-  if (!commits) return `auto-run on away covers git commit alone - make the call git add and git commit with literal arguments, beside nothing but a cd or a git read.\n${AWAY_WRITE_THIS}`;
+  if (!commits) return `auto-run on away covers git commit alone - make the call git add and git commit with literal arguments, beside nothing but a cd or a git read.\n${ctx.payload.tool_name === 'PowerShell' ? AWAY_WRITE_THIS.replace(' (or -F - <<\'E\')', '') : AWAY_WRITE_THIS}`;
   try {
     if (!commits.every((c) => ofProject(ctx, c.dir))) return 'auto-run on away covers a commit in this project\'s own repository only';
   } catch { return 'auto-run on away covers a commit in this project\'s own repository only, and git could not say which one this is'; }

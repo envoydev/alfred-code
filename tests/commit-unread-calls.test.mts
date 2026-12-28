@@ -46,6 +46,19 @@ test('an alias made on the command line is a call nobody can read', { skip: !GIT
   for (const command of ['git -c user.name=a status', 'git -c alias.zz=status zz']) assert.strictEqual(status(dir, command), 0, command);
 });
 
+test('a git option whose value is the next word does not hide the act', { skip: !GIT_OK }, () => {
+  const dir = staged(path.join(base(), 'repo'));
+  for (const act of ['commit -m x', 'push origin main'])
+    for (const git of ['git --attr-source HEAD', 'A=q git --config-env user.name=A', 'git --shallow-file x'])
+      assert.strictEqual(status(dir, `${git} ${act}`), 2, `${git} ${act}`);
+  assert.strictEqual(status(dir, 'git --attr-source HEAD status'), 0);
+});
+
+test('an alias made by its command key is a call nobody can read', { skip: !GIT_OK }, () => {
+  const dir = staged(path.join(base(), 'repo'));
+  assert.strictEqual(status(dir, "git -c alias.zq.command='commit -m x' zq"), 2);
+});
+
 test('a call folder that is not on disk is read as the folder the shell stands in', { skip: !GIT_OK }, () => {
   const dir = staged(path.join(base(), 'repo'));
   for (const command of ['cd nodir; git commit -m x', 'git -C nodir status; git -C nodir commit -m x']) assert.strictEqual(status(dir, command), 2, command);
