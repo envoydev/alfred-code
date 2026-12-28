@@ -235,7 +235,9 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
     if (autoBilled(read, pick)) return park('a billed run');
     if (loses(read, { label: pick.label, description: String(pick.description || '').replace(HELD_LIST_RE, ' ') })) return park(LOSS_WHY);
     // a bare yes names no act: it is answered only where the question names a local one (the outward reasons above come first)
-    if (isBareYes(pick.label) && (LOSS_HEADER_RE.test(header) || !asksLocalAct(read))) return park('a bare yes to no local act');
+    // a commit or push consent waits on its own route, with its own reason; a plan approval is read here still, since `away` may excuse its consent
+    const consent = !approves && commitConsentPick(q.question, pick.label);
+    if (isBareYes(pick.label) && (LOSS_HEADER_RE.test(header) || (!consent && !asksLocalAct(read)))) return park('a bare yes to no local act');
     if (isEcho(q.question, pick.label)) return park('a pick that only repeats the question');
     // an ask the English list cannot read waits for the user: a miss could push or post for them, a wait costs one click
     if (ctx.unreadable(`${read} ${pick.label}`)) return park('an ask the English list cannot read');
