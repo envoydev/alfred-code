@@ -2,7 +2,7 @@
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for.
 import type { AskOption } from './guard-stop-contract-types.mts';
 import { AUTO_OUTWARD_RE, CREDENTIAL_READ_RE } from './guard-stop-contract-auto-ask-constants.mts';
-import { ACT_NAMED_RE, ACT_PART_RE, ACT_RULED_OUT_RE, COMMIT_UNSAFE_RE, CONFIRM_MORE_WORDS, LOCAL_ACTS, LOCAL_LEAD_RE, LOCAL_NOT_RE, LOCAL_PRONOUN_RE,CREDENTIAL_HANDLED_RE, CREDENTIAL_WORD_RE, RUN_DOES_RE,FACT_ASK_RE, HELD_LIST_RE, HELD_YOURS_RE, LAND_RE, LIVE_ACT_RE, LOCAL_COMMIT_LABEL_RE, LOCAL_COMMIT_NOT_RE, MAKE_PRIVATE_RE, MERGED_DONE_RE, OWN_STOP_ASK_RE, OWN_STOP_NOT_RE, OWN_STOP_PICK_RE, PAST_WORD_RE,PLAN_PATH_RE, QUOTED_SPAN_RE, RELEASE_TIME_RE, REPO_NAMED_RE, SCOPE_NOTHING_RE, SCOPE_NO_RE, SENT_FACT_OWN_RE, THING_ACT_RE, THING_OPEN_RE, THING_PART_RE, THING_RE, THING_SELF_RE, TIME_PICK_RE, WANTING_RE, WHEN_OPEN_RE } from './guard-stop-contract-ask-constants.mts';
+import { ACT_NAMED_RE, ACT_PART_RE, ACT_RULED_OUT_RE, COMMIT_UNSAFE_RE, CONFIRM_MORE_WORDS, LOCAL_ACTS, LOCAL_LEAD_RE, LOCAL_NOT_RE, LOCAL_PRONOUN_RE,CREDENTIAL_HANDLED_RE, ECHO_NOT_RE, ECHO_PICK_RE, NEXT_STEP_ASK_RE,CREDENTIAL_WORD_RE, RUN_DOES_RE,FACT_ASK_RE, HELD_LIST_RE, HELD_YOURS_RE, LAND_RE, LIVE_ACT_RE, LOCAL_COMMIT_LABEL_RE, LOCAL_COMMIT_NOT_RE, MAKE_PRIVATE_RE, MERGED_DONE_RE, OWN_STOP_ASK_RE, OWN_STOP_NOT_RE, OWN_STOP_PICK_RE, PAST_WORD_RE,PLAN_PATH_RE, QUOTED_SPAN_RE, RELEASE_TIME_RE, REPO_NAMED_RE, SCOPE_NOTHING_RE, SCOPE_NO_RE, SENT_FACT_OWN_RE, THING_ACT_RE, THING_OPEN_RE, THING_PART_RE, THING_RE, THING_SELF_RE, TIME_PICK_RE, WANTING_RE, WHEN_OPEN_RE } from './guard-stop-contract-ask-constants.mts';
 import { ACT_VERB_RE, APPROVE_LABEL_RE, APPROVE_OBJECT_RE, APPROVE_WORD_RE, AUTO_AMOUNT_RE, AUTO_BILL_RE, DOMAIN_MONEY_RE,AUTO_CLAUSE_SPLIT_RE, AUTO_DECLINE_OPEN_RE, AUTO_DEFERRAL_END_RE,AUTO_DEFERRAL_RE, AUTO_FORWARD_AMOUNT_RE, CHANGE_VERBS, COMMIT_ACT_RE, CONFIRM_WORDS, DESCRIBED_RE, HANDOFF_NEGATED_RE, HANDOFF_OPEN_RE, HANDOFF_PLACE_RE, MARK_TAIL_RE, MONEY_WORD_RE, NOT_A_FILE_RE, NO_ACT_WORDS, PAYS_RE, PRONOUN_ACT_RE, QUESTION_MARK_END_RE, REMOTE_NAME_RE, REMOTE_STATE_RE, SENTENCE_SPLIT_RE, SPEND_DATA_RE, STALE_ANY_RE, STALE_IN_BRACKETS_RE, TAIL_ACT_FORM_RE, TAIL_ACT_WORD_RE, TAIL_CLAUSE_SPLIT_RE, TAIL_OTHER_CHAR_RE, TAIL_PERSON_RE, TAIL_SUBJECT_OPEN_RE, USER_STATE_RE, USER_STEP_I_RE, USER_STEP_REASON, USER_STEP_VERBS, USER_STEP_YOU_RE, WAIT_PREFIX_RE, WORD_RE } from './guard-stop-contract-ask-constants.mts';
 
 // Whether a text speaks of the state of a remote.
@@ -110,6 +110,18 @@ export function isBareYes(label: string): boolean
     const words = label.includes('<') ? [] : label.replace(MARK_TAIL_RE, '').toLowerCase().match(WORD_RE) || [];
     return words.length > 0 && words.every((word) => CONFIRM_WORDS.has(word) || CONFIRM_MORE_WORDS.has(word));
 }
+// Whether a label only repeats the question's verb where the text up to the first '?' names what the run must not touch.
+export function isEcho(question: string, label: string): boolean
+{
+    const verb = ECHO_PICK_RE.exec(label.replace(MARK_TAIL_RE, ''))?.[1];
+    if (!verb) return false;
+    const end = question.indexOf('?');
+    const head = end < 0 ? question : question.slice(0, end + 1);
+    return ECHO_NOT_RE.test(head) && new RegExp(`\\b${verb}\\b`, 'i').test(head);
+}
+// Whether the question asks only for the next step, so a grade in it may leave that step to the run.
+export const asksNextStep = (question: string): boolean => askingSentences(question).every((s) => NEXT_STEP_ASK_RE.test(s));
+
 // Whether every sentence that asks names a local act and its object. A second act ('and', 'then') and an outward object end it.
 export function asksLocalAct(question: string): boolean
 {
@@ -124,7 +136,6 @@ export function asksLocalAct(question: string): boolean
             const found = verb.exec(clause);
             if (!found) return false;
             const rest = clause.slice(found[0].length);
-            if (object === null) return /[\w<]/.test(rest);
             return object.test(rest) || (LOCAL_PRONOUN_RE.test(rest) && object.test(question));
         });
     });

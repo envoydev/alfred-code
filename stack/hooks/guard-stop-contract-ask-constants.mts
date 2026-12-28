@@ -199,7 +199,7 @@ export const AUTO_FORWARD_AMOUNT_RE = /(?:\babout|\baround|~|\bup\s+to|\bat\s+mo
 // A label that opens as a decline is read alone for a bill: 'Skip it, mark NOT RUN' spends nothing, whatever the question says.
 export const AUTO_DECLINE_OPEN_RE = /^\s*(?:skip|defer|no\b|not\b|don'?t|do\s+not|leave|hold|keep\b|wait|stop|later|none|park|cancel|decline|postpone|off\b|close\b)/i;
 // The whole label of a decline: a word that only opens one ('Keep it short', 'No review, just go') declines nothing.
-export const AUTO_DECLINE_RE = /^\s*(?:(?:skip|defer|leave|hold|keep|wait|stop|park|cancel|decline|postpone|close)(?:\s+(?:it|them|this|that))?(?:\s+(?:for\s+now|off|here))?|no(?:\s+[\w'-]+)?|not(?:\s+(?:now|yet|today))?|(?:don'?t|do\s+not)\s+[\w'-]+(?:\s+(?:it|them|this|that))?|later|none|off)(?:,?\s+thanks)?[.!]?(?:\s*\(recommended\))?\s*$/i;
+export const AUTO_DECLINE_RE = /^\s*(?:(?:skip|defer|leave|hold|keep|wait|stop|park|cancel|decline|postpone|close)(?:\s+(?:it|them|this|that))?(?:\s+(?:for\s+now|off|here))?|no(?:\s+message)?|not(?:\s+(?:now|yet|today))?|(?:don'?t|do\s+not)(?:\s+(?:do|start)(?:\s+(?:it|them|this|that))?)?|later|none|off)(?:,?\s+thanks)?[.!]?(?:\s*\(recommended\))?\s*$/i;
 // The text a pick is judged on, its ticket keys (PROJ-12, case-sensitive) read as the word 'ticket'.
 // 'uploads' read as the files stays the files only when the PICK opens with a local verb ('Resize them', 'Fix them') and
 // the ask names nothing that sends them; any other ask holding 'uploads' waits - 'The older uploads failed. Resend
@@ -290,12 +290,12 @@ export const SCOPE_NO_RE = new RegExp(String.raw`(?<=^|[.!?;]\s*)no(?:[\s,]+(?!$
   + String.raw`|,\s*(?:and\s+)?no(?:\s+(?!${SCOPE_NO_BREAK})[\w'-]+){1,10}\s+(?:happens|is\s+made)(?=\s*(?:\.|$))`, 'gi');
 /** 'nothing is pushed', one verb or a list, and at most a tail that says by or to what */
 export const SCOPE_NOTHING_RE = new RegExp(String.raw`\bnothing\s+(?:is|gets|will\s+be)\s+${SCOPE_VERB}(?:(?:\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+)${SCOPE_VERB})*`
-  + String.raw`(?:\s+(?:to|on|by|without|in|from|here|yet)\b(?:(?!${SCOPE_BREAK})[^.;,]){0,100})?(?=\s{0,8}(?:[.;]|$))`, 'gi');
+  + String.raw`(?:\s+(?:to|on|without|in|from|here)\b(?:(?!${SCOPE_BREAK})[^.;,]){0,100})?(?=\s{0,8}(?:\.|$))`, 'gi');
 /** acts a pick's description holds back for a later ask */
 export const HELD_LIST_RE = /\bthe\s+[\w-]+(?:\s*,\s*the\s+[\w-]+){0,8}(?:\s*,)?\s+and\s+the\s+[\w-]+\s+each\s+still\s+asks?\s+first\b/gi;
 export const HELD_YOURS_RE = /\bthe\s+(?:[\w-]+\s+)??(?:push|merge|deploy|release|publish)\s*,?\s+stays\s+yours\s+to\s+(?:start|run|make)\b/gi;
 // an outward word used as a noun names a thing only as the object of a verb that handles it: any other verb may do the act
-export const THING_RE = /\b(stops|fixes|counts|shows|lists|tests|blocks|logs)\s+(?:a|an|the|\d+)\s+(?:(?!(?:and|or|then)\b)[\w-]+\s+){0,2}?(?:purchase|send|charge|post|upload)s?\b(?!,?\s+(?:and|then|with|on|to|for|in)\b)/gi;
+export const THING_RE = /\b(stops|fixes|counts|shows|lists|tests|blocks|logs)\s+(?:a|an|the|\d+)\s+(?:(?!(?:and|or|then)\b)[\w-]+\s+){0,2}?(?:purchase|send|charge|post|upload)s?\b(?=\s*(?:[.?!]|$)|\s+(?:that|which)\b)/gi;
 /** the noun that names a part of the code ('the purchase hint'), read only in a commit's own words */
 export const THING_PART_RE = /\b(?:purchase|send|charge|post|upload)(?=\s+(?:hint|fix|test|page|screen|form|field|button|flow|handler)\b)/gi;
 export const THING_ACT_RE = /\b(?:make|place|complete|submit|confirm|start|run|do)(?:s|es|ing)?\b[^.]{0,80}\b(?:purchase|send|charge|post|upload)s?\b|\b(?:buys?|pays?|we|then|once)\b/i;
@@ -337,17 +337,21 @@ export const RUN_DOES_RE = /\b(?:I|me|now|go ahead|ready to|time to|before|then)
 /** the words a bare yes is made of, beside CONFIRM_WORDS */
 export const CONFIRM_MORE_WORDS = new Set(['on', 'carry', 'please', 'start', 'yep', 'yeah', 'fine', 'agreed', 'sounds', 'good', 'both', 'all', 'them', 'that', 'this', 'done']);
 export const LOCAL_LEAD_RE = /^\s*(?:(?:and|so|now|then|ok|okay)\b[\s,]*)*(?:(?:shall|should|may|can|do|does)\s+(?:i|we)\s+|(?:do\s+you\s+)?want\s+me\s+to\s+|would\s+you\s+like\s+me\s+to\s+|(?:is\s+it\s+)?(?:ok|okay|ready|time)\s+to\s+)?(?:now\s+)?/i;
-/** each set of verbs with what it may act on; `null` is a thing in the project, whatever its name */
-export const LOCAL_ACTS: ReadonlyArray<readonly [verb: RegExp, object: RegExp | null]> = [
+/** each set of verbs with what it may act on */
+export const LOCAL_ACTS: ReadonlyArray<readonly [verb: RegExp, object: RegExp]> = [
   [/^(?:approve|start|continue|begin|proceed\s+with|proceed|go\s+on\s+with|go\s+on|build)\b/i, /\b(?:plan|spec|specification|design|task|step|review|round|phase|wave|batch|stage|draft|work|implementation|refactor)s?\b/i],
   [/^(?:run|rerun|re-run)\b/i, /\b(?:tests?|suite|lint|build|type-?check|capture|checks?|formatter)\b/i],
   [/^apply\b/i, /\b(?:reconcile|rows?|fix(?:es)?|changes?|edits?|plan|findings?|issues|update)\b/i],
-  [/^(?:add|write|create|change|update|rename|move|split|refactor|fix|keep|use|take|skip|commit)\b/i, null],
+  [/^(?:add|write|create|change|update|rename|move|split|refactor|fix|keep|use|take|skip|commit)\b/i,
+    /\b(?:files?|tests?|rows?|columns?|functions?|types?|names?|helpers?|sections?|docs?|notes?|rules?|fields?|parsers?|modules?|class(?:es)?|folders?|lines?|index|findings?|issues|plan|spec)\b/i],
 ];
 /** an object that stands for one the question names elsewhere ('Approve it?') */
-export const LOCAL_PRONOUN_RE = /^\s*(?:(?:it|this|that|these|them)\b|[?.!]*\s*$)/i;
+export const LOCAL_PRONOUN_RE = /^\s*(?:(?:it|this|that|these|them)\b|[?.!]|$)/i;
 /** what is no local object */
-export const LOCAL_NOT_RE = /\b(?:and|then|live|prod|production|stores?|customers?|clients?|public|server|account|invoice|bill|payment|card|domain|DNS|website|site|keychain|password|secret|token|keys?|credentials?|e?-?mail|message|channel|ticket|remote|origin|main|master|develop|trunk|database)\b/i;
+export const LOCAL_NOT_RE = /\b(?:and|then|live|prod|production|stores?|customers?|clients?|public|server|account|invoice|bill|payment|card|domain|DNS|website|site|keychain|password|secret|token|keys?|credentials?|e?-?mail|message|channel|ticket|remote|origin|main|master|develop|trunk|database|cluster|host|vendor|partner|github|rollout|terraform|shared|repository)\b/i;
+// a named pick that only repeats the question's verb ('Settle it' under 'The invoice is open. Settle it?') says no more than a yes
+export const ECHO_PICK_RE = /^\s*([a-z-]+)\s+(?:(?:it|them|this|that|one|both)(?:\s+(?:up|out|in|down|now|again|back|too))?)\s*$/i;
+export const ECHO_NOT_RE = /\b(?:invoice|payment|subscription|card|domain|DNS|website|site|server|stores?|keychain|password|secrets?|tokens?|keys?|credentials?|customers?|clients?|production|remote|origin|pull\s+request)\b/i;
 export const LOSS_HEADER_RE = /\b(?:delete|remove|drop|wipe|reset|discard)\b/i;
 
 /** an act word that only names a part of the code ('the push notification', 'Deploy folder:'), cut before the act is read */
@@ -359,7 +363,9 @@ export const FACT_ASK_RE = /^\s*(?:(?:and|so)\s+)?(?:have\s+you|did\s+you|do\s+y
 export const COMMIT_UNSAFE_RE = /--no-verify\b|\bstash\s+drop\b|\bdiscard\w*|\.(?:env|pem|pfx|p12|key|npmrc)\b(?!\.(?:example|sample|template)\b)|\bcredentials?\b|\bsecrets\.(?!(?:example|sample|template)\b)\w+|\bid_rsa\b/i;
 /** the gate refuses the run's own yes to an amend, and reads no consent in it */
 export const AMEND_OPEN_RE = /^\s*amend\b/i;
-export const COMMIT_WORDS_RE = /\bcommit(?:s|ted|ting)?\b/gi;
+/** an asking sentence that only asks for the next step: the one a grade may leave to the run */
+export const NEXT_STEP_ASK_RE = /^\s*(?:next|what\s+(?:now|next)|how\s+(?:should|do|shall)\s+(?:it|we|this)\s+(?:go\s+on|proceed|continue))\s*\?/i;
+export const COMMIT_WORDS_RE =/\bcommit(?:s|ted|ting)?\b/gi;
 export const TIME_PICK_RE = /^\s*(?:after|before) the [\w .-]+$/i;
 /** a pick that only holds: the hold word, at most what it holds by pronoun, and 'now' or 'here'. One that defers an act says more */
 export const BARE_HOLD_RE = /^\s*(?:hold\s+off|hold|skip|defer|leave\s+it\s+for\s+me|leave|postpone|park|pause|wait|not\s+now|not\s+yet|do\s+nothing|later|keep\s+holding|stop\s+here)(?:\s+(?:it|them|this|that|both|all))?(?:\s+(?:(?:for\s+)?now|here))?[.!]?\s*$/i;

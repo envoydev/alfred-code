@@ -696,12 +696,13 @@ test('auto-mode asks: the auto-answer ledger row stores <redacted> for a credent
     autoStamp(p, 'a9');
     const shape = 'ghp_' + 'F'.repeat(24); // fake by construction
     const question = `Store ${shape} in the vault?`;
-    const r = ask(p, 'a9', [q(question, ['Store it (Recommended)', 'Not now'])]);
-    assert.deepStrictEqual(answered(r), { [question]: 'Store it (Recommended)' }, 'the answer the session gets is unchanged');
+    // 'Store it' only repeats the verb over a credential, so it would wait: the option says where it goes
+    const r = ask(p, 'a9', [q(question, ['Keep it in the vault (Recommended)', 'Not now'])]);
+    assert.deepStrictEqual(answered(r), { [question]: 'Keep it in the vault (Recommended)' }, 'the answer the session gets is unchanged');
     const row = rows(p, 'a9').find((x) => x.kind === 'auto-answer');
     assert.ok(row, 'one auto-answer row');
     assert.ok(!JSON.stringify(row).includes(shape), 'the ledger row holds no credential shape');
-    assert.deepStrictEqual(row.detail?.answers, { 'Store <redacted> in the vault?': 'Store it (Recommended)' });
+    assert.deepStrictEqual(row.detail?.answers, { 'Store <redacted> in the vault?': 'Keep it in the vault (Recommended)' });
 });
 
 // final review, item 1: the series ask the run puts for N outward writes names its acts as 'outward acts', and the hook holds

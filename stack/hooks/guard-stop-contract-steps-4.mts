@@ -2,7 +2,7 @@
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for. The commit gate reads commitConsentPick from here too.
 import { createRequire } from 'node:module';
 import type { AskOption, Why } from './guard-stop-contract-types.mts';
-import { actsOnAsked, actsOnLive, actsOnQuestion, approvalClause, approvalDescription, approvalRead, asksLocalAct, asksUsersFact, autoBilled, cutAtDeferral, isBareYes, isPlanApproval,isTimePick, localCommit, localCommitOption, namesAct, ownStop, waitsForUser, withoutPastActs, withoutStaleCounts } from './guard-stop-contract-ask.mts';
+import { actsOnAsked, actsOnLive, actsOnQuestion, approvalClause, approvalDescription, approvalRead, asksLocalAct, asksNextStep, asksUsersFact, autoBilled, cutAtDeferral, isBareYes, isEcho, isPlanApproval,isTimePick, localCommit, localCommitOption, namesAct, ownStop, waitsForUser, withoutPastActs, withoutStaleCounts } from './guard-stop-contract-ask.mts';
 import { ACT_NAMED_RE, LOSS_HEADER_RE, AMEND_OPEN_RE,AUTO_DECLINE_RE, BARE_HOLD_RE, DATA_GONE_RE, HELD_LIST_RE, RELEASE_TIME_RE, SENT_FACT_OWN_RE, SENT_FACT_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, COMMIT_ACT_RE, COUNTED_COMMITS_RE, DECIDE_HOLD_RE, HOLD_ALONE_RE, MARK_TAIL_RE, NEGATED_ACT_LIST_RE, SEND_NAMES_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX } from './guard-stop-contract-ask-constants.mts';
 import { recommendsLoss } from './guard-stop-contract-loss.mts';
 import { gradeUnderPass } from './guard-stop-contract-machine.mts';
@@ -87,7 +87,8 @@ export function awayCovers(ctx: StopContractContext): boolean
 function decideGate(ctx: StopContractContext, q: { question: string, options: Array<AskOption | null> }, covers: () => boolean): string {
   const options = q.options.filter((o): o is AskOption & { label: string } => !!o && typeof o.label === 'string');
   // a decide makes no pick, so the question itself is the act it names: read it as a bare confirm's question is read ('Which package do I publish to npm?')
-  if (outwardAsk(q.question, '', 'Yes')) return 'an outward pick';
+  const header = String((q as { header?: unknown }).header ?? '');
+  if (outwardAsk(q.question, '', 'Yes') || namesAct(q.question) || ACT_NAMED_RE.test(header) || LOSS_HEADER_RE.test(header)) return 'an outward pick';
   for (const o of options) {
     const holds = holdLabel(o.label) && !AUTO_FORWARD_ACT_RE.test(withoutHeldClauses(o.description));
     const own = `${o.label} ${withoutHeldClauses(o.description)}`.replace(AUTO_PICK_SCOPE_RE, ' ');
@@ -95,6 +96,9 @@ function decideGate(ctx: StopContractContext, q: { question: string, options: Ar
   }
   if (options.some((o) => autoBilled(q.question, o))) return 'a billed run';
   if (options.some((o) => loses(q.question, o))) return LOSS_WHY;
+  // a yes, or an option that only repeats the verb, is picked by the run for a local act alone; a grade may still leave the next step to it
+  if (options.some((o) => isBareYes(o.label) || isEcho(q.question, o.label)) && !asksLocalAct(q.question)
+    && !(gradeUnderPass(q.question) && asksNextStep(q.question))) return 'a bare yes to no local act';
   if (ctx.unreadable(`${q.question} ${options.map((o) => o.label).join(' ')}`)) return 'an ask the English list cannot read';
   if (DECIDE_HOLD_RE.test(`${q.question} ${options.map((o) => `${o.label} ${String(o.description || '')}`).join(' ')}`)) return 'a deletion or an overwrite';
   if (options.some((o) => AMEND_OPEN_RE.test(o.label)) && !covers()) return COMMIT_CONSENT_WHY;
@@ -232,6 +236,7 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
     if (loses(read, { label: pick.label, description: String(pick.description || '').replace(HELD_LIST_RE, ' ') })) return park(LOSS_WHY);
     // a bare yes names no act: it is answered only where the question names a local one (the outward reasons above come first)
     if (isBareYes(pick.label) && (LOSS_HEADER_RE.test(header) || !asksLocalAct(read))) return park('a bare yes to no local act');
+    if (isEcho(q.question, pick.label)) return park('a pick that only repeats the question');
     // an ask the English list cannot read waits for the user: a miss could push or post for them, a wait costs one click
     if (ctx.unreadable(`${read} ${pick.label}`)) return park('an ask the English list cannot read');
     // only the user holds work: a pick that does nothing is not answered in their name
