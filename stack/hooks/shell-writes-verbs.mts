@@ -70,8 +70,8 @@ export function verbDestinations(verb: string, argv: string[]): string[] {
     const operands = operandsOf(argv, NO_VALUES);
     if (operands[0] === 'a') take(operands[1]);
   } else if (verb === 'rsync') {
-    // the batch file is written beside the destination, which copyPlan reads
-    walk((i) => longValue(argv, i, ['--write-batch', '--only-write-batch']));
+    // files and folders rsync writes beside the destination, which copyPlan reads
+    walk((i) => longValue(argv, i, ['--write-batch', '--only-write-batch', '--log-file', '--backup-dir', '--partial-dir', '--temp-dir']));
   } else if (verb === 'gh' && argv[0] === 'repo' && argv[1] === 'clone') {
     take(operandsOf(argv.slice(2), GH_CLONE_VALUE)[1]);
   }
@@ -92,7 +92,16 @@ function tarDestinations(argv: string[]): string[] {
 export function tarPlan(argv: string[]): TarPlan {
   let mode = '';
   let archive = null;
-  const dirs = [];
+  const dirs: (string | undefined)[] = [];
+  // tar enters each folder from the one before it, so a relative one after the first counts joined too
+  let under = '';
+  const enter = (dir: string | undefined): void => {
+    dirs.push(dir);
+    if (!dir) return;
+    const from = under && !/^(?:[~$/\\]|[A-Za-z]:)/.test(dir) ? `${under}/${dir}` : dir;
+    if (from !== dir) dirs.push(from);
+    under = from;
+  };
   let strip = 0;
   let renamed = false;
   let absolute = false;
@@ -109,7 +118,7 @@ export function tarPlan(argv: string[]): TarPlan {
     const lv = longValue(argv, i, TAR_VALUE_LONG, TAR_SHORT_LONG);
     if (lv) {
       const opt = lv.name;
-      if (opt === '--directory' || opt === '--cd') dirs.push(lv.value);
+      if (opt === '--directory' || opt === '--cd') enter(lv.value);
       else if (opt === '--file') archive = lv.value;
       else if (opt === '--strip-components') strip = /^\d+$/.test(String(lv.value)) ? Number(lv.value) : -1;
       else if (opt === '--transform' || opt === '--xform') renamed = true;
@@ -128,7 +137,7 @@ export function tarPlan(argv: string[]): TarPlan {
       if (ch === 'f' || ch === 'C' || ch === 's') {
         const rest = cluster.slice(k + 1);
         const v = a.startsWith('-') && rest ? rest : argv[++i];
-        if (ch === 'f') archive = v; else if (ch === 'C') dirs.push(v); else renamed = true;
+        if (ch === 'f') archive = v; else if (ch === 'C') enter(v); else renamed = true;
         break;
       }
     }

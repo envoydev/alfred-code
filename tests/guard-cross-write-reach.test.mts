@@ -468,6 +468,27 @@ test('a whole flag of one program is not read as another program\'s option', pos
   ]);
 });
 
+// tar enters each folder from the one before, and rsync writes the files its own options name.
+test('a second tar folder is read from the first, and the files rsync options name are writes', posix, () => {
+  archives();
+  for (const d of ['ws/api/a', 'ws/api/b']) fs.mkdirSync(at(d), { recursive: true });
+  const names = [['--log-file', 'l'], ['--backup-dir', 'b'], ['--partial-dir', 'p'], ['--temp-dir', 't']] as const;
+  const both = (to: string) => names.flatMap(([o, f]) => [`rsync -a src/ build2/ ${o}=${to}/${f}`, `rsync -a src/ build2/ ${o} ${to}/${f}`]);
+  // in.tar holds a bare settings.json, so it is the settings file only once extracted into .claude
+  settle('stage2/settings.json', OFF);
+  spawnSync('tar', ['-cf', at('ws/api/in.tar'), '-C', at('stage2'), 'settings.json']);
+  expect('stopped', [
+    'tar -xf rel.tar --cd build --cd ..', 'tar -xf rel.tar -C build -C ..', 'tar -xf in.tar -C build -C ../.claude', 'tar -xf in.tar --cd build --cd ../.claude',
+    // the control, by one folder
+    'tar -xf in.tar -C .claude',
+    ...both(OUT),
+  ]);
+  expect('pass', [
+    'tar -xf rel.tar --cd build', 'tar -xf rel.tar -C build', 'tar -xf rel.tar -C build -C sub', 'tar -xf rel.tar -C a x -C ../b y',
+    ...both('build'), 'rsync -a src/ build2/ --log-file=/tmp/x.log', 'rsync -a src/ build2/ --partial-dir=.rsync-partial', 'rsync -a src/ build2/ --backup-dir=old',
+  ]);
+});
+
 test('the same words inside the project pass', posix, () => {
   archives();
   put('ws/api/flat/notes.txt');
