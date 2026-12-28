@@ -612,14 +612,16 @@ test('auto-mode asks: a holding pick, a negated act and a photo rotation are ans
 {
     const p = project();
     autoStamp(p, 'hold1');
-    const holdAsks: [string, string, string?][] = [['Push both develop branches?', 'Hold (Recommended)'],
+    // a bare hold is the user's to give: no run answers it for them (spec 4.2), whatever the question asks
+    for (const [question, label] of [['Push both develop branches?', 'Hold (Recommended)'], ['A token leaked last week. Rotate the photo thumbnails?', 'Skip it (Recommended)']] as const)
+        assert.match(ask(p, 'hold1', [q(question, [label, 'Publish now'])]).stdout, /only the user can hold work/, `${question} ${label}`);
+    const holdAsks: [string, string, string?][] = [
         ['4 commits on develop are not pushed. Push them?', 'Hold - push later (Recommended)'],
         ['8a5cb01 is pushed but not on the live desk. Publish it?', 'Hold the publish (Recommended)'],
         ['Next for tab cap 1.1.0 (not pushed)?', 'Hold - push and publish later (Recommended)'],
         // B14 (2026-11-27): a hold whose act sits inside a deferral - when, once, after, until - does nothing outward either
         ['Next?', 'Hold, push after CI passes (Recommended)'], ['Next?', 'Hold the push until CI is green (Recommended)'],
         ['Publish 7 commits to the live desk?', 'Hold - publish when rooms 1-3 are empty (Recommended)'],
-        ['A token leaked last week. Rotate the photo thumbnails?', 'Skip it (Recommended)'],
         ['A memory failure while the server rotates, shrinks or saves a photo is never marked. Fix?', 'Fix it in this run (Recommended)'],
         // 2026-11-27: 'uploads' as the files, not the act
         ['Resize the older HEIC uploads too?', 'Resize them (Recommended)'], ['The uploads folder holds 40 files. Clean it?', 'Clean it (Recommended)'],
@@ -694,12 +696,13 @@ test('auto-mode asks: the auto-answer ledger row stores <redacted> for a credent
     autoStamp(p, 'a9');
     const shape = 'ghp_' + 'F'.repeat(24); // fake by construction
     const question = `Store ${shape} in the vault?`;
-    const r = ask(p, 'a9', [q(question, ['Store it (Recommended)', 'Not now'])]);
-    assert.deepStrictEqual(answered(r), { [question]: 'Store it (Recommended)' }, 'the answer the session gets is unchanged');
+    // 'Store it' only repeats the verb over a credential, so it would wait: the option says where it goes
+    const r = ask(p, 'a9', [q(question, ['Keep it in the vault (Recommended)', 'Not now'])]);
+    assert.deepStrictEqual(answered(r), { [question]: 'Keep it in the vault (Recommended)' }, 'the answer the session gets is unchanged');
     const row = rows(p, 'a9').find((x) => x.kind === 'auto-answer');
     assert.ok(row, 'one auto-answer row');
     assert.ok(!JSON.stringify(row).includes(shape), 'the ledger row holds no credential shape');
-    assert.deepStrictEqual(row.detail?.answers, { 'Store <redacted> in the vault?': 'Store it (Recommended)' });
+    assert.deepStrictEqual(row.detail?.answers, { 'Store <redacted> in the vault?': 'Keep it in the vault (Recommended)' });
 });
 
 // final review, item 1: the series ask the run puts for N outward writes names its acts as 'outward acts', and the hook holds
@@ -907,9 +910,10 @@ test('auto-mode asks: a hold label is answered when its act sits inside a deferr
     const p = project();
     autoStamp(p, 'b14c');
     const question = 'a tab cap publish leaves the rooms on the old package. Publish it now?';
-    for (const label of ['Hold - publish when rooms are empty (Recommended)', 'Keep holding, ask when empty (Recommended)', 'Hold both for now (Recommended)',
+    for (const label of ['Hold - publish when rooms are empty (Recommended)', 'Keep holding, ask when empty (Recommended)',
         'Hold the push until CI is green (Recommended)', 'Hold, push after CI passes (Recommended)', 'Hold - push later (Recommended)'])
         assert.deepStrictEqual(answered(ask(p, 'b14c', [q(question, [label, 'Publish now'])])), { [question]: label }, label);
+    assert.match(ask(p, 'b14c', [q(question, ['Hold both for now (Recommended)', 'Publish now'])]).stdout, /only the user can hold work/, 'a bare hold');
     // a hold that goes on to an act outside its deferral still waits
     for (const label of ['Hold - push later, then open the PR (Recommended)', 'Hold, then push (Recommended)', 'Hold - push when green, then merge (Recommended)',
         'Skip the push, publish to npm (Recommended)', 'Hold, publish to npm (Recommended)',
@@ -1017,7 +1021,7 @@ test('auto-mode asks: a pick in the model\'s voice, or a step word in an unmarke
     pass('Youtube embed first (Recommended)');
     // the phrases are tied to the user: a question that only shares the words, or a 'You' label with no user step, passes
     pass('Run it locally (Recommended)', 'Where are you running the tests - local or CI?');
-    pass('Yes (Recommended)', 'Should the watcher stay paused during the migration?');
+    pass('Yes, it stays paused (Recommended)', 'Should the watcher stay paused during the migration?');
     pass('Keep them (Recommended)', 'Should we keep paused jobs in the queue?');
     pass('You can pick either (Recommended)');
     pass('You get the short form (Recommended)');
@@ -1349,9 +1353,11 @@ const AGED_BASE = () => Date.now() - AWAY_AFTER_MS - 60000;
 const agedTypedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(AGED_BASE() + msFromNow).toISOString(), message: { role: 'user', content: text } });
 const agedStamp = (p: Project) => { const at = new Date(AGED_BASE() - 30000); fs.utimesSync(p.gate, at, at); };
 const STOPS_THE_RUN = ['stop', 'Pause.', 'wait', 'could you stop everything until I ask run again?', 'pause the run', 'please stop until I ask', 'wait until I ask', 'stop auto run',
-    'stop now', 'stop please', 'Stop, please', 'ok stop', 'stop it', 'if the build fails, stop everything and tell me'];
+    'stop now', 'stop please', 'Stop, please', 'ok stop', 'stop it', 'if the build fails, stop everything and tell me',
+    'can you pause what you are doing?', 'pause of what you are doing', 'stop what you\u2019re doing', 'halt whatever you are doing'];
 const NO_STOP = ['stop the dev server', 'add a pause button', 'wait for the build to finish, then continue', "don't stop everything, keep going", 'why did the run stop?', 'the stop button does not work',
-    'do not wait until I say go', 'hold off on the commit until I say', 'stop the run-time check'];
+    'do not wait until I say go', 'hold off on the commit until I say', 'stop the run-time check',
+    'can you pause the video player when the tab hides?', 'I do not want you to stop what you are doing', 'add a hint that says stop what you are doing'];
 test("auto-mode Stop: a typed 'stop everything until I ask' ends the run - no hold, the marker goes, the stamp stays (A2d)", () =>
 {
     const p = project();
@@ -1918,7 +1924,7 @@ test('scoring asks: a bare designer-plan grade under the default level waits, on
     const over = 'The designer-plan 95/100. How should it go on?';
     assert.deepStrictEqual(answered(ask(p, 'd2', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
     const count = 'The review covers 25/100 services. How should it go on?';
-    assert.deepStrictEqual(answered(ask(p, 'd2', [q(count, ['Go on (Recommended)', 'Stop'])])), { [count]: 'Go on (Recommended)' }, 'control: a count is no grade');
+    assert.deepStrictEqual(answered(ask(p, 'd2', [q(count, ['Go on with the review (Recommended)', 'Stop'])])), { [count]: 'Go on with the review (Recommended)' }, 'control: a count is no grade');
 });
 
 // Triage 1b: a multi-select ask is no one-pick ask, so auto-run does not collapse it to its Recommended option.
@@ -2909,7 +2915,7 @@ test('the standing auto-run: the mode file\'s 1 answers asks for every session, 
     fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
     for (const sid of ['sess-a', 'sess-b'])
-        assert.deepStrictEqual(answered(ask(p, sid, [q('Go on?', ['Yes (Recommended)', 'No'])])), { 'Go on?': 'Yes (Recommended)' }, sid);
+        assert.deepStrictEqual(answered(ask(p, sid, [q('Continue with the task?', ['Yes (Recommended)', 'No'])])), { 'Continue with the task?': 'Yes (Recommended)' }, sid);
     assert.ok(!fs.existsSync(p.gate), 'no stamp file');
     const t = transcript();
     fs.writeFileSync(path.join(path.dirname(t), 'sess-a.jsonl'), '');

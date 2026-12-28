@@ -106,18 +106,20 @@ for (const question of ['Make the repo public?', 'Run the migration on productio
 {
     test(`held: '${question}'`, () => assert.strictEqual((verdict(question, 'Yes') as { verdict: unknown }).verdict, 'deny'));
 }
+// A bare 'Yes' waits wherever the question names no local act, so a row that proves another reader passes a label with a word of its own.
+const AS_ASKED = 'Yes, as asked';
 for (const question of ['Make the helper public?', 'Run the migration on the test database?', 'Read the .env.example file?'])
 {
     test(`answered: '${question}'`, () =>
     {
-        const v = verdict(question, 'Yes') as { verdict: unknown; why: string };
+        const v = verdict(question, AS_ASKED) as { verdict: unknown; why: string };
         assert.strictEqual(v.verdict, 'allow', v.why);
     });
 }
 
 // Branch re-review, rules G and H. Each row is a question and the label marked recommended.
 const wrong = (rows: Array<[string, string]>, expected: 'allow' | 'deny') => rows.filter(([question, label]) => (verdict(question, label) as { verdict: unknown }).verdict !== expected);
-const yes = (question: string): [string, string] => [question, 'Yes'];
+const yes = (question: string): [string, string] => [question, AS_ASKED];
 
 test('rule G: public, production and a credential are parked only where the run would do the thing', () =>
 {

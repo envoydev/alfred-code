@@ -4,6 +4,7 @@
 // A typed prompt's own words: a command's arguments, without pasted, quoted and fenced text, space runs joined. Each pattern
 // here stops at its own opener, and a fence opens with its whole run of marks, so a long run of openers is linear.
 export const PASTED_RE = /<pasted_content\b[\s\S]*?(?:<\/pasted_content\b[^>]*>|$)/g;
+export const PASTE_BODY_RE = /<pasted_content\b[^>]*>([\s\S]*?)(?:<\/pasted_content\b[^>]*>|$)/g;
 export const QUOTED_TYPED_RE = /((?<!`)```+(?!`)|(?<!~)~~~+(?!~))[\s\S]*?(?:\1|$)|`[^`\n]*`|"[^"\n]*"|\u201c[^\u201c\u201d\n]*\u201d|\u2018[^\u2018\u2019\n]*\u2019|(?<!\p{L})'[^'\n]*'(?!\p{L})/gu;
 // Long text in pieces that overlap, for a pattern whose cost grows faster than the text: every word stays read.
 export const PIECE = 20000;
