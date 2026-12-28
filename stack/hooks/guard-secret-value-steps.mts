@@ -7,11 +7,11 @@ import pathMod from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import vm from 'node:vm';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
-import type { LedgerDetail, ParsedShell, Payload, ToolResponse, ValueSource } from './guard-secret-value-types.mts';
+import type { LedgerDetail, ParsedShell, Payload, ToolResponse, ValueSource, Wanted } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { WITHHELD, WITHHELD_FAILED, WITHHELD_UNSEEN, appendRow, commandNames, maskText, pathFragments, spentMs, valuesOf } from './guard-secret-value-collect.mts';
-import { credentialByName } from './guard-secret-value-text.mts';
-import { spelledCds } from './guard-secret-value-scan.mts';
+import { filesNamed, onlyLists, unledNames, wantedName } from './guard-secret-value-named.mts';
+import { shellEntries, spelledCds } from './guard-secret-value-scan.mts';
 import { accountDir, candidatePaths, realOf } from './guard-secret-value-paths.mts';
 import { MASK_MIN, OUTPUT_MASK_MIN, dataRootRel, denyStores, secretChain, sensitiveChain, sensitiveFile } from './guard-secret-value-stores.mts';
 import { KEY_FILE, SECRET_KEY_RE, STORE_VALUE_MIN, baseOf, holdsCredential, isPlaceholder, isSampleValue, unnumbered } from './guard-secret-value-words.mts';
@@ -69,38 +69,15 @@ function ledgerRow(ctx: SecretValueContext, mode: string, detail: LedgerDetail) 
 // to follow them goes up and the output is withheld.
 const MOVES_SHELL = /(?:^|[\s;&|(){}<>`"'=!\\])(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)(?=$|[\s;&|()<>{}`"'])/i;
 const SCRIPT_DEPTH = 3;   // how deep nested scripts are read
-const WALK_DIRS = 30000;  // folders the project walk lists
-const LOST_FILES = 200;   // files it reads for one command
-const WALK_SKIP: ReadonlySet<string> = new Set(['.git', 'node_modules']);
 // a heredoc whose opener line names one of these may hand its body to a shell
 const BODY_SHELL = /(?:^|[\s;&|(){}<>`"'=/\\])(?:(?:ba|z|da|k|c|tc|fi)?sh|pwsh|powershell|ssh|su|sudo|source|eval|\$\{?SHELL\}?)(?:\.exe)?(?=$|[\s;&|()<>`"'])/i;
-// A credential file's name as a word gives it: `open` where a glob follows it
-type Wanted = { name: string, open: boolean };
+// The search for a file no word leads to: how long it may list folders and read files, and what it leaves of the masker's time
+const UNLED_LIST_MS = 1000;
+const UNLED_READ_MS = 1800;
+const UNLED_SPARE_MS = 1500;
+const PARTIAL_NOTE = '# credential guard: the search for the credential files this command names stopped at its limit - a value from a file it did not read may be printed.\n';
 
 const isDir = (d: string) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
-
-// What of a word still names a credential file when the folder before it is unknown: the segments after the last one
-// that is empty, a variable, `.` or `..`
-function wantedName(word: string): Wanted | null {
-  const parts = word.replace(/\\/g, '/').split('/');
-  let from = 0;
-  parts.forEach((part, i) => { if (part === '' || part === '.' || part === '..' || /[$`%~]/.test(part)) from = i + 1; });
-  const tail = parts.slice(from).join('/');
-  const glob = tail.search(/[*?[{]/);
-  const name = glob < 0 ? tail : tail.slice(0, glob).replace(/\.$/, '');
-  return name && credentialByName(name) ? { name, open: glob >= 0 } : null;
-}
-
-// Whether a file of the project is one a wanted name can mean
-function meansFile(file: string, { name, open }: Wanted): boolean {
-  const at = `/${file.split(pathMod.sep).join('/')}`;
-  // a blank before the name too: a folder named with one is split into two words
-  const tail = (end: string, whole: string) => whole.endsWith(`/${end}`) || whole.endsWith(` ${end}`);
-  if (!open) return tail(name, at);
-  const cut = name.lastIndexOf('/') + 1;
-  const base = at.lastIndexOf('/') + 1;
-  return (cut === 0 || tail(name.slice(0, cut), at.slice(0, base))) && at.slice(base).startsWith(name.slice(cut)) && credentialByName(file);
-}
 
 // The text with each heredoc body that is data blanked, its length kept: a body a shell may run stays, and so does each
 // substitution the shell expands inside an unquoted one.
@@ -156,34 +133,10 @@ function cdFolders(command: string, cwd: string, project: string, dirs: (string 
   for (const text of lost.add(command)) for (const word of commandNames(text)) { const w = wantedName(word); if (w) wanted.set(`${w.open} ${w.name}`, w); }
 }
 
-// Whether the command could enter a folder: one it cannot holds nothing it prints
-const entered = (dir: string) => { try { fs.accessSync(dir, fs.constants.X_OK); return true; } catch { return false; } };
-
-// The files of the wanted names under the project's root; null where it holds more than is read, or a folder that can
-// be entered and not listed
-function filesNamed(project: string, wanted: Wanted[]): string[] | null {
-  const found: string[] = [];
-  const dirs = [project];
-  for (let i = 0; i < dirs.length; i++) {
-    if (i >= WALK_DIRS) return null;
-    const dir = dirs[i] as string;
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
-      if (/^(?:ENOENT|ENOTDIR)$/.test(String((e as { code?: unknown }).code)) || !entered(dir)) continue;
-      return null;
-    }
-    for (const entry of entries) {
-      const at = pathMod.join(dir, entry.name);
-      if (entry.isDirectory()) { if (!WALK_SKIP.has(entry.name)) dirs.push(at); }
-      else if (wanted.some((w) => meansFile(at, w)) && found.push(at) > LOST_FILES) return null;
-    }
-  }
-  return found;
-}
-
-// { values: Map<value, { key, source, file }>, files: the files read, unseen: a file it names could not be looked for }.
+// { values: Map<value, { key, source, file }>, files: the files read, unseen: a file it names could not be looked for,
+// partial: the search for a file no word leads to stopped at a limit }.
 // `every` is false for the observe-only branches, where a named dotenv's PORT is no exposure.
-function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = true): { values: Map<string, ValueSource>, files: string[], unseen: boolean } {
+function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = true): { values: Map<string, ValueSource>, files: string[], unseen: boolean, partial: boolean } {
   const values: Map<string, ValueSource> = new Map();
   const files: Set<string> = new Set();
   const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : process.cwd();
@@ -195,18 +148,21 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
     if ((value.length < (any ? STORE_VALUE_MIN : OUTPUT_MASK_MIN)) || isPlaceholder(value) || (!all && isSampleValue(key, value))) return;
     for (const v of new Set([value, JSON.stringify(value).slice(1, -1)])) if (!values.has(v)) values.set(v, { key, source, file: file ? baseOf(file) : null });
   };
-  const take = (file: string, all: boolean, source: string) => {
+  // true where the file is there to be read
+  const take = (file: string, all: boolean, source: string): boolean => {
     let id;
-    try { if (spentMs() > ctx.MASK_BUDGET_MS || !fs.statSync(file).isFile()) return; id = `${realOf(file)}\n${all}`; } catch { return; }
-    if (files.has(id)) return;
+    try { if (spentMs() > ctx.MASK_BUDGET_MS || !fs.statSync(file).isFile()) return false; id = `${realOf(file)}\n${all}`; } catch { return false; }
+    if (files.has(id)) return true;
     files.add(id);
     for (const { key, value, any } of valuesOf(file, { every: all })) add(key, value, source, file, all, any);
+    return true;
   };
   // 1. the files the command names, at the cwd, the project, each directory it names and each directory a cd leaves
   const dirs: (string | null)[] = [cwd, project];
   const wanted: Map<string, Wanted> = new Map();
   // a failure on a command that stays put leaves the cwd and the project, which are where it reads
   try { cdFolders(command, cwd, project, dirs, wanted); } catch (e) { if (every && MOVES_SHELL.test(command)) throw e; }
+  const moved = new Set(dirs.slice(2) as string[]);
   // a word that cannot be read may name the file, so the replacement path withholds
   const pathsOf = (f: string) => { try { return candidatePaths(f); } catch (e) { if (every) throw e; return []; } };
   const named = [...new Set(pathFragments(command).flatMap(pathsOf))];
@@ -214,9 +170,21 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < room && isDir(at)) dirs.push(at); }
   const present = (d: string | null): d is string => Boolean(d);
   const dirList = [...new Set(dirs.filter(present))];
-  for (const n of named) for (const d of pathMod.isAbsolute(n) ? [''] : dirList) take(pathMod.resolve(d, n), every, 'named');
-  const lost = wanted.size ? filesNamed(project, [...wanted.values()]) : [];
-  for (const file of lost ?? []) take(file, every, 'named');
+  const read = (n: string) => (pathMod.isAbsolute(n) ? [''] : dirList).map((d) => take(pathMod.resolve(d, n), every, 'named')).includes(true);
+  for (const n of named) read(n);
+  // a name no word leads to: a variable or a glob in the path, a folder the program is given, a file a finder finds
+  let unled = every ? unledNames(commandNames(command.replace(/\$env:\w+/gi, '$')), command, dirList, moved, read) : [];
+  // the command's steps, parsed only where a search is in question
+  if (unled.length && onlyLists(shellEntries(command, cwd), command)) unled = [];
+  const started = Date.now();
+  const late = (limit: number) => Date.now() - started > limit || spentMs() > ctx.MASK_BUDGET_MS - UNLED_SPARE_MS;
+  const walked = filesNamed(project, [...wanted.values()], unled, () => late(UNLED_LIST_MS));
+  for (const file of walked.lost ?? []) take(file, every, 'named');
+  let partial = walked.partial && unled.length > 0;
+  for (const file of walked.unled) {
+    if (late(UNLED_READ_MS)) { partial = true; break; }
+    take(file, every, 'named');
+  }
   // 2. the well-known files, 3. the stores and the key file, 4. credential-named variables
   const base: Record<string, string> = { home: guardSecretValueState.HOME, config: accountDir(), project };
   for (const row of ctx.WELL_KNOWN) {
@@ -228,7 +196,7 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   try { stores = denyStores().map((s) => s.file); } catch { /* no chain reader */ }
   for (const f of stores.concat([project, cwd].flatMap((d) => [d, pathMod.resolve(d, dataRootRel())]).concat(guardSecretValueState.HOME, accountDir()).filter(Boolean).map((d) => pathMod.join(d, KEY_FILE)))) take(f, true, 'store');
   for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(unnumbered(k)) && holdsCredential(k, v)) add(k, v as string, 'env', null);
-  return { values, files: [...files], unseen: lost === null };
+  return { values, files: [...files], unseen: walked.lost === null, partial };
 }
 
 // The hook has 10 s, and one Claude Code kills there leaves the output as printed. So the read and the line pass run
@@ -276,6 +244,7 @@ export function postRun(ctx: SecretValueContext): void {
   // output instead, as the time budget does (audit 2026-11-19 B6-S1); the row names the error's class, never its text.
   const withhold = (why: string = WITHHELD) => { ledgerRow(ctx, 'probe', { kind: 'mask-withheld' }); answer(why, ''); done(); };
   let masked: [ReturnType<typeof maskText>, ReturnType<typeof maskText>] | 'unseen' | null = null;
+  let partial = false;
   try {
     masked = withinBudget(ctx, () => {
       const got = collectValues(ctx, guardSecretValueState.payload);
@@ -283,6 +252,7 @@ export function postRun(ctx: SecretValueContext): void {
       // the values are partial past the budget, so nothing is masked from them
       if (spentMs() > ctx.MASK_BUDGET_MS) return null;
       if (got.unseen) return 'unseen';
+      partial = got.partial;
       return [maskText(res.stdout, got.values), maskText(res.stderr, got.values)];
     });
   } catch (e) {
@@ -295,10 +265,14 @@ export function postRun(ctx: SecretValueContext): void {
   if (masked === 'unseen') withhold(WITHHELD_UNSEEN);
   const [out, err] = masked as [ReturnType<typeof maskText>, ReturnType<typeof maskText>];
   const count = out.count + err.count;
-  if (count) { // the masker answers only when it masked something
+  const notes: string[] = [];
+  if (count) {
     const hits = out.hits.concat(err.hits);
     ledgerRow(ctx, 'mask', { branch: 'output', count, sources: uniq(hits.map((h) => h.source).concat(count > hits.length ? ['shape'] : [])), files: uniq(hits.map((h) => h.file)), ms: spentMs() });
-    answer(out.text, `${err.text}${err.text && !err.text.endsWith('\n') ? '\n' : ''}# credential guard: ${count} credential value(s) in this output shown as <set (N chars)>. Presence of one key: node "${ENTRY_FILE}" --presence <file> KEY\n`);
+    notes.push(`# credential guard: ${count} credential value(s) in this output shown as <set (N chars)>. Presence of one key: node "${ENTRY_FILE}" --presence <file> KEY\n`);
   }
+  if (partial) notes.push(PARTIAL_NOTE);
+  // the masker answers only when it masked something, or has that line to add
+  if (notes.length) answer(out.text, `${err.text}${err.text && !err.text.endsWith('\n') ? '\n' : ''}${notes.join('')}`);
   done();
 }

@@ -83,7 +83,7 @@ const globPart = (part: string) => part.replace(/[.+^${}()|\\]/g, '\\$&').replac
 // Each star but the last is settled at its part's first match and never revisited (a lookahead read back by its number),
 // so a word with many stars costs one pass over a name: with plain `[^/]*` it cost the masker minutes (G2-16). Every part
 // is of one fixed width, so the first match is as good as any. A star inside `[...]` keeps the plain spelling.
-const globToRe = (pat: string) => {
+export const globToRe = (pat: string) => {
   if (/\[[^\]]*\*/.test(pat)) return new RegExp('^' + globPart(pat).replace(/\*/g, '[^/]*') + '$');
   const [head, ...rest] = pat.split(/\*+/).map(globPart) as [string, ...string[]];
   const tail = rest.pop();
