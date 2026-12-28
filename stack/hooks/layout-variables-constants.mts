@@ -102,4 +102,3 @@ export const ALLOW_REFUSED_PROJECT = 'a folder that holds this project';
 export const ALLOW_REFUSED_FORM = 'a path in the other system\'s form (Windows or POSIX) than this project\'s';
 // An entry in the Windows form (a drive letter or a leading `\\`) is judged as a Windows path on any host: both separators, case folded.
 export const WINDOWS_FORM = /^(?:[A-Za-z]:|\\\\)/;
-export const DATA_VOLUME_ALIAS = '/System/Volumes/Data';

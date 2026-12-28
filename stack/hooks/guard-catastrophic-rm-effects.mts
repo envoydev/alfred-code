@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { withoutDataAlias } from './data-volume.mts';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { DATA_ALIAS_PREFIX, DEADLINE_MS, GIT_MAX_BUFFER, GIT_TIMEOUT_MS, TREE_BUFFER } from './guard-catastrophic-rm-constants.mts';
+import { DEADLINE_MS, GIT_MAX_BUFFER, GIT_TIMEOUT_MS, TREE_BUFFER } from './guard-catastrophic-rm-constants.mts';
 import type { GitRun, GitSafe, Payload } from './guard-catastrophic-rm-types.mts';
 const require = createRequire(import.meta.url);
 
@@ -41,8 +42,9 @@ export const isFolder = (file: string): boolean | null => { try { return fs.stat
 export const isLinked = (file: string): boolean => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
 // A linked worktree (or a submodule): its `.git` is a file.
 export const isLinkedTree = (dir: string): boolean => { try { return fs.lstatSync(path.join(dir, '.git')).isFile(); } catch { return false; } };
-// The real path of a file, or the path as it resolves where it is not on disk.
-export const realOf = (file: string): string => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };
+// The real path of a file, or the path as it resolves where it is not on disk, in the plain spelling of macOS's data
+// volume (realpath keeps the one it is given): every anchor and every target is compared in that one.
+export const realOf = (file: string): string => { try { return withoutDataAlias(fs.realpathSync.native(file)); } catch { return withoutDataAlias(path.resolve(file)); } };
 // The closest folder at or above a path that is on disk.
 export const nearest = (file: string): string => { let at = file; while (path.dirname(at) !== at && !(fs.existsSync(at) && fs.statSync(at).isDirectory())) at = path.dirname(at); return at; };
 export const homed = (word: string): string => (word === '~' || word.startsWith('~/') ? path.join(os.homedir(), word.slice(2)) : word);
@@ -67,7 +69,6 @@ export function checkoutOf(project: string): string
     catch { return realOf(project); }
 }
 
-const unaliased = (file: string): string => (process.platform === 'darwin' ? file.replace(DATA_ALIAS_PREFIX, '') || '/' : file);
 // One entry of the outside list by real path, or '' for none. A relative entry of the VARIABLE opens a folder in the outside guard, read against
 // the hook's own folder (`resolveOn`, its reader too); one in the KEY opens nothing there. `~\` is the Windows spelling of `~/`.
 function entryFolder(raw: unknown, fromKey: boolean, project: string): string
@@ -76,9 +77,9 @@ function entryFolder(raw: unknown, fromKey: boolean, project: string): string
     {
         const written = (raw as string).trim();
         if (!written) return '';
-        const native = unaliased(reader().nativePath(homed(WINDOWS ? written.replace(/^~\\/, '~/') : written)));
+        const native = withoutDataAlias(reader().nativePath(homed(WINDOWS ? written.replace(/^~\\/, '~/') : written)));
         if (fromKey && !path.isAbsolute(native)) return '';
-        return unaliased(realOf(reader().resolveOn(native, project)));
+        return realOf(reader().resolveOn(native, project));
     }
     catch { return ''; } // this entry alone is dropped
 }

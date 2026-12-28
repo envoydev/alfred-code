@@ -9,8 +9,6 @@ export const REMOVE_VERBS = new Set(['rm', 'remove-item', 'ri', 'del', 'erase', 
 export const CONTENT_NAMED = /[\\/](?:[*.]|\.\.)?$/;
 // find's leading option that follows links, alone or in a cluster.
 export const FIND_FOLLOWS = /^-[EPXdsx]*[HL][EHLPXdsx]*$/;
-// macOS spells every path a second time under the data volume's firmlink.
-export const DATA_ALIAS_PREFIX = /^\/System\/Volumes\/Data(?=\/|$)/;
 // PowerShell parameters whose VALUE is a pattern or a name, never a target: `-Include *` narrows the
 // delete to what matches under the path, so the `*` is not the cwd.
 export const VALUE_PARAMS = /^-(?:filter|include|exclude|credential|stream)$/i;

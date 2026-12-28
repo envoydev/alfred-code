@@ -1,9 +1,10 @@
 // layout-allow-outside.mts - AllowWriteOutside, the folders outside the workspace the user lists: the key's own read and the refusal rule, with
 // no file system and no git. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports both functions.
 import path from 'node:path';
+import { withoutDataAlias } from './data-volume.mts';
 import {
     ALLOW_OUTSIDE_ITEM, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_SHOWN, ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_FORM, ALLOW_REFUSED_HOME,
-    ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT, CONTROL_CHAR, DATA_VOLUME_ALIAS, WINDOWS_FORM,
+    ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT, CONTROL_CHAR, WINDOWS_FORM,
 } from './layout-variables-constants.mts';
 import type { AllowOutsideRead, AllowRefusalContext } from './layout-types.mts';
 
@@ -40,12 +41,11 @@ function isRootPath(entry: string): boolean
 // folder boundary, so `/a/b` never covers `/a/bc`. First match in the order: root, home or above, account, plugin code, project.
 export function allowOutsideRefusal(given: string, ctx: AllowRefusalContext): string | null
 {
-    // macOS spells every path twice, through the data volume's firmlink (guard-cross-project-write-helpers.mts withoutDataAlias is the same fixed-prefix strip): both sides read the plain spelling.
-    const plain = (p: string): string => (process.platform === 'darwin' && (p === DATA_VOLUME_ALIAS || p.startsWith(`${DATA_VOLUME_ALIAS}/`)) ? p.slice(DATA_VOLUME_ALIAS.length) || '/' : p);
-    const entry = plain(given);
+    // macOS spells every path twice, through the data volume's firmlink: both sides read the plain spelling.
+    const entry = withoutDataAlias(given);
     const windows = WINDOWS_FORM.test(entry);
     const sep = windows ? '\\' : '/';
-    const norm = (p: string): string => (windows ? ctx.fold(p).replace(/\//g, '\\').toLowerCase() : ctx.fold(plain(p))).replace(windows ? /\\+$/ : /\/+$/, '');
+    const norm = (p: string): string => (windows ? ctx.fold(p).replace(/\//g, '\\').toLowerCase() : ctx.fold(withoutDataAlias(p))).replace(windows ? /\\+$/ : /\/+$/, '');
     // `inner` is `outer` or a folder below it.
     const within = (inner: string, outer: string): boolean => `${inner}${sep}`.startsWith(`${outer}${sep}`);
     if (isRootPath(entry)) return ALLOW_REFUSED_ROOT;
