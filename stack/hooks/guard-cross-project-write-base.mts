@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { withoutDataAlias } from './data-volume.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { CrossRead, ReadHit, ReadHitList } from './guard-cross-project-write-types.mts';
 const require = createRequire(import.meta.url);
@@ -13,8 +14,9 @@ try { crossRead = require('./cross-read.mts') as typeof import('./cross-read.mts
 export const hasReadHits = (hits: ReadHit[] | null): hits is ReadHitList => hits !== null && hits.length > 0;
 // The NATIVE realpath returns the on-disk letter case (and a Windows 8.3 short name in full); the JS one keeps
 // the case it is given, so `c:\...\proj\x.ts` against a root spelled `C:\...` read as outside (2.1.5 M9). A path
-// that does not exist yet has no on-disk case, so on win32 the compare below folds case as well.
-export const real = (p: string): string => { try { return (fs.realpathSync.native || fs.realpathSync)(p); } catch { return path.resolve(p); } };
+// that does not exist yet has no on-disk case, so on win32 the compare below folds case as well. realpath keeps macOS's
+// data-volume spelling, so it is taken off here: every compare reads one spelling of a place.
+export const real = (p: string): string => { try { return withoutDataAlias((fs.realpathSync.native || fs.realpathSync)(p)); } catch { return withoutDataAlias(path.resolve(p)); } };
 export const fold = (p: unknown): string => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
 // A call reached without layout.mts fails as a call on null always did: the TypeError is caught where the old code caught it.
 export function layoutReader(): typeof import('./layout.mts')

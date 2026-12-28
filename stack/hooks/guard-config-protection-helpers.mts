@@ -1,5 +1,6 @@
 // guard-config-protection-helpers.mts - what the parts of guard-config-protection-command.mts share and that reads no state cell: the text an edit or a sed leaves, real paths, a copy's sources, an archive's bytes and entry names.
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { ARCHIVE_MAX, EXPAND_ARCHIVE_PARAMS, EXPAND_VALUE_PARAMS, FOLDER_CHANGE, GLOB_SOURCES_MAX, HOOKS_OFF_KEY, PLUGIN_OFF_VERBS, PLUGIN_SCOPE_ORDER } from './guard-config-protection-constants.mts';
 import type { Edit, PluginAct, Resolver, ToolInput } from './guard-config-protection-types.mts';
@@ -136,13 +137,17 @@ const climbed = (p: string): string => {
     dir = up;
   }
 };
+// The plain spelling of a macOS data-volume path (data-volume.mts), which realpath keeps as given. Loaded here and not
+// imported: this guard's entry has no answer for a load that throws, so a missing file must leave it judging as it did.
+let plain = (p: string): string => p;
+try { plain = (createRequire(import.meta.url)('./data-volume.mts') as typeof import('./data-volume.mts')).withoutDataAlias; } catch { /* the long spelling is read as its own place */ }
 // Each path is asked of the disk once: a hook process judges one call, nothing moves under it, and one long command can
 // name the same path in every word.
 const resolved = new Map<string, string>();
 export const real = (p: string): string => {
   const abs = path.resolve(p);
   let out = resolved.get(abs);
-  if (out === undefined) resolved.set(abs, (out = climbed(abs)));
+  if (out === undefined) resolved.set(abs, (out = plain(climbed(abs))));
   return out;
 };
 // Case folds on win32 and on darwin (APFS and HFS+ fold case by default), so a case variant of a watched name is the same file there (whole-branch review C3).

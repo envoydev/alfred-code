@@ -8984,32 +8984,6 @@
         }
       ]
     },
-    "data-volume-alias": {
-      "_note": "macOS spells each path a second time through the data volume; both sides of the AllowWriteOutside rule read the plain spelling. The cross-project guard strips it with no layout engine loaded. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
-      "owner": {
-        "file": "stack/hooks/layout-variables-constants.mts",
-        "marker": "export const DATA_VOLUME_ALIAS = '/System/Volumes/Data';"
-      },
-      "sites": [
-        {
-          "file": "stack/hooks/guard-cross-project-write-helpers.mts",
-          "marker": "const DATA_ALIAS = '/System/Volumes/Data';"
-        }
-      ]
-    },
-    "data-volume-strip": {
-      "_note": "The strip of the data volume prefix (data-volume-alias). Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
-      "owner": {
-        "file": "stack/hooks/layout-allow-outside.mts",
-        "marker": "const plain = (p: string): string => (process.platform === 'darwin' && (p === DATA_VOLUME_ALIAS || p.startsWith(`${DATA_VOLUME_ALIAS}/`)) ? p.slice(DATA_VOLUME_ALIAS.length) || '/' : p);"
-      },
-      "sites": [
-        {
-          "file": "stack/hooks/guard-cross-project-write-helpers.mts",
-          "marker": "export const withoutDataAlias = (p: string): string => (process.platform === 'darwin' && (p === DATA_ALIAS || p.startsWith(`${DATA_ALIAS}/`)) ? p.slice(DATA_ALIAS.length) || '/' : p);"
-        }
-      ]
-    },
     "navigation-edit-tool-names": {
       "_note": "A navigation server's two edit tools, by name under any registration. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
       "owner": {
@@ -9050,10 +9024,6 @@
         {
           "file": "stack/hooks/shell-guards-seat.mts",
           "marker": "const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };"
-        },
-        {
-          "file": "stack/hooks/guard-catastrophic-rm-effects.mts",
-          "marker": "export const realOf = (file: string): string => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };"
         }
       ]
     },

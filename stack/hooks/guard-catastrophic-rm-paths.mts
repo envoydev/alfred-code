@@ -2,6 +2,7 @@
 // one of them, a system folder, or a repository's `.git`.
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { withoutDataAlias } from './data-volume.mts';
 import { reader } from './guard-catastrophic-rm-base.mts';
 import { CONTENT_NAMED, GIT_REGENERABLE, GIT_TRANSIENT } from './guard-catastrophic-rm-constants.mts';
 import { CASELESS, WINDOWS, checkoutOf, hasWorkspaceMembers, isFolder, isLinked, isWorkspaceMember, listedFolders, placesOf, realOf, within } from './guard-catastrophic-rm-effects.mts';
@@ -56,7 +57,8 @@ function cleanTarget(tok: string): string
         t = trailingGlob ? '/*' : '/';
     }
 
-    return t.replace(/\/+$/, '') || (absolute ? '/' : t);
+    // the system folders are read in the plain spelling of macOS's data volume too
+    return withoutDataAlias(t.replace(/\/+$/, '') || (absolute ? '/' : t));
 }
 
 // The directories a literal path may not name (audit 2026-10-20 H6: the home directory spelled absolute passed): the

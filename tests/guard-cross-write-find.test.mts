@@ -40,7 +40,7 @@ const OUT = shellPath(at('home/.sample-tool/data'));
 const MEM = shellPath(mem);
 const SIBLING = shellPath(at('home/other-app'));
 
-function run(command: string, session = 'xf', hook = GUARD): SpawnSyncReturns<string> {
+function run(command: string, session = 'xf', hook = GUARD, cwd = at('ws/api')): SpawnSyncReturns<string> {
   const env: NodeJS.ProcessEnv = {
     ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('ws/api'), CLAUDE_CONFIG_DIR: acct,
     TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area'), ALFRED_CODE_ALLOW_WRITE_OUTSIDE: at('home/allowed-area'),
@@ -48,7 +48,7 @@ function run(command: string, session = 'xf', hook = GUARD): SpawnSyncReturns<st
   delete env.CLAUDE_CODE_PROJECT_DIR_NAME;
   delete env.ALFRED_CODE_WORKSPACE;
   delete env.UNSET;
-  const input = JSON.stringify({ cwd: at('ws/api'), session_id: session, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+  const input = JSON.stringify({ cwd, session_id: session, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
   return spawnSync(process.execPath, [hook], { cwd: at('ws/api'), input, encoding: 'utf8', env });
 }
 const asked = (command: string, session?: string): string => {
@@ -408,5 +408,76 @@ test('a move that names a protected thing asks, and says so', () => {
   assert.match(protectedAsk, /"permissionDecision":"ask"/);
   assert.match(protectedAsk, /a rename of the protected name '\.gitignore'/);
   assert.doesNotMatch(said(`find ${ROOT} -exec mv {} {}.bak \\;`), /protected name/);
+});
+
+// The root written as the folder the shell stands in is that folder, as `.` and the root written out are.
+const HERE = ['"$PWD"', '$PWD', '"${PWD}"', '$(pwd)', '"$(pwd)"', '`pwd`', '"$(pwd -P)"'];
+
+test('a backup of everyday files passes from the root written as $PWD or $(pwd)', () => {
+  const commands = HERE.flatMap((start) => [`find ${start} -name '*.JPG' -exec mv {} {}.bak \\;`, `find ${start} -type f -exec cp -p {} {}.orig +`]);
+  commands.push('cd docs && find "$PWD" -name \'*.JPG\' -exec mv {} {}.bak \\;', 'mkdir -p docs; cd docs; find $(pwd) -name \'*.JPG\' -exec mv {} {}.bak \\;');
+  assert.deepStrictEqual(verdicts(commands), twice(0, commands));
+});
+
+test('the folder the shell stands in keeps its ask where it is not surely the root, or the move reaches past a backup', () => {
+  const ask = verdictIn(`find ${OUT} -name '*.JPG' -exec mv {} {}.bak \\;`, DISPATCHER);
+  const tail = "-name '*.JPG' -exec mv {} {}.bak \\;";
+  const commands = [
+    `PWD=${OUT}; find "$PWD" ${tail}`, `export PWD=${OUT} && find $PWD ${tail}`, `PWD=${OUT} find "$PWD" ${tail}`,
+    `for PWD in ${OUT}; do find "$PWD" ${tail}; done`,
+    `pwd() { echo ${OUT}; }; find "$(pwd)" ${tail}`, `function pwd { echo ${OUT}; }; find $(pwd) ${tail}`,
+    `cd ${OUT} && find "$PWD" ${tail}`, `cd .. && find $(pwd) ${tail}`, `bash -c 'find "$PWD" -name "*.JPG" -exec mv {} {}.bak \\;'`,
+    'find "$PWD" -exec mv {} {}.bak \\;', 'find "$PWD" -name \'*\' -exec mv {} {}.bak \\;', 'find "$PWD" -name solo -exec mv {} {}.bak \\;',
+    `find "$PWD" ${OUT} ${tail}`, 'find "$PWD" -name \'*.JPG\' -exec sudo mv {} {}.bak \\;', 'find "$PWD" -name \'*.JPG\' -exec mv {} {}.json \\;',
+    ...['.gitignore', 'settings.json', '.env', 'AGENTS.md'].map((name) => `find "$PWD" -name '${name}' -exec mv {} {}.bak \\;`),
+    // the second action names the same word behind a wrapper, or moves what the first only copied
+    'find "$PWD" -name \'*.JPG\' -exec mv {} {}.bak \\; -exec sudo mv {} {}.bak \\;',
+    'find "$PWD" -name .gitignore -exec cp {} {}.bak \\; -exec mv {} {}.bak \\;',
+  ];
+  assert.deepStrictEqual(verdicts(commands).filter((line) => !line.startsWith(`${ask} `)), []);
+});
+
+test('the ask for a protected name says that the name is why, wherever the file is', () => {
+  for (const start of [ROOT, '"$PWD"']) {
+    const out = spawnSync(process.execPath, [DISPATCHER], {
+      cwd: at('solo'), encoding: 'utf8', input: JSON.stringify({ cwd: at('solo'), session_id: 'solo', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `find ${start} -name .gitignore -exec mv {} {}.bak \\;` } }),
+      env: { ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('solo'), CLAUDE_CONFIG_DIR: acct, TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area') },
+    }).stdout;
+    assert.match(out, /a rename of the protected name '\.gitignore' asks as a write beside the searched folder, which targets /);
+  }
+});
+
+// `$PWD` is read as the project root only where nothing before the find can have moved the shell or given the name another
+// meaning: a closed list of plain commands may stand there.
+const BACKUP = "-name '*.JPG' -exec mv {} {}.bak \\;";
+
+test('the folder the shell stands in is the root after the plain commands that leave it there', () => {
+  const commands = [
+    `cd ${ROOT} && find "$PWD" ${BACKUP}`, `cd "${ROOT}"; find $(pwd) ${BACKUP}`, `cd "$CLAUDE_PROJECT_DIR" && find "$PWD" ${BACKUP}`,
+    `echo start && find "$PWD" ${BACKUP}`, `mkdir -p docs\nfind "$PWD" ${BACKUP}`, `set -euo pipefail; ls; pwd; find \`pwd\` ${BACKUP}`,
+    `cd "\${CLAUDE_PROJECT_DIR}" && find "$PWD" ${BACKUP}`, `set -e; set -o pipefail; set +x; find "$PWD" ${BACKUP}`,
+  ];
+  assert.deepStrictEqual(verdicts(commands), twice(0, commands));
+});
+
+test('a command that may move the shell, or change what pwd says, keeps the ask', () => {
+  const ask = verdictIn(`find ${OUT} -name '*.JPG' -exec mv {} {}.bak \\;`, DISPATCHER);
+  const before = [
+    'cd &&', 'cd;', 'cd -P &&', 'cd ~ &&', 'pushd;', 'popd;', 'cd "" &&', '. ./env.sh &&', 'source env.sh;', 'eval "$(cat x)";', `PATH=${OUT}:$PATH;`,
+    'docs;', 'env -C /', 'hash -p /bin/echo pwd;', 'echo "$(cd)";', 'echo x | cd;', 'if true; then', 'go() {', 'alias g=ls;', 'ls "$HOME";',
+    // with no quotes an unset name leaves a bare `cd`, which goes to the home folder; zsh's `set -A` sets a name
+    'cd $CLAUDE_PROJECT_DIR;', 'cd ${CLAUDE_PROJECT_DIR} &&', "cd '$CLAUDE_PROJECT_DIR';", `set -A PWD ${OUT};`, `set +A PWD ${OUT};`,
+  ];
+  const commands = before.flatMap((words) => [`${words} find "$PWD" ${BACKUP}`, `${words} find $(pwd) ${BACKUP}`]);
+  assert.deepStrictEqual(verdicts(commands).filter((line) => !line.startsWith(`${ask} `)), []);
+});
+
+test('in a folder of the allow list, or the temp folder, a backup that may rename that folder itself keeps the ask', () => {
+  const allowed = shellPath(at('home/allowed-area'));
+  for (const [command, cwd] of [
+    [`cd ${allowed} && find "$PWD" -type d -name 'allowed-*' -exec mv {} {}.bak \\;`, at('ws/api')],
+    [`find "$PWD" -type d -name 'allowed-*' -exec mv {} {}.bak \\;`, at('home/allowed-area')],
+    [`cd ${shellPath(at('tmp-area'))} && find $(pwd) -type d -name 'tmp-*' -exec mv {} {}.bak \\;`, at('ws/api')],
+  ] as const) assert.strictEqual(verdictOf(run(command, 'xf', GUARD, cwd)), 'ask', command);
 });
 
