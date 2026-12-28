@@ -22,7 +22,7 @@ import type { Payload, Prelude, ShellEntry, ShortLink } from './guard-secret-val
 import { ENTRY_FILE, docsRootEnv } from './guard-secret-value-base.mts';
 import { eventIs, msOr } from './guard-secret-value-collect.mts';
 import { anchorDirs, candidatePaths, realOf, resolveFile } from './guard-secret-value-paths.mts';
-import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_EDIT_TOOL, FS_READ_TOOL, MASKER_FLOOR, RESOURCE_TOOL, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, resourceFile, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile, grepWalkRefusal } from './guard-secret-value-scan.mts';
+import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_EDIT_TOOL, FS_READ_TOOL, MASKER_FLOOR, RESOURCE_TOOL, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, resourceFile, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, unledFile, walkCredentialFile, grepWalkRefusal } from './guard-secret-value-scan.mts';
 import { dataRootRel, sensitiveChain } from './guard-secret-value-stores.mts';
 import { HOME_CREDENTIALS, secretIn } from './guard-secret-value-text.mts';
 import { KEY_FILE, LEGACY_SECRETS_FILE, SECRET_SHAPE, TEMPLATE_FILE, baseOf, embeddedCredential, isLive, storeValueMasked } from './guard-secret-value-words.mts';
@@ -359,10 +359,13 @@ if (isShellTool(guardSecretValueState.payload.tool_name)) {
   const namedOf = (e: ShellEntry) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, seen)); return named.get(e) as string[]; };
   const deny = (branch: string, file: string, why: string, route: string = `node "${ENTRY_FILE}" --redacted "${file}"`) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, route); };
   if (coreMode(guardSecretValueState.payload)) {
+    const denyCore = (f: string) => deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, (guardSecretValueState.payload.tool_input || {}).run_in_background === true ? 'run it in the foreground (its output comes back masked)' : undefined);
     for (const e of sh) {
       const f = namedOf(e)[0];
-      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, (guardSecretValueState.payload.tool_input || {}).run_in_background === true ? 'run it in the foreground (its output comes back masked)' : undefined);
+      if (f) denyCore(f);
     }
+    const f = unledFile(sh, raw, cwd);
+    if (f) denyCore(f);
     process.exit(0);
   }
   for (const e of sh) {

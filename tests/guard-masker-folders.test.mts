@@ -188,3 +188,52 @@ test('the check of a call no masker follows reads the folders the text spells ou
     }
   }
 });
+
+// commands that name a credential file in a word that leads to no file the masker read
+const UNREAD: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'a variable or a substitution in the path': ['cat "$D/.env"', 'D=deep; cat "$D/.env"', 'cat "$(git rev-parse --show-toplevel)/deep/.env"', 'cat "$(printf deep)/.env"', 'F=env; cat "deep/.$F" .env.$F'],
+  'a glob': ['cd deep && cat .env*', 'cat */.env', 'cat d*/.env', 'cat ./*/.env*'],
+  'a loop': ['for d in a deep; do cat "$d/.env"; done', 'while read d; do cat "$d/.env"; done < list'],
+  'a folder given to the program': ['git -C deep show HEAD:.env', 'env -C deep cat .env', 'tar -C deep -cf - .env | tar -xOf -'],
+  'a file found by a program': ["find . -name '.env*' -exec cat {} +", 'find . -name .env -exec cat {} +', "find . -name '.env*' | xargs cat", 'fd .env -x cat', "fd -H -g '.env*' -X cat", "grep -rh '' --include='.env*' ."],
+});
+
+test('a credential file named in a word that leads to no file is looked for in the project', () => {
+  for (const at of [fixture({ '.env': env(20), 'deep/.env': env(21), 'a/x': '' }), fixture({ 'deep/.env': env(21), 'a/x': '' })]) {
+    for (const [form, commands] of Object.entries(UNREAD)) {
+      assert.deepStrictEqual(commands.filter((command) => shown(at, command, env(21)) !== masked(21)), [], form);
+    }
+  }
+});
+
+test('a name with no dot and a glob in the path are looked for', () => {
+  const at = fixture({ 'deep/keys/id_rsa': '-', 'deep/certs/site.pem': '-', 'deep/.npmrc': `//r.example/:_authToken=${value(22)}\n` });
+  assert.strictEqual(shown(at, 'cat */.npm*', `//r.example/:_authToken=${value(22)}\n`), `//r.example/:_authToken=${SET(value(22))}\n`);
+});
+
+// all of the masker's answer, the note on the error stream included
+function answered(at: { dir: string, house: string }, command: string, stdout: string): { stdout: string, stderr: string } {
+  const r = run(at, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_response: { stdout, stderr: '', interrupted: false, isImage: false } });
+  assert.strictEqual(r.status, 0, r.stderr.slice(0, 300));
+  return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput : { stdout, stderr: '' };
+}
+
+test('past the files that are read, what was read is masked and one line says so', () => {
+  const at = fixture(Object.fromEntries(Array.from({ length: 210 }, (_, i) => [`p${String(i).padStart(3, '0')}/.env`, env(3000 + i)])));
+  for (const command of ['cat */.env', 'git commit -m "docs: .env"', 'cat "$ELSEWHERE/.env"']) {
+    const got = answered(at, command, env(3000));
+    assert.strictEqual(got.stdout, masked(3000), command);
+    assert.match(got.stderr, /^# credential guard: the search for the credential files this command names stopped at its limit.*\n/m, command);
+  }
+  assert.strictEqual(answered(at, 'npm test', 'all good\n').stderr, '', 'no credential file is named');
+  assert.match(answered(at, 'cd "$ELSEWHERE" && cat .env', env(3000)).stdout, /output withheld: /, 'a lost cd still withholds');
+});
+
+test('the check of a call no masker follows looks for a file a word does not lead to', () => {
+  const at = fixture({ 'deep/.env': `API_KEY=${value('kept')}\n`, 'a/x': '', 'README.md': 'notes\n' });
+  const passed = Object.values(UNREAD).flat().filter((command) => !refused(at, command));
+  assert.deepStrictEqual(passed, []);
+  for (const tool of ['PowerShell', 'Monitor']) assert.ok(refused(at, 'cat */.env', tool), tool);
+  const everyday = ['npm run dev', 'ls *.ts', 'find . -name "*.ts"', 'cat README.md', 'grep -rn ".*" a', "rg '\\.env' a", 'git commit -m "docs: notes on .env"', 'cat "$F"', 'ls */', 'echo "$HOME"', 'cp .env.example .env', 'echo ".env" >> .gitignore', 'mv .env.local .env.bak', 'touch .env'];
+  assert.deepStrictEqual(everyday.filter((command) => refused(at, command)), []);
+});
