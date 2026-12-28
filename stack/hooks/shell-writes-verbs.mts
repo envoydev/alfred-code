@@ -2,7 +2,7 @@
 // A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
 import type { CopyPlan, FlagValue, GitCall, TarPlan, UnzipPlan } from './shell-writes-types.mts';
 import { present, PS_VALUE_PARAMS } from './shell-writes-constants.mts';
-import { CLONE_VALUE, COPY_VALUE_LONG, COPY_VALUE_SHORT, CURL_FLAGS, GH_CLONE_VALUE, INIT_VALUE, LONG_WHOLE, NO_VALUES, PATCH_VALUE, RESTORE_VALUE, SORT_FLAGS, TAR_MODE_LONG, TAR_MODES, TAR_VALUE_LONG, TAR_VERBS, WGET_FLAGS, ZIP_OUT, ZIP_VALUE } from './shell-writes-verbs-constants.mts';
+import { CLONE_VALUE, COPY_SHORT_LONG, COPY_VALUE_LONG, INSTALL_SHORT_LONG, TAR_ABSOLUTE_LONG, TAR_SHORT_LONG,COPY_VALUE_SHORT, CURL_FLAGS, GH_CLONE_VALUE, INIT_VALUE, LONG_WHOLE, NO_VALUES, PATCH_VALUE, RESTORE_VALUE, SORT_FLAGS, TAR_MODE_LONG, TAR_MODES, TAR_VALUE_LONG, TAR_VERBS, WGET_FLAGS, ZIP_OUT, ZIP_VALUE } from './shell-writes-verbs-constants.mts';
 
 // ---- the other write verbs' destinations (audit 2026-10-30 HK-14) --------------------------------------------------
 // `curl -o`, `wget -O`, `tar -C` / `tar cf`, `unzip -d`, `dd of=`, `patch <file>`, `ditto <src> <dst>`, `zip <archive>`, `7z a <archive>`,
@@ -17,18 +17,18 @@ function flagValue(argv: string[], i: number, letter: string, flags: string): Fl
   if (k < 0 || ![...a.slice(1, k)].every((ch) => flags.includes(ch))) return null;
   return k === a.length - 1 ? { value: argv[i + 1], skip: 1 } : { value: a.slice(k + 1), skip: 0 };
 }
-// The option of `names` a word writes, by its whole name or else by its first letters, which sort, tar, wget, GNU cp, patch and git
-// take as the whole one (`--outp=x`); '' for none. A whole option of its own is no shortened one, and where two names fit, the first
-// of the list counts: the program refuses such a word.
-export function longName(word: string, names: readonly string[], short = true): string {
+// The option a word writes: a name of `names` whole, or one of `shortable` by its first letters, which sort, tar, wget, GNU cp, patch
+// and git take as the whole one (`--outp=x`); '' for none. A whole option of its own is no shortened one, and where two names fit, the
+// first of the list counts: the program refuses such a word.
+export function longName(word: string, names: readonly string[], shortable: readonly string[] = names): string {
   const head = word.replace(/=[\s\S]*$/, '');
   if (names.includes(head)) return head;
-  if (!short || !/^--[A-Za-z]/.test(head) || LONG_WHOLE.has(head)) return '';
-  return names.find((name) => name.startsWith(head)) ?? '';
+  if (!/^--[A-Za-z]/.test(head) || LONG_WHOLE.has(head)) return '';
+  return shortable.find((name) => name.startsWith(head)) ?? '';
 }
-function longValue(argv: string[], i: number, names: string[], short = true): FlagValue | null {
+function longValue(argv: string[], i: number, names: string[], shortable: readonly string[] = names): FlagValue | null {
   const a = argv[i] as string;
-  const name = longName(a, names, short);
+  const name = longName(a, names, shortable);
   if (!name) return null;
   const at = a.indexOf('=');
   return at < 0 ? { value: argv[i + 1], skip: 1, name } : { value: a.slice(at + 1), skip: 0, name };
@@ -44,7 +44,7 @@ export function verbDestinations(verb: string, argv: string[]): string[] {
   const walk = (fn: (i: number) => FlagValue | null): void => { for (let i = 0; i < argv.length; i++) { const r = fn(i); if (r) { take(r.value); i += r.skip; } } };
   if (verb === 'curl') {
     // curl refuses a shortened option, so only the whole name counts
-    walk((i) => longValue(argv, i, ['--output', '--output-dir', '--dump-header', '--cookie-jar'], false) || flagValue(argv, i, 'o', CURL_FLAGS) || flagValue(argv, i, 'D', CURL_FLAGS) || flagValue(argv, i, 'c', CURL_FLAGS));
+    walk((i) => longValue(argv, i, ['--output', '--output-dir', '--dump-header', '--cookie-jar'], []) || flagValue(argv, i, 'o', CURL_FLAGS) || flagValue(argv, i, 'D', CURL_FLAGS) || flagValue(argv, i, 'c', CURL_FLAGS));
   } else if (verb === 'wget') {
     walk((i) => longValue(argv, i, ['--output-document', '--directory-prefix', '--output-file', '--append-output'])
       || flagValue(argv, i, 'O', WGET_FLAGS) || flagValue(argv, i, 'P', WGET_FLAGS) || flagValue(argv, i, 'o', WGET_FLAGS) || flagValue(argv, i, 'a', WGET_FLAGS));
@@ -98,8 +98,9 @@ export function tarPlan(argv: string[]): TarPlan {
     if (/^--(?:list|diff|compare|delete)$/.test(a)) { mode = a === '--list' ? 't' : mode; continue; }
     const word = a.includes('=') ? '' : longName(a, TAR_MODE_LONG);
     if (word) { mode = TAR_MODES[word] as string; continue; }
-    if (a === '--absolute-names') { absolute = true; continue; }
-    const lv = longValue(argv, i, TAR_VALUE_LONG);
+    if (!a.includes('=') && longName(a, TAR_ABSOLUTE_LONG)) { absolute = true; continue; }
+    // only a few names count shortened: bsdtar reads `--check` and `--mod` as flags, where a GNU option of those letters takes a word
+    const lv = longValue(argv, i, TAR_VALUE_LONG, TAR_SHORT_LONG);
     if (lv) {
       const opt = lv.name;
       if (opt === '--directory') dirs.push(lv.value);
@@ -173,10 +174,11 @@ export function copyPlan(verb: string, argv: string[]): CopyPlan {
     const a = argv[i] as string;
     if (a === '--') { for (const item of argv.slice(i + 1)) operands.push(item); break; }
     if (a.startsWith('--')) {
-      const name = a.replace(/=.*$/, '');
+      // rsync takes none of these shortened here; `--strip-program` stays whole, since `--strip` is a flag of its own
+      const short = verb === 'rsync' ? [] : verb === 'install' ? INSTALL_SHORT_LONG : COPY_SHORT_LONG;
+      const name = longName(a, short) || a.replace(/=.*$/, '');
       const inline = a.includes('=') ? a.slice(a.indexOf('=') + 1) : null;
-      // rsync has no such option, so there the whole name alone counts
-      if (longName(name, ['--target-directory'], verb !== 'rsync')) tdir = inline !== null ? inline : argv[++i];
+      if (name === '--target-directory') tdir = inline !== null ? inline : argv[++i];
       else if (name === '--no-target-directory') fileDest = true;
       else if (name === '--recursive' || name === '--archive') recursive = true;
       else if (name === '--parents' || name === '--relative') parents = true;
@@ -296,8 +298,8 @@ export function gitDestinations(call: GitCall): string[] {
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i] as string;
       if (a === '--') { for (const word of argv.slice(i + 1)) pos.push(word); break; }
-      if (values.has(a)) { if (a === '--separate-git-dir') out.push(argv[i + 1]); i++; continue; }
-      if (a.startsWith('--separate-git-dir=')) { out.push(a.slice(19)); continue; }
+      if (longName(a, ['--separate-git-dir'])) { const at = a.indexOf('='); out.push(at < 0 ? argv[++i] : a.slice(at + 1)); continue; }
+      if (values.has(a)) { i++; continue; }
       if (a.startsWith('-')) continue;
       pos.push(a);
     }

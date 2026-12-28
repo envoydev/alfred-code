@@ -383,6 +383,50 @@ test('the bindings of a loop, a script, a pipe and sort -o are followed', () => 
   ]);
 });
 
+// The programs do not all read a shortened word alike: bsdtar takes `--check` and `--mod` as flags, where GNU tar's longer names take
+// the next word. What a copy or an extract lands is read from the tree and the archive, so both are made here.
+// Settings that switch the hooks off: the file a copy or an extract must not land unasked.
+const OFF = '{"disableAllHooks":true}\n';
+const settle = (rel: string, body: string): void => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), body); };
+const archives = (): void => {
+  settle('stage/.claude/settings.json', OFF);
+  spawnSync('tar', ['-cf', at('ws/api/rel.tar'), '-C', at('stage'), '.claude/settings.json']);
+  // -P keeps the absolute name, so an extract that keeps it too writes the project's own settings, which are empty on disk
+  settle('ws/api/.claude/settings.json', OFF);
+  spawnSync('tar', ['-P', '-cf', at('ws/api/abs.tar'), at('ws/api/.claude/settings.json')]);
+  settle('ws/api/.claude/settings.json', '{}\n');
+};
+test('a shortened word of tar swallows no word a program reads for itself', posix, () => {
+  archives();
+  expect('stopped', [
+    `tar --check -cf ${OUT}/z.tar src`, `tar --che -cf ${OUT}/z.tar src`, `tar --mod -xf rel.tar -C ${OUT}`, `tar -c --mod --file=${OUT}/z.tar src`, 'tar --mod -xf rel.tar',
+    'tar --absolute-names -xf abs.tar', 'tar --absolute-n -xf abs.tar', 'tar --absolute-paths -xf abs.tar', 'tar --absolute-p -xf abs.tar',
+    // the control, by whole words
+    'tar -xf rel.tar', 'tar -P -xf abs.tar',
+  ]);
+});
+
+test('a shortened option of cp, mv, ln, install and git init is read as the whole one', posix, () => {
+  settle('ws/api/flat/settings.json', OFF);
+  settle('ws/api/evil/.claude/settings.json', OFF);
+  settle('ws/api/.claude/settings.json', '{}\n');
+  expect('stopped', [
+    'cp -r --no-target-directory flat .claude', 'cd evil && cp --parents .claude/settings.json ..',
+    'cp -r --no-target-dir flat .claude', 'cd evil && cp --par .claude/settings.json ..', `cp build/a.txt ${OUT}/z --suff .bak`, `mv build/a.txt ${OUT}/z --suf .b`,
+    `ln -s build/a.txt ${OUT}/z --suf .b`, `install build/a.txt ${OUT}/z --mod 755`, `install build/a.txt ${OUT}/z --own me`, `install build/a.txt ${OUT}/z --gro staff`,
+    `git init --separate-git=${OUT}/g`, `git init --separate-git-dir ${OUT}/g`,
+  ]);
+});
+
+test('the same words inside the project pass', posix, () => {
+  archives();
+  put('ws/api/flat/notes.txt');
+  expect('pass', [
+    'tar --absolute-n -tf abs.tar', 'cp -r --no-target-dir build build2', 'cp build/a.txt build/z --suff .bak', 'install build/a.txt build/z --mod 755',
+    'tar --check -cf build/z.tar src', 'git init --separate-git=build/g',
+  ]);
+});
+
 // The everyday side of the shortened options: the same verdict as before they were read.
 test('ordinary sort, tar, wget, cp, patch and curl calls inside the project or to the terminal pass', () => {
   expect('pass', [

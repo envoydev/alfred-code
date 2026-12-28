@@ -15,7 +15,12 @@ export const GH_CLONE_VALUE: ReadonlySet<string> = new Set(['-u', '--upstream-re
 export const LONG_WHOLE: ReadonlySet<string> = new Set(['--list', '--checkpoint', '--version']);
 export const TAR_MODES: Record<string, string> = { '--extract': 'x', '--get': 'x', '--create': 'c', '--append': 'r', '--update': 'u' };
 export const TAR_MODE_LONG: readonly string[] = Object.keys(TAR_MODES);
-export const TAR_VALUE_LONG = ['--directory', '--file', '--strip-components', '--transform', '--xform', '--exclude', '--exclude-from', '--files-from',
+export const TAR_ABSOLUTE_LONG: readonly string[] = ['--absolute-names', '--absolute-paths'];
+// The names with a value that count shortened: every program of the verb reads such a word as that option, or refuses it.
+export const TAR_SHORT_LONG: readonly string[] = ['--directory', '--file', '--strip-components', '--transform', '--xform'];
+export const COPY_SHORT_LONG: readonly string[] = ['--target-directory', '--no-target-directory', '--parents', '--suffix'];
+export const INSTALL_SHORT_LONG: readonly string[] = [...COPY_SHORT_LONG, '--mode', '--owner', '--group'];
+export const TAR_VALUE_LONG =['--directory', '--file', '--strip-components', '--transform', '--xform', '--exclude', '--exclude-from', '--files-from',
   '--use-compress-program', '--owner', '--group', '--mode', '--mtime', '--newer', '--after-date', '--format', '--blocking-factor', '--record-size',
   '--label', '--volno-file', '--to-command', '--checkpoint-action', '--suffix', '--rsh-command', '--index-file', '--level', '--listed-incremental'];
 export const COPY_VALUE_SHORT: Record<string, string> = { cp: 'S', mv: 'S', ln: 'S', install: 'mogSt', rsync: 'eBfMT@' };
