@@ -249,6 +249,11 @@ export function gatedStepHold() {
   const name = String(guardFreshSessionStartState.skill || '').replace(/^alfred-code:/, '').replace(/^alfred-/, '');
   const prev = name === 'task-verify-plan' ? 'task-design' : name === 'task-implement' ? 'task-verify-plan' : null;
   if (!prev || guardFreshSessionStartState.payload.agent_id || guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) return;
+  // Auto-run answers the stop's ask itself, so only a user who is present is asked. An unread mode keeps the hold.
+  try {
+    const pre = require('./hook-prelude.mts') as Prelude;
+    if (pre.autoRunFor(guardFreshSessionStartState.payload) && pre.presenceOf(guardFreshSessionStartState.payload) !== 'present') return;
+  } catch { /* the hold stays */ }
   const MARK_RE = /<command-name>\s*\/?(?:alfred-code:)?(?:alfred-)?task-solve\s*<\/command-name>|"skill"\s*:\s*"(?:alfred-code:)?(?:alfred-)?task-solve"/;
   // spec-check.js's own two closing lines, never the skill body's backticked mention
   const PATH_RE = /(?:^|\\n)spec: [^"\n]*?\\npath: (gated|merged)\b/;

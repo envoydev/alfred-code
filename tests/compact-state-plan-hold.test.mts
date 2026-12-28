@@ -225,6 +225,18 @@ test('gated stops: a gated cycle\'s gate and build skills wait for a stop after 
     pass('a seat is never held', base, 'task-verify-plan', { agent_id: 'a1' });
     pass('nobody at the terminal waives the stops', base, 'task-verify-plan', {}, { ALFRED_CODE_UNATTENDED: '1' });
     pass('another skill is never held', base, 'habits-clarify');
+    // A bare `auto-run on` minutes after a typed prompt: not yet unattended, and auto-run answers the stop it would ask.
+    const minuteAgo = [{ ...(base[0] as Row), timestamp: new Date(Date.now() - 60000).toISOString() }, ...base.slice(1)];
+    const held = (name: string, want: 0 | 'ask', mode: Env) => {
+        const q = project();
+        fs.mkdirSync(path.join(q.root, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(q.root, '.claude', 'settings.local.json'), JSON.stringify({ env: mode }));
+        assert.strictEqual(q.run({ ...skillCall('task-verify-plan'), transcript_path: q.transcript(minuteAgo) }).status, want, name);
+    };
+    held('auto-run just after a prompt puts no stop to the user', 0, { ALFRED_CODE_AUTO_RUN: '1' });
+    held('auto-run with the user away', 0, { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: 'away' });
+    held('a present user keeps the stop', 'ask', { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: 'present' });
+    held('no auto-run keeps the stop', 'ask', {});
     const gate = call('Skill', { skill: 'alfred-code:task-verify-plan' }, 'Launching skill: task-verify-plan');
     const q = project();
     const b = q.run({ ...skillCall('alfred-code:task-implement'), transcript_path: q.transcript([...base, ...answered, ...gate]) });
