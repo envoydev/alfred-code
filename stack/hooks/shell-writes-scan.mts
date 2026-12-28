@@ -18,7 +18,7 @@ import { capTargets, withBodyWords } from './shell-writes-scan-targets.mts';
 import { shellVars } from './shell-writes-vars.mts';
 import { expandGitAliases } from './shell-writes-alias.mts';
 import { enclosingEnd } from './shell-writes-git.mts';
-import { followFeeds } from './shell-writes-find.mts';
+import { followFeeds, readPwdRoots } from './shell-writes-find.mts';
 import { MAX_NEST, MAX_PATH } from './shell-writes-words-constants.mts';
 
 // Read a command's writes. `opts` (all optional): `cwd` resolves a script file a shell runs (without one only an
@@ -188,7 +188,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   }
   if (cds !== P.cds) cds.sort((a, b) => a.index - b.index);
   withBodyWords(P, command, targets, run, opts.path || null);
-  if (opts.finds) followFeeds(P.cmds, command, targets, assigns);
+  if (opts.finds) { readPwdRoots(command, targets, !depth); followFeeds(P.cmds, command, targets, assigns); }
   targets.sort((a, b) => a.index - b.index);
   if (opts.finds) capTargets(targets, MAX_ALL_TARGETS, run.unread, opts.path || null);
   if (depth === 0 && cds.length && !run.budget.over()) {

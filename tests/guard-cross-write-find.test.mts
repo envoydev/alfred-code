@@ -410,3 +410,40 @@ test('a move that names a protected thing asks, and says so', () => {
   assert.doesNotMatch(said(`find ${ROOT} -exec mv {} {}.bak \\;`), /protected name/);
 });
 
+// The root written as the folder the shell stands in is that folder, as `.` and the root written out are.
+const HERE = ['"$PWD"', '$PWD', '"${PWD}"', '$(pwd)', '"$(pwd)"', '`pwd`', '"$(pwd -P)"'];
+
+test('a backup of everyday files passes from the root written as $PWD or $(pwd)', () => {
+  const commands = HERE.flatMap((start) => [`find ${start} -name '*.JPG' -exec mv {} {}.bak \\;`, `find ${start} -type f -exec cp -p {} {}.orig +`]);
+  commands.push('cd docs && find "$PWD" -name \'*.JPG\' -exec mv {} {}.bak \\;', 'mkdir -p docs; cd docs; find $(pwd) -name \'*.JPG\' -exec mv {} {}.bak \\;');
+  assert.deepStrictEqual(verdicts(commands), twice(0, commands));
+});
+
+test('the folder the shell stands in keeps its ask where it is not surely the root, or the move reaches past a backup', () => {
+  const ask = verdictIn(`find ${OUT} -name '*.JPG' -exec mv {} {}.bak \\;`, DISPATCHER);
+  const tail = "-name '*.JPG' -exec mv {} {}.bak \\;";
+  const commands = [
+    `PWD=${OUT}; find "$PWD" ${tail}`, `export PWD=${OUT} && find $PWD ${tail}`, `PWD=${OUT} find "$PWD" ${tail}`,
+    `for PWD in ${OUT}; do find "$PWD" ${tail}; done`,
+    `pwd() { echo ${OUT}; }; find "$(pwd)" ${tail}`, `function pwd { echo ${OUT}; }; find $(pwd) ${tail}`,
+    `cd ${OUT} && find "$PWD" ${tail}`, `cd .. && find $(pwd) ${tail}`, `bash -c 'find "$PWD" -name "*.JPG" -exec mv {} {}.bak \\;'`,
+    'find "$PWD" -exec mv {} {}.bak \\;', 'find "$PWD" -name \'*\' -exec mv {} {}.bak \\;', 'find "$PWD" -name solo -exec mv {} {}.bak \\;',
+    `find "$PWD" ${OUT} ${tail}`, 'find "$PWD" -name \'*.JPG\' -exec sudo mv {} {}.bak \\;', 'find "$PWD" -name \'*.JPG\' -exec mv {} {}.json \\;',
+    ...['.gitignore', 'settings.json', '.env', 'AGENTS.md'].map((name) => `find "$PWD" -name '${name}' -exec mv {} {}.bak \\;`),
+    // the second action names the same word behind a wrapper, or moves what the first only copied
+    'find "$PWD" -name \'*.JPG\' -exec mv {} {}.bak \\; -exec sudo mv {} {}.bak \\;',
+    'find "$PWD" -name .gitignore -exec cp {} {}.bak \\; -exec mv {} {}.bak \\;',
+  ];
+  assert.deepStrictEqual(verdicts(commands).filter((line) => !line.startsWith(`${ask} `)), []);
+});
+
+test('the ask for a protected name says that the name is why, wherever the file is', () => {
+  for (const start of [ROOT, '"$PWD"']) {
+    const out = spawnSync(process.execPath, [DISPATCHER], {
+      cwd: at('solo'), encoding: 'utf8', input: JSON.stringify({ cwd: at('solo'), session_id: 'solo', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `find ${start} -name .gitignore -exec mv {} {}.bak \\;` } }),
+      env: { ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('solo'), CLAUDE_CONFIG_DIR: acct, TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area') },
+    }).stdout;
+    assert.match(out, /a rename of the protected name '\.gitignore' \(the name is why this asks: the file itself stays under the start folder\)/);
+  }
+});
+

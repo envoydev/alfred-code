@@ -17,7 +17,8 @@ export function capTargets(targets: WriteTarget[], cap: number, unread: Unread[]
   for (const t of targets) {
     if (t.unread) { unread.push({ at: t.index, why: t.unread, path }); continue; }
     if (once) {
-      const key = `${t.verb}\0${t.what}\0${t.covers ? 1 : 0}\0${t.raw}`;
+      // `beside` apart: the same word may stand for a backup of one action and for a wrapped move of another
+      const key = `${t.verb}\0${t.what}\0${t.covers ? 1 : 0}\0${t.raw}\0${t.beside ?? ''}`;
       if (seen.has(key)) continue;
       seen.add(key);
     }

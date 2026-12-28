@@ -37,6 +37,11 @@ const PARTIAL = /^\$\{(\d+|[@*])/;
 const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
 // `$(pwd)` is `$PWD` spelled as a call: the folder the script stands in, not a name made from the match.
 const PWD_CALL = /^(?:\$\(\s*pwd\s*\)|`\s*pwd\s*`)(?=\/|$)/;
+// A start point that is the folder the shell stands in, and nothing under it.
+const PWD_ROOT = /^(?:\$PWD|\$\{PWD\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`)$/;
+// A command that may give `$PWD` or `pwd` another meaning: the name written without its `$`, or assigned by an expansion, or
+// a function or an alias called `pwd`.
+const PWD_REDEFINED = /(?<![\w$]|\$\{)PWD\b|\$\{PWD:?=|\bfunction[ \t]+pwd\b|(?<![\w.-])pwd[ \t]*\([ \t]*\)|\balias\b[^;&|\n]*(?<![\w.-])pwd=/;
 // A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
 const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t\r\n]*\))/;
 const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(/g;
@@ -163,7 +168,7 @@ function findStarts(c: Cand): { starts: string[]; follows: boolean } {
   startsOf.set(c, out);
   return out;
 }
-const keyOf = (target: WriteTarget): string => `${target.verb}\0${target.what}\0${target.covers ? 1 : 0}\0${target.raw}\0${target.unread ?? ''}`;
+const keyOf = (target: WriteTarget): string => `${target.verb}\0${target.what}\0${target.covers ? 1 : 0}\0${target.raw}\0${target.unread ?? ''}\0${target.beside ?? ''}`;
 // Whether this command has already had `key`: however many exec actions name one path, it is judged once.
 function seenIn(cmd: Cmd, key: string): boolean {
   let seen = pushed.get(cmd);
@@ -333,6 +338,7 @@ function scriptTargets(run: { script: string; params: string[] }, writes: Writes
     }
     for (const t of found) {
       if (t.unread) { out.push({ ...t, index }); continue; }
+      delete t.beside; // a script's own `cd` moves what its `$PWD` is, so it keeps the word as written
       const temporary = s.names.get(VARIABLE.exec(t.raw)?.[1] ?? '') === null || SUBSTITUTION.exec(t.raw)?.[1] === 'mktemp';
       out.push({ ...t, index, raw: moved && !temporary && !ownPath(t.raw) ? MATCH : standsFor(inMatch ? t.raw : t.raw.replace(PWD_CALL, '$PWD'), s) });
     }
@@ -394,21 +400,28 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
   for (const target of judged) {
     if (full(out, index)) return;
     if (!target.raw.includes(MATCH)) { pushOnce(cmd, out, target); continue; }
-    if (seenIn(cmd, `template\0${owner.at}\0${keyOf(target)}`)) continue;
-    if (follows) pushOnce(cmd, out, unreadMark(index, FOLLOWS_AND_WRITES));
-    if (unknown) pushOnce(cmd, out, target);
     // the plain command alone: behind a wrapper (`sudo mv`) it keeps its ask
     const beside = !inFolder && run === c && BACKUP_BESIDE.test(target.raw) && backsUp(run);
+    // the same word of another command is judged again: a backup is read apart from a wrapped or a protected move
+    if (seenIn(cmd, `template\0${owner.at}\0${beside ? run.name : ''}\0${keyOf(target)}`)) continue;
+    if (follows) pushOnce(cmd, out, unreadMark(index, FOLLOWS_AND_WRITES));
+    if (unknown) pushOnce(cmd, out, target);
     for (const start of starts) {
       if (full(out, index)) return;
       // the root is never a match here, so the name beside each match is a name under the root
-      let under = beside && isProjectRoot(start) && skipsStart(owner, start);
+      const here = beside && PWD_ROOT.test(start);
+      // the folder the shell stands in lands a name beside it outside the project only where it is the root, so the root's name is the one tested
+      const root = here ? process.env.CLAUDE_PROJECT_DIR ?? '' : start;
+      let under = beside && (here ? !!root : isProjectRoot(start)) && skipsStart(owner, root);
       // A move of a protected thing still asks. Only a target outside the project asks, so it keeps the root's neighbour
       // and names the protected thing in the words this file writes.
       const held = under && run.name === 'mv' ? heldName(owner) : undefined;
       if (held !== undefined) under = false;
-      const what = held === undefined ? target.what : `a rename of the protected name '${held}', asked about as a write that`;
-      pushOnce(cmd, out, { ...target, what, raw: under ? `${start}/${NAME}${target.raw.slice(MATCH.length)}` : target.raw.split(MATCH).join(start) });
+      // the guard's sentence goes on 'targets <the root's neighbour>, outside this session's project'
+      const what = held === undefined ? target.what : `a rename of the protected name '${held}' (the name is why this asks: the file itself stays under the start folder), judged as a write beside that folder, which`;
+      const written = target.raw.split(MATCH).join(start);
+      const within = `${here ? '$PWD' : start}/${NAME}${target.raw.slice(MATCH.length)}`;
+      pushOnce(cmd, out, { ...target, what, ...(under && here ? { raw: written, beside: within } : { raw: under ? within : written }) });
     }
   }
 }
@@ -453,6 +466,15 @@ function feedsOf(cmds: Cmd[], command: string, targets: WriteTarget[]): Feed[] {
     }
   }
   return feeds;
+}
+// A backup from `find $PWD` is read as under that folder only where the command leaves `$PWD` and `pwd` alone. A script a
+// command carries is not the `top` and keeps the word as written, since the command around it can redefine either.
+export function readPwdRoots(command: string, targets: WriteTarget[], top: boolean): void {
+  const own = top && !PWD_REDEFINED.test(command);
+  for (const t of targets) {
+    if (own && t.beside !== undefined) t.raw = t.beside;
+    delete t.beside;
+  }
 }
 // Every target that starts with a name a loop or a pipe set before it is judged once for each word the name can hold. A
 // name the command also assigns is left to the variable reader.
