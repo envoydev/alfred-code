@@ -151,19 +151,23 @@ test('one call reads the typed word once; who can answer is read each time', () 
     under({ ALFRED_CODE_UNATTENDED: '1' }, () => assert.deepStrictEqual(read(call({ tool_use_id: 'u1' })), ['present', 'away'], 'only the typed word is kept'));
 });
 
-test('200 readings on a 1 MB transcript stay under 400 ms', () =>
+// The work is counted, not timed: a disk and a slow machine set the clock, and the bytes a reading takes are the reader's own.
+test('a reading takes the tail of a long transcript, no more of a 4 MB one than of a 1 MB one', (t) =>
 {
     const root = project(saved('present'));
-    const file = transcript([...Array.from({ length: 1000 }, () => ({ type: 'assistant', entrypoint: 'cli', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(1000) }] } })), typedRow(1)]);
-    // The best of three tries, so one stall of a busy machine does not decide.
-    const timed = (): number =>
+    const rows = (count: number): object[] => [...Array.from({ length: count }, () => ({ type: 'assistant', entrypoint: 'cli', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(1000) }] } })), typedRow(1)];
+    const readSync = fs.readSync;
+    let bytes = 0;
+    t.mock.method(fs, 'readSync', (...args: Parameters<typeof fs.readSync>) => { const read = readSync(...args); bytes += read; return read; });
+    const taken = (file: string): number =>
     {
-        const started = process.hrtime.bigint();
-        for (let i = 0; i < 200; i += 1) assert.strictEqual(P.presenceOf(inputOf(root, file)), 'present');
-        return Number(process.hrtime.bigint() - started) / 1e6;
+        bytes = 0;
+        assert.strictEqual(P.presenceOf(inputOf(root, file)), 'present');
+        return bytes;
     };
-    const ms = Math.min(timed(), timed(), timed());
-    assert.ok(ms < 400, `${ms} ms`);
+    const short = taken(transcript(rows(1000)));
+    assert.ok(short > 0 && short <= 512 * 1024, `${short} bytes of 1 MB`);
+    assert.strictEqual(taken(transcript(rows(4000))), short);
 });
 
 // ---- the sweep: the raw clock readers stay in their own files, and every other part takes the wrapped names ------------------
