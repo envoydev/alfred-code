@@ -1733,9 +1733,9 @@ Nothing to do in an installed project beyond the update.
 - It also writes there, and onto a file it created, with Write, Edit, MultiEdit or NotebookEdit. A file that runs by
   itself or steers something (a shell profile, a hook, a workflow, agent settings) asks even so. A refusal in the words
   the guard knows ends both.
-- No word of a prompt opens an outside act. An outside read, create or edit is set aside and listed at the end, but for a
-  harmless read while you are away (see `on away` below), and the run goes on with the rest. A folder you name in
-  `AllowWriteOutside` needs no ask.
+- A request in a prompt opens no outside act by itself. An outside read, create or edit is set aside and listed at the end,
+  and the run goes on with the rest. Three cases differ, all told below: `on present` asks you, a harmless read is done
+  while you are away, and the lines of a plan you approved are open. A folder you name in `AllowWriteOutside` needs no ask.
 - With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
   now ask. A removal by a bare name that fits no single worktree judges them all, one by a path that is no worktree's
   judges none, and a variable the command only fills from `mktemp` judges none. A glob asks only where it can match a
@@ -1843,7 +1843,7 @@ An earlier run may have left one in this project's `.claude/settings.local.json`
 
 To change it, run `/alfred-code:configure` and at step 9 choose `default`, `plan`, `acceptEdits` or `dontAsk`. To drop it, delete `permissions.defaultMode` from `.claude/settings.local.json` by hand.
 
-**`/alfred-code:update` now stops on a word it does not know after its name.** It takes `--docs-versioning git|local`, a request for it, and `add` or `drop` with item names.
+**`/alfred-code:update` now takes three things after its name:** `--docs-versioning git|local`, a request for it, and `add` or `drop` with item names. It stops on anything else.
 
 ## after 3.28.0 - switching the core plugin off now asks on a project or local install
 
@@ -1974,8 +1974,8 @@ What you do after the update: nothing.
 ## after 3.28.0 - the guards ask for less, and read a yes more exactly
 
 **Everyday commands that asked for no reason now pass:** a delete named in a comment, a search pattern, a printed line or a commit
-message, and the dry run of a force push. On a slow machine the shell and file guards refuse a call after 10 seconds for each guard it
-runs, 110 for a shell call, and Claude Code cuts them off at twice that.
+message, and the dry run of a force push. On a slow machine the shell and file guards refuse a call after 10 seconds for each guard in
+their set, 110 for a shell call and 100 for a file call, and Claude Code cuts them off at twice that.
 
 **A yes opens only what was asked.** A picked option or a typed answer opens a commit, a push or a merge only where the question,
 the option you picked or your own words name it. A pick opens a deletion on a remote only where the question names the branch.
