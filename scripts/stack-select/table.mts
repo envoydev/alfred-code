@@ -56,6 +56,8 @@ export function tableRows(graph: Graph, layer: string | undefined, opts?: TableO
     // not hold is `ignored` - the walk turns an unpick of the first into an ignore line, a pick of the second into its removal.
     const inherited = opts.inherited ? new Set(opts.inherited[layer] || []) : null;
     const fromRoot = (name: string) => Boolean(inherited && inherited.has(name));
+    // A child copies no rule its parent holds, so a rule its inventory lacks is ignored only where its record says so.
+    const heldAbove = (name: string) => layer === 'rules' && fromRoot(name) && !(opts.ignoredRules || []).includes(name);
     // A FRESH walk's typed drop (scripts/typed-selection/): the row loses its mark, and the user can still pick it.
     const dropped = new Set(installed ? [] : (opts.dropped || {})[layer] || []);
     const orphanSet = new Set((opts.orphans || []).filter(o => o.category === layer.slice(0, -1)).map(o => o.name));
@@ -73,7 +75,7 @@ export function tableRows(graph: Graph, layer: string | undefined, opts?: TableO
         if (always.has(name)) return ['locked', 'every install carries it'];
         if (installed)
         {
-            status = orphanSet.has(name) ? 'orphaned' : installed.has(name) ? (fromRoot(name) ? 'from root' : 'yes') : fromRoot(name) ? 'ignored' : '-';
+            status = orphanSet.has(name) ? 'orphaned' : installed.has(name) ? (fromRoot(name) ? 'from root' : 'yes') : heldAbove(name) ? 'from root' : fromRoot(name) ? 'ignored' : '-';
             // installed mode keeps its yes/orphaned/- states; evidence informs the why column
             // when nothing stronger claims it - a not-installed row showing 'MassTransit in
             // src/Api.csproj' tells the user the project uses what the install lacks.

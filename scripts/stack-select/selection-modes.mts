@@ -30,7 +30,7 @@ export function tableOptions(graph: Graph, closed: Closed, inputs: Inputs): Tabl
     const readBack = inputs.json('--inherited');
     const doubt = readBack && typeof readBack === 'object' && !Array.isArray(readBack) ? planDoubt(readBack) : null;
     if (doubt) console.error(`!! inherited: ${doubt} - no row is marked from root`);
-    return { raw: closed.raw, recs, stacks, installed, dropped, orphans, evidence, inherited: doubt ? null : normalizeInventory(readBack), always: closed.always, leftOut: inputs.leftOut(recs) };
+    return { raw: closed.raw, recs, stacks, installed, dropped, orphans, evidence, inherited: doubt ? null : normalizeInventory(readBack), ignoredRules: readBack ? inputs.ignoredRules() : [], always: closed.always, leftOut: inputs.leftOut(recs) };
 }
 
 /** --table <layer>: the layer's presentation table, alone on stdout. */

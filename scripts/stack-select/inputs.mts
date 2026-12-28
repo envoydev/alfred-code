@@ -5,6 +5,7 @@ import { MANAGED_FILE_FLAG, PROJECT_FLAG, SESSION_ENV_PROJECT } from '../recs-co
 import { enabledKeysFor } from '../recs-conditions/effects.mts';
 import type { LeftOut } from '../recs-conditions/types.mts';
 import { IGNORED_IN_FLAG } from '../redundant-ignored/constants.mts';
+import { readIgnoresOf } from '../redundant-ignored/effects.mts';
 import { EXIT } from './constants.mts';
 import { readText, snapshotRecs } from './effects.mts';
 import { normalizeInventory } from './selection.mts';
@@ -107,8 +108,18 @@ export class Inputs
     // else --project, else CLAUDE_PROJECT_DIR, else the cwd.
     private enabledKeys()
     {
+        return enabledKeysFor(this.project(), process.env, undefined, this.arg(MANAGED_FILE_FLAG) || undefined);
+    }
+
+    private project(): string
+    {
         const child = this.arg(IGNORED_IN_FLAG);
-        const project = child ? path.resolve(child) : this.arg(PROJECT_FLAG) || process.env[SESSION_ENV_PROJECT] || process.cwd();
-        return enabledKeysFor(project, process.env, undefined, this.arg(MANAGED_FILE_FLAG) || undefined);
+        return child ? path.resolve(child) : this.arg(PROJECT_FLAG) || process.env[SESSION_ENV_PROJECT] || process.cwd();
+    }
+
+    /** The rules this project's workspace record ignores; an unreadable record ignores none. */
+    ignoredRules(): string[]
+    {
+        return readIgnoresOf(this.project()).filter((row) => row.category === 'rule').map((row) => row.name);
     }
 }
