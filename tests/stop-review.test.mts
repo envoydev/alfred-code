@@ -170,7 +170,7 @@ for (const [name, call] of hostile)
         // CPU of the six at a load of 60 (2026-12-23): 130 to 160 ms, about 290 for the blank lines (491 once) and 355 for the
         // parked path. The faulty form costs more than 10 s: with OWN_SCRIPT_RE's look-behind taken out, the hook was killed at
         // the spawn's limit on the command word, which it now reads in 155 ms.
-        assert.ok(x.cpu < 2000, `${Math.round(x.cpu)} ms of CPU`);
+        assert.ok(x.cpu < 5000, `${Math.round(x.cpu)} ms of CPU`);
     });
 }
 

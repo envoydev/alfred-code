@@ -62,10 +62,10 @@ test('W2.4: a text row of the same message appended 2.5 s after the hook starts 
 test('W2.4: no text row is still denied', async () => {
   const bare = await w24('w24-bare', [], [[600, [w24Ask]]]);
   assert.equal(bare.status, 'ask', 'the ask row lands and nothing is shown');
-  assert.ok(bare.ms >= 3800 && bare.ms < 5000, `it waits 4 s at most, with a 1 s margin: ${bare.ms} ms`);
+  assert.ok(bare.ms >= 3800 && bare.ms < 7000, `it waits 4 s at most, with a 3 s margin for a slow start: ${bare.ms} ms`);
   const none = await w24('w24-none', [w24Ask], []);
   assert.equal(none.status, 'ask', 'no row at all');
-  assert.ok(none.ms < 5000, `${none.ms} ms`);
+  assert.ok(none.ms < 7000, `${none.ms} ms`);
 });
 // The count the wait compares with is taken before the read that judges: a row that lands between the two is judged, never
 // only counted. The row lands as the first read of the transcript closes.

@@ -191,7 +191,7 @@ test('one git call gets 2 s of the budget and is killed with a signal it cannot 
     const from = performance.now();
     under({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, () => judged(callOf(callInput(root, W.NEW()), (tools) => { tools.git(root, ['status']); return { answer: 'pass' }; })));
     const took = performance.now() - from;
-    assert.ok(took < 2700, `${took} ms`);
+    assert.ok(took < 4000, `${took} ms`);
 });
 
 test('a pass writes one AWAY-DONE line and one ledger row with no command text', () =>

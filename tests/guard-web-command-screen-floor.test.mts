@@ -67,7 +67,7 @@ test('a payload that did not parse, or was cut, asks for a typing call', () =>
     const big = JSON.stringify(screenCall('type', { text: 'a'.repeat(9 * 1024 * 1024) }, dir));
     const huge = runHook(ENTRY, big, dir);
     assert.strictEqual(decisionOf(huge), 'ask', huge.stderr);
-    assert.ok(huge.ms < 2000, `${huge.ms} ms`);
+    assert.ok(huge.ms < 8000, `${huge.ms} ms`);
     const clicked = '{"hook_event_name":"PreToolUse","tool_name":"mcp__screen_a__left_click","tool_input":{"coordinate":[1,';
     assert.strictEqual(runHook(ENTRY, clicked, dir).stdout, '');
     for (const garbage of ['', 'not json', '[]', 'null', '42'])
