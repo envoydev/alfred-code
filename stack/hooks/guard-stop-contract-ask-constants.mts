@@ -351,7 +351,7 @@ export const LOCAL_NOT_RE = /\b(?:and|then|live|prod|production|stores?|customer
 export const LOSS_HEADER_RE = /\b(?:delete|remove|drop|wipe|reset|discard)\b/i;
 
 /** an act word that only names a part of the code ('the push notification', 'Deploy folder:'), cut before the act is read */
-export const ACT_PART_RE = /\b(?:the|a|an|this|that|our|your)\s+(?:push|deploy|release|publish|merge)[\s-]+(?:notification|folder|script|config|button|icon|notes?|queue|field|format|settings?)s?\b|^\s*(?:push|deploy|release|publish|merge)\s+(?:folder|script|config|notes?)\s*:/gi;
+export const ACT_PART_RE = /\b(?:the|a|an|this|that|our|your)\s+(?:push|deploy|release|publish|merge)[\s-]+(?:notification|folder|script|config|button|icon|notes?|queue|field|format|settings?)s?\b|^\s*(?:push|deploy|release|publish|merge)\s+(?:folder|script|config|notes?)\s*:|\b(?:a|the|this)\s+commit\s+message\b/gi;
 /** an act the sentence rules out: '(no push)', 'without a merge' */
 export const ACT_RULED_OUT_RE = /\b(?:no|not|without)\s+(?:a\s+)?(?:push|merge|deploy|publish|release|send)(?:es|ed|ing)?\b/gi;
 export const FACT_ASK_RE = /^\s*(?:(?:and|so)\s+)?(?:have\s+you|did\s+you|do\s+you\s+have(?!\s+(?:a|any)\s+(?:preference|view|opinion|wish)(?:es|s)?\b)|are\s+you|is\s+your|has\s+your)\b/i;
