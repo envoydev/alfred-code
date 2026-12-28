@@ -131,6 +131,62 @@ test('short form: the hop from 3.28.0 keeps every section\'s first paragraph', (
         assert.ok(out.includes(s.text.split(/\n[ \t]*\n/).slice(0, 2).join('\n\n')), s.text.split('\n')[0]);
 });
 
+// A workspace root (2026-12-28): a 3.28.0 walk text cats the workspace plan and update-workspace.md, 24,803 characters for
+// three children, into the same command, so there the notes print as headings and say where to read the rest.
+const WORKSPACE = path.join(import.meta.dirname, '..', 'scripts', 'workspace.js');
+const ROOT_REST = 24_803;
+const stamped = (dir: string): string =>
+{
+    fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'version: 3.28.0\nsha: abc\n');
+    return dir;
+};
+// A stamped root with one child joined through the writer the walk uses.
+const workspace = (): { root: string; child: string } =>
+{
+    const root = stamped(tmp());
+    const child = stamped(path.join(root, 'web'));
+    for (const dir of [root, child]) execFileSync('git', ['init', '-q', dir]);
+    execFileSync(process.execPath, [WORKSPACE, 'register', '--root', child, '--parent', '..'], { encoding: 'utf8' });
+    return { root, child };
+};
+const notes = (root: string, env: Record<string, string> = {}): string =>
+    execFileSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8', env: { ...process.env, ...env } });
+const plain = (): string => execFileSync(process.execPath, [SCRIPT, '--since', '3.28.0'], { encoding: 'utf8' });
+
+test('a workspace root: every heading, then one line that names where to read, within what the rest of the command leaves', () =>
+{
+    const out = notes(workspace().root);
+    const history = fs.readFileSync(HISTORY, 'utf8').replace(/\r\n/g, '\n').split('\n');
+    const due = owed(sectionsOf(history.join('\n')), '3.28.0');
+    const lines = out.trimEnd().split('\n');
+    for (const s of due) assert.ok(lines.includes(s.text.split('\n')[0] as string), s.text.split('\n')[0]);
+    const alone = due.filter((s) => !out.includes(s.text.split(/\n[ \t]*\n/).slice(0, 2).join('\n\n'))).length;
+    assert.ok(alone > 0);
+    assert.equal(lines.at(-1), `release notes: a workspace root prints ${alone} of ${due.length} section(s) as a heading alone - Read ${HISTORY} from line ` +
+        `${history.indexOf(due[0]?.text.split('\n')[0] as string) + 1} before step 3 and before the close reports them`);
+    assert.ok(out.length < 3200, `${out.length}`);
+    assert.ok(out.length + ROOT_REST < 28_000, `${out.length + ROOT_REST}`);
+});
+
+test('a workspace root whose one listed child is gone prints the same way', () =>
+{
+    const { root, child } = workspace();
+    fs.rmSync(child, { recursive: true, force: true });
+    assert.match(notes(root), /\nrelease notes: a workspace root prints \d+ of \d+ /);
+});
+
+test('no child to cascade to: a project alone, a joined child, the switch off and a garbled record print the plain form', () =>
+{
+    const want = plain();
+    assert.equal(notes(stamped(tmp())), want, 'alone');
+    const { root, child } = workspace();
+    assert.equal(notes(child), want, 'a joined child');
+    assert.equal(notes(root, { ALFRED_CODE_WORKSPACE: '0' }), want, 'workspace off');
+    fs.writeFileSync(path.join(root, '.alfred', 'workspace.json'), '{ not json');
+    assert.equal(notes(root), want, 'garbled');
+});
+
 test('short form: far over, the oldest sections are a heading alone and the newest stay short', () =>
 {
     const all = Array.from({ length: 100 }, (_, i) => section(`n${i}`, `first ${i} ${'y'.repeat(500)}`, 'detail'));
