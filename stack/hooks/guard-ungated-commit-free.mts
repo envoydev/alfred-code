@@ -4,12 +4,12 @@
 // opens is what the question names. It narrows consent only: a reader of a refusal reads every answer.
 // What the hook is for: see guard-ungated-commit-command.mts.
 import {
-  ANSWER_WORDS, BARE_REQUEST, BESIDE_PUSH, DELETING_FLAG, EVERY_BRANCH_FLAG, FIRST_VERB, FORCE_FLAG, HANGING, KNOWN_PUSH_FLAG, LONE_VERBS,
+  ANSWER_WORDS, BARE_REQUEST, BESIDE_PUSH, DELETING_FLAG, DELETION_WORD, EVERY_BRANCH_FLAG, FIRST_VERB, FORCE_FLAG, HANGING, KNOWN_PUSH_FLAG, LONE_VERBS,
   MERGE_PART, NAMES_ACT, NAMES_PUBLISH, NEXT_STEP, PERMISSION_QUESTIONS, PHRASE_SPLIT, PULL_NUMBER, PUSH_PART, TAGS_FLAG,
   TAGS_TOO, TARGET, VALUE_FLAG, WH_QUESTION, YES_WORDS,
 } from './guard-ungated-commit-free-constants.mts';
 import { askText, unsaidOf } from './guard-ungated-commit-free-ask.mts';
-import { NO_PICK } from './guard-ungated-commit-consent-constants.mts';
+import { KEEP_PICK, NO_PICK } from './guard-ungated-commit-consent-constants.mts';
 import { bareLabel, consentIn, straightText } from './guard-ungated-commit-consent.mts';
 import { DELETE_FLAG, PUSH_GATE } from './guard-ungated-commit-gate-constants.mts';
 import { readGitText } from './guard-ungated-commit-git.mts';
@@ -272,6 +272,17 @@ function answerGrant(q: AskedQuestion, gate: string | undefined, command: Comman
   return { acts: kept, named, elsewhere: elsewhere || pushHeld || mergeHeld };
 }
 
+// A deletion on a remote is a pick's only where the user said yes to a question that, with the label, says delete or remove
+// and names the branch: each branch the command removes, and none where it removes branches it does not name.
+function deletionSaid(asked: readonly AskedQuestion[], command: Command, here: () => Here): boolean {
+  if (!command.acts.includes('delete')) return true;
+  const yes = asked.filter((q) => {
+    const answer = flat(bareLabel(q.answer));
+    return q.picked.includes(q.answer) && !NO_PICK.test(answer) && !KEEP_PICK.test(answer) && (NAMES_ACT.test(q.answer) || closedWords(q.answer, q.question, here));
+  }).map((q) => `${q.question} ${q.answer}`).filter((said) => DELETION_WORD.test(said));
+  return command.deleted.every((branch) => branch !== '*' && yes.some((said) => !unsaidOf(command, said).deleted.includes(branch)));
+}
+
 // Is every branch the command's push or merge takes one the questions granting it named (or did one of them name none)?
 function takes(grants: readonly Grant[], act: 'push' | 'merge', targets: readonly string[]): boolean {
   const own = grants.filter((grant) => grant.acts.includes(act));
@@ -311,13 +322,16 @@ export function openAnswer(ctx: UngatedCommitContext, a: Answer, gate: string | 
     && (!command.acts.includes('merge') || takes(read, 'merge', command.merge));
   // a call whose act no reader names (a merge by an MCP tool) takes a word for a push or a merge
   const wanted: readonly Wanted[] = command.acts.length ? command.acts : ['push', 'merge'];
+  const deletes = deletionSaid(a.asked || [], command, here);
   const picks: Array<[string, string]> = [];
   const texts: string[] = [];
   for (const { q, acts, elsewhere } of read) {
     const own = (a.picks || []).filter(([question]) => question === q.question);
     // a picked label that names its act stands by itself, but not for a push or a merge that goes elsewhere than named
-    const kept = covered && acts.some((act) => wanted.includes(act)) ? own
+    const may = covered && acts.some((act) => wanted.includes(act)) ? own
       : own.filter(([, one]) => q.picked.includes(one) && NAMES_ACT.test(one) && !(elsewhere && NAMES_PUBLISH.test(one)));
+    // a picked label opens no deletion the words do not say; a typed answer is held to its own grant above
+    const kept = deletes ? may : may.filter(([, one]) => !q.picked.includes(one));
     picks.push(...kept);
     if (kept.length) texts.push(kept.length === own.length ? q.answer : kept.map(([, one]) => one).join(', '));
   }

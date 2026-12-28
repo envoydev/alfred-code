@@ -45,6 +45,8 @@ export const BESIDE_PUSH = /^(?:push|commit|add|fetch|status|log|diff|show|rev-p
 // a merge of a pull request that passes its branch's rules, and one in a repository written on the call
 export const ADMIN_MERGE = /\bgh\b[^;&|\n]*\s--admin\b/;
 export const MERGE_REPO = /\bgh\b[^;&|\n]*?\s(?:--repo|-R)[ =]?["']?([\w.-]+(?:\/[\w.-]+)+)/;
+// what a deletion's question or its picked label holds, unless the words deny it
+export const DELETION_WORD = /(?<!\b(?:not|no|never|don't|without)[ \t]+)\b(?:delete|remove)\b/i;
 // 'push all', 'push all the branches to origin': what '--all' needs
 export const PUSH_ALL = /\bpush all(?: (?:the )?branches)?(?= to |[.?! ]*$)/im;
 // EVERY word of a typed request is one of these, or a branch, a remote or a pull request number that its question names

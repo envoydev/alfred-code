@@ -1,7 +1,7 @@
 // guard-ungated-commit-free-ask.mts - what an answered ask leaves unsaid of the command, and what a refusal tells the run to
 // ask instead: the question written so that guard-ungated-commit-free.mts takes its marked pick.
 // What the hook is for: see guard-ungated-commit-command.mts.
-import { ADMIN_MERGE, MERGE_REPO, PUSH_ALL, PUSH_PART } from './guard-ungated-commit-free-constants.mts';
+import { ADMIN_MERGE, DELETION_WORD, MERGE_REPO, PUSH_ALL, PUSH_PART } from './guard-ungated-commit-free-constants.mts';
 import type { Command, Here } from './guard-ungated-commit-free.mts';
 
 /** What the command does beyond the words of a question and its answer. */
@@ -40,7 +40,13 @@ function questionFor(command: Command, here: Here): { question: string, label: s
     const tags = tagged && object !== ' the tags' ? ' with the tags' : '';
     parts.push([`${force ? 'force-push' : 'push'}${object}${to}${tags}`, 'Push']);
   }
-  if (command.acts.includes('delete')) parts.push([`delete the branch ${command.deleted.join(' and ')}`, 'Push']);
+  if (command.acts.includes('delete')) {
+    // one branch is named with its remote; two are not, since the reader takes no target after a list
+    const [remote = '', ...others] = [...new Set(command.remotes)];
+    const [branch = '', ...more] = command.deleted;
+    const far = !more.length && !others.length && here.remotes.has(remote);
+    parts.push([far ? `delete ${branch} on ${remote}` : `delete the branch ${command.deleted.join(' and ')}`, 'Push']);
+  }
   if (command.acts.includes('merge')) {
     const number = command.merge.find((merge) => merge.startsWith('#'));
     parts.push([number ? `merge pull request ${number.slice(1)}` : 'merge the pull request', 'Merge']);
@@ -65,6 +71,7 @@ export function askText(command: Command, here: Here, said: string, elsewhere: b
     command.oddFlags.length ? `the flag ${command.oddFlags.join(', ')}, which the gate does not read` : '',
     command.beside.length ? `another git call runs beside the push (git ${command.beside.join(', git ')})` : '',
     unsaid.deleted.length ? `the branch the deletion removes (${unsaid.deleted.join(', ')})` : '',
+    command.acts.includes('delete') && !unsaid.deleted.length && !DELETION_WORD.test(said) ? "the word 'delete' or 'remove'" : '',
     unsaid.force ? 'the forced push' : '', unsaid.all ? "'push all branches'" : '', unsaid.tags ? 'the tags' : '',
     !elsewhere ? '' : command.merge.some((merge) => merge.startsWith('#')) ? 'the pull request number it merges' : 'the branch or the remote it goes to',
     unsaid.admin ? "'admin'" : '', unsaid.repo ? `the repository '${unsaid.repo}'` : '',

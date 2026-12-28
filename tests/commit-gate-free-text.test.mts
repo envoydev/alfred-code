@@ -506,3 +506,46 @@ test('a picked no is told to ask nothing again', () => {
   assert.equal(got.passed, false);
   assert.doesNotMatch(got.said, /written as|Asking the same question again/);
 });
+
+// ---- a pick opens a deletion on a remote only where the words say delete or remove and name each branch it removes ----
+
+const DROPS = ['git push origin --delete feature/old', 'git push origin -d feature/old', 'git push origin :feature/old', 'git push origin develop :feature/old',
+  'git push --prune origin develop', 'git push --mirror origin'];
+const chosen = (question: string, label: string) => ask(question, label, [label, 'Hold']);
+for (const command of DROPS) {
+  for (const [question, label] of [[CLOSING_PUSH, 'Push'], [CLOSING_PUSH, 'Yes'], ['Commit and push?', 'Commit and push'], [CLOSING_PUSH, 'Commit'], ['Merge pull request 5?', 'Merge']] as const) {
+    test(`closed: a picked ${label} under '${question}' opens no ${command}`, () => {
+      const got = passes('push', [chosen(question, label)], `answered: ${label}`, command);
+      assert.equal(got.passed, false, got.said);
+    });
+  }
+}
+const GONE = 'git push origin --delete feature/old';
+const TWO = 'git push origin --delete feature/old side';
+// a picked 'Yes' under a deletion question is no push yes to the pick reader, before this rule as after it
+for (const label of ['Push']) {
+  for (const question of ['Delete the merged branch feature/old on origin?', 'Delete feature/old on origin?', 'feature/old is merged. Remove the branch feature/old?']) {
+    open(`a deletion its question names: ${question} ${label}`, chosen(question, label), ['push'], `answered: ${label}`, GONE);
+  }
+  shut(`a deletion of another branch than the question names: ${label}`, chosen('Delete feature/new on origin?', label), ['push'], `answered: ${label}`, GONE);
+  shut(`two deletions with one named: ${label}`, chosen('Delete feature/old on origin?', label), ['push'], `answered: ${label}`, TWO);
+  shut(`a branch named without the word: ${label}`, chosen('Push feature/old to origin?', label), ['push'], `answered: ${label}`, GONE);
+  shut(`a deletion the question denies: ${label}`, chosen('Push, and do not delete feature/old?', label), ['push'], `answered: ${label}`, GONE);
+}
+open('two deletions, both named', chosen('Delete the branch feature/old and side?', 'Push'), ['push'], 'answered: Push', TWO);
+for (const no of ['Keep', 'Do not delete']) {
+  shut(`a push picked beside a deletion answered ${no}`, chosen(CLOSING_PUSH, 'Push'), ['push'], 'answered: Push', GONE);
+  test(`closed: the deletion answered ${no}, the push beside it picked`, () => {
+    const got = passes('push', [ask('Delete feature/old on origin?', no, ['Delete', no]), chosen(CLOSING_PUSH, 'Push')], 'answered: Push', `git push origin develop :feature/old`);
+    assert.equal(got.passed, false, got.said);
+  });
+}
+test('a typed deletion in the chat still opens it', () => {
+  const got = run('push', [typed('delete the remote branch feature/old')], 'delete the remote branch feature/old', GONE);
+  assert.equal(got.passed, true, got.said);
+});
+test('a held deletion writes the question that opens it', () => {
+  const { question, label } = told(GONE, CLOSING_PUSH, /missing: the branch the deletion removes \(feature\/old\)/);
+  assert.equal(question, 'Delete feature/old on origin?');
+  opens(GONE, question, label);
+});

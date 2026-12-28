@@ -1891,7 +1891,7 @@ test('P2 round 2: a push of a tag whose commit was made after the pick asks, by 
 });
 
 test('P2 round 3: a push whose destination is a tag measures its source', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push the fix now, and delete x?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push origin v1:refs/tags/v1', 'git push origin feat:refs/tags/x', 'git push origin +feat:refs/tags/x']) {
     const r = gateWith(dir, command, { transcript_path: tp });
@@ -1904,7 +1904,7 @@ test('P2 round 3: a push whose destination is a tag measures its source', () => 
 
 // Final fix wave I1: a push option's value read as the delete flag skipped the tag's measure.
 test('final fix wave I1: a push option whose value holds a d is no delete, so the tag is still measured', () => {
-  const { dir, tp } = branchPick('Push the fix and the tags now?');
+  const { dir, tp } = branchPick('Push the fix and the tags now, and delete v1?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push -o -d origin refs/tags/v1', 'git push -odraft origin v1:refs/tags/v1', 'git push --push-option=ci -o ci.skip origin refs/tags/v1']) {
     const r = gateWith(dir, command, { transcript_path: tp });
@@ -1921,7 +1921,7 @@ test('final fix wave I1: a push option whose value holds a d is no delete, so th
 });
 
 test('P2 round 3: deleting a tag sends no commit, whether the tag is local or not', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Delete the tag v1 and push the fix now?');
   const gone = gateWith(dir, 'git push origin --delete refs/tags/v1', { transcript_path: tp });
   assert.equal(gone.status, 0, `no local tag: nothing to read, nothing sent: ${gone.stderr.slice(0, 300)}`);
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
