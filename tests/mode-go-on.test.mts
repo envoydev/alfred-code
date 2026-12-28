@@ -35,6 +35,13 @@ const TODOS = [user('rename the module'), tool('TodoWrite', { todos: [{ content:
 const TASKS = [user('rename the module'), tool('TaskCreate', { subject: 'a' }, 'c1'), result('c1', { task: { id: '1' } }), tool('TaskCreate', { subject: 'b' }, 'c2'), result('c2', { task: { id: '2' } }),
     tool('TaskUpdate', { taskId: '1', status: 'completed' }, 'u1'), result('u1')];
 
+test('a task is known by the id its result names', () =>
+{
+    const made = [user('x'), tool('TaskCreate', { subject: 'a' }, 'n1'), result('n1', { task: { id: '7' } })];
+    assert.strictEqual(lineOf([...made, tool('TaskUpdate', { taskId: '7', status: 'completed' }), said('Fine.')], 'on'), '');
+    assert.strictEqual(lineOf([...made, said('Fine.')], 'on'), words.GO_WORK('x'));
+});
+
 function go(rows: object[], turned: 'on' | 'off', who: '' | 'present' | 'away' = ''): { line: string; w: World }
 {
     const w = world(BASE);

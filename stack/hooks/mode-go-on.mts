@@ -24,7 +24,7 @@ interface Seen
     request: string;        // the newest message of the user's that is no switch
     todos: boolean;
     tasks: Map<string, boolean>;   // a task's id, and whether it is open
-    created: Map<string, string>;  // a TaskCreate's call, and the id it took
+    created: Map<string, string>;  // a TaskCreate's call, and the id it took until its result names one
 }
 
 type Block = { type?: string; id?: string; name?: string; text?: string; tool_use_id?: string; input?: Record<string, unknown> };
@@ -63,6 +63,9 @@ function results(row: Row, seen: Seen): void
     {
         if (block.type !== 'tool_result') continue;
         const id = String(block.tool_use_id);
+        const made = seen.created.get(id);
+        const named = (row as { toolUseResult?: { task?: { id?: unknown } } }).toolUseResult?.task?.id;
+        if (made !== undefined && named !== undefined) { seen.tasks.delete(made); seen.tasks.set(String(named), true); }
         const ask = seen.asks.get(id);
         if (ask && askTimedOut((row as { toolUseResult?: unknown }).toolUseResult)) ask.timedOut = true;
         else seen.asks.delete(id);
