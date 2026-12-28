@@ -76,6 +76,17 @@ test('each other scope in front, the ticket named in its question, and a commit 
     assert.deepStrictEqual(answers(sent([changed])), { [commit.question]: 'Write the message (Recommended)' });
 });
 
+// A real run named the header itself and wrote 'Message', which reads as a message to a person.
+test('the headers the skill names are decided, with a commit message to write', () =>
+{
+    const headers = [...(/with the headers ([^:]+), as written/.exec(SKILL)?.[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? '');
+    assert.deepStrictEqual(headers.map((header) => header.length <= 12), [true, true, true, true]);
+    const write = ask(commit.question, [['Write the message (Recommended)', 'plain text, one sentence on each line'], ['No message', 'the tree is clean']]);
+    const call = (names: string[]): Question[] => [scope, tickets(), write, estimate].map((question, i) => ({ ...question, header: names[i] ?? '' }));
+    assert.strictEqual(reason(sent(call(headers))), DECIDE);
+    assert.ok(reason(sent(call(headers.with(2, 'Message')))).startsWith(PARK_LEAD), 'control');
+});
+
 // The commit gate as a process, on a one-line change with a review behind it: whether `git commit` runs after these picks.
 function commits(picks: [question: string, label: string][]): boolean
 {

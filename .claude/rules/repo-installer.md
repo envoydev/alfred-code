@@ -135,7 +135,8 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     (up to 3 times per table since the last answered ask; fails open, and on a `tool_response` with no answers object) whose decision table was run but never pasted - a `stack-select.js
     --table` catalog, the `plugin-settings.js` report or validate's install audit. Since card item 8 (2026-11-23) the paste check runs first at PreToolUse, where the ask's own message lands
     444-539 ms into the hook on Claude Code 2.1.330, so an unpasted ask is held before the user sees it; the PostToolUse void stays
-    as the net for a row that comes late (`docs/workspace-layering-evidence.md`, 'Fix run'); the void is `decision: block` plus `updatedToolOutput`, each answer
+    as the net for a row that comes late (`docs/workspace-layering-evidence.md`, 'Fix run'). In an interactive session of Claude Code 2.1.358 the row
+    is not there 6 s into the hook (measured 2026-12-28), so there the void alone acts, after the answer; the void is `decision: block` plus `updatedToolOutput`, each answer
     replaced by the denial line, so the stored result carries the marker every reader counts, a void Claude Code did not
     apply is read from its `hook_blocking_error` row and writes one `void-not-applied` probe row, and
     `guard-layer-table:void` in `ALFRED_CODE_HOOKS_OFF` switches it off. F27, the same run: Sonnet answered six voids with

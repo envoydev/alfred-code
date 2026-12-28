@@ -152,7 +152,7 @@ TEXT
 
 ## 3. The four questions - one call, before any analysis
 
-Put all of them in ONE AskUserQuestion call, the first with the header `Dev time`. The first option of each is the marked one. Where the tool takes fewer than four questions, the commit question goes last, in a second call with the header `Dev time`. Only where the tool is absent, ask the same in one plain-text message and wait.
+Put all of them in ONE AskUserQuestion call, with the headers `Dev time`, `Tickets`, `Commit msg` and `Estimate`, as written: an unattended run reads the header 'Message' as a message to a person and leaves the whole ask undone. The first option of each is the marked one. Where the tool takes fewer than four questions, the commit question goes last, in a second call with the header `Dev time`. Only where the tool is absent, ask the same in one plain-text message and wait.
 
 **No text of the project stands in a question or an option**: no commit subject, branch name, file name or ticket title. An unattended run reads each word of the ask, and one 'merge' or 'delete' in a commit subject leaves the whole ask undone. In the reply above the ask, print one line per ticket: its id and its newest commit or session work. An id whose letters are a word, such as `BILL-8` or `DELETE-7`, goes in as 'Ticket 1', numbered as in those lines.
 

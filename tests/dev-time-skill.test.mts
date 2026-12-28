@@ -19,7 +19,7 @@ test('the author question, the two profile questions, then the four questions, e
     ]);
     assert.ok(BLOCKS.every((block) => block.options.length <= 4));
     assert.match(SKILL, /the first question with the header `Profile`/);
-    assert.match(SKILL, /the first with the header `Dev time`/);
+    assert.match(SKILL, /with the headers `Dev time`, `Tickets`, `Commit msg` and `Estimate`, as written/);
 });
 
 test('only the user\'s own commits count, and the survey shows whose each one is', () =>

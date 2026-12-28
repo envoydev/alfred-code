@@ -80,7 +80,7 @@ export const BANNER = /\[step (\d+)\/(\d+) - /g;
 // 2.1.330 - a PreToolUse probe in three headless runs - a call's own message is not on disk when its PreToolUse hook starts
 // but lands 444-539 ms into it, so F4's reading no longer holds: the paste check runs at PreToolUse first, after waiting for the
 // ask's own row, and holds an unpasted ask before the user sees it. A row that does not come in time leaves the ask to
-// the PostToolUse void, the net.
+// the PostToolUse void, the net. An interactive session of 2.1.358 writes the row only after the hooks (2026-12-28): there the net acts.
 export const ASK_ROW_WAIT_MS = 1500;
 export const ASK_ROW_STEP_MS = 100;
 
