@@ -82,7 +82,9 @@ test('a discard with more paths than git can be started with is held, never let 
     const dir = dirtyRepo();
     try
     {
-        for (const [verb, paths] of [['restore --', `${'p'.repeat(200)} `.repeat(12_000)], ['clean -f --', 'p '.repeat(130_000)]])
+        // The systems' limits differ, so each shape is past all of them: one word over 1 MB (Linux takes 128 KB a word and about
+        // 2 MB in all, macOS 1 MB in all, Windows 32 KB), and more words than Node passes on at all (about 125,000).
+        for (const [verb, paths] of [['restore --', 'p'.repeat(1_100_000)], ['clean -f --', 'p '.repeat(300_000)]])
         {
             const r = judge(dir, `git ${verb} ${paths} seed.txt`);
             assert.notEqual(r.verdict, 0, verb);
