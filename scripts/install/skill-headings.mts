@@ -9,16 +9,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-
-export const FILE = path.join('meta', 'skill-headings.json');
+import { frontmatterOf } from '../core/frontmatter.mts';
+import { FILE, GONE } from './skill-headings-constants.mts';
 
 // `name\ndescription` from a SKILL.md's frontmatter, each value as written (quotes kept, trailing blanks dropped);
 // null when the file has no frontmatter or no name.
 export function headingOf(text: unknown): string | null
 {
-    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text));
-    if (!front) return null;
-    const key = (k: string): string => (((new RegExp(`^${k}:[ \\t]*(.*)$`, 'm').exec(front[1] ?? '')) || [])[1] || '').trimEnd();
+    const front = frontmatterOf(text);
+    const key = (k: string): string => (new RegExp(`^${k}:[ \\t]*(.*)$`, 'm').exec(front)?.[1] ?? '').trimEnd();
     const name = key('name');
     return name ? `${name}\n${key('description')}` : null;
 }
@@ -31,8 +30,10 @@ export function pastHeadings(sourceDir: string): Map<string, Set<string>>
 {
     try
     {
-        const data: { skills?: Record<string, string[]> } = JSON.parse(fs.readFileSync(path.join(sourceDir, FILE), 'utf8'));
-        return new Map(Object.entries(data.skills || {}).map(([name, list]): [string, Set<string>] => [name, new Set(list)]));
+        const data: { skills?: Record<string, string[]>; gone?: string[] } = JSON.parse(fs.readFileSync(path.join(sourceDir, FILE), 'utf8'));
+        const past = new Map(Object.entries(data.skills || {}).map(([name, list]): [string, Set<string>] => [name, new Set(list)]));
+        if (data.gone?.length) past.set(GONE, new Set(data.gone));
+        return past;
     }
     catch { return new Map(); }
 }

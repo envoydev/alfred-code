@@ -184,14 +184,14 @@ watch entry stay valid. The Summary's tally waits for the next capture, which re
 
 ## Format discipline - the budget
 
-This doc is read at intake by every `loop-architecture-quality` round, so its weight is paid again each
+This doc is read at intake by every `/loop-quality architecture` round, so its weight is paid again each
 time - and a rule with no threshold never fires.
 
 - **Target: ~300 lines.** Double the map's, because an entry carries reasoning the map does not - but a number, and a checked one: `wc -l` it after the write, and over target run the spill pass. Spilling is not deleting: the entry's title, tier, one-line cost and its Remediation and Strength-check fields stay inline; the supporting detail - the located-code walkthrough, the measurement, the alternatives weighed - moves to `<docs-path>/quality/references/<topic>.md` and the entry links it. Ranking still comes first, so the top of the doc is actionable before anything is spilled.
 - **Each section under 6,000 characters** - the engine's section cap. A `###` entry past it spills its detail as
   above; the Worth knowing bucket past it moves its overflow lines to `<docs-path>/quality/references/worth-knowing.md`
   and links it.
-- **No per-round history in this doc, ever.** Not '3 rounds inline, then archive' like a versioned doc gets - none at all. A running log of what changed round to round is exactly the kind of thing that belongs to a record, not a cache; recomputing this file fresh every run means there is no 'round' to log inside it. A project that wants that history keeps it in `loop-architecture-quality`'s own report trail, never here.
+- **No per-round history in this doc, ever.** Not '3 rounds inline, then archive' like a versioned doc gets - none at all. A running log of what changed round to round is exactly the kind of thing that belongs to a record, not a cache; recomputing this file fresh every run means there is no 'round' to log inside it. A project that wants that history keeps it in `/loop-quality architecture`'s own report trail, never here.
 
 ## Write mechanics
 

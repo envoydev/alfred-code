@@ -27,21 +27,6 @@ export function queryGroup(name: string): QueryGroup {
   return QUERY_GROUP.mcp;
 }
 
-export function reportOf(tally: Tally): Tally {
-  return {
-    transcripts: tally.transcripts,
-    reads: tally.reads,
-    asks: tally.asks,
-    queries: tally.queries,
-    denies: tally.denies,
-    judgedWithRepo: tally.judgedWithRepo,
-    judgedShapeOnly: tally.judgedShapeOnly,
-    unjudged: tally.unjudged,
-    noText: tally.noText,
-    unreadable: tally.unreadable,
-  };
-}
-
 function findingKinds(findings: Findings): string {
   const parts: string[] = [];
   if (findings.paths.length) parts.push(`paths=${findings.paths.length}`);
@@ -75,4 +60,3 @@ export function samplesText(samples: Samples, limit: number): string {
     .concat(evenlySpaced(samples.ask, limit).map((line) => `${SAMPLE_KIND.ask}\t${line}`));
   return body.join('\n') + '\n';
 }
-

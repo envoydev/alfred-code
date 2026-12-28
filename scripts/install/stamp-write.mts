@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stampFile } from './brand.mts';
 import type { StampFields, WriteStampOptions } from './stamp-types.mts';
-import { MEMORY_LIFT_FILES, linksValue } from './stamp-read.mts';
+import { MEMORY_LIFT_FILES, SHA256_HEX } from './stamp-constants.mts';
+import { linksValue } from './stamp-read.mts';
 import { renderLedger } from './stamp-ledger.mts';
 import { initialisedValue, isoSeconds } from './stamp-install.mts';
-import { installedAlways, shippedHooks } from './stamp-items.mts';
+import { installedAlways, shippedHooks, validItemName } from './stamp-items.mts';
 
 // Item 3's phased rename, `secrets: dual <by>`: the run that first wrote it, kept as recorded by every later run - `by`
 // null is this run, named by its session id where the caller had one, else by its install time.
@@ -17,9 +18,16 @@ const recordLine = (key: string, values: unknown) =>
     const kept = Array.isArray(values) ? [...new Set(values)].filter((v) => v && !/[,\r\n]/.test(v)).sort() : [];
     return kept.length ? [`${key}: ${kept.join(',')}`] : [];
 };
+// `cursor-rules: <name>=<sha256 hex>,...` - the `.mdc` files the stack wrote, names sorted; none when empty. It writes only what readCursorRules reads. The key is a literal, as the
+// other record keys are: the hook loads the stamp files standalone, so they import nothing from cursor-rules/ (RECORD_KEY there is the same text).
+const cursorRulesLine = (rules: Record<string, string> | undefined) =>
+{
+    const kept = Object.entries(rules ?? {}).filter(([n, h]) => validItemName(n) && SHA256_HEX.test(h)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return kept.length ? [`cursor-rules: ${kept.map(([n, h]) => `${n}=${h}`).join(',')}`] : [];
+};
 export function renderStamp(fields: StampFields)
 {
-    const { repoUrl, ref, sha, version, installed, installedMs, action, scope, initialised, hooks, hooksRoute, seatsRoute, alwaysRules, picked = {}, stoodDown = [], mcpDenied = [], toolIgnores = {}, library = {}, ledger = null, data = null, instructionsFile = '', ownPicks = null, ownEnv = null, instructionsBoth = '', memoryLift = '', untrackTold = [], answeredEnv = [], toldTracked = [], createdDirs = [], links = [], memberPicks = [], keptOnly = [] } = fields;
+    const { repoUrl, ref, sha, version, installed, installedMs, action, scope, initialised, hooks, hooksRoute, seatsRoute, alwaysRules, picked = {}, stoodDown = [], mcpDenied = [], toolIgnores = {}, library = {}, ledger = null, data = null, instructionsFile = '', ownPicks = null, ownEnv = null, instructionsBoth = '', memoryLift = '', untrackTold = [], answeredEnv = [], toldTracked = [], createdDirs = [], links = [], memberPicks = [], keptOnly = [], cursorRules = {} } = fields;
     const hashes = (map: Record<string, string | null> | null | undefined) => Object.entries(map || {}).map(([n, h]) => `${n}=${h}`).join(',');
     return [
         '# alfred-code install stamp - machine-local, written by the alfred-code installer.',
@@ -51,6 +59,7 @@ export function renderStamp(fields: StampFields)
         ...recordLine('answered-env', answeredEnv),
         ...recordLine('told-tracked', toldTracked),
         ...recordLine('created-dirs', createdDirs),
+        ...cursorRulesLine(cursorRules),
         ...(['agents', 'claude'].includes(instructionsFile) ? [`instructions-file: ${instructionsFile}`] : []),
         ...(Array.isArray(ownPicks) ? [`own-picks: ${[...new Set(ownPicks)].map((l) => l.replace(' ', '/')).sort().join(',')}`] : []),
         ...(Array.isArray(ownEnv) ? [`own-env: ${[...new Set(ownEnv)].sort().join(',')}`] : []),
@@ -83,7 +92,7 @@ export function writeStamp(opts: WriteStampOptions)
 {
     const {
         source, action, scope, configDir, projectRoot, hooksCatalog, hooksRoute, seatsRoute, picked, stoodDown, mcpDenied, toolIgnores, library, ledger, data,
-        instructionsFile = '', ownPicks = null, ownEnv = null, instructionsBoth = '', memoryLift = '', untrackTold = [], answeredEnv = [], toldTracked = [], createdDirs = [], links = [], memberPicks = [], keptOnly = [], version = '', now = new Date(), log = () => {}, note = () => {},
+        instructionsFile = '', ownPicks = null, ownEnv = null, instructionsBoth = '', memoryLift = '', untrackTold = [], answeredEnv = [], toldTracked = [], createdDirs = [], links = [], memberPicks = [], keptOnly = [], cursorRules = {}, version = '', now = new Date(), log = () => {}, note = () => {},
     } = opts;
     const initialised = opts.initialised || initialisedValue({ claudeDir: stampDir({ projectRoot }) });
 
@@ -110,7 +119,7 @@ export function writeStamp(opts: WriteStampOptions)
             action, scope, initialised,
             hooks: shippedHooks(hooksCatalog), hooksRoute, seatsRoute,
             alwaysRules: always.rules, picked, stoodDown, mcpDenied, toolIgnores, library, ledger, data,
-            instructionsFile, ownPicks, ownEnv, instructionsBoth, memoryLift, untrackTold, answeredEnv, toldTracked, createdDirs, links, memberPicks, keptOnly,
+            instructionsFile, ownPicks, ownEnv, instructionsBoth, memoryLift, untrackTold, answeredEnv, toldTracked, createdDirs, links, memberPicks, keptOnly, cursorRules,
         }));
     }
     catch (err) { note(`stamp could not be written to ${dest} (${(err as Error).message})`); return null; }

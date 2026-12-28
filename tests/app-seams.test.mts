@@ -32,7 +32,9 @@ test('NORMALIZE lifts a case to its rule', () =>
     assert.ok(normalize.includes('`- Example:`'), 'the case goes on an Example: line');
     const asks = [...normalize.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => (m[1] ?? '').split('\n').filter((l) => /^- '/.test(l)));
     assert.ok(asks.some((options) => options[0] && options[0].startsWith('- \'Every case like it (Recommended)\'')), 'the ask recommends the general rule, first');
-    assert.ok(normalize.includes("the question opening 'waits for you: <reason>' - auto-run never answers it"), 'auto-run leaves the ask for the user');
+    assert.ok(normalize.includes("the question opening 'waits for you: a standing rule.' - auto-run never answers it"), 'auto-run leaves the ask for the user');
+    assert.ok(normalize.includes('Under auto-run, unless the user typed `auto-run on present`, this ask is not put'), 'the interaction rule parks it');
+    assert.match(section(read(CAPTURE), '6. REPORT'), /^Left for you: .*\| none$/m, 'the report has the line a parked preference goes on');
     assert.ok(read('stack/skills/capture-preferences/references/doc-shape.md').includes('`Example:`'), 'the doc shape lists the line');
 });
 
@@ -82,7 +84,7 @@ test('the designer cards the seam', () =>
 
 test('fix-discipline climbs the seam rung second', () =>
 {
-    const steps = read('stack/skills/loop-code-quality/assets/loops-starter/fix-discipline.md').split('\n').filter((l) => /^\d\. /.test(l));
+    const steps = read('stack/skills/loop-quality/assets/loops-starter/fix-discipline.md').split('\n').filter((l) => /^\d\. /.test(l));
     assert.strictEqual(steps.length, 6);
     assert.ok(steps[0]?.startsWith('1. Does this need to exist at all?'));
     assert.ok(steps[1]?.startsWith('2. Does the app\'s own seam for the capability already do it?'));

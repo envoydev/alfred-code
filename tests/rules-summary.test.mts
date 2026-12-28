@@ -174,6 +174,45 @@ test('a root\'s claudeMdExcludes does not apply to a session started in the chil
     finally { done(); }
 });
 
+test('claudeMdExcludes of the account settings applies, from CLAUDE_CONFIG_DIR where it is set', () =>
+{
+    const { home, env, done } = fixture();
+    try
+    {
+        const root = path.join(home, 'ws-root');
+        rules(root, 3, 0);
+        const account = (dir: string, claudeMdExcludes: string[]): void => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ claudeMdExcludes })); };
+        account(path.join(home, '.claude'), ['**/.claude/rules/always-0.md']);
+        assert.strictEqual(loader().summaryLine(root, SESSION, env), `${LINE_HEAD}ws-root (2 always-on, 0 by path)`);
+        account(path.join(home, 'other'), ['**/.claude/rules/always-*.md']);
+        assert.strictEqual(loader().summaryLine(root, SESSION, { ...env, CLAUDE_CONFIG_DIR: path.join(home, 'other') }), '');
+        // matched against an absolute path, so a pattern with no slash keeps nothing out
+        account(path.join(home, '.claude'), ['always-0.md', '*.md']);
+        assert.strictEqual(loader().summaryLine(root, SESSION, env), `${LINE_HEAD}ws-root (3 always-on, 0 by path)`);
+    }
+    finally { done(); }
+});
+
+test('a linked rule is out by its own path or by the file it links to', { skip: process.platform === 'win32' && 'a file link needs a right on Windows' }, () =>
+{
+    const { home, env, done } = fixture();
+    try
+    {
+        const root = path.join(home, 'ws-root');
+        rules(root, 1, 0);
+        fs.mkdirSync(path.join(home, 'shared'));
+        fs.writeFileSync(path.join(home, 'shared', 'team.md'), '# Team\n\nBe plain.\n');
+        fs.symlinkSync(path.join(home, 'shared', 'team.md'), path.join(root, '.claude', 'rules', 'linked.md'));
+        const counted = (pattern: string): number =>
+        {
+            fs.writeFileSync(path.join(root, '.claude', 'settings.json'), JSON.stringify({ claudeMdExcludes: [pattern] }));
+            return loader().levelsOf(root, env)[0]!.always;
+        };
+        assert.deepStrictEqual(['**/other.md', '**/shared/team.md', '**/.claude/rules/linked.md'].map(counted), [2, 1, 1]);
+    }
+    finally { done(); }
+});
+
 test('isBelow: a path counts only strictly below the project, on one drive (win32 spellings too)', () =>
 {
     const { isBelow } = loader();

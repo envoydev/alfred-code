@@ -1,8 +1,8 @@
-// guard-fresh-session-start-state.mts - the per-run state of guard-fresh-session-start-command.mts, as one cell (Rule S of the file-splits plan).
+// guard-fresh-session-start-state.mts - the per-run state of guard-fresh-session-start-command.mts, as one cell.
 // The command file is imported afresh on every run and assigns each field at the place its `let` or `const` stood, so a run starts from the
 // values it started from before; the parts of the hook read and write the fields here and keep no state of their own.
 import type { Fresh, Payload, Prelude, TickFlat, TickFolder } from './guard-fresh-session-start-types.mts';
-export type GuardFreshSessionStartState = {
+type GuardFreshSessionStartState = {
   payload: Payload;
   fresh: Fresh;
   envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;

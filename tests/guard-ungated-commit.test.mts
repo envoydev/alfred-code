@@ -15,9 +15,11 @@ import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
 import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, readShortCluster, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
-import { budgetSpent, budgetSpentBlock, sentSources, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import { sentSources } from '../stack/hooks/guard-ungated-commit-push.mts';
+import { budgetSpent, budgetSpentBlock, stagedIndex } from '../stack/hooks/guard-ungated-commit-staged.mts';
 import type { UngatedCommitContext } from '../stack/hooks/guard-ungated-commit-context.mts';
-import { briefTargets, gitSafe, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
+import { briefTargets, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
+import { gitSafe } from '../stack/hooks/hook-prelude-git.mts';
 import { autoStamp, forty, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -271,6 +273,16 @@ test('commitArgvClean: one or more -m pairs and nothing else', () =>
     for (const argv of [[], ['-m'], ['-m', 'a', '-m'], ['-m', 'a', 'b'], ['-ma'], ['--message', 'a'], ['--message=a'], ['-a', '-m', 'a'], ['-m', 'a', '--'], ['-m', 'a', '--amend'], ['-m', 'a', '-n'], ['a', '-m', 'b'], ['-m', 'a', '--', 'f']])
         assert.strictEqual(commitArgvClean(argv), false, JSON.stringify(argv));
 });
+// Pin: an array built from two git reads and then a build is neither a commit nor a publish.
+test('an array of git reads before a build passes; the same line with a push is held', () =>
+{
+    const w = wipRepo();
+    const reads = 'L=($(git ls-files) $(git diff --name-only HEAD)); npm run build';
+    const passed = gate(w, reads);
+    assert.strictEqual(passed.status, 0, passed.stderr);
+    refused(gate(w, `${reads} && git push`), 'the push');
+});
+
 test('wipSubject: the first line of the first -m value', () =>
 {
     assert.strictEqual(wipSubject(['-m', 'wip: a\nmore', '-m', 'b']), 'wip: a');
@@ -313,6 +325,19 @@ test('item 2: -od is a push option and no delete; -4d deletes; a delete names no
     assert.deepStrictEqual(pushTargets(['-od', 'origin', 'main'], 'feature', null, ['origin']), { kind: 'refs', targets: [{ src: 'main', dst: 'main' }] }, '-od origin main pushes main');
     assert.deepStrictEqual(pushTargets(['-4d', 'origin', 'x'], 'feature', null, ['origin']), { kind: 'refs', targets: [] }, '-4d origin x deletes x');
     assert.deepStrictEqual(pushTargets(['-dod', 'origin', 'x'], 'feature', null, ['origin']), { kind: 'refs', targets: [] }, 'a d before o still deletes');
+});
+
+// DL-T5-m1: `-o` takes the next word as its value even when that word is `--`, so a flag after it is still a flag and `--` ends no options.
+test('item 2: -o takes -- as its value, so a later --all and --repo still count', () =>
+{
+    assert.deepStrictEqual(pushTargets(['-o', '--', '--all', 'origin'], 'main', null, ['origin']), { kind: 'all' }, '-o -- --all reads kind all');
+    assert.deepStrictEqual(pushTargets(['-fo', '--', '--mirror', 'origin'], 'main', null, ['origin']), { kind: 'all' }, 'a cluster ending in o takes the next word too');
+    assert.deepStrictEqual(pushTargets(['--push-option', '--', '--all', 'origin'], 'main', null, ['origin']), { kind: 'all' }, 'the long form');
+    assert.strictEqual(repoFlagValue(['-o', '--', '--repo', 'r', 'origin']), 'r', '-o -- --repo r still names the repo');
+    // controls: a real `--` still ends the options, and `-odraft` carries its value in the word
+    assert.deepStrictEqual(pushTargets(['origin', '--', '--all'], 'main', null, ['origin']), { kind: 'refs', targets: [{ src: '--all', dst: '--all' }] }, 'a real -- ends the flags: --all after it is a refspec');
+    assert.deepStrictEqual(pushTargets(['-odraft', '--', '--all'], 'main', null, ['origin']), { kind: 'refs', targets: [{ src: 'HEAD', dst: 'main' }] }, '-odraft takes no next word, so -- is the end and --all the remote');
+    assert.strictEqual(repoFlagValue(['--', '--repo', 'r']), null);
 });
 
 // What a publish sends, as the receipt's `git log` positives. The context holds only what sentSources reads.

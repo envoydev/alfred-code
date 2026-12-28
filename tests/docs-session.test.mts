@@ -428,15 +428,43 @@ test('where, toc and status do not unlock; a Read of a doc file does', () => {
   } finally { r.rm(); }
 });
 
-test('no covering section: two holds pointing at the doc list, then the change goes through and a bypass is logged', () => {
+test('no section to hand over: the same change is held once, two other targets hold twice, then a bypass is logged', () => {
   const r = repo({ files: { 'tests/Zeta/Quux.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     const s = sid();
     const edit = pre('Edit', { file_path: 'tests/Zeta/Quux.cs' }, s);
-    assert.match(r.hook(edit).stdout, /see what is documented: node \.claude\/hooks\/docs\.js files/);
-    assert.ok(denied(r.hook(edit)));
-    assert.ok(!blocked(r.hook(edit)));
+    assert.match(r.hook(edit).stdout, /see what is documented: node \.claude\/hooks\/docs\.js files.*does not repeat/);
+    assert.ok(!blocked(r.hook(edit)), 'the retry the hold asked for goes through');
+    assert.ok(denied(r.hook(pre('Edit', { file_path: 'tests/Zeta/Other.cs' }, s))), 'another target is still held');
+    assert.ok(!blocked(r.hook(pre('Edit', { file_path: 'tests/Zeta/Third.cs' }, s))), 'two holds are the cap');
     assert.match(r.read('.alfred/statistics/docs-log.jsonl'), /"event":"bypass"/);
+    // a change a section covers is still held after a hold that had nothing to hand over
+    const s2 = sid();
+    assert.ok(denied(r.hook(pre('Edit', { file_path: 'tests/Zeta/Quux.cs' }, s2))));
+    const covered = r.hook(pre('Edit', { file_path: 'src/Api/Orders/Refund.cs' }, s2));
+    assert.ok(denied(covered), 'a covered file is held with its section');
+    assert.match(covered.stdout, /patterns#orders covers/);
+  } finally { r.rm(); }
+});
+
+test('a held command naming more targets than the record keeps still passes on its retry', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': section('zeta', 'docs/**', 'Unrelated words here.') } });
+  try {
+    const s = sid();
+    const command = `touch ${Array.from({ length: 60 }, (_, i) => `src/many/f${i}.ts`).join(' ')}`;
+    assert.match(r.hook(pre('Bash', { command }, s)).stdout, /does not repeat/);
+    assert.ok(!blocked(r.hook(pre('Bash', { command }, s))), 'the retry the hold asked for goes through');
+  } finally { r.rm(); }
+});
+
+test('a script that only names src/ in its text is held once, and its retry goes through', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': section('zeta', 'docs/**', 'Unrelated words here.') } });
+  try {
+    const s = sid();
+    const command = `node -e "require('fs').writeFileSync(process.env.OUT, 'see src/ there')"`;
+    assert.ok(denied(r.hook(pre('Bash', { command }, s))), 'held once, as before');
+    assert.ok(!blocked(r.hook(pre('Bash', { command }, s))), 'the same call again is not refused again');
+    assert.ok(denied(r.hook(pre('Edit', { file_path: 'src/Api/Orders/Refund.cs' }, s))), 'a source file of its own is still held');
   } finally { r.rm(); }
 });
 
@@ -451,6 +479,76 @@ test('shell reads are never held; shell writes are', () => {
     const m = sid();
     assert.ok(denied(r.hook(pre('Monitor', { command: 'echo x > src/Api/Orders/Refund.cs' }, m))), 'a Monitor write is held');
     assert.ok(!blocked(r.hook(pre('Monitor', { command: 'tail -f run.log' }, m))), 'a Monitor watch is not');
+  } finally { r.rm(); }
+});
+
+// A restore or checkout of the project root writes every source root below it: the stop holds it, as it holds an unnamed source write.
+test('a git restore or checkout of the project root is held', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  try {
+    for (const command of ['git restore .', 'git checkout -- .', 'git restore ./', 'git restore --worktree .']) assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore --staged .' }, sid()))), 'an index-only restore writes no file');
+  } finally { r.rm(); }
+});
+
+// A target that covers a source root from ABOVE (the root is `src/Api`; `git restore src` or `git -C .. restore .` writes it) holds the stop too.
+test('a git restore of a folder above a source root is held; one beside it is not', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', 'docs/a.md': 'x\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Orders rule.'), 'watch.json': JSON.stringify({ sourceRoots: ['src/Api'] }) } });
+  try {
+    for (const command of ['git restore src', 'git restore src/', 'git checkout -- src']) assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    const sub = { ...pre('Bash', { command: 'git -C .. restore .' }, sid()), cwd: `${r.root}/src/Api` };
+    assert.ok(denied(r.hook(sub)), 'git -C .. restore . from inside the source root');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs' }, sid()))), 'a folder beside the root holds nothing');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs/a.md' }, sid()))), 'a file beside the root holds nothing');
+    // a delete or a move of the folder above a root takes the root with it: the target of rm and rmdir and the source of mv are held, their destinations are not
+    for (const command of ['rm -r src', 'rm -rf src', 'rmdir src', 'mv src src2']) assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    assert.ok(denied(r.hook({ ...pre('Bash', { command: 'rm -r ..' }, sid()), cwd: `${r.root}/src/Api` })), 'rm -r .. from inside the source root');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'mv docs/a.md src' }, sid()))), 'a move INTO the folder above a root writes nothing under it');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'rm docs/a.md' }, sid()))), 'a delete beside the root holds nothing');
+    // a plain write into the folder above the root writes nothing under it: only a pathspec that covers its tree (git restore, checkout --) maps to the roots below
+    for (const command of ['cp a.txt src', 'mkdir -p src', 'touch src/README.md']) assert.ok(!blocked(r.hook(pre('Bash', { command }, sid()))), command);
+  } finally { r.rm(); }
+});
+
+// `git rm` and `git mv` write under a source root as `rm` and `mv` do, and so do PowerShell's Move-Item and Rename-Item: each names its source.
+test('git rm, git mv, Move-Item and Rename-Item of a source root or the folder above it are held; their destinations and an index-only rm are not', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', 'docs/a.md': 'x\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Orders rule.'), 'watch.json': JSON.stringify({ sourceRoots: ['src/Api'] }) } });
+  try {
+    for (const command of ['git mv src/Api src/Api2', 'git mv src src2', 'git rm -r src', 'git rm -r src/Api', 'git rm src/Api/Orders/Refund.cs', 'git mv src/Api/Orders/Refund.cs src/Api/Orders/R2.cs'])
+      assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    for (const command of ['Move-Item src src2', 'Move-Item -Path src -Destination src2', 'Rename-Item src src2', 'mi src x', 'Move-Item -Destination x -Path src/Api'])
+      assert.ok(denied(r.hook(pre('PowerShell', { command }, sid()))), command);
+    for (const command of ['git rm --cached -r src', 'git mv docs/a.md src', 'git rm docs/a.md', 'git mv -n src src2']) assert.ok(!blocked(r.hook(pre('Bash', { command }, sid()))), command);
+    // a comma list is an array of paths: each is a source (NEW-9)
+    for (const command of ['Move-Item -Path docs/a.md,src -Destination x', 'Move-Item -Path docs/a.md,src/Api/Orders/Refund.cs -Destination x', 'Remove-Item -Path docs/a.md,src -Recurse', 'Remove-Item docs/a.md,src/Api -Recurse', 'ri docs/a.md,src -r', 'mi docs/a.md,src x'])
+      assert.ok(denied(r.hook(pre('PowerShell', { command }, sid()))), command);
+    for (const command of ['Move-Item -Path docs/a.md,docs/b.md -Destination src', 'Remove-Item -Path docs/a.md,docs/b.md', 'Remove-Item docs/a.md,docs/b.md -Recurse'])
+      assert.ok(!blocked(r.hook(pre('PowerShell', { command }, sid()))), command);
+    for (const command of ['Move-Item docs/a.md src', 'Move-Item -Path docs/a.md -Destination src', 'Rename-Item docs/a.md b.md']) assert.ok(!blocked(r.hook(pre('PowerShell', { command }, sid()))), command);
+  } finally { r.rm(); }
+});
+
+// A shell target is read from the payload's cwd, where the shell stands, not from the project root (the root when the payload names none).
+test('a shell write is resolved against the payload cwd', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', 'docs/a.md': 'x\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Orders rule.'), 'watch.json': JSON.stringify({ sourceRoots: ['src/Api'] }) } });
+  const at = (command: string, dir: string | null) => (dir === null ? pre('Bash', { command }, sid()) : { ...pre('Bash', { command }, sid()), cwd: `${r.root}/${dir}` });
+  try {
+    assert.ok(denied(r.hook(at('rm Orders/Refund.cs', 'src/Api'))), 'a relative file under the source root, from inside it');
+    assert.ok(denied(r.hook(at('rm -r ../Api', 'src/Api/Orders'))), 'a folder spelled upward from a sub-folder');
+    assert.ok(denied(r.hook(at('rm -r ../src', 'docs'))), 'the source folder spelled from a folder beside it');
+    assert.ok(denied(r.hook(at('rm -r ..', 'src/Api'))), 'the folder above the source root, from inside it');
+    assert.ok(!blocked(r.hook(at('rm Orders/Refund.cs', null))), 'the same words from the root name no source file');
+    assert.ok(!blocked(r.hook(at('rm a.md', 'docs'))), 'a file beside the root, from its folder');
+    assert.ok(!blocked(r.hook(at('echo x > a.md', 'docs'))), 'a redirect beside the root, from its folder');
+    assert.ok(denied(r.hook(at('echo x > Orders/New.cs', 'src/Api'))), 'a redirect into the source root, from inside it');
+    // a cd in the command moves the place the target is read from (N10): back out of the source root no hold, into it a hold, whatever the payload cwd says
+    assert.ok(!blocked(r.hook(at('cd ../.. && rm -r docs', 'src/Api'))), 'a cd out of the source root, then a delete beside it');
+    assert.ok(!blocked(r.hook(at(`cd ${r.root} && git mv docs/a.md docs/b.md`, 'src/Api'))), 'a cd to the root, then a git mv of a doc');
+    assert.ok(!blocked(r.hook(at(`cd ${r.root} && rm Orders/Refund.cs`, 'src/Api'))), 'a cd to the root: the same words name no source file there');
+    assert.ok(denied(r.hook(at('cd src/Api && rm Orders/Refund.cs', null))), 'a cd into the source root, then a delete there');
+    assert.ok(denied(r.hook(at('cd Orders && rm Refund.cs', 'src/Api'))), 'a cd below the source root, then a delete there');
+    assert.ok(denied(r.hook(at(`cd ${r.root}/src/Api && git rm Orders/Refund.cs`, 'docs'))), 'an absolute cd into the source root from a folder beside it');
+    assert.ok(denied(r.hook(at('cd "$UNSET_DIR" && rm Orders/Refund.cs', 'src/Api'))), 'an unknown cd target falls back to the payload cwd');
   } finally { r.rm(); }
 });
 
@@ -628,10 +726,10 @@ test('a change to a watched file asks once, naming the section; a second stop is
 
 // Pilot 4 (b4-pilot-4-flow): all 8 flow cells ended on the docs reply ('docs ok'), so the last message a host reads
 // carried no task summary. The Stop ask's reply is the session's last message, so it asks for the docs line FOLLOWED
-// by the summary. A seat's SubagentStop reply is its report to the caller, so that ask closes on keeping the report
+// by the whole last answer (a summary of three lines hid the answer the user had asked for). A seat's SubagentStop reply is its report to the caller, so that ask closes on keeping the report
 // whole (audit 2026-10-08 row 25: the 'docs ok' line alone dropped an implementer seat's status: lines; the
 // finished-agent test below pins it).
-test('the Stop ask keeps the task summary last: the docs line, then the summary in at most three lines', () => {
+test('the Stop ask puts the answer last: the docs line, then the whole last answer again', () => {
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
   try {
     const s = sid();
@@ -639,7 +737,7 @@ test('the Stop ask keeps the task summary last: the docs line, then the summary 
     r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
     const { reason } = JSON.parse(r.hook(stopEv(s)).stdout);
     assert.match(reason, /  Yes -> reply: docs ok\n/);
-    assert.match(reason, /\n\nThis reply is your last message, so it carries the task summary: the docs line first \(docs ok, or\nthe section you rewrote\), then what you did in at most three lines\.$/);
+    assert.match(reason, /\n\nThe user sees only the message that ends this turn: the docs line first \(docs ok, or the section you rewrote\), then\nyour whole last answer again, as the last text of this turn\.$/);
   } finally { r.rm(); }
 });
 
@@ -2397,6 +2495,52 @@ test('audit 2026-10-20 C25: a file moved by git stash is not charged to the sess
   } finally { r.rm(); }
 });
 
+// Commits made with a date in the past: older than any session this run starts.
+const inThePast = <T,>(run: () => T): T => {
+  const kept = [process.env.GIT_AUTHOR_DATE, process.env.GIT_COMMITTER_DATE];
+  process.env.GIT_AUTHOR_DATE = process.env.GIT_COMMITTER_DATE = '2020-01-01T00:00:00Z';
+  try { return run(); } finally {
+    for (const [i, name] of ['GIT_AUTHOR_DATE', 'GIT_COMMITTER_DATE'].entries()) { if (kept[i] === undefined) delete process.env[name]; else process.env[name] = kept[i]; }
+  }
+};
+
+test('a plain checkout of a branch with older commits draws no ask', () => {
+  const r = inThePast(() => {
+    const made = watched();
+    made.git('checkout', '-q', '-b', 'other');
+    made.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+    made.git('commit', '-qam', 'other');
+    made.git('checkout', '-q', 'develop');
+    return made;
+  });
+  try {
+    const s = sid();
+    start(r, s, GIT);
+    r.hook(pre('Bash', { command: 'git checkout other' }, s), { ...GIT, ...ALLOW });
+    r.git('checkout', '-q', 'other');
+    assert.strictEqual(r.hook(stopEv(s), GIT).stdout, '');
+  } finally { r.rm(); }
+});
+
+test('generate, commit, rebase: the session\'s own change is still asked about', () => {
+  const r = watched();
+  try {
+    r.git('checkout', '-q', '-b', 'base');
+    r.write('notes.txt', 'n\n');
+    r.git('add', '-A');
+    r.git('commit', '-qm', 'base moved on');
+    r.git('checkout', '-q', 'develop');
+    const s = sid();
+    start(r, s, GIT);
+    r.hook(pre('Bash', { command: 'npm run generate' }, s), { ...GIT, ...ALLOW });
+    r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
+    r.git('commit', '-qam', 'generated');
+    r.hook(pre('Bash', { command: 'git rebase base' }, s), { ...GIT, ...ALLOW });
+    r.git('rebase', '-q', 'base');
+    assert.match(JSON.parse(r.hook(stopEv(s), GIT).stdout || '{"reason":""}').reason, /you changed src\/Api\/Program\.cs/);
+  } finally { r.rm(); }
+});
+
 // ---- audit 2026-10-20 C43: an architecture write waits for the analyzer seats this session dispatched ----
 // 5e550027: 'Verification is done', the first Edit, then a sixth architecture-analyzer dispatched and 42 more reference
 // Edits made while it ran. A write under <docs>/architecture/ is held once per dispatch while such a seat is out.
@@ -2545,7 +2689,7 @@ test('the ORIENTATION push follows mapDomain', () => {
 // is cut at six names with a count and the status command. Run against a stub engine holding nine of each.
 test('the SessionStart lists are cut at six names with a count', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-'));
-  for (const f of ['docs-session.js', ...fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name) || name.startsWith('hook-prelude'))]) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['docs-session.js', ...fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name) || name.startsWith('hook-prelude') || name === 'quality-args.mts')]) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const nine = (p: string) => Array.from({ length: 9 }, (_, i) => `${p}${i + 1}`);
   fs.writeFileSync(path.join(dir, 'docs-command.mts'), `import { join } from 'node:path';
 const nine = ${nine.toString()};
@@ -2895,7 +3039,7 @@ test('recomputed: reading the assessment earns no gate credit; a weakness-only t
     const held = edit(e, 'src/Legacy/Old.cs');
     assert.ok(denied(held));
     assert.doesNotMatch(held.stdout, /ARCHITECTURE-ASSESSMENT|here it is/);
-    assert.ok(denied(edit(e, 'src/Legacy/Old.cs')), 'nothing went onto gate.consults: the next edit is held again');
+    assert.ok(denied(edit(e, 'src/Legacy/Older.cs')), 'nothing went onto gate.consults: the next edit of another file is held again');
   } finally { r.rm(); }
 });
 
@@ -3405,16 +3549,17 @@ test('member: a seat in a worktree of the root\'s repository editing the child\'
   } finally { r.rm(); }
 });
 
-test('member: a hold with no section naming the target is made twice, then the change passes', () => {
+test('member: a hold with no section naming the target is made twice on new targets, its retry passes, then every change passes', () => {
   const r = joined({ apiCovers: null });
   try {
     const s = sid();
-    for (let i = 0; i < 2; i++) {
-      const held = r.run(edit('api/src/b.ts', s));
+    for (const file of ['api/src/b.ts', 'api/src/c.ts']) {
+      const held = r.run(edit(file, s));
       assert.ok(pathAfterHead(blockReason(held)), blockReason(held));
       assert.match(blockReason(held), /docs\.js files/);
+      assert.ok(!blocked(r.run(edit(file, s))), 'its retry passes');
     }
-    assert.ok(!blocked(r.run(edit('api/src/b.ts', s))), 'the third passes');
+    assert.ok(!blocked(r.run(edit('api/src/d.ts', s))), 'two holds are the cap');
     const t = sid();
     assert.ok(denied(r.run(edit('api/src/b.ts', t))));
     r.run(pre('Read', { file_path: path.join(r.root, 'api', '.alfred', 'docs', 'architecture', 'references', 'patterns.md') }, t));

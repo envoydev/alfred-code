@@ -30,8 +30,8 @@ test('no skill file names ${CLAUDE_PROJECT_DIR} in its prose; it says <project r
     assert.ok(stamp.includes('`<project root>/<data root>/state/approvals/<plan id>/APPROVAL`'), 'the per-plan stamp names the placeholder');
     const waiver = fs.readFileSync(path.join(SKILLS, 'task-solve', 'SKILL.md'), 'utf8');
     assert.ok(waiver.includes('write `<project root>/<data root>/state/approvals/APPROVAL`'), 'the AUTO waiver names the placeholder');
-    for (const s of ['loop-code-quality', 'loop-architecture-quality', 'task-build-from-scratch']) {
-        const body = fs.readFileSync(path.join(SKILLS, s, 'SKILL.md'), 'utf8');
+    for (const [s, file] of [['loop-quality', 'references/substantial-tier.md'], ['task-build-from-scratch', 'SKILL.md']] as const) {
+        const body = fs.readFileSync(path.join(SKILLS, s, file), 'utf8');
         assert.ok(body.includes('Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL`'), s);
     }
 });

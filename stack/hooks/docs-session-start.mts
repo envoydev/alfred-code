@@ -6,16 +6,16 @@ import path from 'path';
 import { docsSessionState } from './docs-session-state.mts';
 import type { Docs, HookInput, State } from './docs-session-types.mts';
 import { layout } from './docs-session-base.mts';
-import { HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, READ } from './docs-session-constants.mts';
-import { budgetLeft, docsOff, docsRootEnv, gateOf, gitSafe, gitTimeout, phase, saveState, toPosix } from './docs-session-store.mts';
+import { HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, OS_LITTER, READ } from './docs-session-constants.mts';
+import { budgetLeft, docsOff, docsRootEnv, gateOf, gitAnswered, gitSafe, gitTimeout, phase, saveState, toPosix } from './docs-session-store.mts';
 import { docsLogFile, emit, log, orientation, workspaceDocsLines } from './docs-session-record.mts';
-import { durableDocFiles } from './docs-session-ledger.mts';
-import { blockRow } from './docs-session-writes.mts';
+import { durableDocFiles } from './docs-session-domains.mts';
+import { blockRow } from './docs-session-block.mts';
 const COMPACT_NOTE_IDS = 6;
 // The merged branches named in the start block, and the ids and conflicts named per branch: six, then a count, as the
 // block's other lists are cut (audit 2026-10-20, the hooks track's minor list).
 const MERGED_NAMED = 6;
-// THE TIME BUDGET (card items 1, 2 and 9, 2026-11-23): Claude Code cancels this hook at its 10s timeout and drops all it
+// THE TIME BUDGET (card items 1, 2 and 9, 2026-11-23): Claude Code cancels this hook at its row's timeout and drops all it
 // would have said. On the events it runs as its own process, git work stops at HOOK_BUDGET_MS from the process start -
 // node's own start included - and the start block goes out without the git-derived lines. A run past SLOW_MS, or one the
 // budget cut, writes one probe row naming this script, the event and where the time went, since a cancelled hook leaves
@@ -45,7 +45,7 @@ export function sessionStart(input: HookInput, root: string, docs: Docs, state: 
   const gate = gateOf(state, input);
   const readBefore = input.source === 'compact' ? gate.consults.filter((c) => typeof c === 'string' && c) : [];
   if (input.source === 'clear') {
-    Object.assign(gate, { consults: [], holds: 0, candidates: false });
+    Object.assign(gate, { consults: [], holds: 0, candidates: false, unmatched: [] });
     saveState(input.session_id, state);
   }
   // Repair the branch snapshots BEFORE looking for merged branches, so a snapshot repaired here is promotable in
@@ -134,11 +134,10 @@ export function slowRow() {
 // litter is touched: one doc, one other entry or one file git tracks there leaves all of it where it is.
 const STATE_DIRS = new Set(['flow', 'hook-blocks', 'history', 'tools-usage']);
 const STATE_FILES = new Set(['docs-log.jsonl']);
-const OS_LITTER = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 export function sweepStrandedRoot(root: string): number | null {
   const from = path.resolve(root, LEGACY_DOCS_ROOT);
   const to = path.resolve(root, docsRootEnv());
-  const inside = (a: string, b: string): boolean => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+  const inside = (a: string, b: string): boolean => { const rel = path.relative(a, b); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
   if (inside(from, to) || inside(to, from)) return null;
   let entries;
   try { entries = fs.readdirSync(from, { withFileTypes: true }); } catch { return null; }
@@ -149,7 +148,7 @@ export function sweepStrandedRoot(root: string): number | null {
   try {
     const tracked = execFileSync(...gitSafe(['ls-files', '-z', '--', LEGACY_DOCS_ROOT], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] }));
     if (tracked.length) return null;
-  } catch { /* no repo: nothing is tracked */ }
+  } catch (error) { if (!gitAnswered(error)) return null; /* no repo: nothing is tracked */ }
   let files = 0;
   // Where a stranded entry goes: its 2.8.0 home (layout.mts) - a receipt in state/approvals/, other flow/ scratch in
   // state/sessions/, a session record in state/history/, a ledger in statistics/ - read the way the hooks read it
@@ -167,7 +166,8 @@ export function sweepStrandedRoot(root: string): number | null {
       // the stranded root's own entries are the state folders; one level down each entry takes its layout home
       const b = top === undefined ? (e.isDirectory() ? null : homeOf('', e.name)) : top === null ? path.join((dst as string), e.name) : homeOf(top, e.name);
       if (e.isDirectory()) { fold(a, b, top === undefined ? e.name : null); fs.rmdirSync(a); continue; }
-      if (!e.isFile() || OS_LITTER.has(e.name)) { fs.rmSync(a, { force: true }); continue; }
+      // unlinkSync: the entry is no folder here, and rmSync gets a link wrong on Node 23.6.0 to 24.0.0
+      if (!e.isFile() || OS_LITTER.has(e.name)) { try { fs.unlinkSync(a); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; } continue; }
       files++;
       if (b === null) continue;
       if (!fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.renameSync(a, b); continue; }

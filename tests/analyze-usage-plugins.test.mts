@@ -14,7 +14,7 @@ import { hookCommandKey, loadPluginLayers, samePath } from '../scripts/analyze-u
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'analyze-usage.js');
 
 interface PluginRow { name: string; installedIn: number; sessionsUsed: number; source: string; used: string; how: string[] }
-interface Inventory { plugins: PluginRow[]; source: { sessions: number; plugins: string } }
+interface Inventory { plugins: PluginRow[]; mcps: { name: string }[]; source: { sessions: number; plugins: string } }
 interface AnalyzerOutput {
   inventory: Inventory;
   sessions: { session: string }[];
@@ -382,6 +382,26 @@ test('plugin layers: a BOM\'d settings.json still names the enabled plugins, and
     if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = saved;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// The two readers V1 left on a bare JSON.parse: a project's settings.json and its .mcp.json, saved with a BOM, read as empty,
+// so a plugin the project switched off counted as installed and its servers were unknown.
+test('plugins: a BOM\'d project settings.json still switches a plugin off, and a BOM\'d .mcp.json still names its servers', (t) => {
+  const dir = tmpDir(t, 'analyze-plugins-');
+  const m = writeMachine(dir);
+  fs.mkdirSync(path.join(m.projB, '.claude', 'rules'), { recursive: true });
+  fs.writeFileSync(path.join(m.projB, '.claude', 'rules', 'own.md'), 'A rule.\n');
+  fs.writeFileSync(path.join(m.projB, '.claude', 'settings.json'), `\uFEFF${JSON.stringify({ enabledPlugins: { 'user-plug@demo-market': false } })}`);
+  fs.writeFileSync(path.join(m.projB, '.mcp.json'), `\uFEFF${JSON.stringify({ mcpServers: { 'own-srv': { command: 'node' } } })}`);
+  writeSession(path.join(dir, 'corpus'), SID.b1, [
+    human(m.projB, '2026-07-18T07:00:00.000Z'),
+    asst('k1', '2026-07-18T07:00:10.000Z', [toolUse('v1', 'Read', { file_path: `${m.projB}/README.md` })]),
+    result('v1', '2026-07-18T07:00:11.000Z'),
+  ]);
+  const inv = runJson([path.join(dir, 'corpus', 'proj', `${SID.b1}.jsonl`), '--plugins', m.registry]).inventory;
+  assert.strictEqual(row(inv.plugins, 'user-plug'), undefined, 'switched off here');
+  assert.ok(row(inv.plugins, 'inline-mcp'), 'a plugin the file does not name stays');
+  assert.deepStrictEqual(inv.mcps.map((s) => s.name), ['own-srv']);
 });
 
 // Run C item 4 (Task 12 ruling 87): CLAUDE_CODE_PLUGIN_CACHE_DIR moves the whole plugins root - the registry, the

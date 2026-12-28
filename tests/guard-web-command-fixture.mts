@@ -33,6 +33,9 @@ export function hooksWithout(...names: string[]): string
     return copy;
 }
 
+// A hook that never ends is ended here and fails its own row, so it names itself.
+const HOOK_LIMIT_MS = 120_000;
+
 export interface Ran { status: number | null; stdout: string; stderr: string; ms: number }
 export type Env = Record<string, string | undefined>;
 export interface RunOptions { cwd?: string; env?: Env }
@@ -52,7 +55,7 @@ const body = (payload: object | string): string => (typeof payload === 'string' 
 export function runHook(file: string, payload: object | string, dir: string, { cwd = dir, env = {} }: RunOptions = {}): Ran
 {
     const started = Date.now();
-    const r = spawnSync(process.execPath, [file], { input: body(payload), encoding: 'utf8', cwd, env: envFor(dir, env), maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnSync(process.execPath, [file], { input: body(payload), encoding: 'utf8', cwd, env: envFor(dir, env), maxBuffer: 64 * 1024 * 1024, timeout: HOOK_LIMIT_MS });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr, ms: Date.now() - started };
 }
 
@@ -61,7 +64,7 @@ export function runHookAsync(file: string, payload: object | string, dir: string
     const started = Date.now();
     return new Promise((resolve) =>
     {
-        const child = spawn(process.execPath, [file], { cwd, env: envFor(dir, env) });
+        const child = spawn(process.execPath, [file], { cwd, env: envFor(dir, env), timeout: HOOK_LIMIT_MS });
         let stdout = '';
         let stderr = '';
         child.stdout.on('data', (chunk: Buffer) => { stdout += String(chunk); });

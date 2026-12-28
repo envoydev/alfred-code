@@ -7,7 +7,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { listStdio, listHttp, listServer, expand, commandPlan } from '../stack/skills/capture-preferences/scripts/mcp-client.mts';
+import { commandPlan, listHttp, listServer, listStdio, resolveWin } from '../stack/skills/capture-preferences/scripts/mcp-client.mts';
+import { expand } from '../stack/skills/capture-preferences/scripts/mcp-client-answers.mts';
 import * as rt from '../scripts/install/runtime.mts';
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-client-'));
@@ -88,7 +89,8 @@ test('listServer expands ${VAR}, ${VAR:-default} and ${CLAUDE_PLUGIN_ROOT}', asy
     const r = await listServer({ command: process.execPath, args: ['${CLAUDE_PLUGIN_ROOT}/fixture.js', 'echoenv'], env: { FIXTURE_NAME: '${NAME:-fallback}' } }, { env, pluginRoot: DIR });
     assert.strictEqual(r.ok, true);
     assert.ok(r.tools.some((t) => t.name === 'fallback'), JSON.stringify(r));
-    assert.strictEqual(expand('${A}-${B:-b}-${C}', { A: 'a' }, null), 'a-b-');
+    assert.strictEqual(expand('${A}-${B:-b}-${C}', { A: 'a' }, null), 'a-b-${C}', 'not set and no default: as it is written, as Claude Code starts it');
+    assert.strictEqual(expand('x${E:-b}', { E: '' }, null), 'x', 'set to nothing counts as set, so the default is not taken');
     assert.strictEqual(expand('${CLAUDE_PLUGIN_ROOT}/x', {}, '/root'), '/root/x');
 });
 
@@ -150,6 +152,57 @@ test('listHttp initializes, echoes the session id and reads an SSE answer', asyn
     finally { server.close(); }
 });
 
+test('listHttp finds its answer behind a notification the server sent first on the stream', async () =>
+{
+    const event = (msg: Record<string, unknown>): string => `event: message\r\ndata: ${JSON.stringify({ jsonrpc: '2.0', ...msg })}\r\n\r\n`;
+    const server = http.createServer((req, res) =>
+    {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () =>
+        {
+            const msg = JSON.parse(body);
+            res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+            if (msg.method !== 'tools/list') { res.end(event({ id: msg.id ?? null, result: {} })); return; }
+            res.end(event({ method: 'notifications/message', params: { level: 'info' } }) + event({ id: msg.id, result: { tools: [{ name: 'search' }] } }));
+        });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try
+    {
+        const address = server.address();
+        assert.ok(address !== null && typeof address === 'object', 'the fixture server listens on a port');
+        const r = await listHttp(`http://127.0.0.1:${address.port}/mcp`, { timeoutMs: 5000 });
+        assert.deepStrictEqual(r, { ok: true, tools: [{ name: 'search', readOnly: null, destructive: null, target: null }] });
+    }
+    finally { server.close(); }
+});
+
+test('listHttp says that an event stream without its answer gave no tool list', async () =>
+{
+    const event = (msg: Record<string, unknown>): string => `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n\n`;
+    const server = http.createServer((req, res) =>
+    {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () =>
+        {
+            const msg = JSON.parse(body);
+            res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+            res.end(msg.method === 'tools/list' ? event({ method: 'notifications/message', params: { level: 'info' } }) : event({ id: msg.id ?? null, result: {} }));
+        });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try
+    {
+        const address = server.address();
+        assert.ok(address !== null && typeof address === 'object', 'the fixture server listens on a port');
+        const r = await listHttp(`http://127.0.0.1:${address.port}/mcp`, { timeoutMs: 5000 });
+        assert.deepStrictEqual(r, { ok: false, why: 'tools/list returned no tool list' });
+    }
+    finally { server.close(); }
+});
+
 test('an unreachable HTTP server is a failure', async () =>
 {
     const r = await listHttp('http://127.0.0.1:9/mcp', { timeoutMs: 2000 });
@@ -160,6 +213,24 @@ test('an sse registration is not listed', async () =>
 {
     assert.deepStrictEqual(await listServer({ type: 'sse', url: 'http://127.0.0.1:9/sse' }), { ok: false, why: 'sse transport - taken from the session listing' });
     assert.deepStrictEqual(await listServer({}), { ok: false, why: 'no command or url' });
+});
+
+test('resolveWin matches install/runtime.mts: a name on PATH, a full path, and an environment with no PATHEXT', () =>
+{
+    const files = new Set(['C:\\n\\npx.cmd', 'C:\\t\\server.cmd', 'C:\\t\\server.exe']);
+    const isFile = (p: string): boolean => files.has(p);
+    const cases: [string, Record<string, string>, string][] = [
+        ['npx', { PATH: 'C:\\n' }, 'C:\\n\\npx.cmd'],
+        ['npx', { PATH: 'C:\\n', PATHEXT: '.EXE' }, ''],
+        ['C:\\t\\server.cmd', { PATH: 'C:\\n' }, 'C:\\t\\server.cmd'],
+        ['C:\\t\\server', { PATH: 'C:\\n' }, 'C:\\t\\server.exe'],
+        ['C:\\t\\gone.cmd', { PATH: 'C:\\n' }, ''],
+    ];
+    for (const [cmd, env, want] of cases)
+    {
+        assert.strictEqual(resolveWin(cmd, env, isFile), want, cmd);
+        assert.strictEqual(rt.resolveWin(cmd, env, isFile), want, `${cmd}, the installer's copy`);
+    }
 });
 
 test('commandPlan matches install/runtime.mts on win32', () =>

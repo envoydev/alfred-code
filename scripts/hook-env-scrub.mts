@@ -1,51 +1,44 @@
-// scripts/hook-env-scrub.mts - the env and the stray-write checks a hook run needs, with no test-runner import.
-// hook-test-env.mts holds the suite containment (it hooks the test runner's `after`) and re-exports these, so a
-// suite's imports stay as they were; scripts/session-surface imports them from here, so a tool that runs hooks for a
-// person does not load the runner (audit 2026-12-04, S28-2).
+// The env a hook run gets and the check for what it wrote where it should not, with no test-runner import: a tool that runs
+// hooks for a person (scripts/session-surface) takes them from here. hook-test-env.mts hands them on to the suites, beside the
+// containment that does load the runner.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SESSION_KEYS, STACK_KEY } from './hook-test-env/constants.mts';
 
-export const STACK_KEY = /^ALFRED_CODE_/;
-export const SESSION_KEYS = ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE', 'CLAUDE_PROJECT_DIR'];
-
-// The docs roots a hook falls back to under a project dir of os.tmpdir(): the default and the old one - plus the
-// RUNNER's own ledger: a hook spawned with no project dir and no cwd writes its block row under process.cwd(), the
-// checkout itself (audit 2026-10-08: layer-table-gate.test.mts left 494 rows in the repo's nosession.jsonl unseen).
-// Only the ledger folder is watched there, never the whole docs root, which a person edits while a suite runs. Since
-// 2.8.0 the hooks' state and ledgers sit beside the docs root, in the data root's state/ and statistics/
-// (stack/hooks/layout.mts) - the checkout's own ledger with them.
-// The checkout's two hook-blocks ledger folders: the data root's (2.8.0+) and the docs root's (before it).
+/** The two hook-blocks ledger folders of a checkout: the data root's, and the docs root's an older install wrote. */
 export const checkoutLedgers = (root: string): string[] => [path.join(root, '.alfred', 'statistics', 'hook-blocks'), path.join(root, '.alfred', 'docs', 'hook-blocks')];
+
+/**
+ * The folders a hook writes under when it takes os.tmpdir() for its project, and the ledgers it writes with no project at all:
+ * those of the process's own folder. Only the ledger folders are watched there, never the whole docs root, which a person edits
+ * while a suite runs.
+ */
 export const strayRoots = (): string[] => [...['.alfred', '.claude'].map((d) => path.join(os.tmpdir(), d, 'docs')),
     ...['state', 'statistics'].map((d) => path.join(os.tmpdir(), '.alfred', d)),
     ...checkoutLedgers(process.cwd()),
-    // the session status file (2026-10-29): a hook whose cwd is os.tmpdir() would publish under it
+    // the session status file
     path.join(os.tmpdir(), '.claude', 'session-inspector')];
 
-// Every file under the stray roots written at or after `since` (ms), as paths.
-export function strayWrites(since: number, roots: string[] = strayRoots()): string[]
+/** Every file under `dir` with its stats, a linked folder listed and not entered. A folder or a file that is gone adds nothing. */
+export function filesUnder(dir: string): [string, fs.Stats][]
 {
-    const out: string[] = [];
-    const walk = (dir: string): void =>
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+    return entries.flatMap((entry): [string, fs.Stats][] =>
     {
-        let entries: fs.Dirent[] = [];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries)
-        {
-            const p = path.join(dir, e.name);
-            if (e.isDirectory()) walk(p);
-            else { try { if (fs.statSync(p).mtimeMs >= since) out.push(p); } catch { /* gone */ } }
-        }
-    };
-    for (const root of roots) walk(root);
-    return out;
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) return filesUnder(file);
+        try { return [[file, fs.statSync(file)]]; } catch { return []; }
+    });
 }
 
-// A copy of `env` with none of the keys a runner's session hands down.
+/** The files under `roots` written at or after `since`, a time in milliseconds. */
+export const strayWrites = (since: number, roots: string[] = strayRoots()): string[] =>
+    roots.flatMap(filesUnder).filter(([, stat]) => stat.mtimeMs >= since).map(([file]) => file);
+
+/** A copy of `env` with none of the keys a runner's session hands down. */
 export function scrubbed(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
 {
-    const out = { ...env };
-    for (const k of Object.keys(out)) if (STACK_KEY.test(k) || SESSION_KEYS.includes(k)) delete out[k];
-    return out;
+    return Object.fromEntries(Object.entries(env).filter(([key]) => !STACK_KEY.test(key) && !SESSION_KEYS.includes(key)));
 }

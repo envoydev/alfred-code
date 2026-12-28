@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { loadManifest } from '../scripts/install/manifest.mts';
-import { HOOKS, shell, TMP, build, settings, fg, run, r, deny, ctx, own, type WiredGroup } from './shell-guards-fixture.mts';
+import { HOOKS, shell, TMP, build, settings, fg, r, deny, ctx, type WiredGroup } from './shell-guards-fixture.mts';
 
 const rewrite = (command: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command, description: 'd' } } });
 test('combine: nothing to say is exit 0 and no output', () => {
@@ -99,8 +99,8 @@ test('the core entry launches the dispatcher once on the shell tools, with the s
   const shellGroups = preToolUse.filter((g) => /(^|\|)(Bash|PowerShell)(\||$)/.test(g.matcher || ''));
   const commands = shellGroups.flatMap((g) => g.hooks.map((h) => [h.command, ...(h.args || [])].join(' ')));
   assert.deepStrictEqual(commands, ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/shell-guards.js']);
-  assert.strictEqual(shellGroups[0]?.hooks[0]?.timeout, 10 * shell.GUARDS.length, 'every guard keeps the 10s it had as its own hook');
-  assert.strictEqual(settings.timeoutFor('shell-guards.js', 'PreToolUse'), 10 * shell.GUARDS.length);
+  assert.strictEqual(shellGroups[0]?.hooks[0]?.timeout, 20 * shell.GUARDS.length, 'every guard brings 20s');
+  assert.strictEqual(settings.timeoutFor('shell-guards.js', 'PreToolUse'), 20 * shell.GUARDS.length);
 });
 test('copy route: the dispatcher replaces the per-guard shell rows an older install wrote, and a re-run changes nothing', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'copy-'));
@@ -119,9 +119,9 @@ test('copy route: the dispatcher replaces the per-guard shell rows an older inst
   const wired = pre.flatMap((e: WiredGroup) => e.hooks.map((h) => `${e.matcher}  ${h.command}  ${h.timeout}`));
   assert.deepStrictEqual(wired.sort(), [
     `Bash  node ./my-own-hook.js  5`,
-    `Bash|PowerShell|Monitor  ${cmd('shell-guards.js')} guard-catastrophic-rm guard-ungated-commit guard-config-protection  ${10 * shell.GUARDS.length}`,
+    `Bash|PowerShell|Monitor  ${cmd('shell-guards.js')} guard-catastrophic-rm guard-ungated-commit guard-config-protection  ${20 * shell.GUARDS.length}`,
     // its file-tool row folds into the file-guard dispatcher since 2.1.5 (M3)
-    `Edit|Write|MultiEdit|NotebookEdit  ${cmd('file-guards.js')} guard-config-protection  ${10 * fg.GUARDS.length}`,
+    `Edit|Write|MultiEdit|NotebookEdit  ${cmd('file-guards.js')} guard-config-protection  ${20 * fg.GUARDS.length}`,
   ].sort());
   const before = fs.readFileSync(file, 'utf8');
   const again = settings.writeSettings({ file, hookSpecs: specs, log: () => {}, note: () => {} });

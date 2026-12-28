@@ -8,15 +8,10 @@ import type { Layer, Picks as Lists, Graph, GraphNode } from '../stack-select-co
 import type { FullLists, ClosureLayer } from './selection-types.mts';
 import { LOCKED_HOOKS } from './selection-constants.mts';
 
-// `selection.mts` and two siblings import it from here.
-export { LOCKED_HOOKS };
-
 export const nameOfSkill = (entry: unknown): string => String(entry).split('|').pop() as string;
 export const nameOfMcp = (entry: unknown): string => String(entry).split('|')[0] as string;
 export const nameOfPlugin = (entry: unknown): string => String(entry).split('@')[0] as string;
 export const nameOfFile = (entry: unknown): string => (String(entry).split('::')[0] as string).replace(/\.(md|js)$/, '');
-// `text` as a RegExp source that matches it literally.
-export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const CATEGORY = {
     skills: { line: 'skill', name: nameOfSkill },

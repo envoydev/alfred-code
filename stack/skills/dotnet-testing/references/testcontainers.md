@@ -28,9 +28,7 @@ Use the database-specific module, not the generic `Testcontainers` builder - the
 <PackageReference Include="Testcontainers.PostgreSql" />
 <PackageReference Include="Npgsql" />
 <PackageReference Include="Respawn" />
-<PackageReference Include="xunit.v3" />
-<PackageReference Include="xunit.runner.visualstudio" />   <!-- with Microsoft.NET.Test.Sdk, the VSTest mode only - references/library-routing.md -->
-<PackageReference Include="Microsoft.NET.Test.Sdk" />
+<PackageReference Include="xunit.v3" />   <!-- for `dotnet test`, global.json also needs "test": { "runner": "Microsoft.Testing.Platform" }; the VSTest set is in references/library-routing.md -->
 <PackageReference Include="FluentAssertions" />   <!-- the hub's default assertion library - pin 7.x (7.1+) in Directory.Packages.props -->
 ```
 

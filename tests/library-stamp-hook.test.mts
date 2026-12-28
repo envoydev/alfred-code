@@ -30,7 +30,7 @@ const stampOf = (version: string): string => `sha: ${'a'.repeat(40)}\nversion: $
 // across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.mts at load). The pinned
 // test below walks the eager requires, so a missing file is never the six silent no-ops it was - develop went red on
 // exactly this in 2.1.6, an eager `../../` require the old `./`-only pin never saw.
-const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/stamp-command.mts', 'scripts/install/stamp-install.mts', 'scripts/install/stamp-items.mts', 'scripts/install/stamp-ledger.mts', 'scripts/install/stamp-read.mts', 'scripts/install/stamp-text.mts', 'scripts/install/stamp-write.mts', 'scripts/install/brand.mts', 'scripts/install/json-file.mts', 'stack/hooks/json-file.mts', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
+const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/stamp-command.mts', 'scripts/install/stamp-constants.mts', 'scripts/install/settings-env-constants.mts', 'scripts/install/stamp-install.mts', 'scripts/install/stamp-items.mts', 'scripts/install/stamp-ledger.mts', 'scripts/install/stamp-read.mts', 'scripts/install/stamp-text.mts', 'scripts/install/stamp-write.mts', 'scripts/install/brand.mts', 'scripts/install/json-file.mts', 'stack/hooks/json-file.mts', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
 // A plugin root holding the files the hook reads - the stamp reader (with the prelude its install-state
 // read walks) and the release version - and a project with (or without) a stamp. `record` leaves a
 // copied engine in the project, `globalStamp` a stamp in the account dir the hook must never read.
@@ -45,7 +45,7 @@ function fx({ stampVersion = '1.3.0', stackVersion = '1.3.0', noStamp = false, s
         fs.copyFileSync(path.join(REPO, f), path.join(plugin, f));
     }
     fs.mkdirSync(path.join(plugin, 'stack', 'hooks'), { recursive: true });
-    for (const file of fs.readdirSync(path.join(REPO, 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude'))) fs.copyFileSync(path.join(REPO, 'stack', 'hooks', file), path.join(plugin, 'stack', 'hooks', file));
+    for (const file of fs.readdirSync(path.join(REPO, 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude') || name === 'quality-args.mts')) fs.copyFileSync(path.join(REPO, 'stack', 'hooks', file), path.join(plugin, 'stack', 'hooks', file));
     fs.mkdirSync(path.join(plugin, 'setup-plugin', '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(plugin, 'setup-plugin', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'alfred-code', version: stackVersion }));
     const project = path.join(root, 'proj');
@@ -82,6 +82,19 @@ test('an older library stamp warns once, to the user and the model', () =>
     assert.match(out.hookSpecificOutput.additionalContext, /alfred-code:update/);
 });
 
+test('the hook keeps the compiled TypeScript between runs, as every other entry does', () =>
+{
+    const f = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+    const tmp = path.join(f.config, 'tmp');
+    fs.mkdirSync(tmp);
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PLUGIN_ROOT: f.plugin, CLAUDE_CONFIG_DIR: f.config, TMPDIR: tmp, TEMP: tmp, TMP: tmp };
+    for (const key of ['CLAUDE_PROJECT_DIR', 'NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE']) delete env[key];
+    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: f.project, hook_event_name: 'SessionStart' }), env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(JSON.parse(r.stdout).systemMessage, /library copies are from 1\.3\.0/);
+    assert.ok(fs.existsSync(path.join(tmp, 'alfred-v8-modules')), 'the compile cache folder of the other entries');
+});
+
 // T16 W4.5: a member's update comes from the root that lists it, so the line names that root.
 const stampRootOf = (f: Fixture, record: string | null, stamped = true): string =>
 {
@@ -98,6 +111,34 @@ test('a member under a stamped root that lists it is told to update at that root
     stampRootOf(f, JSON.stringify({ role: 'root', children: ['proj'] }));
     const out = JSON.parse(runHook(f));
     assert.match(out.systemMessage, /library copies are from 1\.3\.0, the stack is 1\.4\.0 - run \/alfred-code:update in \.\. - it updates its members\./);
+});
+
+test('a member under a listing root is told that root on the seats-gone and moved lines too', () =>
+{
+    const listed = JSON.stringify({ role: 'root', children: ['proj'] });
+    const gone = fx({ stampText: `${stampOf('3.17.0')}seats-route: plugin\n`, stackVersion: '3.23.1' });
+    stampRootOf(gone, listed);
+    const goneLine = JSON.parse(runHook(gone)).systemMessage;
+    assert.match(goneLine, /no stack seat dispatches here until you run \/alfred-code:update in \.\. - it updates its members\./);
+    assert.strictEqual((goneLine.match(/\/alfred-code:update/g) || []).length, 1, goneLine);
+    const moved = fx({ stampVersion: '2.0.0', stackVersion: '2.1.0' });
+    stampRootOf(moved, listed);
+    assert.match(JSON.parse(runHook(moved)).systemMessage, /until \/alfred-code:update runs here the house skills .*: run \/alfred-code:update in \.\. now - it updates its members\./);
+});
+
+test('a root keeps the seats-gone and moved lines as they read', () =>
+{
+    const gone = JSON.parse(runHook(fx({ stampText: `${stampOf('3.17.0')}seats-route: plugin\n`, stackVersion: '3.23.1' }))).systemMessage;
+    assert.match(gone, /no stack seat dispatches here until you run \/alfred-code:update\./);
+    const moved = JSON.parse(runHook(fx({ stampVersion: '2.0.0', stackVersion: '2.1.0' }))).systemMessage;
+    assert.match(moved, /until \/alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run \/alfred-code:update now\./);
+});
+
+test('a member the workspace ignores is not sent to the root', () =>
+{
+    const f = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+    stampRootOf(f, JSON.stringify({ role: 'root', children: ['proj'], ignoredChildren: ['proj'] }));
+    assert.match(JSON.parse(runHook(f)).systemMessage, /the stack is 1\.4\.0 - run \/alfred-code:update to take the newer skills and agents\./);
 });
 
 test('a root that does not list the project, has no stamp or holds an unreadable record keeps today\'s text', () =>
@@ -270,7 +311,7 @@ const PRELOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'libstamp-preload-'));
 test.after(() => fs.rmSync(PRELOAD_DIR, { recursive: true, force: true }));
 const PRELOAD = path.join(PRELOAD_DIR, 'exec-path.js');
 fs.writeFileSync(PRELOAD, "Object.defineProperty(process, 'execPath', { value: process.env.FAKE_EXEC_PATH });\n");
-const NVM_NODE = '/Users/x/.nvm/versions/node/v24.11.0/bin/node';
+const NVM_NODE = '/Users/x/.nvm/versions/node/v20.11.0/bin/node';
 const nvmSkip = process.platform === 'win32' ? 'a POSIX path rule' : false;
 
 function runNvm(f: Fixture, { source = 'startup', home, execPath = NVM_NODE, pathEnv = '/Users/x/.nvm/versions/node/v24.11.0/bin:/usr/bin', plugin = true, hook = HOOK }: NvmOptions = {}): string
@@ -289,7 +330,8 @@ test('a startup on node from one nvm version folder warns once, to the user and 
 {
     const out = JSON.parse(runNvm(fx({}), { home: '/Users/x' }));
     assert.match(out.systemMessage, /one nvm version folder/);
-    assert.match(out.systemMessage, /NVM_SYMLINK_CURRENT=true/);
+    assert.match(out.systemMessage, /run 'nvm install 26', then 'nvm alias default 26'/);
+    assert.doesNotMatch(out.systemMessage, /NVM_SYMLINK_CURRENT/);
     assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
     assert.equal(out.hookSpecificOutput.additionalContext, out.systemMessage);
 });
@@ -312,7 +354,18 @@ test('a node outside the nvm versions folder carries no nvm line (A1)', { skip: 
     assert.equal(runNvm(fx({}), { home: '/Users/x', execPath: '/opt/homebrew/bin/node' }), '');
 });
 
-test('a current link with a node on PATH carries no nvm line, a dangling one does (A1)', { skip: nvmSkip }, () =>
+test('a default alias that starts the running node carries no nvm line (A1)', { skip: nvmSkip }, () =>
+{
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'libstamp-home-'));
+    roots.push(home);
+    const execPath = path.join(home, '.nvm', 'versions', 'node', 'v24.11.0', 'bin', 'node');
+    fs.mkdirSync(path.dirname(execPath), { recursive: true });
+    fs.mkdirSync(path.join(home, '.nvm', 'alias'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.nvm', 'alias', 'default'), '24\n');
+    assert.equal(runNvm(fx({}), { home, execPath, pathEnv: '/usr/bin' }), '');
+});
+
+test('a current link with a node on PATH carries the current-link line, a dangling one the folder line (A1)', { skip: nvmSkip }, () =>
 {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'libstamp-home-'));
     roots.push(home);
@@ -324,7 +377,7 @@ test('a current link with a node on PATH carries no nvm line, a dangling one doe
     assert.match(JSON.parse(runNvm(fx({}), { home, execPath, pathEnv })).systemMessage, /one nvm version folder/, 'dangling');
     fs.rmSync(path.join(currentBin, 'node'));
     fs.writeFileSync(path.join(currentBin, 'node'), '');
-    assert.equal(runNvm(fx({}), { home, execPath, pathEnv }), '', 'present');
+    assert.match(JSON.parse(runNvm(fx({}), { home, execPath, pathEnv })).systemMessage, /^node comes from nvm's current link/, 'present');
 });
 
 test('a hook copy with no node-path module beside it fails open: no line, no throw (A1)', { skip: nvmSkip }, () =>
@@ -339,7 +392,7 @@ test('a hook copy with no node-path module beside it fails open: no line, no thr
 // the Node version the test names, so the real node is never touched.
 const VERSION_PRELOAD = path.join(PRELOAD_DIR, 'node-version.js');
 fs.writeFileSync(VERSION_PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.FAKE_NODE_VERSION } });\n");
-const FLOOR_LINE_PATTERN = /alfred-code needs Node 26\.13\.1 or newer to load its TypeScript; this is Node 22\.12\.0\. Update Node, then start Claude Code or run the command again\./;
+const FLOOR_LINE_PATTERN = /alfred-code needs Node 22\.18 or newer \(23\.6 or newer in the 23 line\) to load its TypeScript; this is Node 22\.12\.0 at .+\. The PATH or the nvm current link may have moved to another Node\. Tool calls stay blocked until this is fixed: in your own terminal, check node --version, then run nvm use 26 or install Node 26, then try again or restart Claude Code\./;
 
 function runFloor(f: Fixture, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK }: FloorOptions = {}): string
 {
@@ -365,9 +418,9 @@ test('a startup on a Node under the floor says so, to the user and the model', (
 
 test('a Node on the floor carries no floor line, at the boundary and above it', () =>
 {
-    for (const version of ['26.13.1', '26.14.0', '27.0.0']) assert.equal(runFloor(fx({}), { version }), '', version);
-    assert.match(JSON.parse(runFloor(fx({}), { version: '26.13.0' })).systemMessage, /this is Node 26\.13\.0\./);
-    assert.match(JSON.parse(runFloor(fx({}), { version: '24.3.0' })).systemMessage, /this is Node 24\.3\.0\./);
+    for (const version of ['22.18.0', '23.6.0', '24.3.0', '26.13.1', '27.0.0']) assert.equal(runFloor(fx({}), { version }), '', version);
+    for (const version of ['20.19.0', '22.17.1', '23.5.0'])
+        assert.ok(JSON.parse(runFloor(fx({}), { version })).systemMessage.includes(`this is Node ${version} at `), version);
 });
 
 test('a resume, a compact and a clear carry no floor line', () =>

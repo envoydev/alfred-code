@@ -83,17 +83,18 @@ import { fileURLToPath } from 'node:url';
 import { stampFile } from './brand.mts';
 import { installScope, recordCheckout, markInitialised, readInitialised, installState, worktreeMain } from './stamp-install.mts';
 export { validItemName, shippedHooks, installedAlways } from './stamp-items.mts';
-export { valueHash, entryHash, ACCOUNT_KEYS, validServerName, emptyLedger, settingsLine, renderLedger, readLedger } from './stamp-ledger.mts';
+export { ACCOUNT_KEYS } from './stamp-constants.mts';
+export { valueHash, entryHash, validServerName, emptyLedger, settingsLine, renderLedger, readLedger } from './stamp-ledger.mts';
 export { renderStamp, stampPath, stampFiles, writeStamp } from './stamp-write.mts';
-export { readPicked, readOwnPicks, linksValue, readLinks, readMemberPicks, readKeptOnly, readOwnEnv, readInstructionsBoth, readJoinPrune, markLine, readStampScope, readLibrary, readInstalledAt, readVersion, readHooksRoute, readSeatsRoute, readStoodDown, readToolIgnores, readMcpDenied, readDataLines, readMemoryLift, readUntrackTold, readAnsweredEnv, readToldTracked, readCreatedDirs, readInstructionsAnswer, readInstructionsFile } from './stamp-read.mts';
+export { readPicked, readOwnPicks, linksValue, readLinks, readMemberPicks, readKeptOnly, readOwnEnv, readInstructionsBoth, readJoinPrune, markLine, readStampScope, readLibrary, readInstalledAt, readVersion, readHooksRoute, readSeatsRoute, readStoodDown, readToolIgnores, readMcpDenied, readDataLines, readMemoryLift, readUntrackTold, readAnsweredEnv, readToldTracked, readCreatedDirs, readCursorRules, readInstructionsAnswer, readInstructionsFile } from './stamp-read.mts';
 export { markHooksRoute, initialisedValue, accountDir, worktreeMain, legacySignature, legacyUnstamped, installState, installScope, markInitialised } from './stamp-install.mts';
-export type { DenyRow, HookRow, Ledger, LedgerRead, StoodDown, LinkRow, StampSource, WriteStampOptions } from './stamp-types.mts';
+export type { DenyRow, HookRow, Ledger, LedgerRead, LinkRow, StampSource, WriteStampOptions } from './stamp-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./stamp.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 // The readers that need a heavier module (tool-ignores, data-root, hook-prelude, manifest) load it when called:
-// library-stamp.js loads this file at every session start, and its plugin fixture holds the eager imports here to
-// brand.mts and json-file.mts (tests/library-stamp-hook.test.mts).
+// library-stamp.js loads this file at every session start, and tests/library-stamp-hook.test.mts holds the files it loads
+// eagerly to the list of its fixture.
 const require = createRequire(import.meta.url);
 
 // `node scripts/install/stamp.js state [projectRoot]` - the router's read: one word on stdout, and for

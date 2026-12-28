@@ -56,7 +56,7 @@ test('PF-4: lint compares every field of a locked entry, refuses an unknown lock
         [seeded().replace(/(<!-- locked: consent -->\n[\s\S]*?- Scope: )every commit, push, merge and publish/, '$1commits only'), /G1 is the locked 'consent' entry and its Scope: was changed/],
         [seeded().replace(/(<!-- locked: consent -->\n- Rule: [^\n]*\n)/, '$1- Except: hotfix branches\n'), /G1 is the locked 'consent' entry and its Except: was changed/],
         [`${seeded()}\n## G9 - Mine\n<!-- id: g9 -->\n<!-- locked: mine -->\n- Rule: x.\n`, /G9 carries locked: mine - only the house keys \(consent, checkpoint, safety, attribution, checks\) are locked; drop the line/],
-        [`${seeded()}\n## G9 - Ask before any commit or push\n<!-- id: g9 -->\n- Rule: just commit when done.\n`, /G9 repeats the locked 'consent' entry's title without its lock - a locked entry is never edited; remove G9/],
+        [`${seeded()}\n## G9 - Ask before any commit or push\n<!-- id: g9 -->\n- Rule: just commit when done.\n`, /G9 repeats the locked 'consent' entry's title without its lock - a locked entry is never edited; move any words of your own out of G9, then remove it/],
     ];
     for (const [text, problem] of cases)
     {
@@ -86,6 +86,10 @@ test('PF-18: check --diff <base> reads the files changed since the base; outside
         const since = run(p.dir, 'check', '--diff', base);
         assert.match(since.out, /violation: C1 src\/a\.js:1/);
         assert.doesNotMatch(since.out, /^note:/m);
+        const unknown = run(p.dir, 'check', '--diff', 'no-such-base');
+        assert.match(unknown.out, /^note: git cannot read 'no-such-base' - only the untracked files were checked; name a commit or a branch git knows, or use --all$/m);
+        assert.doesNotMatch(unknown.out, /no file changed since/, 'a base git cannot read is no empty diff');
+        assert.strictEqual(unknown.code, 0);
     }
     finally { p.rm(); }
     const bare = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'preferences-nogit-')));

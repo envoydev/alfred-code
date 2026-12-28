@@ -1,24 +1,32 @@
-// guard-stop-contract-steps-3.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
-// A part of guard-stop-contract-command.mts, whose `main` it was lifted out of (Rule L); it loads once beside it. What the hook is for: see the command file's head.
+// guard-stop-contract-steps-3.mts - the closing message and its context, what the turn showed, a run's close with its parked acts, the hook's log and the seal of a grader's report.
+// A part of guard-stop-contract-command.mts, whose head says what the hook is for.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import type { AskQuestion, AssistantRow, Exposure, ParkedState, Payload, ScanInto, ScanState, Subject, Usage } from './guard-stop-contract-types.mts';
-import { messageOf, readTail } from './guard-stop-contract-io.mts';
-import { ASKED_HEAD_RE, ASK_ABOVE_RE, ASK_ROW_STEP_MS, ASK_ROW_WAIT_MS, DEFER_ANSWER_RE, POINTER_VERB_RE, QUOTED_RE, SHOWN_MIN, SUBJECT_NOUN, approvalSubject, clauseStart, stemOf } from './guard-stop-contract-closes.mts';
-import { ANY_ANSWER_RE, PARKED_LEAD, PARKED_NAME_CHARS, ROTATE_ANSWER_RE, RUN_CLOSE_PAIRS, SCAN_COLD_BYTES, closeLabel, heldMarkTime, isRotateBlock, listedAct, parkedClear, requestRecord, visibleRow } from './guard-stop-contract-credentials.mts';
-import { ANSWER_RESULT_RE, isTypedTurn, resultText, rowText } from './guard-stop-contract-patterns.mts';
+import type { AssistantRow, ParkedState, Payload, Usage } from './guard-stop-contract-types.mts';
+import { heldMarkTime, listedAct, messageOf, parkedClear, readTail } from './guard-stop-contract-io.mts';
+import { DEFER_ANSWER_RE } from './guard-stop-contract-closes-constants.mts';
+import { closeLabel } from './guard-stop-contract-credentials.mts';
+import { PARKED_LEAD, PARKED_NAME_CHARS, PARKED_TAIL, RUN_CLOSE_PAIRS } from './guard-stop-contract-credentials-constants.mts';
+import { PARKED_TAIL_PRESENT, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
+import { isTypedTurn, resultText, rowText } from './guard-stop-contract-rows.mts';
+import { ANSWER_RESULT_RE, CLASSIFIER_DENIAL_KIND, CLASSIFIER_DENIAL_RE, CLASSIFIER_TAIL_BYTES, STOP_FEEDBACK_RE } from './guard-stop-contract-rows-constants.mts';
+import type { DoneRow } from './away-acts-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { walkBack, progressOf } from './guard-stop-contract-steps-2.mts';
-import { hookBlocksFile, ledgerRow } from './guard-stop-contract-steps-1.mts';
+import { actNamed, closeRead, emptyValue, leftForYouOf, leftIsOwn, plainAct } from './guard-stop-contract-left.mts';
+import { isRunStamp } from './guard-stop-contract-prompts.mts';
+import { loadPrelude, logDir, projectRoot } from './guard-stop-contract-state.mts';
+import { ledgerRow, stoppedCalls } from './guard-stop-contract-ledger.mts';
+import { progressOf } from './guard-stop-contract-flow.mts';
+import { READ_BYTES } from './guard-stop-contract-turn-constants.mts';
+import { walkBack } from './guard-stop-contract-transcript.mts';
 const require = createRequire(import.meta.url);
 
 // --- read the transcript tail (last ~512KB) and pull the last assistant message ---
 // A last row bigger than the window (a huge Write input) leaves only a partial line, so an empty
 // read retries once over 8MB rather than reporting no message.
-export function lastAssistantMessage(ctx: StopContractContext, tail = 512 * 1024): AssistantRow | null {
+export function lastAssistantMessage(ctx: StopContractContext, tail: number = READ_BYTES.closing): AssistantRow | null {
   try {
     const p = ctx.payload.transcript_path;
     if (!p) return null;
@@ -51,13 +59,19 @@ export function lastAssistantMessage(ctx: StopContractContext, tail = 512 * 1024
         }
       } catch { /* partial first line of the tail window - skip */ }
     }
-    if (!last) return start > 0 && tail < 8 * 1024 * 1024 ? lastAssistantMessage(ctx, 8 * 1024 * 1024) : null;
+    if (!last) return start > 0 && tail < READ_BYTES.wide ? lastAssistantMessage(ctx, READ_BYTES.wide) : null;
     last.contextUsage = contextUsage;
     return last;
   } catch (err) {
     breadcrumb(ctx, `transcript read failed: ${err && messageOf(err)}`);
     return null;
   }
+}
+
+// The tokens the session's last real model call carried; 0 where the transcript shows none.
+export function currentCarry(ctx: StopContractContext): number {
+  const usage = lastAssistantMessage(ctx)?.contextUsage;
+  return usage ? (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.input_tokens || 0) : 0;
 }
 
 // The assistant's chat text since the user's last typed turn - what the user could read before an ask lands.
@@ -68,116 +82,11 @@ export function shownSinceTyped(ctx: StopContractContext) {
       return (o) => {
         if (!o || !o.message) return undefined;
         if (o.type === 'assistant') { const c = o.message.content; if (Array.isArray(c)) for (const b of c) if (b && b.type === 'text' && b.text) texts.push(b.text); return undefined; }
-        if (o.type === 'user' && isTypedTurn(o) && !/^\s*Stop hook feedback:/.test(rowText(o))) return texts.join('\n');
+        if (o.type === 'user' && isTypedTurn(o) && !STOP_FEEDBACK_RE.test(rowText(o))) return texts.join('\n');
         return undefined;
       };
     }, null);
   } catch { return null; }
-}
-
-// A question pointing at something 'above' needs the chat to show it (U04, 5e550111): the thing named right before the
-// pointer, when it is one the list knows, else only the length. The resume-block pointer is check 14's.
-function pointerSubject(ctx: StopContractContext, t: unknown): Subject | null {
-  const s = String(t).replace(ASK_ABOVE_RE, (x) => ' '.repeat(x.length));
-  for (const m of s.matchAll(new RegExp(ctx.POINTER_ABOVE_RE.source, 'gi'))) {
-    const at = m.index + m[0].toLowerCase().lastIndexOf('above');
-    const head = /([\w-]+)$/.exec(s.slice(0, at).replace(POINTER_VERB_RE, '').trimEnd());
-    if (head && ASKED_HEAD_RE.test(head[1] ?? '')) continue;
-    return { noun: head && new RegExp(`^(?:${SUBJECT_NOUN})$`, 'i').test(head[1] ?? '') ? (head[1] ?? null) : null, pointer: true, at };
-  }
-  return null;
-}
-
-// Read on the QUESTION only: an 'Approve' option label is the solve-task approval stop, whose own contract prints the
-// audited plan before it (and whose receipts are notes). A quote of three words or more that is no option's label and no
-// pointer is the subject shown in the ask itself (U04, 5e550126: the comment line quoted whole was denied as unseen).
-// Known ceiling (U04, measured on 5e550146 and 5e550127): the transcript is written asynchronously and lags the message in
-// flight (code.claude.com/docs/en/hooks, transcript_path), so text the SAME message prints before its ask may not be on
-// disk here: a would-be denial waits up to ASK_ROW_WAIT_MS for the rows of the ask's own message and judges again at each
-// (card item 10, a field session: three denials of shown approvals; W2.4); past that the denial says to re-send the ask unchanged, which the
-// once-per-text marker passes.
-export function approvalOverNothingShown(ctx: StopContractContext, questions: Array<AskQuestion | null>) {
-  const raw = questions.map((q: AskQuestion | null) => String((q && q.question) || '')).join('\n');
-  const labels = new Set(questions.flatMap((q: AskQuestion | null) => (q && Array.isArray(q.options) ? q.options : [])
-    .map((o: { label?: unknown } | null) => String((o && o.label) || '').replace(/\s*\(Recommended\)/i, '').trim().toLowerCase())));
-  const quotes = [...raw.matchAll(QUOTED_RE)];
-  const text = quotes.reduce((s, m) => s.slice(0, m.index) + ' '.repeat(m[0].length) + s.slice(m.index + m[0].length), raw);
-  const subject = approvalSubject(text) || pointerSubject(ctx, text);
-  if (!subject) return null;
-  const shows = (q: string) => { const s = q.replace(/^(?:```[^\n]*\n?|[`"“‘'])|(?:```|[`"”’'])$/g, '').trim(); return s.length >= 12 && s.split(/\s+/).length >= 3 && !/\b(?:above|below|shown|listed)\b/i.test(s) && !labels.has(s.toLowerCase()); };
-  // Only a quote that IS the approval's object (the review of 2026-11-03: any code span anywhere passed 'Approve the plan?
-  // Its last step is `git push`'): one inside the approval's own clause, or one its sentence only presents ('The line:
-  // ...', at most three words beside it). Bounds are read on `text`, where every quote is blanked, so a stop inside one
-  // splits nothing.
-  const at = Number.isInteger(subject.at) ? subject.at : -1;
-  const ownClause = (m: RegExpExecArray) => {
-    if (at < 0) return false;
-    const from = clauseStart(text, at, true);
-    const stop = text.slice(at).search(/[.?!;:\n,(]|\s-\s/);
-    return m.index >= from && m.index < (stop < 0 ? text.length : at + stop);
-  };
-  const presented = (m: RegExpExecArray) => {
-    let from = 0;
-    for (const x of text.slice(0, m.index).matchAll(/[.?!\n]/g)) from = x.index + 1;
-    const stop = text.slice(m.index + m[0].length).search(/[.?!\n]/);
-    const around = text.slice(from, stop < 0 ? text.length : m.index + m[0].length + stop);
-    return around.split(/\s+/).filter((w) => /\w/.test(w)).length <= 3;
-  };
-  if (quotes.some((m) => shows(m[0]) && (ownClause(m) || presented(m)))) return null;
-  const judge = (shown: string | null) => {
-    if (shown === null) return null; // no typed turn to read back to: unknown, never a denial
-    const verdict = { noun: subject.noun || null, shown: shown.trim().length, pointer: !!subject.pointer };
-    if (verdict.shown < SHOWN_MIN) return verdict;
-    return !subject.noun || new RegExp(`\\b${stemOf(subject.noun)}`, 'i').test(shown) ? null : verdict;
-  };
-  const verdict = judge(shownSinceTyped(ctx));
-  // card item 10 (a field session), W2.4: the rows of the message carrying this ask may not be on disk yet - wait for them,
-  // and judge again at each new one
-  return verdict ? waitForOwnMessage(ctx, judge, verdict) : null;
-}
-
-// The rows of the ask's own message on disk, as a number that moves when one lands: those sharing the message id of the row
-// holding the call's tool_use id, else (that row not written yet) the file size. -1 where there is no id or no file.
-function ownMessageRows(ctx: StopContractContext): number {
-  const p = ctx.payload.transcript_path;
-  const id = typeof ctx.payload.tool_use_id === 'string' && ctx.payload.tool_use_id ? JSON.stringify(ctx.payload.tool_use_id) : '';
-  if (!p || !id) return -1;
-  try {
-    const size = fs.statSync(p).size;
-    const from = Math.max(0, size - 256 * 1024);
-    const buf = Buffer.alloc(size - from);
-    const fd = fs.openSync(p, 'r');
-    try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); }
-    const lines = buf.toString('utf8').split('\n');
-    const own = lines.find((l) => l.includes(`"id":${id}`));
-    let mid: unknown = null;
-    try { mid = own ? (JSON.parse(own) as { message?: { id?: unknown } })?.message?.id : null; } catch { /* a cut or garbage row: the size moves instead */ }
-    if (typeof mid !== 'string' || !mid) return own ? size : -2 - size;
-    const tag = `"id":${JSON.stringify(mid)}`;
-    return lines.filter((l) => l.includes(tag)).length;
-  } catch { return -1; }
-}
-
-// A would-be denial waits up to ASK_ROW_WAIT_MS for the rows of the ask's own message (the transcript lags the message in
-// flight), and judges again at each new one; the first pass ends the wait. Past the deadline, or where a wait or a read
-// fails, the first verdict stands - never a looser one. A payload with no tool_use id has no message to wait for.
-type BlindVerdict = { noun: string | null; shown: number; pointer: boolean };
-function waitForOwnMessage(ctx: StopContractContext, judge: (shown: string | null) => BlindVerdict | null, first: BlindVerdict): BlindVerdict | null {
-  let seen = ownMessageRows(ctx);
-  if (seen === -1) return first;
-  let verdict = first;
-  for (const until = Date.now() + ASK_ROW_WAIT_MS; Date.now() < until;) {
-    try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ASK_ROW_STEP_MS); } catch { return verdict; }
-    const now = ownMessageRows(ctx);
-    if (now === -1 || now === seen) continue;
-    seen = now;
-    const shown = shownSinceTyped(ctx);
-    if (shown === null) continue; // a failed re-read decides nothing: the verdict stands
-    const next = judge(shown);
-    if (next === null) return null;
-    verdict = next;
-  }
-  return verdict;
 }
 
 export function deferAnsweredThisTurn(ctx: StopContractContext) {
@@ -186,102 +95,21 @@ export function deferAnsweredThisTurn(ctx: StopContractContext) {
       if (!o || o.type !== 'user' || !o.message) return undefined;
       const c = o.message.content;
       if (Array.isArray(c) && c.some((b) => b && b.type === 'tool_result' && ANSWER_RESULT_RE.test(resultText(b)) && DEFER_ANSWER_RE.test(resultText(b)))) return true;
-      if (isTypedTurn(o) && !/^\s*Stop hook feedback:/.test(rowText(o))) return false;
+      if (isTypedTurn(o) && !STOP_FEEDBACK_RE.test(rowText(o))) return false;
       return undefined;
     }, false);
   } catch { return false; }
 }
 
-function scanStateFile(ctx: StopContractContext, p: string) {
-  const sid = String(ctx.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80);
-  const tag = crypto.createHash('sha1').update(p).digest('hex').slice(0, 8);
-  return path.join(ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-stop-scan-${sid}-${tag}.json`);
-}
-
-// One row's effect on the four positions: a rotate-ask block, an answer after one (or naming rotation), a shape.
-function scanRow(ctx: StopContractContext, line: string, n: number, into: ScanInto) {
-  if (requestRecord(line)) return;
-  if (isRotateBlock(line)) into.block = n;
-  if (ROTATE_ANSWER_RE.test(line) || (into.block >= 0 && ANY_ANSWER_RE.test(line))) into.answer = n;
-  if (!ctx.SECRET_SHAPE.test(line)) return;
-  const seen = visibleRow(line);
-  if (!exposedShape(ctx, seen)) return;
-  into.any = n;
-  // USER-role rows: both the tool_results the model's own reads returned, and the user's own typed or pasted text. The
-  // assistant's own text is judged separately, by ROTATE_RE.
-  if (seen.includes('"tool_result"') || /"type"\s*:\s*"user"/.test(seen)) into.user = { at: n, key: crypto.createHash('sha1').update(line).digest('hex').slice(0, 16), id: (/"tool_use_id"\s*:\s*"([\w-]{1,128})"/.exec(line) || [])[1] || null };
-}
-
-function credentialScan(ctx: StopContractContext) {
-  if (ctx.SCAN) return ctx.SCAN;
-  const empty: ScanInto = { user: null, any: -1, block: -1, answer: -1 };
-  const p = ctx.payload.transcript_path;
-  if (!p) return (ctx.SCAN = empty);
-  try {
-    const st = fs.statSync(p);
-    const file = scanStateFile(ctx, p);
-    let state: ScanState | null = null;
-    try {
-      const o = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (o && o.v === 2 && o.path === p && o.ino === st.ino && Number.isInteger(o.scanned) && o.scanned <= st.size && Number.isInteger(o.lines)) state = o;
-    } catch { /* absent or torn: a cold scan */ }
-    if (!state) state = { v: 2, path: p, ino: st.ino, scanned: Math.max(0, st.size - SCAN_COLD_BYTES), lines: 0, ...empty };
-    const buf = Buffer.alloc(st.size - state.scanned);
-    const fd = fs.openSync(p, 'r');
-    try { fs.readSync(fd, buf, 0, buf.length, state.scanned); } finally { fs.closeSync(fd); }
-    const cut = buf.lastIndexOf(10) + 1;
-    const done = cut ? buf.toString('utf8', 0, cut).split('\n') : [];
-    done.pop();   // the empty string after the last newline
-    done.forEach((line, i) => scanRow(ctx, line, state.lines + i, state));
-    state.lines += done.length;
-    state.scanned += cut;
-    try { const tmp = `${file}.${process.pid}`; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, file); } catch { /* the next run scans cold */ }
-    const result = { user: state.user, any: state.any, block: state.block, answer: state.answer };
-    if (cut < buf.length) scanRow(ctx, buf.toString('utf8', cut), state.lines, result);
-    return (ctx.SCAN = result);
-  } catch {
-    return (ctx.SCAN = empty);
-  }
-}
-
-// The newest row that put a credential shape in front of the model, as `{ at, key, id }`, or null. A token inside a link that
-// states an hour of life or less (hook-prelude.mts shortLivedLinks - a Jira media `?token=`, an S3 presigned URL) is that
-// link's own capability and expires by itself, so it is blanked before the shape test: rotating it is no answer to anything.
-const exposedShape = (ctx: StopContractContext, row: string) => ctx.SECRET_SHAPE.test(ctx.withoutShortLived(row));
-
-export const secretExposure = (ctx: StopContractContext) => credentialScan(ctx).user;
-
-export const secretInSession = (ctx: StopContractContext) => secretExposure(ctx) !== null;
-
-// The CONSENT to a value being in this transcript is the secret guard's own ask (swap 1, ruling 10): its hook-blocks
-// row with `decision: 'ask'` (an older release wrote `mode: 'ask'`) and the exposure's call id says the host was asked about that Read, and the tool result in the
-// transcript says the user allowed it - such a shape is not re-asked for rotation every turn. The ledger is a file the
-// model can write: a forged row skips one rotation ask and nothing more. No receipt is read any more.
-export function askedExposure(ctx: StopContractContext, row: Exposure | null | undefined) {
-  if (!row || !row.id) return false;
-  const askedId = row.id;
-  try {
-    const rows = fs.readFileSync(hookBlocksFile(ctx), 'utf8').split('\n');
-    return rows.some((line) => {
-      if (!line.includes(askedId)) return false;
-      try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && r.tool === 'Read' && (r.decision === 'ask' || r.mode === 'ask') && r.tool_use_id === askedId; } catch { return false; }
-    });
-  } catch {
-    return false; // no ledger - no consent recorded
-  }
-}
-
-export function rotateAskAnswered(ctx: StopContractContext) {
-  const { answer, any } = credentialScan(ctx);
-  return answer >= 0 && answer > any;
-}
-
-// A fenced span is payload (a quoted close template), and a solve-task stop prints its fields at every stop, so a
-// `Progress:` short of its total is a stop mid-run, never the close (review 2026-11-27, findings 1 and 3).
+// A solve-task stop prints its fields at every stop, so a `Progress:` short of its total is a stop mid-run, never the close
+// (review 2026-11-27, findings 1 and 3) - unless its 'Left for you' names what waits for the user. At any progress, and with
+// none, a 'Left for you' that names the run's own next step is no close.
 export function closesRun(ctx: StopContractContext, text: unknown) {
-  const t = String(text || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ');
+  const t = closeRead(text);
   const progress = progressOf(ctx, t);
-  if (progress && progress.n < progress.m) return false;
+  const left = leftForYouOf(t);
+  if (leftIsOwn(left)) return false;
+  if (progress && progress.n < progress.m && emptyValue(left)) return false;
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
 
@@ -289,49 +117,215 @@ export function closesRun(ctx: StopContractContext, text: unknown) {
 const runLive = (ctx: StopContractContext, input: Payload) => {
   const marker = ctx.runMarkerOf(input);
   if (!marker || !fs.existsSync(marker)) return false;
-  const stamp = ctx.stampOf(input);
-  return Boolean(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first));
+  return isRunStamp(ctx.stampOf(input));
 };
+
+// The away judge's files come through require: an install that lacks them, or holds a broken one, still asks for the parked list.
+const awayLog = () => require('./away-acts-log.mts') as typeof import('./away-acts-log.mts');
+const awayWords = () => require('./away-acts-constants.mts') as typeof import('./away-acts-constants.mts');
+
+const doneLabel = () => closeLabel(awayWords().DONE_LEAD.slice(0, -1));
+// A done row as the list prints its act.
+const doneAct = (row: DoneRow) => listedAct(row as unknown as Record<string, unknown>);
+// A close in two: the lines of its done list, and the rest. `acts` are the done acts, as listed.
+function doneSplit(body: string, acts: string[]): { list: string[]; rest: string[] } {
+  const label = doneLabel();
+  const { CLOSE_LABEL_RE, DONE_ITEM_RE, ITEM_MARK_RE } = awayWords();
+  const item = (line: string) => DONE_ITEM_RE.test(line) && (!CLOSE_LABEL_RE.test(line) || acts.some((act) => line.replace(ITEM_MARK_RE, '').startsWith(act)));
+  const list: string[] = [];
+  const rest: string[] = [];
+  let inList = false;
+  for (const line of body.split('\n')) {
+    inList = label.test(line) || (inList && item(line));
+    (inList ? list : rest).push(line);
+  }
+  return { list, rest };
+}
+// Whether `line` is a cut of `act`: from where the act starts in it, the two agree for PARKED_NAME_CHARS characters or more, and there
+// the line ends or shows a cut mark. A line that goes on differently is another act's.
+function cutOf(line: string, act: string): boolean {
+  const whole = plainAct(act);
+  const text = plainAct(line);
+  const at = text.indexOf(whole.slice(0, PARKED_NAME_CHARS));
+  if (whole.length <= PARKED_NAME_CHARS || at < 0) return false;
+  const tail = text.slice(at);
+  return [...tail.matchAll(awayWords().CUT_MARK_RE)].map((mark) => mark.index).concat(tail.length).some((end) => {
+    const kept = tail.slice(0, end).trimEnd();
+    return kept.length >= PARKED_NAME_CHARS && whole.startsWith(kept);
+  });
+}
+// The done acts the list names. A line names the longest act it holds whole, as printed first, so an act whose text opens another's is
+// not named by the other's line. A line that holds none whole names the act it is a cut of, only where one act fits.
+function namedDone(body: string, acts: string[]): Set<string> {
+  const named = new Set<string>();
+  const longest = [...new Set(acts)].sort((a, b) => b.length - a.length);
+  for (const line of doneSplit(body, acts).list) {
+    const plain = plainAct(line);
+    const whole = longest.find((act) => line.includes(act)) ?? longest.find((act) => plain.includes(plainAct(act)));
+    const fits = whole === undefined ? longest.filter((act) => cutOf(line, act)) : [whole];
+    if (fits.length === 1) named.add(fits[0] as string);
+  }
+  return named;
+}
+// Drops the done rows whose act this close names, up to `untilMs` where a hold mark gives one. Every other row stays.
+function clearNamedDone(input: Payload, text: string, untilMs?: number): void {
+  try {
+    const acts = awayLog().doneRows(input, process.env).map(doneAct);
+    if (!acts.length) return;
+    const named = namedDone(text, acts);
+    if (named.size) awayLog().clearDone(input, process.env, undefined, (row) => !named.has(listedAct(row)) || (untilMs !== undefined && Date.parse(String(row.ts)) > untilMs));
+  } catch { /* the rows are asked for again */ }
+}
+
+// Which of these calls never ran: the auto mode classifier denied it, or the user said No at its prompt. Read from the tail
+// classifierDeniedThisTurn reads; a transcript that cannot be read names none.
+function refusedCalls(file: unknown, ids: Set<string>): Set<string> {
+  const refused = new Set<string>();
+  try {
+    if (!ids.size || typeof file !== 'string' || !file) return refused;
+    const prelude = loadPrelude();
+    for (const line of readTail(file, CLASSIFIER_TAIL_BYTES).text.split('\n')) {
+      if (!line.includes('tool_result')) continue;
+      try {
+        const row = JSON.parse(line);
+        if (row.type !== 'user' || !Array.isArray(row.message?.content)) continue;
+        for (const block of row.message.content) {
+          if (!block || block.type !== 'tool_result' || block.is_error !== true || !ids.has(block.tool_use_id)) continue;
+          const body = resultText(block);
+          if (row.toolDenialKind === CLASSIFIER_DENIAL_KIND || CLASSIFIER_DENIAL_RE.test(body) || prelude.declinedByUser({ found: true, isError: true, text: body })) refused.add(block.tool_use_id);
+        }
+      } catch { /* a torn or cut line */ }
+    }
+  } catch { /* the other sources say */ }
+  return refused;
+}
+
+// The acts the close may name as done: what the judge passed, less each one that a later guard parked or blocked, that Claude Code's own
+// check or the user stopped, one row for each call and for each listed act, with the calls it stands for. A pass is written before the
+// act runs, so the file alone would name acts that never ran.
+export function doneActs(ctx: StopContractContext, input: Payload): Array<DoneRow & { times: number }> {
+  try {
+    if (input.agent_id) return [];
+    const rows = awayLog().doneRows(input, process.env);
+    if (!rows.length) return [];
+    const { AWAY_HOOK } = awayWords();
+    const parked = loadPrelude().parkedRows(input);
+    const parkedIds = new Set(parked.map((row) => String(row.tool_use_id || '')).filter(Boolean));
+    const stopped = stoppedCalls(ctx);
+    const refused = refusedCalls(input.transcript_path, new Set(rows.map((row) => row.tool_use_id).filter(Boolean)));
+    const parkedSince = (row: DoneRow, from: (guard: unknown, id: unknown) => boolean) =>
+      parked.some((p) => p.act === row.act && from(p.guard, p.tool_use_id) && Date.parse(String(p.ts)) >= Date.parse(row.ts));
+    const never = (row: DoneRow) => {
+      const id = row.tool_use_id;
+      // Claude Code sends permission-park's event after every guard has passed the call, so its pass is the last word.
+      if (!id) return row.guard !== AWAY_HOOK && parkedSince(row, () => true);
+      return parkedIds.has(id) || stopped.has(id) || refused.has(id) || parkedSince(row, (guard, other) => guard === AWAY_HOOK && !other);
+    };
+    const calls = new Set<string>();
+    const byAct = new Map<string, { row: DoneRow; times: number }>();
+    for (const row of rows) {
+      if (never(row) || (row.tool_use_id && calls.has(row.tool_use_id))) continue;
+      const act = doneAct(row);
+      const held = byAct.get(act);
+      // A row with no id may be a second guard's pass of one call, so it adds no count.
+      if (row.tool_use_id) calls.add(row.tool_use_id);
+      if (!held) byAct.set(act, { row, times: 1 });
+      else if (row.tool_use_id && held.row.tool_use_id) held.times += 1;
+    }
+    return [...byAct.values()].map(({ row, times }) => ({ ...row, times }));
+  } catch { return []; }
+}
 
 export function parkedState(ctx: StopContractContext, input: Payload, text: unknown): ParkedState {
   const none: ParkedState = { acts: false, unnamed: [] };
   try {
     if (input.agent_id) return none;
     if (runLive(ctx, input) && !closesRun(ctx, text)) return none;
-    const rows = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedRows(input);
-    const body = String(text || '');
-    return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(listedAct(row).slice(0, PARKED_NAME_CHARS))) };
+    const rows = loadPrelude().parkedRows(input);
+    let body = String(text || '');
+    try { body = doneSplit(body, awayLog().doneRows(input, process.env).map(doneAct)).rest.join('\n'); } catch { /* no away module: the whole close */ }
+    const list = leftForYouOf(body);
+    const acts = rows.map(listedAct);
+    return { acts: rows.length > 0 || doneActs(ctx, input).length > 0, unnamed: rows.filter((_row, i) => { const act = acts[i] ?? ''; return !actNamed(body, list, act, acts.filter((a) => a !== act)); }) };
   } catch { return none; }
 }
 
-// The text that asks the close for its unnamed parked acts, one `- <act> (<guard>)` line each, and the mark that the hold asked
-// for them; '' where nothing is owed.
-export function parkedHoldText(ctx: StopContractContext, input: Payload, text: unknown): string {
-  const { unnamed } = parkedState(ctx, input, text);
-  if (!unnamed.length) return '';
-  try { const mark = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
-  // One line for each act and guard: a retry of one act parks it again under a new tool call, and the list kept both rows.
-  const lines = [...new Set(unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`))];
-  return `${PARKED_LEAD}\n${lines.join('\n')}`;
+// One line for each act and guard: a retry of one act parks it again under a new tool call, and the list kept both rows.
+const listLines = (rows: Array<Record<string, unknown>>) => [...new Set(rows.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`))];
+
+// What the parked list asks under a typed `present`, else today's.
+function parkedTail(input: Payload): string {
+  try { return loadPrelude().presenceOf(input) === 'present' ? PARKED_TAIL_PRESENT : PARKED_TAIL; } catch { return PARKED_TAIL; }
 }
 
-// The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act. A mark clears the rows that
-// were listed when it was written; a row parked after it, a stale mark included, stays.
+// The done acts the close still owes, '' where its list names each.
+function donePart(ctx: StopContractContext, input: Payload, text: string): string {
+  try {
+    const rows = doneActs(ctx, input);
+    if (!rows.length) return '';
+    const named = namedDone(text, rows.map(doneAct));
+    const lines = rows.filter((row) => !named.has(doneAct(row)))
+      .map((row) => `- ${doneAct(row)} (${row.guard || 'guard'})${row.times > 1 ? ` - ${row.times} times` : ''}`);
+    if (!lines.length) return '';
+    const { DONE_CHARS_MAX, DONE_LEAD, DONE_LINES_MAX } = awayWords();
+    // As many lines as both caps take, so a cut of the hook's output never hides a listed line.
+    let fit = 0;
+    for (let size = -1; fit < Math.min(lines.length, DONE_LINES_MAX); fit += 1) {
+      size += 1 + (lines[fit] as string).length;
+      if (size > DONE_CHARS_MAX) break;
+    }
+    const shown = fit < lines.length ? [...lines.slice(0, fit), `- and ${lines.length - fit} more`] : lines;
+    return `Print this list in the close, word for word:\n${DONE_LEAD}\n${shown.join('\n')}`;
+  } catch { return ''; }
+}
+
+// How to be asked again, where the user typed `away` and the close does not say it yet.
+function wayOutPart(input: Payload, text: string): string {
+  try {
+    const { WAY_OUT, WAY_OUT_SAID_RE } = awayWords();
+    return loadPrelude().typedPresence(input) === 'away' && !WAY_OUT_SAID_RE.test(text) ? `Add this line to the close: ${WAY_OUT}` : '';
+  } catch { return ''; }
+}
+
+// The text that asks the close for its unnamed parked acts and for the acts done alone, one `- <act> (<guard>)` line each, and the
+// mark that the hold asked for them; '' where nothing is owed.
+export function parkedHoldText(ctx: StopContractContext, input: Payload, text: unknown): string {
+  const { acts, unnamed } = parkedState(ctx, input, text);
+  if (!acts) return '';
+  const body = String(text || '');
+  // Once in every text: before the parked list's tail, else on a line of its own over the done list. The space after it is what the
+  // exit wrapper cuts where another hold already asks for the whole answer.
+  const whole = `${WHOLE_ANSWER} `;
+  const parked = unnamed.length ? `${PARKED_LEAD}\n${listLines(unnamed).join('\n')}\n${whole}${parkedTail(input)}` : '';
+  const done = donePart(ctx, input, body);
+  clearNamedDone(input, body);
+  if (!parked && !done) return '';
+  try { const mark = loadPrelude().parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
+  return [parked, parked || !done ? done : `${whole}\n${done}`, wayOutPart(input, body)].filter(Boolean).join('\n');
+}
+
+// The held pass: this cycle's hold asked for the lists (its mark stands), or the text names every parked act. A mark clears the parked
+// rows that were listed when it was written; a row written after it, a stale mark included, stays. A done row goes only once named.
 export function parkedOnHeldPass(ctx: StopContractContext, input: Payload, text: unknown) {
   if (input.agent_id) return;
   try {
-    const mark = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedHeldFile(input);
-    if (mark && fs.existsSync(mark)) return parkedClear(input, heldMarkTime(mark));
+    const mark = loadPrelude().parkedHeldFile(input);
+    if (mark && fs.existsSync(mark)) {
+      const at = heldMarkTime(mark);
+      clearNamedDone(input, String(text || ''), at);
+      return parkedClear(input, at);
+    }
   } catch { return; }
   const state = parkedState(ctx, input, text);
-  if (state.acts && !state.unnamed.length) parkedClear(input);
+  if (!state.acts) return;
+  clearNamedDone(input, String(text || ''));
+  if (!state.unnamed.length) parkedClear(input);
 }
 
 // Removes this session's run marker when `text` is a run close under its live AUTO stamp; true once the marker is gone.
 export function endRunOnClose(ctx: StopContractContext, input: Payload, text: unknown) {
   if (input.agent_id || !closesRun(ctx, text)) return false;
-  const stamp = ctx.stampOf(input);
-  if (!(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first))) return false;
+  if (!isRunStamp(ctx.stampOf(input))) return false;
   const marker = ctx.runMarkerOf(input);
   if (!marker || !fs.existsSync(marker)) return false;
   try { fs.rmSync(marker, { force: true }); } catch { /* a marker that will not go keeps the hold and its cap */ }
@@ -350,49 +344,45 @@ export function countAutoContinue(ctx: StopContractContext, session: unknown, ma
   return n + 1;
 }
 
-// A silent fail-open is indistinguishable from a clean turn, which is how the misses above
-// stayed invisible across 74 audited bundles. Every path that declines to judge says so.
-// Name the BRANCH that fired and the substring that matched it, in the ledger row AND in the
-// breadcrumb. This hook has four blocking branches and the row carried only the denial's first
-// line, which is the same text for every turn one branch denies - so a block that matched none of
-// the published triggers could not be reconstructed at all (measured: one status turn blocked at
-// 142,455 cache-read, and this audit hit the same wall three times). A block that cannot be
-// explained cannot be tuned, and an untunable gate is the one the model learns to work around.
-// The matched text is the model's own prose, and a close can quote a credential - the row and the
-// breadcrumb are files on disk, so a value in them is a second copy of the exposure. Redacted first, as is every ledger
-// row that copies ask or answer text (the auto-run answer, reAskDeny).
+// The matched text is the model's own prose, and a close can quote a credential - the ledger row and the breadcrumb are files on
+// disk, so a value in them is a second copy of the exposure. Redacted first, as is every ledger row that copies ask or answer
+// text (the auto-run answer, reAskDeny).
 export const redactShapes = (ctx: StopContractContext, text: unknown) => String(text == null ? '' : text).replace(new RegExp(ctx.SECRET_SHAPE.source, 'g'), '<redacted>');
 
+// Names the BRANCH that fired and the substring that matched it, in the ledger row AND in the breadcrumb: the row alone carries
+// the denial's first line, which is the same text for every turn one branch denies, so a block could not be reconstructed. A block
+// that cannot be explained cannot be tuned, and an untunable gate is the one the model learns to work around.
 export function blockDetail(ctx: StopContractContext, branch: string, matched: unknown) {
   const detail = { branch, matched: redactShapes(ctx, matched).slice(0, 120) };
   global.BLOCK_DETAIL = detail;
   breadcrumb(ctx, `block ${branch}: ${detail.matched}`);
 }
 
+// A silent fail-open is indistinguishable from a clean turn, which is how misses stayed invisible across 74 audited bundles. Every
+// path that declines to judge says so.
 export function breadcrumb(ctx: StopContractContext, why: string) {
   try {
-    const dir = ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir();
-    fs.appendFileSync(`${dir}/guard-stop-contract.log`, `${new Date().toISOString()} ${why}\n`);
+    fs.appendFileSync(`${logDir(ctx)}/guard-stop-contract.log`, `${new Date().toISOString()} ${why}\n`);
   } catch { /* never let logging break the gate */ }
 }
 
 // --- the output-scoring's seal (mode-output-scoring, spec 5.11) ------------------------------------------
-// The grader's report names its score file on one of its first three non-empty lines (a line or two of preface is
-// how a seat opens; sc-10), and this hook writes it, sealed: `seal: sha256 <hex of the
-// report>` then the report as delivered, so a card the author typed or edited never grades (scorecard.js sealOf, the
-// same hash). Only into this session's scoring folder - both sides realpathed, so macOS's /var reads as /private/var and
-// a symlinked parent leads nowhere - only a `.score.md`, and only one that does not exist yet (`wx`: a second delivery,
-// the hand-back then SubagentStop, never rewrites the first). Never decides; one probe row either way.
+// The grader's report names its score file on one of its first three non-empty lines (a line or two of preface is how a seat
+// opens; sc-10), and this hook writes it, sealed: `seal: sha256 <hex of the report>` then the report as delivered, so a card the
+// author typed or edited never grades (sealOf in the skill's scorecard-grade.mts, the same hash). Only into this session's scoring
+// folder - both sides realpathed, so macOS's /var reads as /private/var and a symlinked parent leads nowhere - only a `.score.md`,
+// and only one that does not exist yet (`wx`: a second delivery, the hand-back then SubagentStop, never rewrites the first). Never
+// decides; one probe row either way.
 export function sealScorecard(ctx: StopContractContext, message: unknown) {
   if (!/(?:^|:)output-scoring$/.test(String(ctx.payload.agent_type || '')) || ctx.partOff('guard-stop-contract', 'scoring')) return;
   let file: string | null = null;
   let written = false;
   try {
-    const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    const pre = loadPrelude();
     const text = String(message == null ? '' : message);
     const head = text.split('\n').filter((l) => l.trim()).slice(0, 3).map((l) => /^score-file:\s*(\S.*?)\s*$/.exec(l.replace(/[*`]/g, '').trim())).find(Boolean);
     if (head) {
-      const root = process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || process.cwd();
+      const root = projectRoot(ctx);
       file = path.resolve(root, (head[1] ?? '').replace(/\\/g, '/'));
       const folder = fs.realpathSync.native(path.join((require('./layout.mts') as typeof import('./layout.mts')).statePath(root, 'sessions', 'scoring'), pre.safeSession(ctx.payload.session_id)));
       const parent = fs.realpathSync.native(path.dirname(file));

@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 
 interface SourceObject { source?: string; repo?: string; url?: string; path?: string }
 /** A plugin listing row or a registered marketplace row, in any of the shapes the CLI and the installer pass. */
-export interface MarketRow
+interface MarketRow
 {
     id?: string;
     name?: string;
@@ -22,12 +22,12 @@ export interface MarketRow
     source?: string | SourceObject;
 }
 interface MarketSetting { slug: string; dir: string }
-export interface MarketOptions { listing?: unknown; marketplaces?: unknown; env?: Record<string, string | undefined> | null }
-export interface MarketChoice { key: string; known: boolean }
+interface MarketOptions { listing?: unknown; marketplaces?: unknown; env?: Record<string, string | undefined> | null }
+interface MarketChoice { key: string; known: boolean }
 
-// No hooks entry: 2.0.0 folds the hooks into the core (user ruling 'Fold into core in 2.0.0').
+// No hooks entry: the core plugin carries the hooks.
 // `slug` is this repo, where the stack's source lives; `catalog` is the repo serving the `envoydev` marketplace, which
-// lists the core from `slug` beside the owner's other plugins (2026-11-14: the catalog left this repo for its own).
+// lists the core from `slug` beside the owner's other plugins.
 export const BRAND = { marketplace: 'envoydev', core: 'alfred-code', slug: 'envoydev/alfred-code', catalog: 'envoydev/plugins-marketplaces', stamp: 'alfred-code.stamp' };
 
 export const isCore = (name: string): boolean => name === BRAND.core;
@@ -43,7 +43,7 @@ const rowId = (row: MarketRow | null | undefined): [string, string] =>
 
 // The core is LOCKED on, so a listed core row is enabled whatever its `enabled` flag says: the listing
 // reads `false` for a project-scope core that visibly runs, session after session
-// (docs/plugin-cli-evidence.md S22). Only the plugin-level flag is overruled - a
+// (docs/plugin-cli-evidence.md). Only the plugin-level flag is overruled - a
 // user's off-switch for one core item (a seat deny, a skillOverrides value, a hook named in
 // ALFRED_CODE_HOOKS_OFF) is read elsewhere and still holds.
 export const alwaysOn = (name: string): boolean => isCore(name);
@@ -55,7 +55,7 @@ const urlSlug = (url: unknown): string => (/github\.com[/:]([^/]+\/[^/]+?)(?:\.g
 const resolved = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
 // Which slug a `claude plugin marketplace list --json` row points at: the CLI prints the source
-// flat (`{name, source: 'github', repo}`, `{name, source: 'git', url}` - evidence S7), and
+// flat (`{name, source: 'github', repo}`, `{name, source: 'git', url}`), and
 // known_marketplaces.json nests it (`source: {source, repo}`); both are read. A directory source is
 // the stack only when it is the path the MARKETPLACE setting names (a slug there - a fork - is
 // matched like the stack's own).
@@ -89,8 +89,8 @@ export function marketOf({ listing = [], marketplaces = [], env = {} }: MarketOp
     const core = cores.find((r) => r.enabled) || cores[0];
     if (core) return { key: core.id[1], known: true };
 
-    // Required here, not at load: stamp.js needs only stampFile, and the core's SessionStart hook
-    // loads stamp.js from the plugin root with nothing else of the installer around it.
+    // Required here, not at load: the stamp modules need only stampFile, and the core's SessionStart hook
+    // loads them from the plugin root with nothing else of the installer around it.
     const { envOf } = require('../../stack/hooks/hook-prelude.mts') as typeof import('../../stack/hooks/hook-prelude.mts');
     const named = String(envOf(env || {}, 'MARKETPLACE') || '');
     const isSlug = /^[\w.-]+\/[\w.-]+$/.test(named) && !fs.existsSync(named);

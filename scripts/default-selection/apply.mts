@@ -1,12 +1,14 @@
+import { LINE_WORDS } from '../derive-state/constants.mts';
 import { applyConditions } from '../recs-conditions/apply.mts';
-import { ALWAYS_KEY, BASELINE_WORD, EVIDENCE_LAYERS, EVIDENCE_WORD, LINE_OF_LAYER, PICK_LAYERS, WHOLE_LIBRARY_HINT } from './constants.mts';
-import type { DefaultPicks, EvidenceFound, Picks, Recs } from './types.mts';
+import { ALWAYS_KEY, BASELINE_WORD, EVIDENCE_LAYERS, EVIDENCE_WORD, PICK_LAYERS, WHOLE_LIBRARY_HINT } from './constants.mts';
+import type { DefaultPicks, EvidenceFound, Recs } from './types.mts';
+import type { Picks } from '../stack-select-command.mts';
 
 const namesOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : []);
 
 // The picks init would recommend: the `always` baseline of each layer plus the seeds of every detected stack the data knows.
 // A stack key the data lacks adds nothing and is left out of `stacks`.
-export function recommendedPicks(recs: Recs, stacks: readonly string[]): { picks: Picks; stacks: string[] }
+function recommendedPicks(recs: Recs, stacks: readonly string[]): { picks: Picks; stacks: string[] }
 {
     const known = stacks.filter((stack) => Object.hasOwn(recs.stacks ?? {}, stack));
     const sources = [recs[ALWAYS_KEY] ?? {}, ...known.map((stack) => recs.stacks?.[stack] ?? {})];
@@ -16,7 +18,7 @@ export function recommendedPicks(recs: Recs, stacks: readonly string[]): { picks
 }
 
 // Init's walk pre-selects the evidence rows too: the skills and plugins `scan-evidence` found. `evidence` names each one added.
-export function withEvidence(picks: Picks, found: EvidenceFound | null): { picks: Picks; evidence: string[] }
+function withEvidence(picks: Picks, found: EvidenceFound | null): { picks: Picks; evidence: string[] }
 {
     const next: Picks = { ...picks };
     const evidence: string[] = [];
@@ -42,7 +44,7 @@ export function defaultPicks(recs: Recs, detected: readonly string[], enabledKey
 
 export function selectionText(picks: Picks): string
 {
-    const lines = PICK_LAYERS.flatMap((layer) => (picks[layer] ?? []).map((name) => `${LINE_OF_LAYER[layer]} ${name}`));
+    const lines = PICK_LAYERS.flatMap((layer) => (picks[layer] ?? []).map((name) => `${LINE_WORDS[layer]} ${name}`));
     return lines.length ? `${lines.join('\n')}\n` : '';
 }
 

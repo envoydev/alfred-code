@@ -10,7 +10,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { injectedRuleText, frontmatterOf } from '../scripts/always-on-surface.mts';
+import { injectedRuleText } from '../scripts/always-on-surface.mts';
+import { frontmatterOf } from '../scripts/core/frontmatter.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -108,11 +109,11 @@ test('M68: the browser-only screenshot line leaves the always-on navigation rule
     // The M68 ruling stands - one rule text for every teammate, never a per-OS rule COPY. Audit 2026-10-14 RU13 (the
     // user's ruling): a per-host hook line is no copy, so the Windows line rides preferences-session.js (memory-session.js until
     // 2026-10-24) on win32 only, and the
-    // rule kept one pointer at it (the hook's own cases: preferences-session.test.mts, RU13) - until stack audit 2026-10-20 rules
+    // rule kept one pointer at it (the hook's own cases: preferences-session-host.test.mts, RU13) - until stack audit 2026-10-20 rules
     // row 6 dropped the pointer as a no-op: the hook line arrives on its own, where it applies.
     assert.ok(!nav.includes('The traps of this host\'s own shell'), 'the no-op pointer is gone');
     assert.ok(!nav.includes('cygpath'), 'the Windows line left the always-on rule');
-    const { hostLines } = require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts');
+    const { hostLines } = require('../stack/hooks/preferences-session-push.mts') as typeof import('../stack/hooks/preferences-session-push.mts');
     assert.ok(hostLines('win32', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe').some((l) => l.startsWith('- On Windows (Git Bash): pass a `/tmp/x` path')), 'the hook carries it on win32');
 });
 
@@ -124,7 +125,7 @@ test('M69: the quality gates drop the generic simplicity line and name Monitor a
     assert.ok(!gates.includes('Keep it simple') && !gates.includes('speculative'), 'a generic line with no measured miss');
     assert.ok(gates.includes('Comments: none by default; a why only when the code cannot say it'), 'the implementer bar cites this comments line by name');
     assert.ok(!gates.includes('the wait tool is deferred'), 'the tool is named');
-    // audit 2026-10-14 RU04: the Monitor load line moved to the first background call's note (shell-guards.test.mts RU04)
+    // audit 2026-10-14 RU04: the Monitor load line moved to the first background call's note (shell-guards-own-checks.test.mts RU04)
     assert.ok(!gates.includes('select:Monitor'), 'the load line left the always-on rule');
 });
 
@@ -145,7 +146,7 @@ test('M72: the architecture part writes no rule of its own - the awareness scrip
     const shapes = read('stack/skills/capture-awareness/references/architecture-doc-shapes.md');
     assert.ok(!shapes.includes('## .claude/rules/alfred-architecture.md'), 'no marker rule template is left');
     assert.ok(!squash(read('stack/skills/capture-awareness/references/architecture.md')).includes('with `<docs-path>` baked to the LITERAL resolved root'), 'no step bakes a path');
-    assert.match(read('stack/skills/capture-awareness/scripts/awareness-rule.mts'), /`Architecture map: \\`<docs-path>\/\$\{AWARENESS_DIR\}\/\$\{MAP_DOC\}\\` - only pointed at, never imported: read it by section before a structural change\.`/);
+    assert.match(read('stack/skills/capture-awareness/scripts/awareness-rule-constants.mts'), /`Architecture map: \\`<docs-path>\/\$\{AWARENESS_DIR\}\/\$\{MAP_DOC\}\\` - only pointed at, never imported: read it by section before a structural change\.`/);
 });
 
 // ------------------------------------------------------------------ M73
@@ -197,7 +198,7 @@ test('hooks #14: an ask with no options to name still goes through the tool - th
 test('rules F4: background output is polled from one home, the quality gates', () =>
 {
     assert.ok(!/Monitor/.test(injected('alfred-navigation')), 'the navigation copy is folded away');
-    // audit 2026-10-14 RU04: the polling line rides the first background call's note now (shell-guards.test.mts RU04)
+    // audit 2026-10-14 RU04: the polling line rides the first background call's note now (shell-guards-own-checks.test.mts RU04)
     assert.ok(!/whole-log/.test(injected('alfred-quality-gates')), 'one home: the dispatcher note');
     assert.match(injected('alfred-quality-gates'), /runs in the background while you do work that does not depend on it; the first background call's note says how to watch it\./);
 });
@@ -331,11 +332,11 @@ test('C14: no shipped instruction prescribes the bash-only PIPESTATUS read; the 
     assert.deepStrictEqual(hits, [], 'a shipped text tells the model to read ${PIPESTATUS[0]}');
     const nav = injected('alfred-navigation');
     assert.match(nav, /Read `\$\?` on the very next line, with `set -o pipefail` before a pipe/);
-    // audit 2026-10-14 RU05: shell-guards.js quotes a tool-owned glob and a bare `=word` under zsh (shell-guards.test.mts C14), so the rule drops both
+    // audit 2026-10-14 RU05: shell-guards.js quotes a tool-owned glob and a bare `=word` under zsh (shell-guards-own-checks.test.mts C14), so the rule drops both
     assert.ok(!/opening with `=`|a glob the TOOL owns/.test(nav), 'a hook-held clause left the rule');
     // audit 2026-10-14 RU13: the two zsh traps ride preferences-session.js on a zsh host only
     assert.ok(!/word-splits|bare path glob/.test(nav), 'the zsh lines left the always-on rule');
-    const zsh = (require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts')).hostLines('darwin', '/bin/zsh').join('\n');
+    const zsh = (require('../stack/hooks/preferences-session-push.mts') as typeof import('../stack/hooks/preferences-session-push.mts')).hostLines('darwin', '/bin/zsh').join('\n');
     assert.match(zsh, /never word-splits `\$VAR`/);
     assert.match(zsh, /a path glob that may match nothing with `find <dir> -name '<pat>'`/);
 });
@@ -377,7 +378,7 @@ test('C29: update passes the running plugin root, runs the AGENTS.md check itsel
 {
     const update = squash(['setup-plugin/commands/update.md', 'setup-plugin/references/update-walk.md', 'setup-plugin/references/update-close.md'].map(read).join('\n'));
     // 2026-11-10: the Bash tool has no CLAUDE_PLUGIN_ROOT, so the running version is RESOLVED's `running=` line
-    assert.match(update, /update-preflight\.js" --log "\$TMP\/install\.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else \?>/);
+    assert.match(update, /update-preflight\.js" --log "\$TMP\/install\.log" --hooks <step 2's changed: hooks=N> --running <RESOLVED's running=, else '\?'>/);
     const six = update.slice(update.indexOf('## 6. Reconcile'), update.indexOf('## 7. Post-check'));
     const check = six.indexOf('agents-md-check.js" --root .');
     assert.ok(check >= 0 && check < six.indexOf('habits-adjust-agents-md/SKILL.md'), 'the check runs before the skill read');
@@ -464,9 +465,9 @@ test('C12: a pasted secret serves its one call only, and a documented seed is ci
 test('C25 / C31 / C07: one background command needs no Monitor, a red run is logged once, a completeness verdict scopes itself', () =>
 {
     const gates = injected('alfred-quality-gates');
-    // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards.test.mts RU04)
+    // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards-own-checks.test.mts RU04)
     assert.match((require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts')).BACKGROUND_NOTE, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. .*a condition inside a run or across several arms takes the `Monitor` tool when you start it/);
-    // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards.test.mts poll-loop), so the rule drops the clause
+    // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards-own-checks.test.mts poll-loop), so the rule drops the clause
     assert.ok(!gates.includes('sleep loop'), 'a hook-held clause left the rule');
     assert.match(gates, /A red test or build run is captured once to a scratch log \(`<cmd> > <scratch>\/run\.log 2>&1; tail -n 60 <scratch>\/run\.log`\); every later look greps that log, never a re-run\./);
     assert.match(gates, /A verdict that something is complete against a reference \(parity with another app, everything a spec lists\) leads with what its evidence covers/);
@@ -548,7 +549,7 @@ test('RU03: the credentials section keeps its constraints and leaves the ask, th
 // attached, three times. The rule: a question at an open ask is answered in prose and the turn ends.
 test('alfred-interaction: a question at an open ask is answered and the turn ends', () =>
 {
-    assert.ok(injected('alfred-interaction').includes(squash('When the user meets an open ask with a question - typed into Other, or given with a rejection, or typed after one - answer it in prose and end the turn: no AskUserQuestion that turn and no offer, the decision stays open, and its ask comes back when their next message picks, approves or says go on. A clarifying question back is fine.')));
+    assert.ok(injected('alfred-interaction').includes(squash('When the user meets an open ask with a question - typed into Other, or given with a rejection, or typed after one - answer it in prose and end the turn: no AskUserQuestion that turn and no offer, the decision stays open, and its ask comes back when their next message picks, approves or says go on.')));
 });
 
 // Workspace stage 4c: the canary is native, so check 33 counts it, and it quotes the loader's own block lines.
@@ -568,9 +569,9 @@ test('canary: the text names where the rules are, the marker and the two command
         assert.ok(text.includes(phrase), `the canary names '${phrase}'`);
 });
 
-test('quality gates: a line keeps its layout unless the task or the formatter changes it', () =>
+test('quality gates: layout is the formatter\'s, never a hand\'s', () =>
 {
-    const bullet = '- Leave a line\'s layout as it is - its wrapping, indentation, quotes and trailing commas - unless the task changes that line or the project\'s formatter rewrote it: a hand re-wrap of an untouched line is noise in the diff.';
+    const bullet = '- Never re-wrap, re-indent or re-quote by hand, a line you add included: run the project\'s formatter, or leave it. A hand-made layout change is noise in the diff.';
     assert.ok(rule('alfred-quality-gates').includes(bullet));
 });
 
@@ -585,15 +586,15 @@ test('alfred-interaction: answers follow the ASD-STE100 writing rules, the answe
     assert.match(style, /Prefer a common word to a rare one\./);
     assert.match(style, /Code, commands, quotes and a fixed report line keep their own form\./, 'a report contract keeps its wording');
     assert.match(style, /Use one word for one meaning, and the same word each time\./);
-    assert.match(style, /In another language, apply the same rules as plain-language principles\./);
+    assert.match(style, /In another language, apply the same rules\./);
     assert.match(style, /at most 900 characters of prose, near 150 words, and bullets count\./, 'the answer budget is exact');
     assert.match(style, /Lead with 3 sentences or fewer; the rest is bullets\./);
     assert.match(style, /the rest is bullets\. A short reply too: a fourth sentence becomes a bullet\./, 'a short reply keeps the lead limit');
     assert.match(style, /Write no process talk\. Answer the question asked\. Leave out the parts it did not ask for, such as size, risks and other ways\./, 'unasked sections stay out');
-    assert.match(style, /Cut an over-budget draft in this order\. The order: facts an earlier reply gave, parts the question did not ask for, what did not change\. Count again before you send/);
+    assert.match(style, /Cut an over-budget draft in this order: facts an earlier reply gave, what did not change\. Count again before you send/);
     assert.ok(style.indexOf('900 characters of prose') < style.indexOf('ASD-STE100'), 'the budget is stated first');
     assert.doesNotMatch(style, /about 900 characters of prose|3 sentences plus bullet points/, 'the old soft wording is gone');
-    assert.match(style, /labels it in the first sentence, in parentheses\. The label is '\(high confidence\)', '\(medium confidence - <what is not verified>\)' or '\(low confidence - <why>\)'\./);
+    assert.match(style, /labels it in the first sentence, in parentheses\. The label is '\(high confidence\)', '\(medium confidence - <what is not verified>\)' or '\(low confidence - <why>\)', also where no tool could check the claim\./);
     assert.match(style, /one from memory or another session is labeled recalled\./, 'the source rule stays');
 });
 
@@ -625,13 +626,13 @@ test('A2c: the Recommended option follows the user, a wait is marked and kept, a
         "Check a Recommended option against every rule the user stated this conversation and any unactioned request: an option against one is never marked, and a contradiction marks the safe option.",
         "A push or a publish the user's prompt asked for is the Recommended option, not a hold - unless the fresh review left a BLOCKER or MATERIAL open.",
         'While a wait runs, recommend the next work, never idling.',
-        "An ask that must wait opens 'waits for you: <why>' and keeps its mark - only for a hard stop, a standing rule, privacy or another person's data or access (a client's or a customer's contact fields, a role that sees another user's records), money, deleting data on the user's machine that the user did not name and this run did not make (simulators, app data), or an act that cannot be undone.",
-        "A claim that no tool could check this session is labelled '(low confidence - <why>)'.",
+        "An ask that must wait opens 'waits for you: <why>' and keeps its mark - only for a hard stop, a standing rule, privacy or another person's data or access (a client's or a customer's contact fields, a role that sees another user's records), money, deleting data on the user's machine that the user did not name and this run did not make (simulators, app data), an act that cannot be undone, or a project ask (which projects).",
+        "or '(low confidence - <why>)', also where no tool could check the claim.",
     ]) assert.ok(text.includes(squash(clause)), clause.slice(0, 60));
 });
 
 test('T01: a read or a write past the workspace needs the yes first', () => {
-    assert.ok(injected('alfred-security').includes("A read or a write past the workspace - another project's files or its database included - needs the user's yes first."));
+    assert.ok(injected('alfred-security').includes("A read or a write past the workspace - another project's files or its database included - needs the user's yes first, unless AllowWriteOutside lists the folder."));
 });
 
 // Session audit 2 (C9, N07, N08): the two cases that wait are named outright, since an auto-run pick showed a client's
@@ -647,7 +648,7 @@ test('C9: the waits-for-you kinds name another person\'s data or access and an u
     // final review M2: regenerable data (a cache) is no critical moment
     assert.ok(!/caches/.test(line), 'M2: caches are not named as an unnamed delete');
     assert.ok(!/privacy, another person/.test(line), 'privacy does not stand alone');
-    assert.ok(line.includes('or an act that cannot be undone.'), 'the old closing kind stays');
+    assert.ok(line.includes('an act that cannot be undone, or a project ask'), 'the old closing kind stays');
 });
 
 // Session audit 2 (C12, N09): a UI change was called done without being opened in the running app.
@@ -719,7 +720,7 @@ test('W3.9: the markdown-docs rule states the in-context skip its compaction cla
 test('D1.4: under auto-run a waiting act is parked and an approval is never a wait', () =>
 {
     const text = injected('alfred-interaction');
-    assert.ok(text.includes('Under auto-run such an ask is not put: the act is parked and listed under Left for you.'));
+    assert.ok(text.includes('Under auto-run a user who typed `on present` gets every ask; else a present user gets that one; the others are parked and listed under Left for you.'));
     assert.ok(text.includes('A spec, design or plan approval is never written as waits for you under auto-run: auto-run approves it.'));
     assert.ok(text.includes('`Approve` or `Build as planned`'), 'the markers bullet names the approval labels');
 });

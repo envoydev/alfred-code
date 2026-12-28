@@ -69,6 +69,33 @@ const askNote = (rows: Row[], questions: Row[]): string => {
 // A merge-or-wait ask, its recommended option first.
 const waitAsk = (question: string): Row[] => [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }];
 
+// Hooks audit 2026-12-25: a name that opens with Other, a question mark of another script, and four tools that only read.
+test('an option named Other Income is no pointer at the free-text row', () => {
+  const ask = (label: string) => run({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Where does the refund go?', header: 'Refund', options: [{ label, description: 'Your own account' }, { label: 'Skip', description: 'y' }] }] } }).stdout.includes('to type into Other');
+  for (const label of ['Book it in Other Income (Recommended)', 'Show it under Sales and in Other Fees (Recommended)']) assert.strictEqual(ask(label), false, label);
+  for (const label of ['Type the account in Other (Recommended)', 'Type the account in Other', 'Name one via Other, then go on (Recommended)']) assert.strictEqual(ask(label), true, label);
+});
+test('a turn that answers a question through the task list or an MCP resource is read-only', () => {
+  const asked = 'Show me the merge order';
+  const answer = 'Tickets 1 and 2 are already merged, and ticket 3 is committed on `tasks/t3` waiting for its PR.\n\n1. Merge the ticket 3 PR.';
+  for (const name of ['TaskList', 'TaskGet', 'ListMcpResourcesTool', 'ReadMcpResourceTool'])
+    assert.strictEqual(over([typed(asked), call(`q-${name}`, name, {}), result(`q-${name}`, 'ok')], answer).status, 0, name);
+  assert.strictEqual(over([typed(asked), call('q-w', 'TaskUpdate', { taskId: '1', status: 'completed' }), result('q-w', 'ok')], answer).status, 2, 'an update is work');
+});
+test('a close that ends on a full-width or Arabic question mark is a question in prose', () => {
+  const edited = (text: string) => over([typed('Migrate the importer'), call('q-e', 'Edit', { file_path: 'a.ts', old_string: 'a', new_string: 'b' }), result('q-e', 'ok')], text).status;
+  for (const text of ['\u5bfc\u5165\u5668\u5df2\u8fc1\u79fb\u3002\u5bfc\u51fa\u5668\u4e5f\u8981\u8fd9\u6837\u5417\uff1f', '\u062a\u0645 \u0627\u0644\u0646\u0642\u0644. \u0647\u0644 \u0623\u0646\u0642\u0644\u061f']) assert.strictEqual(edited(text), 2, text);
+  assert.strictEqual(edited('\u5bfc\u5165\u5668\u5df2\u8fc1\u79fb\u3002'), 0, 'a statement in the same script');
+});
+test('a typed question in another script, answered read-only, may close on a clarifying question as an English one does', () => {
+  const answered = (asked: string, tool: string, text: string) => over([typed(asked), call('q-c', tool, { file_path: 'a.ts' }), result('q-c', 'ok')], text).status;
+  const zh = ['\u4e3a\u4ec0\u4e48\u7f13\u5b58\u4f1a\u5931\u6548\uff1f', '\u952e\u91cc\u5305\u542b\u8bed\u8a00\u3002\u4f60\u6307\u7684\u662f\u54ea\u79cd\u8bed\u8a00\uff1f'] as const;
+  assert.strictEqual(answered('Why does the cache miss?', 'Read', 'The key holds the locale. Which locale do you mean?'), 0, 'English');
+  assert.strictEqual(answered(zh[0], 'Read', zh[1]), 0, 'Chinese');
+  assert.strictEqual(answered(zh[0], 'Edit', zh[1]), 2, 'a turn that edited stays held');
+  assert.strictEqual(answered('\u4fee\u590d\u7f13\u5b58\u3002', 'Read', zh[1]), 2, 'an order is no question');
+});
+
 test('C15: the offer shapes the audit measured unheld are stops', () => {
   for (const [text, why] of [
     ["The 81 changed files are ready for you to review on develop. Say 'commit' when you want them committed.", '5e550037: asked 64 minutes later whether anything was left'],
@@ -104,6 +131,8 @@ test('C15: a prose ask whose close also names pending work gets no restate escap
   assert.strictEqual(pending.status, 2);
   assert.match(pending.stderr, /This close also names pending work \('still open'\)/, '5e550118: the restated offer passed as a statement');
   assert.doesNotMatch(pending.stderr, /restate the close WITHOUT question/);
+  assert.match(pending.stderr, /Put your whole last answer again as text right before the question/, 'the ask does not hide the answer');
+  assert.ok(pending.stderr.length <= 900, `${pending.stderr.length} characters`);
   const plain = close('Both work - your call which one ships.');
   assert.match(plain.stderr, /restate the close WITHOUT question/, 'a close with nothing pending keeps the escape');
 });
@@ -169,6 +198,7 @@ test('resume block (the 2026-10-17 usage audit): a pointer at a block above is h
   const held = over([typed('continue'), ...work(2)], pointer);
   assert.strictEqual(held.status, 2, 'a pointer with no fence anywhere since the typed turn');
   assert.match(held.stderr, /points at a resume block above, and none is on screen/);
+  assert.match(held.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/);
   const earlier = [typed('continue'), say('e1', 'Resume later with:\n\n```text\n/task-solve plans/x.md\n```'), ...work(2)];
   assert.strictEqual(over(earlier, 'Stopping here - paste the resume block above after /clear.').status, 0, 'a block this turn already printed is above');
   assert.strictEqual(over([typed('go'), ...work(2)], 'Fixed the paste handler; the command above now trims input. Nothing pending.').status, 0, 'a code pointer is no resume pointer');
@@ -292,6 +322,8 @@ test('SD10: a Deferred by you line is nothing owed only after an ask answered th
   const owed = over(turn('Acknowledge and defer (Recommended)'), done + 'Still owed from you: the credential cleanup, which you deferred.');
   assert.strictEqual(owed.status, 2, 'the same item stated as owed is still a stall');
   assert.match(owed.stderr, /opening 'Deferred by you:'/, 'and the denial names the route');
+  assert.match(owed.stderr, /Put your whole last answer again as text right before the question/);
+  assert.ok(owed.stderr.length <= 900, `${owed.stderr.length} characters`);
   assert.strictEqual(over(turn('Rotate now (Recommended)'), done + line).status, 2, 'an answer that deferred nothing opens no line');
   assert.strictEqual(over([...asked(`e${seq}`, 'Acknowledge and defer'), typed('and the rest?'), ...work(4)], done + line).status, 2, 'a deferral answered in an earlier turn is not this one');
   assert.strictEqual(over(turn('Acknowledge and defer (Recommended)'), done + line + '\nNext step: push when you approve.').status, 2, 'a hand-back on another line still blocks');
@@ -310,6 +342,19 @@ test("SD10: an answer just given does not exempt a close handing the user a new 
   assert.strictEqual(over(turn(), close2).status, 2, 'a finished step handing the user a new run-and-report action stays held');
   assert.strictEqual(over(turn(), 'Committed. Tell me when you want it pushed.').status, 0, 'a wait on the decision just made stays exempt');
   assert.strictEqual(over(turn(), "Done - the answer is recorded and nothing else is owed.").status, 0, 'a plain acknowledgement stays exempt');
+});
+
+// Hooks audit 2026-12-25: a lookup through LSP and a PowerShell read cmdlet are reads as Grep and `cat` are.
+test('an answer from LSP or PowerShell reads is read-only; a cmdlet that writes, or one holding a script block, is work', () => {
+  const answer = 'Tickets 1 and 2 are already merged, and ticket 3 is committed on `tasks/t3` waiting for its PR.\n\n1. Merge the ticket 3 PR.';
+  const after = (name: string, input: Row) => { const id = `ro${++seq}`; return over([typed('Show me the merge order'), call(id, name, input), result(id, 'ok')], answer).status; };
+  const ps = (command: string) => after('PowerShell', { command });
+  assert.strictEqual(after('LSP', { operation: 'findReferences', filePath: 'a.ts', line: 1, character: 1 }), 0, 'an LSP lookup');
+  for (const command of ['Get-Content src\\a.ts', 'Get-ChildItem src | Select-Object -First 5', "Select-String -Path a.ts -Pattern 'x'", 'Test-Path a.ts; Write-Output done', 'Get-Content a.ts 2>$null', 'Get-ChildItem src *>$NULL; git status'])
+    assert.strictEqual(ps(command), 0, `a read: ${command}`);
+  for (const command of ['Set-Content a.ts x', 'Get-ChildItem build | Remove-Item', 'Get-ChildItem | ForEach-Object { Remove-Item $_ }', 'Get-Content (New-Item a.ts)', 'Select-Object { Remove-Item a.ts }',
+    'Get-Content a.ts > b.ts', 'Get-Content a.ts > $nullable', 'Get-Content a.ts | Out-File b.ts', 'Format-Volume -DriveLetter D', 'test-all'])
+    assert.strictEqual(ps(command), 2, `work: ${command}`);
 });
 
 // 5e550009: 'Show me the merge order as sentences' - a read-only survey and a list opening on a user-owned state.
@@ -1131,6 +1176,7 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
     const r = stopAs(sidOf(), [...opened(), ...work(4)], OFFER);
     assert.strictEqual(r.status, 2);
     assert.match(r.stderr, /you answered a question - end on the answer/);
+    assert.match(r.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/);
     assert.doesNotMatch(r.stderr, /AskUserQuestion/, 'no new ask this turn');
   });
 

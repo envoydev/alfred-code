@@ -5,7 +5,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PRINTED, redirectTarget, redirectTargets } from '../scripts/layer-table/rows.mts';
+import { auditFiles } from '../scripts/layer-table/audit-redirects.mts';
+import { PRINTED } from '../scripts/layer-table/constants.mts';
 import { ANS, EMIT, HOOK, TMP, UNPASTED, ask, audit, call, denied, inProject, layerAsk, own, recompute, result, run, runPost, say, table, tbl, transcriptOf, typed, verdicted, voided, walked, type AskInput, type AskResponse, type Env, type Row } from './layer-table-gate-fixture.mts';
 
 // A void Claude Code did not apply (an output it judged off-schema) still leaves its `hook_blocking_error` row carrying
@@ -223,14 +224,15 @@ test('W2.5: a redirected audit void names its file, with no printed block', () =
   }
 });
 
-test('W2.5: redirectTarget names the first stdout file word, null when there is none', () => {
-  assert.strictEqual(redirectTarget('a --x > "$TMP/o.out" 2>&1'), '$TMP/o.out');
-  assert.strictEqual(redirectTarget('a 2>/dev/null >> o.out'), 'o.out');
-  assert.strictEqual(redirectTarget('a 1> o.out'), 'o.out');
-  assert.strictEqual(redirectTarget('a &> o.out'), 'o.out');
-  assert.strictEqual(redirectTarget('a | tee -a o.out'), 'o.out');
-  assert.deepStrictEqual(redirectTargets('a > "x y.out"\nb >> \'z.out\' | tee -a w.out > /dev/null > NUL'), ['x y.out', 'z.out', 'w.out']);
-  for (const none of ['a', 'a 2>&1', 'a 2> err.txt', '', 'a >', 'a | tee', 'a > /dev/null', 'a > NUL']) assert.strictEqual(redirectTarget(none), null, none);
+test('W2.5: an audit call names each stdout file word, and none where there is none', () => {
+  const files = (tail: string): string[] => auditFiles(`stack-select.js --missing ${tail}`, '');
+  assert.deepStrictEqual(files('--x > "$TMP/o.out" 2>&1'), ['$TMP/o.out']);
+  assert.deepStrictEqual(files('2>/dev/null >> o.out'), ['o.out']);
+  assert.deepStrictEqual(files('1> o.out'), ['o.out']);
+  assert.deepStrictEqual(files('&> o.out'), ['o.out']);
+  assert.deepStrictEqual(files('| tee -a o.out'), ['o.out']);
+  assert.deepStrictEqual(files('> "x y.out"\nb >> \'z.out\' | tee -a w.out > /dev/null > NUL'), ['x y.out', 'z.out', 'w.out']);
+  for (const none of ['', '2>&1', '2> err.txt', '>', '| tee', '> /dev/null', '> NUL']) assert.deepStrictEqual(files(none), [], none);
 });
 
 test('W2.5: a battery of audits in one call names every file; the line asks for rows with a capital state word', () => {

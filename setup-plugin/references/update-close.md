@@ -14,7 +14,7 @@ node "$TMP/repo/scripts/agents-md-check.js" --root .
 
 Then read `$TMP/repo/stack/skills/habits-adjust-agents-md/SKILL.md` - the whole body, never a heading
 diff (measured: a run that skipped it and diffed the `## ` headings left every improve-mode check unrun) - and follow it inline with
-`<stack>` = the `$TMP/repo` path, written as the literal `RESOLVED` path, no shell variable, and each command in a call of its own, exactly as the sibling `configure` command's step 13: its improve mode adds the
+`<stack>` = the `$TMP/repo` path, written as the literal `RESOLVED` path, no shell variable, and each command in a call of its own, exactly as the sibling `configure` command's step 12: its improve mode adds the
 sections the template gained and OFFERS a fix for what its check reports (never in the recommended
 option - a check row is heuristic, applied only when the user picks it), an older seed's rules list (a
 `stack-rules` row) is offered for removal, the project's own prose is never overwritten, and every change is
@@ -24,14 +24,14 @@ holds at its hash it rewrites from this release's template (`AGENTS.md: the unfi
 on an install whose name answer was CLAUDE.md), and
 the generated rules it re-spells (one `renamed: <file> - <n> ...` line per file) - report those lines. A file that is the project's own it only NAMES, and step 3's `--log` call carries
 that as `warn: !! <file> is yours and names <n> old stack name(s) ...`. Never splice those by hand (audit
-2026-10-11, session 5e550051: a hand `sed -i` after an ask that showed no diff, on a file git did not track).
+2026-10-11: a hand `sed -i` after an ask that showed no diff, on a file git did not track).
 The re-spell is three numbered actions, in this order, never merged:
 
 1. **Print the plan:** `node "$TMP/repo/scripts/update-preflight.js" --respell --root .` - `respell: none` asks nothing
    and ends here.
 2. **Show the diff as reply TEXT** - its `respell:` / `-` / `+` lines verbatim in a fenced block in your own message,
    not left inside the tool result: the user sees a Bash result collapsed, and three re-spells were approved with the
-   diff only there (audit 2026-10-20 C15, 5e550128 and 5e550109). The ask goes out only after this message.
+   diff only there (audit 2026-10-20 C15). The ask goes out only after this message.
    The stop contract denies the ask when the chat has not shown the diff, and denies its re-send once more: print the diff first, never re-send a blind ask.
 3. **Ask once:**
 
@@ -55,7 +55,7 @@ the old template-unchanged skip). When it comes back clean, say so in one clause
 
 The step closes on ONE receipt line, which step 7 repeats verbatim: `agents-md: compare <clean|N additions> -
 check <N rows>` - the sections the compare offered (`clean` when none) and the rows the check printed (`0
-rows` when none). A close with no receipt is a step 6 that did not run (audit 2026-10-11, session 5e550052).
+rows` when none). A close with no receipt is a step 6 that did not run (audit 2026-10-11).
 
 ## 7. Post-check
 
@@ -83,6 +83,8 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   has one `report:` line per level: this project's carries `.`, and each updated child's comes under its row in WORKSPACE, below.
 - **SEATS** - the grep's `seats:` line verbatim: where the agents come from on this route, so an absent
   `.claude/agents` reads as the plugin route, not a loss.
+- **AGENTS** - the grep's every `agents:` line verbatim (`agents: <value> (saved|--agents|default - both)`, then `agents: <value> (yours, .claude/settings.local.json)` where a value of the user's own serves), each `!! agents:` line, and its `!! variables: ALFRED_CODE_AGENTS` line where present: a tracked `variables.json` at local scope held the team's value, so the answer was dropped - tell the user to change it with the team, or, to choose for themselves alone, to run `/alfred-code:configure` ('Choose for this machine only', the installer's `--agents-mine`). An `auto-compact: Claude Code is not served` line goes in too, verbatim.
+- **CURSOR** - the grep's `instructions: Cursor ...` line verbatim: this project serves Cursor and its instruction file is one Cursor does not read. The line names what changes that; move and rename nothing from this run. An `instructions: git shows ...` line goes here verbatim too: a `local` install left that file for its user to commit or exclude. No line: say nothing.
 - **ENVIRONMENT** - the installer prints one line per env change, named by the file the scope writes
   (`settings.local.json env: <old> renamed to <new>`, `<key> removed (retired ...)`,
   `<key> seeded (<value>)`, `<key> <old> -> '<new>'`). Report those lines; when there are none, say 'env: nothing
@@ -114,7 +116,10 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   ```
 
   and apply the answer with `--apply gitignore` or `--apply exclude`, reporting its `applied` /
-  `current` line. A `none (...)` line is not reported. Unattended, take the Recommended option and log
+  `current` line. Where more than one project of this run has an offer, ONE ask names them all, and the answer is applied
+  to each with its own `--root <rel>` - never one ask per child. Where git newly lists `<data root>/.gitignore` or
+  `<data root>/variables.json` as untracked, say once that both are for the project's commit, on purpose. A `none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was
+  written: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure`. Unattended, take the Recommended option and log
   it.
 - **NESTED** - read only when step 2 had a `nested:` row: each `remove-nested:` line its removal printed, verbatim. A nested
   install the user kept is one follow-ups line: '`<rel>` holds an install inside this repository; the next update asks again'.
@@ -125,7 +130,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   project from its `cascade: <rel><TAB><state>` line - `<rel>`; its version from step 2's plan row, for a `held` row the
   stamped version alone (the left side of its `version=` field), and `-` for a project step 2's plan printed no row for,
   a `gone` or a newly joined one; and `updated` / `unchanged` / `failed` / `skipped` / `gone` / `held` / `gone-kept` / `nested` -
-  each `!!` line and each `report: <rel>: ...` line under it verbatim, then the `cascade: done ...` line. A `nested` row is a child that is part of this repository now: it is not unfinished and puts nothing on the follow-ups card, and its `cascade: <rel> is part of this repository now` line is pasted as it stands. A `gone-kept` row is a folder that no longer
+  each `!!` line, each `report: <rel>: ...` line and each `instructions: <rel>: ...` line under it verbatim, then the `cascade: done ...` line. A `nested` row is a child that is part of this repository now: it is not unfinished and puts nothing on the follow-ups card, and its `cascade: <rel> is part of this repository now` line is pasted as it stands. A `gone-kept` row is a folder that no longer
   holds an install: its line stays in this project's file until a cascade runs. After the rows, report each project
   joined or re-checked by this update and the ignores applied to it, one line each (`update-workspace.md` names them). Any `held` row puts ONE line on the
   follow-ups card: '`/alfred-code:update` here again, answering yes, updates the held projects' - and, where the core is
@@ -141,16 +146,19 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   `mcp data:` line. No block: say nothing.
 - **RESTART / WARN** - the `--log` call's `restart: yes|no` (a report LINE, not a question) and every `warn: <line>` (a
   fail-soft that fell back and continued - not a re-run trigger), verbatim.
-- **FOLLOW-UPS** - the `context7-local removed`, `node comes from one nvm version folder`
-  (the Node-pin warning, with its whole fix text), `claude-hud has no status line yet` and `!! <spec> <version> is under its
-  safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
+- **FOLLOW-UPS** - the `context7-local removed`, `node comes from one nvm version folder`,
+  `node comes from nvm's current link` (the two Node-pin warnings, each with its whole fix text),
+  `claude-hud has no status line yet` and `!! <spec> <version> is under its safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
   advisories; its update command is in the line), verbatim when caught, once each here (the last two also arrive as `warn:` lines).
-- **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) or
+- **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) adds a
+  `/alfred-code:validate` suggestion-card row with that reason. A line
   `policy-rev: stale ...` (the installed usage-policy rule's stamped revision is behind the shipped
-  skill's, or carries none) each add a `/alfred-code:validate` suggestion-card row with that reason. Both absent adds
+  skill's, or carries none) adds a `/capture-awareness` suggestion-card row with that reason: validate never
+  rewrites that rule. Both absent adds
   nothing. Update prunes only what upstream deleted; what this project stopped needing is validate's pass. The
   `/alfred-code:validate` suggestion row reads `in a new session (/clear first)` after an update in the same chat, since
   validate reads the install this run just changed.
+- **AUTO-RUN** - when `<old>` is 3.28.0 or older, one report line, verbatim: 'Auto-run now does harmless acts by itself once you are away for 10 minutes, and lists them at the close. To keep them parked, add `permission-park:away-acts` to ALFRED_CODE_HOOKS_OFF.'
 - **OWED** - the `--log` call's `owed: <n>` and `retired-kept: <n> - <kind> <name>, ...` lines. An `owed:` above 0 lists each `warn:` line under 'Owed',
   drops the verbatim 'Nothing is pending ...' line below and closes through the ask. Only on a `retired-kept:` line above 0, the ask carries:
 
@@ -168,7 +176,7 @@ installed) as the USER's next step when step 2's `changed-here:` line shows `ski
 THAT number alone (the installer re-copies every file every run, so any other gate is always true; the generated
 inventory stamps each skill's first sentence, which drifts with content-only updates). A `changed-here: not counted`
 line (a capped compare, which cannot say what moved) also names `/capture-awareness`, since a renamed seat or skill may
-sit in the files it did not count. Never invoke it from this run - the line is the user's to run, and no guard stops a
+sit in the files it did not count, or on a `policy-rev: stale` line. Never invoke it from this run - the line is the user's to run, and no guard stops a
 Skill call of it; the report line is the mechanism. Name `/capture-awareness project` as well when the log
 holds `the run book is RUN-AND-DEBUG-AWARENESS.md` - the project info and resources docs are new, and only that part
 writes them.
@@ -181,7 +189,9 @@ itself a deliberate run - any capture, a loop - carries a fresh-session note bes
 started here it re-sends this walk's history on every one of its turns'. Under a restart row the note reads 'run it
 in the session the restart opens' instead - one action, not two the user can order wrongly. No AskUserQuestion over
 them - and read that narrowly: **it forbids an ask about the FOLLOW-UPS, nothing else**; the asks the steps mandate
-(new items, the prune confirm, a guard hook's adoption, git hygiene) are unaffected. Close with this line, verbatim,
+(new items, the prune confirm, a guard hook's adoption, git hygiene) are unaffected. Under the card, print
+`Done: <old> -> <new>` and `Left for you: <the follow-ups, or none>`, each on its own line: an auto-run reads the two and
+asks for no second close. Close with this line, verbatim,
 as the LAST line of the message - nothing after it:
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked as a stall.

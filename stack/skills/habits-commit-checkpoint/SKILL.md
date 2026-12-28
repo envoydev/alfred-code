@@ -17,11 +17,18 @@ The protocol the git preferences' locked checkpoint entry points at: what runs b
 On any non-trivial diff, before committing or presenting, in order:
 
 1. **Format.** The formatter half is never skipped, and it must be FRESH: a formatter run from
-   earlier in the session does not cover files edited since. After the last edit, run the project's
-   own format CHECK - the command CI runs (a `format:check` script, the CI workflow's format step), else
-   the formatter's check mode - over EVERY staged path, inherited files included, not only the files
-   this session edited; fix what it names with the formatter's write mode, re-stage, check again.
-   Its clean verdict is the receipt's `format:` line.
+   earlier in the session does not cover files edited since. After the last edit, format what the task
+   changed: the changed lines where the formatter takes a range (`prettier --range-start/--range-end`,
+   `clang-format --lines`), else the touched files (`dotnet format --include <file>`, `gofmt -w`). Then
+   `node "${CLAUDE_SKILL_DIR}/scripts/layout.js" check --paths <paths>` names each hunk that changes
+   layout alone (ts, js, tsx/jsx declarations, cs, java, go, json, css). `restore --paths <files>` puts
+   back EVERY such hunk of the files it is given, so name no file whose layout the user asked to change
+   (it writes nothing where the project formats whole files). Git leaves no mark of a `merge --squash`
+   once its files are unstaged, so finish that merge before `restore`. Last, run the project's own format CHECK -
+   the command CI runs (a `format:check` script, the CI workflow's format step), else the formatter's
+   check mode - over EVERY staged path, inherited files included, not only the files this session edited;
+   fix what it names with the formatter's write mode, re-stage, check again. Its clean verdict is the
+   receipt's `format:` line.
 2. **Review.** Run the house review - `task-verify-code` when a plan built the change, else
    `review-code` over the paths this commit takes in (the Scope paragraph below), named as its target; both are model-invocable, so the gate holds in autonomous flows
    too - plus any diff gates named in the project's instruction file (`AGENTS.md` or `CLAUDE.md`). A DISPATCHED domain-verifier pass over exactly this diff satisfies it the
@@ -118,9 +125,11 @@ The quality-loop and cross-task gate exemptions count as VERIFIED - name the loo
 user's explicit waiver the receipt is `WAIVED - "<the user's words, verbatim>"` alone - 'commit it' is
 an instruction to commit, never a waiver of the review. `spec:` proves it covered every file the commit takes in:
 the index, plus what `-a`, a chained `git add` or the paths it names add. The quoted words must carry a
-commit verb left standing in its clause ('push it, don't commit' consents to no commit) and must not be
+commit verb left standing in its clause ('push it, don't commit' consents to no commit), hold the user's
+words alone with no note inside the quotes, and must not be
 an option label this run wrote: consent given by picking an option is `answered: <the chosen label>`
-instead. A review carried from an earlier cycle says so: `carried: <cycle id>, reviewed <date>`.
+instead. Under a typed `auto-run on away` a local commit takes `--authorized "auto-run on away"`; a push, a merge, a tag and an
+amend of a pushed commit never do. A review carried from an earlier cycle says so: `carried: <cycle id>, reviewed <date>`.
 A project with no formatter at all writes `format: none configured - clean over <N> staged files,
 nothing to check`; a format line without the word `clean` is refused.
 
@@ -158,15 +167,28 @@ The `guard-ungated-commit` hook blocks a non-trivial `git commit` without a fres
 judges 'trivial' mechanically - at most 2 files and 15 changed lines across the session's change - this
 commit plus the session's earlier commits that passed without a receipt - so a diff above that bar
 needs a review whatever it changes, a formatting-only sweep included (spacing inside a string, or one
-that splits a shell word, is code). Never split a real change into small commits to slip under it. What counts as a review of the committed files, and how one receipt covers a reviewed batch, is `references/evidence.md` `## What counts as a review` - read it before a receipt that rests on a seat's review or covers more than one commit. The hook's staged-diff scan (a conflict marker, a
+that splits a shell word, is code). Never split a real change into small commits to slip under it.
+
+What counts as a review of the committed files, and how one receipt covers a reviewed batch, is `references/evidence.md` `## What counts as a review` - read it before a receipt that rests on a seat's review or covers more than one commit. The hook's staged-diff scan (a conflict marker, a
 debugger, a focused test, a credential-shaped literal, a hidden character) is a fact check this receipt
-never opens: remove the hit and stage again. The scan asks the user through the permission prompt, and no receipt
-or chat answer opens it - a hit meant to land (a test fixture, a documented sample) lands only when the user approves that call.
+never opens: remove the hit and stage again. The scan refuses the commit with that route, and no receipt or chat answer
+opens it. A hit meant to land (a test fixture, a documented sample) is the user's own commit: name its file and line and
+leave it to them. At guard level `high` the scan asks the user instead, and their yes lands that one commit.
+
+A commit under that bar skips the review, not the user's word. A word in their newest message, or a commit ask they
+answered after it, lets it through. 'Do not commit <path>' beside that word leaves only that path out: commit without
+it. Where the word is in an earlier message ('commit each step'), write the receipt quoting enough of the newest message
+that asks for the commit to tell it from an earlier one - it opens the small commit unless that message or a later one
+refuses the commit, or any message leaves its file out.
 
 A commit in a second tree the cross-project guard allows gets its own receipt in THAT tree's
 `<data root>/state/approvals/`, written by `receipt.js` run from that tree and cleared the same way. A sibling repo is never committed, branched, pushed or sent as a change request
 from here, and never OFFERED as an option in an ask of the run's own making - its change is a task
 card under `<docs-path>/work/cross-project-tasks/`, printed as the docs-root rule's hand-off block.
+
+A flow that works a project of this workspace from its root names the project's absolute root: run every git command
+and `receipt.js` as `( cd '<absolute root>' && ... )`, so the receipt lands in that project's data root, where the
+gate reads it. A project of the same workspace that the user's command names is no sibling repo.
 
 ## Publishing - push and change-request merge
 
@@ -182,9 +204,11 @@ actually ran something and the commit set touches more than one identifiable pro
 an extra line - `scope: <workspace, or the project list the probe ran>`, never just the project that
 was convenient to test; its edge cases, and when the gate does not apply, are `references/publishing.md`.
 
-**A no-fast-forward publish (`git merge --no-ff`, or a change-request merge) creates a NEW head.** Run the merge
-first, then write the receipt: `head:` names the resulting merge commit, never the pre-merge tip - a
-receipt minted before the merge still reads the pre-merge tip, a different tree from what pushes. Run the receipt's live probe on the merged tree, never on the branch tip; for a change-request merge, run it before the publish on a detached scratch worktree of the target branch (`git merge --no-ff --no-commit` of the same commits), removed after; the local target branch is not touched.
+**A no-fast-forward publish (`git merge --no-ff`, or a change-request merge) creates a NEW head.** For a local
+`git merge --no-ff`, run the merge first, then write the receipt: `head:` names the resulting merge commit,
+never the pre-merge tip - a receipt minted before the merge still reads the pre-merge tip, a different tree
+from what pushes. A change-request merge is itself the publish, so its receipt comes first, with the local
+head `receipt.js` fills in. Run the receipt's live probe on the merged tree, never on the branch tip; for a change-request merge, run it before the publish on a detached scratch worktree of the target branch (`git merge --no-ff --no-commit` of the same commits), removed after; the local target branch is not touched.
 
 1. Name what is going out and to which branch, then confirm it through ONE AskUserQuestion - a picked
    option is the receipt's `answered: <the chosen label>` line. Words the user already typed for THIS
@@ -197,6 +221,11 @@ receipt minted before the merge still reads the pre-merge tip, a different tree 
    - 'Hold - push later (Recommended)' - nothing leaves the machine and no receipt is written
    - 'Publish' - push or merge exactly the set named above
    ```
+
+   A fix to a branch whose push or pull request the user asked for in this session, still open, is part of
+   that publish: ask the second ask below, its Publish marked, and wait. The push still needs that answer.
+   Where it stays held, the close opens with 'PR #<n> does not have this fix', or with no pull request
+   '<branch> on the remote does not have this fix'.
 
    Where the user's typed words in this exchange (the latest prompt and the proposal it answers) only gave a go-ahead to your own publish proposal, ask:
 

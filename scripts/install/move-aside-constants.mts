@@ -21,4 +21,5 @@ export const SAY = {
     notOwn: (kind: string, name: string): string => `move-aside: ${kind} ${name} - not your own copy now, left as it is`,
     notInstalled: (kind: string, name: string): string => `move-aside: ${kind} ${name} - this run does not install it, left as it is`,
     failed: (kind: string, name: string, why: string): string => `move-aside: ${kind} ${name} could not be moved (${why}) - left as it is`,
+    leftBehind: (kind: string, name: string, why: string): string => `move-aside: ${kind} ${name} - ${why}`,
 } as const;

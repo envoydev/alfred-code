@@ -56,6 +56,63 @@ test('not registered: no marketplace of the stack on this account - not asked', 
     assert.strictEqual(au.autoUpdateState(opts(missing)).state, 'not-asked', 'no known_marketplaces.json at all');
 });
 
+test('Claude Code left out (ALFRED_CODE_AGENTS=cursor): not asked with the shared wording; the write is refused too; claude or both asks as before', () =>
+{
+    const w = world({ known: KNOWN(), user: { theme: 'dark' } });
+    fs.mkdirSync(path.join(w.root, '.alfred'), { recursive: true });
+    const variables = path.join(w.root, '.alfred', '.variables');
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=cursor\n');
+    const s = au.autoUpdateState(opts(w));
+    assert.deepStrictEqual(s, { state: 'not-asked', why: 'Claude Code is not served here (ALFRED_CODE_AGENTS)' });
+    assert.strictEqual(au.stateLine(s), 'auto-update: not asked - Claude Code is not served here (ALFRED_CODE_AGENTS)');
+    const before = read(w.userFile);
+    const applied = au.applyAutoUpdate({ ...opts(w), value: true });
+    assert.strictEqual(applied.written, false);
+    assert.strictEqual(read(w.userFile), before, 'the account file is untouched');
+    for (const served of ['claude', 'claude,cursor', ''])
+    {
+        fs.writeFileSync(variables, `ALFRED_CODE_AGENTS=${served}\n`);
+        assert.strictEqual(au.autoUpdateState(opts(w)).state, 'ask', `asked for '${served}'`);
+    }
+});
+
+// The data folder is the one the project's stamp names (an older install's moved root), as status and the library check read it - not the default `.alfred`.
+test('Claude Code left out in the data root the stamp names: not asked, and a malformed value there is named', () =>
+{
+    const w = world({ known: KNOWN(), user: { theme: 'dark' } });
+    fs.mkdirSync(path.join(w.root, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(w.root, '.claude', 'alfred-code.stamp'), 'sha: abc\ndata-root: var/data\n');
+    fs.mkdirSync(path.join(w.root, 'var', 'data'), { recursive: true });
+    const variables = path.join(w.root, 'var', 'data', '.variables');
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=cursor\n');
+    assert.deepStrictEqual(au.autoUpdateState(opts(w)), { state: 'not-asked', why: 'Claude Code is not served here (ALFRED_CODE_AGENTS)' });
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=Cursor\n');
+    assert.match(au.agentsNote({ projectRoot: w.root, env: opts(w).env }), /^!! agents: invalid - /);
+});
+
+test('Claude Code gate: an exported ALFRED_CODE_AGENTS=cursor with nothing saved still asks', () =>
+{
+    const w = world({ known: KNOWN(), user: { theme: 'dark' } });
+    assert.strictEqual(au.autoUpdateState(opts(w, { ALFRED_CODE_AGENTS: 'cursor' })).state, 'ask');
+});
+
+test('Claude Code gate: a malformed saved ALFRED_CODE_AGENTS asks as both and names the value', () =>
+{
+    const w = world({ known: KNOWN(), user: { theme: 'dark' } });
+    fs.mkdirSync(path.join(w.root, '.alfred'), { recursive: true });
+    const variables = path.join(w.root, '.alfred', '.variables');
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=Cursor\n');
+    assert.strictEqual(au.autoUpdateState(opts(w)).state, 'ask', 'read as both');
+    const note = "!! agents: invalid - ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed";
+    assert.strictEqual(au.agentsNote(opts(w)), note);
+    const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args, '--root', w.root, '--managed-file', w.managedFile], { env: { ...process.env, ...w.env }, encoding: 'utf8' });
+    assert.strictEqual(run().stdout, `${note}\nauto-update: ask envoydev\n`);
+    assert.strictEqual(run('--apply').stdout.split('\n')[0], note);
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=claude\n');
+    assert.strictEqual(au.agentsNote(opts(w)), '');
+    assert.match(run().stdout, /^auto-update: on for envoydev \(/, 'a readable value adds no line');
+});
+
 test('registered with no choice anywhere: ask; a yes adds the entry with the known source verbatim, and a re-run writes nothing', () =>
 {
     const w = world({ known: KNOWN(), user: { theme: 'dark', enabledPlugins: { 'alfred-code@envoydev': true } } });

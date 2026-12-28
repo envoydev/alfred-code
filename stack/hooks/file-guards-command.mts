@@ -7,13 +7,13 @@
 // node start alone costs ~30ms on macOS and ~90-130ms on a Windows guest (measured, R11 and the 2026-09-29 hooks
 // audit). This hook is the ONE process for all of them, on shell-guards.js's in-process runtime: each guard runs
 // as its own main module with its own gates, its own ledger row and its own fail-open, and the verdicts merge the
-// way Claude Code merges the same guards wired as separate hooks (shell-guards.js `combine`, whose header states
-// the rules). Every guard's block goes through the prelude's askOrBlock: an ask where a person can answer, a deny
+// way Claude Code merges the same guards wired as separate hooks (`combine` in shell-guards-merge.mts, by
+// the rules the header of shell-guards-command.mts states). Every guard's block goes through the prelude's askOrBlock: an ask where a person can answer, a deny
 // (exit 2 only on Cursor) where nobody can. A PROTECTIVE guard (the secret guard, on a Read or a Grep) runs first and its
 // deny is answered at once; its ask lets every later guard judge the call, so the one prompt names every harm.
 //
 // Each guard runs only for the tools its own manifest row named - the table below, which the manifest's rows are
-// held to (scripts/shell-guards.test.mts) - so a guard never judges a tool it was never wired on. instrument-tool-
+// held to (tests/shell-guards-file-guards.test.mts) - so a guard never judges a tool it was never wired on. instrument-tool-
 // usage is not here: it is wired on every tool (`.*`).
 //
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them; each guard runs its own.
@@ -27,7 +27,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./file-guards.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of hook-prelude.mts and shell-guards.js this file reads.
+// The members of hook-prelude.mts and shell-guards-command.mts this file reads.
 interface Prelude
 {
     useSession?: (session: string | undefined) => void;
@@ -42,12 +42,13 @@ interface ShellGuards
 {
     runGuard: (file: string, stdin: Buffer) => Promise<GuardResult>;
     isDenied: (result: GuardResult) => boolean;
+    lateRefusal: (stdin: Buffer, self: string, at: string, results: GuardResult[], spent: Record<string, number>) => GuardResult | null;
     unjudged: (stdin: Buffer, result: GuardResult, protective: ReadonlySet<string>) => GuardResult | null;
     combine: (results: GuardResult[]) => Verdict;
     exitWithVerdict: (verdict: Verdict) => void;
 }
 interface WiringRow { file?: string; matcher?: string; args?: string }
-interface ToolPayload { tool_name?: unknown; session_id?: unknown; agent_id?: unknown }
+interface ToolPayload { tool_name?: unknown; tool_input?: unknown; session_id?: unknown; agent_id?: unknown }
 
 // [guard, the tools its own manifest row matches], in the manifest's order.
 export const GUARDS: [string, string[]][] = [
@@ -56,6 +57,8 @@ export const GUARDS: [string, string[]][] = [
     ['guard-data-class', ['Read']],
     ['guard-fresh-session-start', ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']],
     ['guard-config-protection', ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']],
+    // an edit that changes layout alone
+    ['guard-layout-edit', ['Edit', 'MultiEdit']],
     // the read half (2026-11-26) takes Read, Grep and Glob: a read past the workspace asks first
     ['guard-cross-project-write', ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Read', 'Grep', 'Glob']],
     // no Glob on the rest: a Glob is no read of a section and no write, so docs-session did nothing on it but cost a process
@@ -66,6 +69,9 @@ export const GUARDS: [string, string[]][] = [
     ['rules-session', ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit']],
 ];
 export const NAMES = GUARDS.map(([g]) => g);
+// Half of the row's own limit (20s per guard, scripts/install/settings-hook-table.mts): past it, counted from the process
+// start, no further guard runs and the call is refused (shell-guards-merge.mts lateRefusal).
+export const DEADLINE_MS = 10000 * GUARDS.length;
 export const TOOLS = new Map(GUARDS);
 export const SELF = 'file-guards';
 // Every file tool, in one order, so a matcher built from any set of guards reads the same way.
@@ -121,11 +127,23 @@ function stoodDown(guard: string): boolean
     catch { return false; }
 }
 
+// Whether an edit's file can switch a guard off: the entry's own list (file-guards.js askWithoutCommand), which stands there too since that
+// one runs where this file did not load.
+const WATCHED = /(?:^|[\\/])(?:\.(?:claude|cursor)[\\/](?:settings(?:\.local)?\.json$|hooks(?:\.json$|[\\/]))|managed-settings(?:\.json$|\.d[\\/])|\.alfred[\\/](?:\.?variables|workspace\.json$|\.sensitive-paths$|stack(?:[\\/]rules(?:[\\/]|$)|$)))/i;
+function switchesGuards(call: ToolPayload): boolean
+{
+    const input = (call.tool_input && typeof call.tool_input === 'object' ? call.tool_input : {}) as { file_path?: unknown; notebook_path?: unknown };
+    const file = String(input.file_path || input.notebook_path || '');
+    const account = process.env.CLAUDE_CONFIG_DIR;
+    return WATCHED.test(file) || Boolean(account && path.resolve(file) === path.resolve(account, 'settings.json'));
+}
+
 // The runtime the guards run on (shell-guards-command.mts) did not load, so nothing judged the call. A call a PROTECTIVE guard
-// judges asks (a seat's is denied); any other call passes, as a crashed hook's does. Never returns.
+// judges asks (a seat's is denied), and so does an edit of a file that can switch a guard off, the config guard's matter under every
+// stand-down; any other call passes, as a crashed hook's does. Never returns.
 function askWithoutRuntime(call: ToolPayload, guards: string[]): never
 {
-    const protectedGuard = guards.find((g) => PROTECTIVE.has(g) && !stoodDown(g));
+    const protectedGuard = guards.find((g) => (g === 'guard-config-protection' ? switchesGuards(call) : PROTECTIVE.has(g) && !stoodDown(g)));
     let code = 0;
     if (protectedGuard !== undefined)
     {
@@ -174,10 +192,28 @@ async function main(): Promise<void>
     let shell: ShellGuards;
     try { shell = require(path.join(import.meta.dirname, 'shell-guards-command.mts')) as ShellGuards; }
     catch { askWithoutRuntime(call, guards); }
+    // an empty or cut copy loads with nothing in it
+    if ((shell as { LOADED_WHOLE?: boolean }).LOADED_WHOLE !== true) askWithoutRuntime(call, guards);
     const results: GuardResult[] = [];
+    // A mode command held during the turn is applied before the first guard reads a mode; a failure says nothing.
+    try
+    {
+        const held = (require('./mode-queue.mts') as { queuedResult(stdin: Buffer): GuardResult | null }).queuedResult(stdin);
+        if (held) results.push(held);
+    }
+    catch { /* the guards judge the call */ }
+    const spent: Record<string, number> = {};
     for (const g of guards)
     {
+        const at = performance.now();
+        if (at > DEADLINE_MS)
+        {
+            const refusal = shell.lateRefusal(stdin, SELF, g, results, spent);
+            if (refusal) results.push(refusal);
+            break;
+        }
         const ran = await shell.runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        spent[g] = Math.round(performance.now() - at);
         const r = shell.unjudged(stdin, ran, PROTECTIVE) ?? ran; // a protective guard that gave no answer judged nothing: an ask, never a pass
         results.push(r);
         // A protective deny is a correct answer alone, so it is answered now (shell-guards.js, 2.1.5 M2); an ask is not.
@@ -186,4 +222,8 @@ async function main(): Promise<void>
     shell.exitWithVerdict(shell.combine(results.sort((a, b) => NAMES.indexOf(a.guard.replace(/\.js$/, '')) - NAMES.indexOf(b.guard.replace(/\.js$/, '')))));
 }
 
-if (IS_MAIN) main().catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+// main starts after this file has been read to its end, so a copy cut short never has it reading the payload the fallback needs.
+// The LAST statement sets the marker, which the entry asks for and `ran` waits for (shell-guards-command.mts).
+export let LOADED_WHOLE = false;
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => (LOADED_WHOLE ? main() : undefined)).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); }) : undefined;
+LOADED_WHOLE = true;

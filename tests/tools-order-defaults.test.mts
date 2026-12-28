@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as tools from '../stack/skills/capture-preferences/scripts/tools-command.mts';
-import { TOOLS, MEMORY_LINE, DOC_REL, sandbox, server, NAV_ENTRY } from './tools-order-fixture.mts';
+import { MEMORY_LINE, DOC_REL, sandbox, server, NAV_ENTRY } from './tools-order-fixture.mts';
 
 const NAV = 'mcp__plugin_alfred-navigation_alfred-navigation__'; // mcp-fixture
 const JETBRAINS = server('mcp__jetbrains__', 'own:jetbrains', ['find_usages', 'get_symbol_info', 'execute_terminal_command']);

@@ -2,15 +2,13 @@
 import { splitPick, stackSeat } from '../derive-state-command.mts';
 import type { Logger } from './plugins-command.mts';
 import { nameOfPlugin } from './selection-lines.mts';
-import type { Renamed, RenameOptions, Picked, Settings, DenyOptions } from './selection-types.mts';
+import { FORMER_PLUGINS, RENAMED_KIND } from './selection-constants.mts';
+import type { ItemWord, Renamed, RenameOptions, Picked, Settings, DenyOptions } from './selection-types.mts';
 
-// R109: plugins the stack once offered and no longer does, each with the release that dropped it. NOT a
-// retirement: each belongs to another marketplace, so no run installs, refreshes, disables or
-// uninstalls one - an installed copy is the user's own. A pick of one (a selection line, an --add) is
+// A pick of a plugin the stack no longer offers (FORMER_PLUGINS) - a selection line, an --add - is
 // dropped with ONE line; the listed copy an older install picked is named on the first update past
 // that release only (the retired-MCP pattern, mcp.dueRetired), and is silent after it. `said` carries
 // the names already told across the run's calls, so one run says each once.
-export const FORMER_PLUGINS = { superpowers: '2.0.0' };
 export function dropFormerPicks({ lines = [], listing = [], lastVersion = '', compare, log = () => {}, said = new Set() }: { lines?: string[] | undefined; listing?: { name?: string | undefined }[] | undefined; lastVersion?: string | undefined; compare?: ((a: string, b: string) => number) | undefined; log?: Logger | undefined; said?: Set<string> | undefined } = {}): string[]
 {
     const former = (l: unknown): string | null =>
@@ -39,8 +37,6 @@ export function dropFormerPicks({ lines = [], listing = [], lastVersion = '', co
 // (--selection, --add, --drop); each is read under the new name here, so a pick is carried and a
 // switch-off holds, and the old copy goes with the retired list. `said` makes it one line per rename
 // per run, whichever of those places names it first.
-const RENAMED_KIND: { skill: 'skills'; agent: 'agents'; rule: 'rules'; mcp: 'mcps'; hook: 'hooks' } = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', hook: 'hooks' };
-export type ItemWord = keyof typeof RENAMED_KIND;
 export function renamedTo({ renamed, kind, name, log = () => {}, said = new Set(), owed }: { renamed?: Renamed | null | undefined; kind: ItemWord; name: string; log?: Logger | undefined; said?: Set<string> | undefined; owed?: Map<string, string> | undefined }): string
 {
     const to = ((renamed && renamed[RENAMED_KIND[kind]]) || {})[name];

@@ -1,6 +1,19 @@
 {
   "_comment": "Shared-rules registry - the sanctioned exceptions to one-home-per-piece: rules whose text deliberately lives in more than one stack file (one canonical owner + inline restatements, no prose cross-mentions). Each copy is pinned by a marker - a distinctive phrase from that file's own wording, matched whitespace-normalized so md line wrapping never breaks it. Lint check 24 fails the moment any copy's marker no longer matches, and the finding lists every other copy - the multi-home sync is forced by the lint, not remembered. Repo-internal, never shipped.",
   "rules": {
+    "session-pick-reuse": {
+      "_note": "The reuse of a pick this session's chat already holds (design mode, reviewer), in the two files that put those asks. Both copies carried size values no flow prints until the skill audit of 2026-12-24. The sentence after the marker differs on purpose: task-solve also names the build mode.",
+      "owner": {
+        "file": "stack/skills/task-solve/references/step-mechanics.md",
+        "marker": "Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|small|standard|cross>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted:"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/task-design/references/design-mode.md",
+          "marker": "Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|small|standard|cross>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted:"
+        }
+      ]
+    },
     "repair-router-ask-first": {
       "_note": "Audit 2026-10-30 RU-02: on a red .NET or Angular build two first steps met - the always-on interaction rule's 'Code fails - the FIRST action is the habits-root-cause Skill call' and the routers' resolver ask. The routers state the one order (the ask, then the root-cause load on an in-session pick), so the more specific rule says outright that it goes first; both routers carry it word for word.",
       "owner": {
@@ -78,7 +91,7 @@
       ]
     },
     "verifier-owed-check": {
-      "_note": "A check a verifier cannot run or observe in its seat - a run it names on its deferred_runs: line, or a form, view or live check it holds no tool for - is owed to the main session, not failed: with every check the seat ran green it returns SIGNED_OFF with that check on its line, and the main session runs it or puts it to the user before the commit; a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, and the gate runs again. The integration-reviewer, the final gate, carries the same exception for an E2E path it does not drive, with commit_allowed: false until the main session runs it green. Before it, 'unverified is never SIGNED_OFF' left such a gate no reachable status, while the protocol has the main session run the deferred runs once after the verifier returns and the integration-reviewer starts only on each verifier's SIGNED_OFF (audit 2026-11-29 SET29-1, Q2).",
+      "_note": "A check a verifier cannot run or observe in its seat - a run it names on its deferred_runs: line, or a form, view or live check it holds no tool for, may not run or has no installed skill to judge - is owed to the main session, not failed: with every check the seat ran green it returns SIGNED_OFF with that check on its line, and the main session runs it or puts it to the user before the commit; a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, and the gate runs again. The integration-reviewer, the final gate, carries the same exception for an E2E path it does not drive, with commit_allowed: false until the main session runs it green. Before it, 'unverified is never SIGNED_OFF' left such a gate no reachable status, while the protocol has the main session run the deferred runs once after the verifier returns and the integration-reviewer starts only on each verifier's SIGNED_OFF (audit 2026-11-29 SET29-1, Q2).",
       "owner": {
         "file": "stack/agents/browser-extension-verifier.md",
         "marker": "except a check owed to the main session"
@@ -101,13 +114,55 @@
           "marker": "except a check owed to the main session"
         },
         {
+          "file": "stack/agents/windows-service-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/windows-service-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each check owed to the main session"
+        },
+        {
+          "file": "stack/agents/devops-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/devops-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each check owed to the main session"
+        },
+        {
           "file": "stack/agents/integration-reviewer.md",
           "marker": "except a check owed to the main session"
         }
       ]
     },
+    "verifier-companion-check-owed": {
+      "_note": "A desktop gate can meet a companion service: its designer plans one inline where the project has no Windows Service vertical. A host-lifecycle or SCM check it cannot gate is owed to the main session, as verifier-owed-check says, or the work item has no reachable SIGNED_OFF (agents audit 2026-12-25, V3-01).",
+      "owner": {
+        "file": "stack/agents/wpf-verifier.md",
+        "marker": "on a companion service, a host-lifecycle or SCM check that no installed skill covers or that needs the service installed"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/winforms-verifier.md",
+          "marker": "on a companion service, a host-lifecycle or SCM check that no installed skill covers or that needs the service installed"
+        }
+      ]
+    },
+    "verifier-forge-run-owed": {
+      "_note": "A check that only a pushed commit can prove - a workflow on its own forge - cannot meet the 'before the commit' deadline of verifier-owed-check. It is still owed: the user hears of it before the commit, the main session reads the run after the push, and a red run reopens the lane. The push stays the user's.",
+      "owner": {
+        "file": "stack/skills/task-solve-cross/references/agent-output-protocol.md",
+        "marker": "run that needs a pushed commit, such as a workflow on its own forge, does not hold the commit: the main session tells the user before the commit that the run is still owed, and reads it once the user has the branch pushed; the check is never a reason to push"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/devops-verifier.md",
+          "marker": "run that needs a pushed commit, such as a workflow on its own forge, does not hold the commit: the main session tells the user before the commit that the run is still owed, and reads it once the user has the branch pushed; the check is never a reason to push"
+        }
+      ]
+    },
     "docs-root-resolution": {
-      "_note": "The docs root is <data root>/docs and the data root is always .alfred (the fixed root, 3.11.0), so .alfred/docs; outside .claude/, the directory Claude Code protects (2.0.0). ALFRED_CODE_DOCS_PATH is retired in 2.8.0 (the user's ruling of 2026-10-20, D7): no run writes it, an update moves the stack's docs from a leftover value and removes it (scripts/install/docs.js docsMovePlan), and every reader still reads a leftover key first for the 2.x line. The always-on alfred-docs-root rule is canonical; the code-level defaults (each hook's inline docsRootEnv() fallback, the installer's resolver, the re-stamp script) must state the same value. Every other code home of the fallback (the engines, the analyzers) is held to the same shape by scripts/docs-root-default.test.mts, which also fails on a NEW home spelling another default.",
+      "_note": "The docs root is <data root>/docs and the data root is always .alfred (the fixed root, 3.11.0), so .alfred/docs; outside .claude/, the directory Claude Code protects (2.0.0). ALFRED_CODE_DOCS_PATH is retired in 2.8.0 (the user's ruling of 2026-10-20, D7): no run writes it, an update moves the stack's docs from a leftover value and removes it (scripts/install/docs-root-move.mts docsMovePlan), and every reader still reads a leftover key first for the 2.x line. The always-on alfred-docs-root rule is canonical; the code-level defaults (each hook's inline docsRootEnv() fallback, the installer's resolver, the re-stamp script) must state the same value. Every other code home of the fallback (the engines, the analyzers) is held to the same shape by tests/docs-root-default.test.mts, which also fails on a NEW home spelling another default.",
       "owner": {
         "file": "stack/rules/alfred-docs-root.md",
         "marker": "always `<data root>/docs`, where `<data root>` is `.alfred`"
@@ -1725,10 +1780,10 @@
       ]
     },
     "dotnet11-runasync-rethrow": {
-      "_note": "The .NET 11 IHost.RunAsync / StopAsync rethrow of a failed BackgroundService's exception (learn.microsoft.com/dotnet/core/compatibility/extensions/11/ihost-runasync-stopasync-throw-backgroundservice-failure, an RC1 fact at the 2026-10-30 audit) - hosted-services owns the full note, windows-service the exit-code consequence. Version-coupled: .NET 11 GA, or the floor reaching .NET 11, rewrites both together (audit 2026-10-30 SKD-10).",
+      "_note": "The .NET 11 IHost.RunAsync / StopAsync rethrow of a failed BackgroundService's exception (learn.microsoft.com/dotnet/core/compatibility/extensions/11/ihost-runasync-stopasync-throw-backgroundservice-failure, released with .NET 11 in November 2026) - hosted-services owns the full note, windows-service the exit-code consequence. Version-coupled: the floor reaching .NET 11 rewrites both together (audit 2026-10-30 SKD-10).",
       "owner": {
         "file": "stack/skills/dotnet-hosted-services/references/newer-versions.md",
-        "marker": "`IHost.RunAsync`/`StopAsync` (and their synchronous forms) will *throw* the captured `BackgroundService` exception instead of completing quietly"
+        "marker": "`IHost.RunAsync`/`StopAsync` (and their synchronous forms) *throw* the captured `BackgroundService` exception instead of completing quietly"
       },
       "sites": [
         {
@@ -1738,7 +1793,7 @@
       ]
     },
     "review-target-read": {
-      "_note": "The two own reviewers read their target the same way: the `## Target` section (the change set, a branch, a change request, paths, and where the code is read) is byte-identical in review-code and review-security, and their Dispatch paragraph counts the target with the same sentence. It drifted unregistered until the 2026-10-30 audit (SKF-04); the markers pin both ends of the Target section and the count, and scripts/own-reviewers.test.mts fails a Target section that differs between the two.",
+      "_note": "The two own reviewers read their target the same way: the `## Target` section (the change set, a branch, a change request, paths, and where the code is read) is byte-identical in review-code and review-security, and their Dispatch paragraph counts the target with the same sentence. It drifted unregistered until the 2026-10-30 audit (SKF-04); the markers pin both ends of the Target section and the count, and tests/own-reviewers.test.mts fails a Target section that differs between the two.",
       "owner": {
         "file": "stack/skills/review-code/SKILL.md",
         "marker": "the secret guard reads the files a command names and refuses the call when one holds a credential"
@@ -1767,7 +1822,7 @@
       ]
     },
     "review-passes-vendored": {
-      "_note": "review-code's eight review passes and refute pass, vendored VERBATIM (whole file) into task-verify-code, which runs passes 1, 2, 3, 5 and 6 from its own copy - a pointer into another skill's folder breaks wherever that folder is absent (a Cursor install, a trimmed install) and named a Claude-only path (2026-10-30 audit SKF-01). An edit to the owner is a copy of the whole file over the site; scripts/own-reviewers.test.mts fails the pair when they differ.",
+      "_note": "review-code's eight review passes and refute pass, vendored VERBATIM (whole file) into task-verify-code, which runs passes 1, 2, 3, 5 and 6 from its own copy - a pointer into another skill's folder breaks wherever that folder is absent (a Cursor install, a trimmed install) and named a Claude-only path (2026-10-30 audit SKF-01). An edit to the owner is a copy of the whole file over the site; tests/own-reviewers.test.mts fails the pair when they differ.",
       "owner": {
         "file": "stack/skills/review-code/references/passes.md",
         "marker": "The method `review-code` runs, and `task-verify-code` uses for its code checks."
@@ -1787,19 +1842,11 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
-          "marker": "The main session is the only orchestrator for the whole vertical"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
-          "marker": "The main session is the only orchestrator for the whole vertical"
-        },
-        {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
           "marker": "The main session is the only orchestrator for the whole vertical"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "The main session is the only orchestrator for the whole vertical"
         }
       ]
@@ -1820,15 +1867,7 @@
           "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), queueing the rest as seats return"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
-          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), queueing the rest as seats return"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
-          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), queueing the rest as seats return"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), queueing the rest as seats return"
         },
         {
@@ -1844,8 +1883,8 @@
           "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), each on its frontmatter model"
         },
         {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), routes a red build/test"
+          "file": "stack/skills/loop-quality/references/test-coverage-quality.md",
+          "marker": "up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5)"
         },
         {
           "file": "stack/skills/capture-awareness/references/project-code-style.md",
@@ -1914,22 +1953,14 @@
       ]
     },
     "fresh-session-at-boundaries": {
-      "_note": "The long-run session-cost guidance: a loop's round/stage boundary is a fresh-session resume point with the reconciled doc as the handoff, because measured session analysis shows carried-forward conversation (not tool output) dominates cost. Restated in each loop.",
+      "_note": "The long-run session-cost guidance: a loop's round/stage boundary is a fresh-session resume point with the reconciled doc as the handoff, because measured session analysis shows carried-forward conversation (not tool output) dominates cost.",
       "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
+        "file": "stack/skills/loop-quality/SKILL.md",
         "marker": "fresh-session resume point"
       },
       "sites": [
         {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "fresh-session resume point"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "fresh-session resume point"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
           "marker": "fresh-session resume point"
         }
       ]
@@ -1959,15 +1990,7 @@
           "marker": "the scoping verdict IS the mode ask"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "ask ONE question before ANALYZE"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "ask ONE question before ANALYZE"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "ask ONE question before ANALYZE"
         },
         {
@@ -2011,7 +2034,7 @@
           "marker": "ask ONE question before GATHER"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
           "marker": "ask ONE question before DISCOVERY"
         }
       ]
@@ -2058,19 +2081,7 @@
           "marker": "an earlier session's leftover stamp is not consent"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "an earlier session's leftover stamp is not consent"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "an earlier session's leftover stamp is not consent"
-        },
-        {
           "file": "stack/skills/task-build-from-scratch/SKILL.md",
-          "marker": "an earlier session's leftover stamp is not consent"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
           "marker": "an earlier session's leftover stamp is not consent"
         },
         {
@@ -2082,7 +2093,11 @@
           "marker": "an earlier session's leftover stamp is not consent"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "an earlier session's leftover stamp is not consent"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "an earlier session's leftover stamp is not consent"
         }
       ]
@@ -2116,7 +2131,7 @@
           "marker": "- **Any OS:** `node \"$TMP/repo/scripts/install/alfred-code.js\" update --source"
         },
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "- **Any OS:** `node \"$TMP/repo/scripts/install/alfred-code.js\" update --source"
         },
         {
@@ -2133,44 +2148,44 @@
       "_note": "The implementers' loop findings-plan carve-out (any loop brief without a contract_version) (skip the START memory sequence + contract_version, hand-off write only when the brief names it) - identical in all 10 implementer seats because any subset installs per project; the trio memory contract stays the default.",
       "owner": {
         "file": "stack/agents/aspnet-implementer.md",
-        "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+        "marker": "loop findings-plan - `loop-quality`"
       },
       "sites": [
         {
           "file": "stack/agents/browser-extension-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/console-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/data-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/devops-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/ionic-angular-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/web-angular-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/windows-service-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/winforms-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         },
         {
           "file": "stack/agents/wpf-implementer.md",
-          "marker": "loop findings-plan - `loop-code-quality`, `loop-architecture-quality`, `loop-test-coverage-quality`"
+          "marker": "loop findings-plan - `loop-quality`"
         }
       ]
     },
@@ -2297,7 +2312,7 @@
           "marker": "the line is the user's to run: never attempt it"
         },
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "the line is addressed to the user, never acted on"
         },
         {
@@ -2351,23 +2366,6 @@
         }
       ]
     },
-    "loop-close-commit-ask": {
-      "_note": "The loop close-out commit decision goes through AskUserQuestion - the local commit recommended and listed first, Hold second (the user's ruling 2026-10-13: a commit stays on this machine and is undone with git reset --soft HEAD~1; a push is held), a picked commit running habits-commit-checkpoint whole (the flows' close template; the commit guard blocks a commit with no receipt) - never a prose 'your call' bullet. Verbatim in all three loops because each installs alone.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "the commit decision is the ask below, never a prose 'your call' bullet"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "the commit decision is the ask below, never a prose 'your call' bullet"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "the commit decision is the ask below, never a prose 'your call' bullet"
-        }
-      ]
-    },
     "commit-ask-owed-mark": {
       "_note": "The commit ask that names anything still owed (a gate not run, a review skipped) marks 'Show the diff first', never Hold - the user's ruling 2026-10-13 (76d40e53). The always-on git rule restated it with Hold marked while the checkpoint template marked the diff, and the stop-contract hook asks for one mark in every home (audit 2026-10-14 SKC02). The git rule's copy moved to the git preferences seed with the 2026-10-21 preferences layout (its locked consent entry).",
       "owner": {
@@ -2378,40 +2376,6 @@
         {
           "file": "stack/skills/capture-preferences/references/git-seed.md",
           "marker": "when it names anything still owed, 'Show the diff first' takes the mark, and every push or publish ask marks holding"
-        }
-      ]
-    },
-    "loop-blocked-capture-retry": {
-      "_note": "A capture Skill call the fresh-session guard blocks is answered through one marked ask, and a 'continue' answer re-issues the same call - the guard records the offer and passes the retry until the context grows 1.5x past it (scripts/guard-hooks.test.js 'the size offer is answerable'). Replaces 'never retry a blocked call - read the capture's SKILL.md instead' (2026-10-08 audit C5), verbatim in all three loops.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it"
-        }
-      ]
-    },
-    "loop-round-receipt": {
-      "_note": "The round verdict line carries the fresh-session ask's receipt, sourced only from the AskUserQuestion answer; measured parentheticals are per-loop by design.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "next: fresh-session | continue"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "next: fresh-session | continue"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "next: fresh-session | continue"
         }
       ]
     },
@@ -2445,23 +2409,6 @@
         }
       ]
     },
-    "small-tier-dispatch-consent": {
-      "_note": "In DELEGATED mode the mode ask's answer is the dispatch consent for small-tier work - the loop stamps state/approvals/APPROVAL (APPROVED small-tier) the moment it lands, rewritten as substantial approvals arrive, because the dispatch guard is tier-blind. loop-code-quality's AUTO-stamp is the same policy in its own shape, deliberately not pinned here.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "APPROVED small-tier"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "APPROVED small-tier"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "APPROVED small-tier"
-        }
-      ]
-    },
     "commit-gate-receipt": {
       "_note": "The pre-commit checkpoint receipt: <data root>/state/approvals/COMMIT-GATE, first line VERIFIED <phrase> / WAIVED - \"<words>\". habits-commit-checkpoint canonical (lifecycle incl. clearing - the protocol left the always-on alfred-git rule in 0.2.71; the git rules now live in GIT-PREFERENCES.md's locked entries, which preferences-session.js hands over at the first git write); verify-code writes it as the checkpoint reviewer; alfred-security binds the security-review pass; the hook enforces.",
       "owner": {
@@ -2475,7 +2422,7 @@
         },
         {
           "file": "stack/rules/alfred-security.md",
-          "marker": "receipt (habits-commit-checkpoint) is written `VERIFIED`"
+          "marker": "receipt is written `VERIFIED`"
         },
         {
           "file": "stack/hooks/guard-ungated-commit-command.mts",
@@ -2551,24 +2498,16 @@
           "marker": "a `Leftovers:` line - what the instrumented runs started"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
           "marker": "Leftovers - what the pipeline's gate and audit runs started"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "tear-down-vs-keep through the same AskUserQuestion call"
-        },
-        {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "tear-down-vs-keep through the same AskUserQuestion call"
         },
         {
           "file": "stack/skills/task-solve-cross/SKILL.md",
           "marker": "names what this run started to build, test, or verify"
         },
         {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "tear-down-vs-keep through the same AskUserQuestion call"
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "tear-down-vs-keep through AskUserQuestion, in a call of its own"
         }
       ]
     },
@@ -2919,15 +2858,7 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
-          "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
-        },
-        {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
-          "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
           "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
         },
         {
@@ -2971,7 +2902,7 @@
           "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "step zero is `git rev-parse HEAD` against the brief's pinned base sha"
         }
       ]
@@ -3198,27 +3129,23 @@
           "marker": "notes purged: <names|none>"
         },
         {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "notes purged: <names|none>"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/references/delegated-mode.md",
-          "marker": "notes purged: <names|none>"
-        },
-        {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "notes purged: <names|none>"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "notes purged: <names|none>"
-        },
-        {
           "file": "stack/skills/task-solve-cross/SKILL.md",
           "marker": "notes purged: <names|none>"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "notes purged: <names|none>"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
+          "marker": "notes purged: <names|none>"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/loop-mechanics.md",
+          "marker": "notes purged: <names|none>"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
           "marker": "notes purged: <names|none>"
         }
       ]
@@ -3231,19 +3158,11 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
-          "marker": "The purge is counted, not claimed"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
-          "marker": "The purge is counted, not claimed"
-        },
-        {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
           "marker": "The purge is counted, not claimed"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "The purge is counted, not claimed"
         },
         {
@@ -3260,23 +3179,15 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
-          "marker": "is never DONE and never resumed as-is"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
-          "marker": "is never DONE and never resumed as-is"
-        },
-        {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
           "marker": "is never DONE and never resumed as-is"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
           "marker": "is never DONE and never resumed as-is"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/delegated-mode.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "is never DONE and never resumed as-is"
         },
         {
@@ -3296,24 +3207,24 @@
     "loop-stage-findings-gate-line": {
       "_note": "The starter stage prompts' shared findings-gate line - a deviation is a finding only with a named breakage; a wrong finding costs more than a missed one. Byte-identical across the five audit stage prompts.",
       "owner": {
-        "file": "stack/skills/loop-code-quality/assets/loops-starter/code-quality.md",
+        "file": "stack/skills/loop-quality/assets/loops-starter/code-quality.md",
         "marker": "a wrong finding costs more than a missed one"
       },
       "sites": [
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/structure.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/comments.md",
           "marker": "a wrong finding costs more than a missed one"
         },
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/naming.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/logging.md",
           "marker": "a wrong finding costs more than a missed one"
         },
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/comments.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/naming.md",
           "marker": "a wrong finding costs more than a missed one"
         },
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/logging.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/structure.md",
           "marker": "a wrong finding costs more than a missed one"
         }
       ]
@@ -3321,24 +3232,24 @@
     "loop-stage-bar-line": {
       "_note": "The starter stage prompts' shared Bar: line (zero findings at every severity, real findings only, open:[] valid on pass 1, never trimmed). Byte-identical across the five audit stage prompts.",
       "owner": {
-        "file": "stack/skills/loop-code-quality/assets/loops-starter/code-quality.md",
+        "file": "stack/skills/loop-quality/assets/loops-starter/code-quality.md",
         "marker": "Bar: zero findings at every severity - real findings only"
       },
       "sites": [
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/structure.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/comments.md",
           "marker": "Bar: zero findings at every severity - real findings only"
         },
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/naming.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/logging.md",
           "marker": "Bar: zero findings at every severity - real findings only"
         },
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/comments.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/naming.md",
           "marker": "Bar: zero findings at every severity - real findings only"
         },
         {
-          "file": "stack/skills/loop-code-quality/assets/loops-starter/logging.md",
+          "file": "stack/skills/loop-quality/assets/loops-starter/structure.md",
           "marker": "Bar: zero findings at every severity - real findings only"
         }
       ]
@@ -3385,7 +3296,7 @@
           "marker": "all four questions answered explicitly"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/rules.md",
+          "file": "stack/skills/loop-quality/references/rules.md",
           "marker": "all four are answered explicitly"
         },
         {
@@ -3761,7 +3672,15 @@
           "marker": "says it covers"
         },
         {
+          "file": "stack/agents/winforms-implementer.md",
+          "marker": "your skill list has"
+        },
+        {
           "file": "stack/agents/wpf-implementer.md",
+          "marker": "your skill list has"
+        },
+        {
+          "file": "stack/agents/winforms-verifier.md",
           "marker": "your skill list has"
         },
         {
@@ -3813,14 +3732,6 @@
           "marker": "says it covers"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
-          "marker": "match it from YOUR skill list by what each skill says it covers"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
-          "marker": "match it from YOUR skill list by what each skill says it covers"
-        },
-        {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
           "marker": "match it from YOUR skill list by what each skill says it covers"
         },
@@ -3829,7 +3740,7 @@
           "marker": "what it says it covers, never by a remembered name"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "match it from YOUR skill list by what each skill says it covers"
         },
         {
@@ -4194,7 +4105,7 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "400,000 tokens on a window of 1M or more, 280,000 on one of 300k up to 1M, 180,000 on any other"
         },
         {
@@ -4227,11 +4138,11 @@
           "marker": "const isVar = (s: string): boolean => /\\$\\{?[A-Za-z_]/.test(s);"
         },
         {
-          "file": "stack/hooks/shell-writes-words.mts",
+          "file": "stack/hooks/shell-writes-words-constants.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         },
         {
-          "file": "stack/hooks/guard-read-whole-file-command.mts",
+          "file": "stack/hooks/guard-read-whole-file-constants.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         }
       ]
@@ -4261,7 +4172,7 @@
       },
       "sites": [
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "NAMES that scope ('enabled at USER scope - removing it removes"
         }
       ]
@@ -4430,7 +4341,7 @@
       ]
     },
     "convention-rule-load-receipt": {
-      "_note": "The second half of the convention-rule attach contract, restated in every rule that carries [convention-rule-first-action] - the nine convention rules and markdown-docs (audit M66: skill-authoring carried the text unregistered, markdown-docs had no receipt at all; scripts/rule-prose.test.mts fails when the two entries list different files): the load is SAID out loud, because an unstated load is indistinguishable from no load in the transcript and in the user's reading alike. Pinned separately because the two halves are edited independently. The receipt sentence is followed by the compaction clause in every copy (audit 2026-10-30 RU-09): only csharp said the already-in-context skip ends at a compaction (measured: 23 .cs edits across two post-compaction tails with zero loads, the plan claiming the skill was 'loaded earlier this session'; a compaction carries a loaded skill forward only within a shared budget, the oldest dropped, a long one cut short), so the one clause now rides the receipt marker in all ten - the first-action phrase is followed by a different skill in each file, so its marker has no shared span to carry it.",
+      "_note": "The second half of the convention-rule attach contract, restated in every rule that carries [convention-rule-first-action] - the nine convention rules and markdown-docs (audit M66: skill-authoring carried the text unregistered, markdown-docs had no receipt at all; tests/rule-prose.test.mts fails when the two entries list different files): the load is SAID out loud, because an unstated load is indistinguishable from no load in the transcript and in the user's reading alike. Pinned separately because the two halves are edited independently. The receipt sentence is followed by the compaction clause in every copy (audit 2026-10-30 RU-09): only csharp said the already-in-context skip ends at a compaction (measured: 23 .cs edits across two post-compaction tails with zero loads, the plan claiming the skill was 'loaded earlier this session'; a compaction carries a loaded skill forward only within a shared budget, the oldest dropped, a long one cut short), so the one clause now rides the receipt marker in all ten - the first-action phrase is followed by a different skill in each file, so its marker has no shared span to carry it.",
       "owner": {
         "file": "stack/rules/csharp-conventions.md",
         "marker": "the receipt is what makes the load happen. A compaction ends the already-in-context skip - a loaded skill outlives one only within a shared budget"
@@ -5431,8 +5342,34 @@
         }
       ]
     },
+    "guided-context-gate": {
+      "_note": "The fresh-session answers of the context gate in configure and validate: what each answer does next, and that Run here is recorded so the gate skips for the session. scripts/context-gate.js decides whether the ask is due; this pins what the two bodies do with the answer. init.md measures by itself (where-to-run-ask-threshold) and update.md acts on the hook note alone, so neither carries it.",
+      "owner": {
+        "file": "setup-plugin/commands/configure.md",
+        "marker": "Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: run `node \"$TMP/repo/scripts/walk-answers.js\" record --root . --run-here`, then start step 1 now - the gate then skips for this session. Not now: remove `$TMP`, say what is owed and end the turn."
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/commands/validate.md",
+          "marker": "Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: run `node \"$TMP/repo/scripts/walk-answers.js\" record --root . --run-here`, then start step 1 now - the gate then skips for this session. Not now: remove `$TMP`, say what is owed and end the turn."
+        }
+      ]
+    },
+    "guided-kept-for-child-flag": {
+      "_note": "How a drop line kept for a set-aside child is passed to apply-plan.js: one --kept-for-child per line, so its --drop is left off. configure step 11 and validate step 10 carry it word for word, since command bodies do not co-load.",
+      "owner": {
+        "file": "setup-plugin/references/apply-selection.md",
+        "marker": "is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off."
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/commands/validate.md",
+          "marker": "is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off."
+        }
+      ]
+    },
     "guided-skeleton-invariant": {
-      "_note": "Every run prints every numbered banner exactly once in order; a step that does not apply prints its banner plus one no-op line. init's install phase and configure carry the paragraph verbatim (11 and 13 steps).",
+      "_note": "Every run prints every numbered banner exactly once in order; a step that does not apply prints its banner plus one no-op line. init's install phase and configure carry the paragraph verbatim (10 and 12 steps).",
       "owner": {
         "file": "setup-plugin/references/init-install.md",
         "marker": "The skeleton is INVARIANT - the stability contract"
@@ -5452,7 +5389,7 @@
       },
       "sites": [
         {
-          "file": "setup-plugin/commands/configure.md",
+          "file": "setup-plugin/references/apply-selection.md",
           "marker": "Fixed shape, three blocks:** (1) one verdict line - `blockers: N · warnings: N`"
         }
       ]
@@ -5465,7 +5402,7 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/references/architecture-quality.md",
           "marker": "a skill-level pin lasts only for the turn it activates in"
         },
         {
@@ -5494,15 +5431,7 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
-        },
-        {
           "file": "stack/skills/task-build-from-scratch/SKILL.md",
-          "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
         },
         {
@@ -5510,7 +5439,7 @@
           "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
         },
         {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
         },
         {
@@ -5518,7 +5447,7 @@
           "marker": "Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>`"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
           "marker": "written with the Write tool at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL`"
         },
         {
@@ -5787,10 +5716,6 @@
       },
       "sites": [
         {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
-        },
-        {
           "file": "stack/skills/capture-awareness/references/related-projects.md",
           "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
         },
@@ -5803,23 +5728,23 @@
           "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
-          "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
-        },
-        {
           "file": "stack/skills/capture-quality/references/architecture-quality.md",
           "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
           "marker": "DELEGATED vs INLINE keys on dispatch capability, not file presence"
         }
       ]
     },
     "never-weaken-the-bar": {
-      "_note": "Never weaken, skip or delete a check, test or assertion to make a bar appear met - a fix that would break a test is a finding, not a fix. The quality loop's run rules own it; the upgrade flow restates it for its stage gates. loop-architecture-quality carries a third copy (handed off to the rules/architecture seat to add as a site).",
+      "_note": "Never weaken, skip or delete a check, test or assertion to make a bar appear met - a fix that would break a test is a finding, not a fix. The quality loop's run rules own it; the upgrade flow restates it for its stage gates.",
       "owner": {
-        "file": "stack/skills/loop-code-quality/references/rules.md",
+        "file": "stack/skills/loop-quality/references/rules.md",
         "marker": "Never weaken, skip, or delete a check, test, or assertion to make a bar appear met"
       },
       "sites": [
@@ -5828,7 +5753,7 @@
           "marker": "Never weaken a test, suppress a warning, or skip a stage gate to make a stage look green"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "Never weaken a test or delete an assertion to make a con look resolved"
         }
       ]
@@ -6475,7 +6400,7 @@
       ]
     },
     "inventory-read-back": {
-      "_note": "configure and validate inventory an install through the installer's own read-back (`update --installed-only --print-plan --plan-out`), the same read an update writes back, and apply their walk as --add / --drop over it. A hand inventory unioned what the plugin entries carry without the denied seats, so every apply switched them back on; a --selection apply rebuilt the install from a disk that holds only the library copies. status still inventories by hand, on its own.",
+      "_note": "configure and validate inventory an install through the installer's own read-back (`update --installed-only --print-plan --plan-out`), the same read an update writes back, and apply their walk as --add / --drop over it. A hand inventory unioned what the plugin entries carry without the denied seats, so every apply switched them back on; a --selection apply rebuilt the install from a disk that holds only the library copies. status only reads: it prints `status-tables.js`'s tables.",
       "owner": {
         "file": "setup-plugin/commands/configure.md",
         "marker": "--installed-only --print-plan --plan-out \"$TMP/installed.json\""
@@ -6487,36 +6412,41 @@
         }
       ]
     },
+    "parked-act-mask-query": {
+      "_note": "The secret query value shape a parked act is masked by (hook-prelude-host.mts) and the history record too. The engine stands alone in a project, so it holds a copy.",
+      "owner": { "file": "stack/hooks/hook-prelude-host.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" },
+      "sites": [{ "file": "stack/hooks/history-mask-constants.mts", "marker": "const SECRET_QUERY_RE = /([?&](?:[\\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\\w.-]*|key|sig|pwd)=)[^&\\s'\"]+/gi;" }]
+    },
     "credential-literal-shapes": {
-      "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), memory.js to redact what the session start injects, and instrument-tool-usage.js to mask its detail hints.",
+      "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), history.js to redact the text it stores and prints, and instrument-tool-usage.js to mask its detail hints.",
       "owner": {
         "file": "stack/hooks/guard-secret-value-words.mts",
-        "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+        "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
       },
       "sites": [
         {
           "file": "scripts/credential-shapes.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/guard-ungated-commit-command.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/history-base.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "file": "stack/hooks/history-mask-constants.mts",
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/guard-stop-contract-command.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/instrument-tool-usage-command.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "file": "stack/hooks/instrument-tool-usage-constants.mts",
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
           "file": "stack/hooks/hook-prelude-host.mts",
-          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
+          "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         }
       ]
     },
@@ -6538,7 +6468,7 @@
       ]
     },
     "env-reader": {
-      "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the three engines (docs.js, memory.js, history.js) and data-root.mts (read by the installer and plugin-root scripts) ship without the prelude beside them on at least one route, so each carries its own byte-identical inline copy instead of a require. A change to the reader is five edits, not one.",
+      "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the engines docs.js and history.js, the layout module, data-root.mts (read by the installer and plugin-root scripts) and five skill scripts ship without the prelude beside them on at least one route, so each carries its own inline copy, the body byte-identical, instead of a require. A change to the reader is ten edits - the owner and the nine sites below - not one.",
       "owner": {
         "file": "stack/hooks/hook-prelude-gates.mts",
         "marker": "function envOf(env: Record<string, unknown>, suffix: string): unknown\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
@@ -6553,7 +6483,7 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/mcp/data-root.mts",
+          "file": "stack/mcp/data-root/logic.mts",
           "marker": "function envOf(env: NodeJS.ProcessEnv, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6561,15 +6491,15 @@
           "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts",
+          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6577,20 +6507,20 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
+          "file": "stack/skills/capture-quality/scripts/quality-state-effects.mts",
           "marker": "const envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n};"
         }
       ]
     },
     "install-records": {
-      "_note": "What marks a folder as set up (review 2.1.6 re-verify 3 S3): hook-prelude's 'set up' gate and layout.js projectRootOf - the one project-root resolver the secret guard and the handoff bus read (memory.js held it until 2.10.1 retired it) - look for the same install records, inside the same bound (re-verify 4 T1): the folder up to its git top level and a linked worktree's main checkout, never an ancestor above that top level. layout.js is copied into .claude/hooks on every route without the prelude beside it, so it carries its own copy of the list; a record added to one is added to both.",
+      "_note": "What marks a folder as set up (review 2.1.6 re-verify 3 S3): hook-prelude's 'set up' gate and layout-roots.mts projectRootOf - the one project-root resolver the secret guard and the handoff bus read (memory.js held it until 2.10.1 retired it) - look for the same install records, inside the same bound (re-verify 4 T1): the folder up to its git top level and a linked worktree's main checkout, never an ancestor above that top level. layout-roots.mts is copied into .claude/hooks on every route without the prelude beside it, so it carries its own copy of the list; a record added to one is added to both.",
       "owner": {
         "file": "stack/hooks/hook-prelude-twin.mts",
         "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
       },
       "sites": [
         {
-          "file": "stack/hooks/layout-plans.mts",
+          "file": "stack/hooks/layout-roots.mts",
           "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
         }
       ]
@@ -6693,104 +6623,15 @@
         }
       ]
     },
-    "loop-declined-set": {
-      "_note": "A loop keeps what the user declined this run as an in-context list, never a file, so a declined finding is not re-proposed within the run and nothing about it outlives the run. Owned by the architecture-quality loop; restated in the code-quality and coverage loops.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "an in-context list only, never written to a file"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "an in-context list only, never written to a file"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "an in-context list only, never written to a file"
-        }
-      ]
-    },
-    "loop-green-across-round": {
-      "_note": "Every improvement loop keeps the build and tests green across the round: each fix batch re-runs them and a red routes to the matching resolver before the next item. Owned by the architecture-quality loop; restated in the other two loops.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "green across the round"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "green across the round"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "green across the round"
-        }
-      ]
-    },
-    "loop-plateau-stop": {
-      "_note": "The plateau stop: a round whose open set equals the previous round's with nothing now resolvable stops the loop rather than re-running identically. Owned by the architecture-quality loop; restated in the other two loops.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "equals the previous round's and none is now resolvable"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "equals the previous round's and none is now resolvable"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "equals the previous round's and none is now resolvable"
-        }
-      ]
-    },
-    "loop-tier-routing-authority": {
-      "_note": "In every improvement loop the item's tier decides where it routes: no silent upgrade of a small item into a rewrite, no downgrade of a structural one past its approval gate. Owned by the architecture-quality loop; restated in the other two loops.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "is the routing authority"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "is the routing authority"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "is the routing authority"
-        }
-      ]
-    },
-    "loop-retier-through-ask": {
-      "_note": "When the designer's findings shrink an approved structural item, its tier changes only through the user's ask, never silently. Owned by the architecture-quality loop; restated in the code-quality loop.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "Re-tier only through the ask"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "Re-tier only through the ask"
-        }
-      ]
-    },
     "seat-fan-out-flat": {
-      "_note": "The main session is the only orchestrator: seats carry no Agent tool so the fan-out stays flat. Owned by the cross-task orchestrator; restated in the three loops that fan seats out.",
+      "_note": "The main session is the only orchestrator: seats carry no Agent tool so the fan-out stays flat. Owned by the cross-task orchestrator; restated in the quality loop, which fans seats out.",
       "owner": {
         "file": "stack/skills/task-solve-cross/SKILL.md",
         "marker": "so the fan-out stays flat"
       },
       "sites": [
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "so the fan-out stays flat"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "so the fan-out stays flat"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "so the fan-out stays flat"
         }
       ]
@@ -6861,28 +6702,28 @@
       ]
     },
     "glob-to-regex": {
-      "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). the docs engine (docs-command.mts and its parts, globRe in docs-base.mts) ships alone beside the engine copy and preferences-session-paths.mts ships with the plugin, so neither can import the other.",
+      "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). The docs engine (docs-command.mts and its parts, globRe in docs-base.mts) ships alone beside the engine copy and preferences-session-text.mts ships with the plugin, so neither can import the other.",
       "owner": {
         "file": "stack/hooks/docs-base.mts",
-        "marker": "const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
+        "marker": "const globRe = (g: string) => new RegExp(`^${g.replace(/\\*{3,}/g, '**').replace(/(?:\\*\\*\\/)+(?=\\*\\*)/g, '').split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
       },
       "sites": [
         {
-          "file": "stack/hooks/preferences-session-paths.mts",
-          "marker": "const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
+          "file": "stack/hooks/preferences-session-text.mts",
+          "marker": "const globRe = (g: string) => new RegExp(`^${g.replace(/\\*{3,}/g, '**').replace(/(?:\\*\\*\\/)+(?=\\*\\*)/g, '').split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
         }
       ]
     },
-    "legacy-docs-root": {
-      "_note": "The docs root a release before 2.0.0 read with no key. The installer moves a stranded root from it, and the docs-session hook, which ships alone, reads it to name the files left there.",
+    "covers-list": {
+      "_note": "How a covers list parts into globs: at a comma and at a space, a folder's name with a space joined beside its words. The docs engine (docs-command.mts and its parts, globList in docs-base.mts) ships alone beside the engine copy and preferences-session-docs.mts ships with the plugin, so neither can import the other.",
       "owner": {
-        "file": "scripts/install/docs-root.mts",
-        "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
+        "file": "stack/hooks/docs-base.mts",
+        "marker": "const globList = (s: unknown): string[] => String(s).split(',').flatMap((list) => {\n  const globs: string[] = [];\n  let open: string[] = [];\n  const close = () => { if (open.length > 1) globs.push(open.join(' ')); open = []; };\n  for (const word of list.split(/\\s+/).filter(Boolean)) {\n    globs.push(word);\n    open.push(word);\n    if (!open.some((w) => w.includes('/')) || /(?:[*/]|\\.\\w+)$/.test(word)) close();\n  }\n  close();\n  return globs;\n});"
       },
       "sites": [
         {
-          "file": "stack/hooks/docs-session-constants.mts",
-          "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
+          "file": "stack/hooks/preferences-session-docs.mts",
+          "marker": "const globList = (s: unknown): string[] => String(s).split(',').flatMap((list) => {\n  const globs: string[] = [];\n  let open: string[] = [];\n  const close = () => { if (open.length > 1) globs.push(open.join(' ')); open = []; };\n  for (const word of list.split(/\\s+/).filter(Boolean)) {\n    globs.push(word);\n    open.push(word);\n    if (!open.some((w) => w.includes('/')) || /(?:[*/]|\\.\\w+)$/.test(word)) close();\n  }\n  close();\n  return globs;\n});"
         }
       ]
     },
@@ -6961,7 +6802,7 @@
       ]
     },
     "seat-dispatch-spelling": {
-      "_note": "A seat is dispatched as the roster spells it: 2.1.0 spelled every seat `alfred-code:<seat>` while the core plugin carried them, and the seats are bare library copies since they left the core - so a body never hard-codes either spelling. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (scripts/seat-dispatch-spelling.test.mts fails a new dispatch site without it).",
+      "_note": "A seat is dispatched as the roster spells it: 2.1.0 spelled every seat `alfred-code:<seat>` while the core plugin carried them, and the seats are bare library copies since they left the core - so a body never hard-codes either spelling. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (tests/seat-dispatch-spelling.test.mts fails a new dispatch site without it).",
       "owner": {
         "file": "stack/skills/task-solve-cross/references/domain-trio-protocol.md",
         "marker": "exactly as the roster spells it"
@@ -7020,27 +6861,15 @@
           "marker": "exactly as the roster spells it"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "exactly as the roster spells it"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "exactly as the roster spells it"
         },
         {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "exactly as the roster spells it"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
-          "marker": "exactly as the roster spells it"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "exactly as the roster spells it"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/test-coverage-quality.md",
           "marker": "exactly as the roster spells it"
         },
         {
@@ -7102,7 +6931,7 @@
       ]
     },
     "blocking-stdio": {
-      "_note": "hook-prelude.js blockingStdio makes stdout and stderr blocking, so a pipe gets every byte before process.exit - Node writes a pipe async on macOS, and a hook decision or CLI report past the pipe buffer reached its reader cut off (2026-10-10: the secret guard rewrite of a 100 KB command arrived as 65,536 bytes and ran unredacted). Every hook loads the prelude; a CLI beside it calls it in its main block. The two engines that ship without the prelude on one route (docs.js, and secrets-run.js, the MCP launcher, on every route), the six skill scripts a skill copy carries alone and the gate leg (copied to a VM with only install/runtime.mts) each carry this byte-identical copy. A change to it is ten edits, not one.",
+      "_note": "hook-prelude.js blockingStdio makes stdout and stderr blocking, so a pipe gets every byte before process.exit - Node writes a pipe async on macOS, and a hook decision or CLI report past the pipe buffer reached its reader cut off (2026-10-10: the secret guard rewrite of a 100 KB command arrived as 65,536 bytes and ran unredacted). Every hook loads the prelude; a CLI beside it calls it in its main block. The two engines that ship without the prelude on one route (docs.js, and secrets-run.js, the MCP launcher, on every route), the seven skill scripts a skill copy carries alone and the gate leg (copied to a VM with only install/runtime.mts) each carry this byte-identical copy. A change to it is eleven edits, not one.",
       "owner": {
         "file": "stack/hooks/hook-prelude.mts",
         "marker": "function blockingStdio(streams: Blockable[] = [process.stdout, process.stderr]): void\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
@@ -7121,19 +6950,23 @@
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/dev-log-convert/scripts/total-time-command.mts",
+          "file": "stack/skills/dev-log-convert/scripts/total-time-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts",
+          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts",
+          "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
+        },
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
@@ -7141,193 +6974,197 @@
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/capture-usage-report/scripts/transcript-view-command.mts",
+          "file": "stack/skills/capture-usage-report/scripts/transcript-view-effects.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         }
       ]
     },
     "node-floor-inline": {
-      "_note": "The Node floor check an entry an install copies opens with: it cannot require scripts/install/node-floor.js from a user's project, so it carries this copy of NODE_FLOOR_INLINE (scripts/install/node-floor-constants.js), held equal to nodeFloorLine by scripts/node-floor.test.mts.",
+      "_note": "The Node floor check an entry an install copies opens with: it cannot require scripts/install/node-floor.js from a user's project, so it carries this copy of NODE_FLOOR_INLINE (scripts/install/node-floor-constants.js), held equal to nodeFloorLine by tests/node-floor.test.mts.",
       "owner": {
         "file": "scripts/install/node-floor-constants.js",
-        "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
       },
       "sites": [
         {
           "file": "stack/hooks/check-turn-build.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/communication-reminder.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/docs-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/docs.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/file-guards.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/forge-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-catastrophic-rm.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-config-protection.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-cross-project-write.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-data-class.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-fresh-session-start.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-protected-force-push.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-read-whole-file.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-secret-value.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-stop-contract.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-unapproved-dispatch.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-ungated-commit.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/guard-web-command.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/handoff.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/history-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/history.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/instrument-tool-usage.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/plan-status.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/preferences-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/rules-session.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/secrets-run.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/hooks/shell-guards.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-awareness/scripts/awareness-state.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-preferences/scripts/preferences.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-preferences/scripts/tools.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-quality/scripts/quality-state.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-usage-report/scripts/bundle-gate.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/capture-usage-report/scripts/transcript-view.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/dev-log-convert/scripts/total-time.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/habits-commit-checkpoint/scripts/receipt.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
+        },
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile.js",
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/habits-explain-topic/scripts/check-plan-page.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/task-solve-cross/scripts/spec-check.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         },
         {
           "file": "stack/skills/task-solve/scripts/spec-check.js",
-          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+          "marker": "if (found && (Number(found[1]) < 22 || (Number(found[1]) === 22 && Number(found[2]) < 18) || (Number(found[1]) === 23 && Number(found[2]) < 6)))"
         }
       ]
     },
     "outside-fences": {
-      "_note": "The fenced-block reader of a plan's Markdown: a fence opens on three or more backticks or tildes and closes on the same character. The plan-page check is a skill script and cannot reach the hooks folder, so it carries a copy of outsideFences from stack/hooks/plan-status-plan.mts.",
+      "_note": "The fenced-block reader of a plan's Markdown: a fence opens on three or more backticks or tildes and closes on a line of the same character, at least as many and nothing after them. The plan-page check is a skill script and cannot reach the hooks folder, so it carries a copy of outsideFences from stack/hooks/plan-status-plan.mts.",
       "owner": {
         "file": "stack/hooks/plan-status-plan.mts",
-        "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
+        "marker": "if (fence) { if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = null; return false; }"
       },
       "sites": [
         {
           "file": "stack/skills/habits-explain-topic/scripts/check-plan-page-plan.mts",
-          "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
+          "marker": "if (fence) { if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = null; return false; }"
         }
       ]
     },
     "auto-mode-contract": {
       "_note": "auto-run's contract in every task, capture and loop skill and issue-diagnoser (the user's rulings, 2026-10-14 to 2026-10-17, the stack-modes spec of 2026-10-27 section 7 and the mode commands of 2026-11-12: `/alfred-code:mode:auto-run on|off` and `/alfred-code:mode:scoring on|off` typed on their own line, each mode kept in the checkout's own settings.local.json until its off command, new sessions included (mode commands v2, 3.11.0), each auto-run marked by `<data root>/state/sessions/AUTO-RUN-<session>`, which only the close of the run its `skill:` line names deletes; with no hook line a mode is on only on the user's word and holds for the conversation): the hooks stamp the session, answer each ask that marks one Recommended option and keep a marked run going (guard-fresh-session-start.js injects the full contract at each run's start, communication-reminder.js the `auto-run: on` line, guard-stop-contract.js) - each skill carries the same short paragraph (a capture part reached only through its router reads the router's, audit 2026-10-30 SKC-06), so a `--mode-*` token (a retired flag) is dropped and never read as a target wherever the skill is copied; the two flows whose SKILL.md sits at its size cap carry it in the reference they read before their first stop, and task-design - preloaded into every designer seat, which never runs one - not at all. The stamp and the marker are named by the hook's contract alone, not here (2026-10-27: the paragraph kept every spec item and fits capture-usage-report's 19,000-char body cap).",
       "owner": {
-        "file": "stack/skills/loop-code-quality/SKILL.md",
+        "file": "stack/skills/loop-quality/SKILL.md",
         "marker": "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it."
       },
       "sites": [
@@ -7349,14 +7186,6 @@
         },
         {
           "file": "stack/skills/task-verify-code/SKILL.md",
-          "marker": "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it."
-        },
-        {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
           "marker": "**Modes.** Auto-run, auto-compact and output scoring are modes the user turns on and off with the mode commands (`/alfred-code:mode:auto-run on`, `/alfred-code:mode:scoring on`); each stays on, new sessions included, until its off command, and a hook line on each prompt says which are on. Under the hook's auto-run contract, follow it. With no hook line (hooks off, a host that runs none), a mode is on only when the user said so in this conversation and holds for this conversation: under auto-run each stop takes its `(Recommended)` option while the user is away (no typed prompt in the last 10 minutes), listed in the close, one whose question opens 'waits for you:' waits, nothing goes outward, no fresh-session hand-off; under scoring this run's output is graded before it is handed over. A `--mode-*` token after the command is no part of the request and switches nothing: drop it and say the mode commands replaced it."
         },
         {
@@ -7386,7 +7215,7 @@
       ]
     },
     "auto-run-outward-series-ask": {
-      "_note": "One ask covers a listed series of outward acts of one kind under auto-run (feat(auto-run) 758e29c2, 63b82c52): the hook's contract item (1) is the mechanism; the mode-auto-run skill and the mode command restate it because the skill runs alongside the contract and the command must hold where no hook runs. scripts/auto-mode.test.mts pins the skill and the command.",
+      "_note": "One ask covers a listed series of outward acts of one kind under auto-run (feat(auto-run) 758e29c2, 63b82c52): the hook's contract item (1) is the mechanism; the mode-auto-run skill and the mode command restate it because the skill runs alongside the contract and the command must hold where no hook runs. tests/auto-mode.test.mts pins the skill and the command.",
       "owner": {
         "file": "stack/hooks/guard-fresh-session-start-command.mts",
         "marker": "its question naming them 'outward acts' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed."
@@ -7403,7 +7232,7 @@
       ]
     },
     "auto-run-security-ask-safe-option": {
-      "_note": "A guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow (audit 2026-10-30 fix #6, SYS-01 of 2026-11-03): the hook's contract carries it, and mode-auto-run states it before its route. scripts/auto-mode.test.mts:283-289 pins both.",
+      "_note": "A guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow (audit 2026-10-30 fix #6, SYS-01 of 2026-11-03): the hook's contract carries it, and mode-auto-run states it before its route. tests/auto-mode.test.mts pins both.",
       "owner": {
         "file": "stack/hooks/guard-fresh-session-start-command.mts",
         "marker": "is never auto-run's to allow: take its safe option and list the act for the user in the close"
@@ -7445,27 +7274,6 @@
         {
           "file": "stack/skills/task-solve-cross/references/full-spec.md",
           "marker": "[ ! -e \"$d/.orphaned_at\" ]"
-        },
-        {
-          "file": "stack/skills/capture-quality/SKILL.md",
-          "marker": "[ ! -e \"$d/.orphaned_at\" ]"
-        }
-      ]
-    },
-    "anti-gaming-sweep-commands": {
-      "_note": "The final-gate anti-gaming sweep's four commands (audit 2026-10-14 SKF-16): the code-quality loop owns them, and the coverage and architecture loops vendor the same list (the architecture loop since the 2026-10-30 audit SKF-05 ruling - its implementers edit code and tests too), since each loop may be installed alone and its never-weaken rule needs a mechanical check behind it. Each copy keeps its own intro (where the baseline is recorded) and report line; the commands are the shared rule.",
-      "owner": {
-        "file": "stack/skills/loop-code-quality/references/anti-gaming-sweep.md",
-        "marker": "1. `git diff -M --stat <BASE>` - the shape of the run. Rename detection is not optional: a structure stage makes the diff rename-heavy, and a pure rename (R100, no content change) is verified by name alone. 2. `git diff -M <BASE>` - every remaining content hunk, paged deterministically until exhausted. Never cap it (`head`, first-N lines): a gamed bar past the cap is exactly the one that survives. 3. `git ls-files --others --exclude-standard`, minus the paths in `<data root>/state/sessions/untracked-at-start-<HEAD sha>` (the record the session start wrote; absent = none to subtract) - the files untracked since the run began. A plain diff is blind to brand-new files, so a gamed bar added in one would never surface. 4. Read each file left by 3 in full - it has no diff to page."
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-architecture-quality/references/anti-gaming-sweep.md",
-          "marker": "1. `git diff -M --stat <BASE>` - the shape of the run. Rename detection is not optional: a structure stage makes the diff rename-heavy, and a pure rename (R100, no content change) is verified by name alone. 2. `git diff -M <BASE>` - every remaining content hunk, paged deterministically until exhausted. Never cap it (`head`, first-N lines): a gamed bar past the cap is exactly the one that survives. 3. `git ls-files --others --exclude-standard`, minus the paths in `<data root>/state/sessions/untracked-at-start-<HEAD sha>` (the record the session start wrote; absent = none to subtract) - the files untracked since the run began. A plain diff is blind to brand-new files, so a gamed bar added in one would never surface. 4. Read each file left by 3 in full - it has no diff to page."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/anti-gaming-sweep.md",
-          "marker": "1. `git diff -M --stat <BASE>` - the shape of the run. Rename detection is not optional: a structure stage makes the diff rename-heavy, and a pure rename (R100, no content change) is verified by name alone. 2. `git diff -M <BASE>` - every remaining content hunk, paged deterministically until exhausted. Never cap it (`head`, first-N lines): a gamed bar past the cap is exactly the one that survives. 3. `git ls-files --others --exclude-standard`, minus the paths in `<data root>/state/sessions/untracked-at-start-<HEAD sha>` (the record the session start wrote; absent = none to subtract) - the files untracked since the run began. A plain diff is blind to brand-new files, so a gamed bar added in one would never surface. 4. Read each file left by 3 in full - it has no diff to page."
         }
       ]
     },
@@ -7531,6 +7339,23 @@
         }
       ]
     },
+    "diagnoser-route-deltas": {
+      "_note": "How a CI or runtime diagnosis writes a delta that goes back to the session on the `route:` line, whose five values name no session (agents audit 2026-12-25, D2-17). Owned by the reference the caller routes from; restated in both diagnoser seats, which cannot read it.",
+      "owner": {
+        "file": "stack/skills/task-solve-cross/references/issue-investigation.md",
+        "marker": "a workflow or pin delta is `single_domain_implementer` with `affected_domains: devops`, an environment delta is `user_decision_needed`"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/issue-diagnoser-ci.md",
+          "marker": "a workflow or pin delta is `single_domain_implementer` with `affected_domains: devops`, an environment delta is `user_decision_needed`"
+        },
+        {
+          "file": "stack/agents/issue-diagnoser-runtime.md",
+          "marker": "a workflow or pin delta is `single_domain_implementer` with `affected_domains: devops`, an environment delta is `user_decision_needed`"
+        }
+      ]
+    },
     "verifier-no-git-state": {
       "_note": "The verifiers' git-state ban (stack audit 2026-10-20 A-T1): a read-only seat holds Bash for the build and tests, and a verifier once mutated the shared index (guard-ungated-commit.js records the incident). The prose half, beside the implementers' tree-wide git line; the enforcing PreToolUse guard keyed on agent_type is the hooks track's. Identical in all 10 verifiers.",
       "owner": {
@@ -7576,6 +7401,19 @@
         }
       ]
     },
+    "desktop-implementer-companion-service": {
+      "_note": "The desktop implementers' companion Windows Service line: the process is windows-service-implementer's in a fan-out, and is built inline only when the designer folded the task into the card. Identical but for the app's name and the fallback of a UI-only install, since the two desktop skills carry different host conventions (agents audit 2026-12-25).",
+      "owner": {
+        "file": "stack/agents/wpf-implementer.md",
+        "marker": "that process is windows-service-implementer's in a fan-out. Only when the designer folded such a task into YOUR card, build it inline: load the skills covering the Generic Host worker lifecycle and the Windows Service/SCM layer if your skill list has them (a UI-only install has neither - then build the worker from"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/winforms-implementer.md",
+          "marker": "that process is windows-service-implementer's in a fan-out. Only when the designer folded such a task into YOUR card, build it inline: load the skills covering the Generic Host worker lifecycle and the Windows Service/SCM layer if your skill list has them (a UI-only install has neither - then build the worker from"
+        }
+      ]
+    },
     "desktop-designer-companion-service": {
       "_note": "The desktop designers' companion Windows Service paragraph - the half a WPF or WinForms solution ships as a service routes to the windows-service vertical, else is designed inline from the hosted-service and SCM skills the install has. Identical in both desktop designers but for the app's name, since either installs without the other (stack audit 2026-10-20 #13).",
       "owner": {
@@ -7586,6 +7424,19 @@
         {
           "file": "stack/agents/winforms-solution-designer.md",
           "marker": "that half is the windows-service vertical's - in a cross-domain run it routes to the designer seat for SCM-hosted Windows Service workers where the project installs that vertical; designing it inline, load the skills covering the Generic Host worker lifecycle and the Windows Service / SCM layer, matched by what each says it covers against what your skill list has (a UI-only install has neither - then design that half from the preloaded `csharp-design-patterns` vocabulary and flag it in the report as a surface no house skill covered), and decompose it into its own tasks, sharing only a contract (a pipe, socket, file, or database) with the UI process."
+        }
+      ]
+    },
+    "desktop-verifier-companion-service": {
+      "_note": "The desktop verifiers' companion Windows Service line: windows-service-verifier's gate in a cross-domain run, else judged inline against the skills the install has, with each check no skill covers named as unverified. verifier-companion-check-owed gives that check its status (agents audit 2026-12-25).",
+      "owner": {
+        "file": "stack/agents/wpf-verifier.md",
+        "marker": "A companion Windows Service / worker half is windows-service-verifier's gate in a cross-domain run; judging it inline, load the skills covering the Generic Host worker lifecycle and the Windows Service/SCM layer if your skill list has them and hold it to their conventions; a UI-only install has neither - then judge it against the preloaded `csharp` conventions and name the host-lifecycle and SCM checks you could not gate as unverified."
+      },
+      "sites": [
+        {
+          "file": "stack/agents/winforms-verifier.md",
+          "marker": "A companion Windows Service / worker half is windows-service-verifier's gate in a cross-domain run; judging it inline, load the skills covering the Generic Host worker lifecycle and the Windows Service/SCM layer if your skill list has them and hold it to their conventions; a UI-only install has neither - then judge it against the preloaded `csharp` conventions and name the host-lifecycle and SCM checks you could not gate as unverified."
         }
       ]
     },
@@ -7618,15 +7469,7 @@
           "marker": "A typed 'no stops' or 'run it without asking me' is no waiver in this flow: say in one line that `/alfred-code:mode:auto-run on`, typed on its own line, turns auto-run on, and never hand-write an `AUTO` line."
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "A typed 'no stops' or 'run it without asking me' is no waiver in this flow: say in one line that `/alfred-code:mode:auto-run on`, typed on its own line, turns auto-run on, and never hand-write an `AUTO` line."
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "A typed 'no stops' or 'run it without asking me' is no waiver in this flow: say in one line that `/alfred-code:mode:auto-run on`, typed on its own line, turns auto-run on, and never hand-write an `AUTO` line."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "A typed 'no stops' or 'run it without asking me' is no waiver in this flow: say in one line that `/alfred-code:mode:auto-run on`, typed on its own line, turns auto-run on, and never hand-write an `AUTO` line."
         },
         {
@@ -7636,7 +7479,7 @@
       ]
     },
     "approval-stamp-auto-carve-out": {
-      "_note": "Every step that writes an APPROVED stamp leaves the hook's AUTO stamp standing under auto-run (stack audit 2026-10-20 S2, SKF2-02; 'auto-mode' renamed by the stack-modes spec of 2026-10-27): the registered modes paragraph says write none over it, but the nearest instruction wrote APPROVED unconditionally, and an APPROVED overwrite stops the auto answers. scripts/stack-audit-2026-10-20-skills.test.mts fails a stamp instruction without it.",
+      "_note": "Every step that writes an APPROVED stamp leaves the hook's AUTO stamp standing under auto-run (stack audit 2026-10-20 S2, SKF2-02; 'auto-mode' renamed by the stack-modes spec of 2026-10-27): the registered modes paragraph says write none over it, but the nearest instruction wrote APPROVED unconditionally, and an APPROVED overwrite stops the auto answers. tests/stack-audit-2026-10-20-skills.test.mts fails a stamp instruction without it.",
       "owner": {
         "file": "stack/skills/task-version-upgrade/SKILL.md",
         "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
@@ -7651,22 +7494,6 @@
           "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/references/delegated-mode.md",
-          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
-        },
-        {
           "file": "stack/skills/task-solve/references/step-mechanics.md",
           "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
         },
@@ -7675,7 +7502,19 @@
           "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/staged-mode.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
+          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/staged-mode.md",
+          "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"
         }
       ]
@@ -7696,19 +7535,11 @@
           "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
           "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
         },
         {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
-        },
-        {
-          "file": "stack/skills/loop-code-quality/references/delegated-mode.md",
-          "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "A question the idle timeout closed is no answer: its result opens 'No response after' and says the user may be away from keyboard, even when it carries an option already selected - write no APPROVED or AUTO line from it; re-ask, or stop and say what waits."
         },
         {
@@ -7737,15 +7568,7 @@
           "marker": "first line `APPROVED <plan id> - \"<the user's words, verbatim>\"`"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "first line `APPROVED <plan id> - \"<the user's words, verbatim>\"`"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "first line `APPROVED <plan id> - \"<the user's words, verbatim>\"`"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "first line `APPROVED <plan id> - \"<the user's words, verbatim>\"`"
         }
       ]
@@ -7774,15 +7597,7 @@
           "marker": "the Write tool and an absolute-path Bash write are refused by the harness's classifier, stop and"
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "the Write tool and an absolute-path Bash write are refused by the harness's classifier, stop and"
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "the Write tool and an absolute-path Bash write are refused by the harness's classifier, stop and"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "the Write tool and an absolute-path Bash write are refused by the harness's classifier, stop and"
         }
       ]
@@ -7896,44 +7711,6 @@
         }
       ]
     },
-    "loop-substantial-steps": {
-      "_note": "The two quality loops' substantial-tier path - decompose, gate the plan, approve, (stamp,) build and verify - verbatim twins (stack audit 2026-10-20 SKF2-04). The stamp step between them is held by the approval-stamp-* entries. The coverage loop carries the same plan-gate step in its own substantial path (skill audit 2026-10-20b FFL-16).",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "**substantial** (a designer-led multi-task change) - five steps in order, none of them optional: 1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition. 2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line. 3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan."
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "**substantial** (a designer-led multi-task change) - five steps in order, none of them optional: 1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition. 2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line. 3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan."
-        },
-        {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "**Build and verify** - fan the tasks out to the domain implementers, then gate the assembled result with the domain verifier, looping its punch-list back."
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "**Build and verify** - fan the tasks out to the domain implementers, then gate the assembled result with the domain verifier, looping its punch-list back."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "**Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line."
-        }
-      ]
-    },
-    "loop-preference-breach": {
-      "_note": "A recorded user preference's breach is a quality-loop finding like any other, and one whose fix sweeps many modules is structural, one module per round (2.8.0). Each loop names its own domain's doc (the code loop PERSONAL-CODE-, the architecture loop ARCHITECTURE-PREFERENCES.md - skills audit 2026-10-21 S-16), so the marker is the shared tail. Verbatim in the two quality loops (skill audit 2026-10-20b FFL-12).",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round."
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "is fixed like any other; one whose fix sweeps many modules - wrap every external package - is structural, taken one module per round."
-        }
-      ]
-    },
     "judgment-ask": {
       "_note": "A plan audit's `judgment` item - a tradeoff or a matter of taste, never a recorded preference's breach - keeps the plan unless the user picks the change: task-verify-plan owns the tag and its ask, and the solve flow puts the same ask at its gate stop. The two marked opposite options until skill audit 2026-10-20b FFL-6, so under auto-mode one item was applied or kept by whichever text the run followed.",
       "owner": {
@@ -7944,23 +7721,6 @@
         {
           "file": "stack/skills/task-solve/SKILL.md",
           "marker": "- 'Keep the plan as written (Recommended)' -"
-        }
-      ]
-    },
-    "loop-round-cap": {
-      "_note": "Every improve loop stops after 3 rounds with the remainder listed (stack audit 2026-10-20 SKF2-04); each loop keeps its own reason after the cap.",
-      "owner": {
-        "file": "stack/skills/loop-architecture-quality/SKILL.md",
-        "marker": "**Hard cap: 3 improve rounds"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "**Hard cap: 3 improve rounds"
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "**Hard cap: 3 improve rounds"
         }
       ]
     },
@@ -7985,12 +7745,12 @@
       "_note": "The two quality captures' run-gate sentence and the receipt rows they share verbatim (stack audit 2026-10-20 SKC2-06); each keeps its own Findings gate wording and extra rows.",
       "owner": {
         "file": "stack/skills/capture-quality/references/architecture-quality.md",
-        "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's chain ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
+        "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's opening ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
       },
       "sites": [
         {
           "file": "stack/skills/capture-quality/references/code-quality.md",
-          "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's chain ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
+          "marker": "So unless a mode word follows the topic (a calling flow started this run) or capture-quality's opening ask already answered it, put this ask before GATHER (joined with the mode ask below where that fires, one AskUserQuestion call). No answer, no run."
         },
         {
           "file": "stack/skills/capture-quality/references/architecture-quality.md",
@@ -8063,19 +7823,19 @@
       },
       "sites": [
         {
-          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts",
+          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "scripts/layer-table/rows.mts",
+          "file": "scripts/layer-table/effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(layerTableState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
@@ -8139,7 +7899,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
+          "file": "stack/skills/capture-quality/scripts/quality-state-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         }
       ]
@@ -8333,6 +8093,31 @@
         }
       ]
     },
+    "verifier-unverified-line": {
+      "_note": "The report line for a check owed to the main session that is no deferred run (agents audit 2026-12-25, SET-12). verifier-owed-check has the seat return such a check on its line, and the report list, which the seat must end with exactly, named none. A copy that came in with the exception of its seat is pinned in verifier-owed-check, beside it. The status and contract_version lines stay the last two.",
+      "owner": {
+        "file": "stack/agents/browser-extension-verifier.md",
+        "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/web-angular-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+        },
+        {
+          "file": "stack/agents/ionic-angular-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+        },
+        {
+          "file": "stack/agents/winforms-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+        },
+        {
+          "file": "stack/agents/wpf-verifier.md",
+          "marker": "a literal `UNVERIFIED:` line - `none`, or each live check the main session owes after this gate"
+        }
+      ]
+    },
     "verifier-done-gate-evidence": {
       "_note": "The verifier output contract's done-gate field, named as the output it is (agents audit 2026-10-20b): per task, the acceptance criterion's evidence - the command this session ran and its quoted result, or `not run - <why>`. It read 'the bound habits-done-gate sets', which named no output, so a seat could not tell what to return; agent-output-protocol.md's verifier block reads the same field. Identical in all 10 verifiers.",
       "owner": {
@@ -8506,7 +8291,7 @@
           "marker": "the entry's side marked (Recommended)"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/rules.md",
+          "file": "stack/skills/loop-quality/references/rules.md",
           "marker": "the entry's side marked (Recommended)"
         },
         {
@@ -8584,7 +8369,7 @@
     "secret-file-names": {
       "_note": "The project secret store has two names (item 3, 2026-10-25): .secrets from this release, .sensitive-data until every install has moved. data-root.mts owns the list (the installer, init plan and preflight read it); the secret guard ships apart from stack/mcp on the copy route, so it carries the same line inline. A third name, or a change of order (.secrets is found first), is two edits.",
       "owner": {
-        "file": "stack/mcp/data-root.mts",
+        "file": "stack/mcp/data-root/constants.mts",
         "marker": "export const SECRET_FILES: readonly [string, string] = Object.freeze(['.secrets', '.sensitive-data']);"
       },
       "sites": [
@@ -8599,28 +8384,28 @@
       ]
     },
     "close-label-shape": {
-      "_note": "The close-label line shape (a list marker or table cell, bold or underscore marks, any case) the stop contract reads its fixed close labels with. reply-budget.mts, the module communication-reminder loads for the reply check, keeps the same two lines, so a close's field lines leave the budget exactly where the stop contract reads a label. Each hook loads alone, so the shape is copied: a change is two edits.",
+      "_note": "The close-label line shape (a list marker or table cell, bold or underscore marks, any case) the stop contract reads its fixed close labels with. reply-budget-constants.mts, a part of the module communication-reminder loads for the reply check, keeps the same two lines, so a close's field lines leave the budget exactly where the stop contract reads a label. Each hook loads alone, so the shape is copied: a change is two edits.",
       "owner": {
         "file": "stack/hooks/guard-stop-contract-command.mts",
         "marker": "const LABEL_HEAD = String.raw`^[ \\t]*(?:[-*+][ \\t]+|\\d+[.)][ \\t]+|\\|[ \\t]*)?(?:\\*\\*|__)?`;\nconst LABEL_TAIL = String.raw`(?:\\*\\*|__)?[ \\t]*:(?:\\*\\*|__)?[ \\t]*`;"
       },
       "sites": [
         {
-          "file": "stack/hooks/reply-budget.mts",
+          "file": "stack/hooks/reply-budget-constants.mts",
           "marker": "const LABEL_HEAD = String.raw`^[ \\t]*(?:[-*+][ \\t]+|\\d+[.)][ \\t]+|\\|[ \\t]*)?(?:\\*\\*|__)?`;\nconst LABEL_TAIL = String.raw`(?:\\*\\*|__)?[ \\t]*:(?:\\*\\*|__)?[ \\t]*`;"
         }
       ]
     },
     "data-path-setting": {
-      "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied byte for byte into the hooks' layout.js for the workspace chain (release 2), which cannot require stack/mcp/.",
+      "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied but for the type of env into the hooks' layout.mts for the workspace chain (release 2), which cannot require stack/mcp/.",
       "owner": {
-        "file": "stack/mcp/data-root.mts",
-        "marker": "export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
+        "file": "stack/mcp/data-root/effects.mts",
+        "marker": "export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\\uFEFF/, '')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
       },
       "sites": [
         {
           "file": "stack/hooks/layout.mts",
-          "marker": "function settingFrom({ env, projectDir, suffix }: { env: Record<string, string | undefined>, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: Record<string, string | undefined>) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
+          "marker": "function settingFrom({ env, projectDir, suffix }: { env: Record<string, string | undefined>, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: Record<string, string | undefined>) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\\uFEFF/, '')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
         }
       ]
     },
@@ -8878,15 +8663,7 @@
           "marker": "Mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names."
         },
         {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "Mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names."
-        },
-        {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "Mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "file": "stack/skills/loop-quality/SKILL.md",
           "marker": "Mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names."
         },
         {
@@ -8904,28 +8681,15 @@
       ]
     },
     "umbrella-load-starter": {
-      "_note": "The umbrella routers' load rule (phase 1 of 2026-10-29 for capture-quality, phase 3 for capture-awareness): who started the load decides what a run with no topic word does - the typed command (or a request in words for the whole set) runs the chain, a description match runs the one part the request names and never the chain. Copied into each router, never pointed at.",
+      "_note": "The umbrella routers' part pick on a description match that names no part: one question, the part closest to the request's words first and marked (Recommended). What a match may run differs by router - capture-quality runs each type the request names, capture-awareness one part and never its chain - so only the pick is shared.",
       "owner": {
         "file": "stack/skills/capture-quality/SKILL.md",
-        "marker": "The chain never runs on a description match"
+        "marker": "the part closest to its words marked"
       },
       "sites": [
         {
           "file": "stack/skills/capture-awareness/SKILL.md",
-          "marker": "The chain never runs on a description match"
-        }
-      ]
-    },
-    "umbrella-mode-word": {
-      "_note": "The umbrella routers' calling-flow mark: a mode word (DELEGATED or INLINE) right after the topic word marks a run a flow started - the part skips its run gate and its seats-or-inline ask and inherits the mode; a person may type the same form. Copied into each router.",
-      "owner": {
-        "file": "stack/skills/capture-quality/SKILL.md",
-        "marker": "A mode word next (section 4) marks a calling flow"
-      },
-      "sites": [
-        {
-          "file": "stack/skills/capture-awareness/SKILL.md",
-          "marker": "A mode word next, `DELEGATED` or `INLINE`"
+          "marker": "picks the part, the closest first and Recommended"
         }
       ]
     },
@@ -8954,7 +8718,11 @@
           "marker": "an earlier run's notes under the same name"
         },
         {
-          "file": "stack/skills/loop-code-quality/references/delegated-mode.md",
+          "file": "stack/skills/loop-quality/references/delegated-mode.md",
+          "marker": "an earlier run's notes under the same name"
+        },
+        {
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "an earlier run's notes under the same name"
         }
       ]
@@ -9003,14 +8771,14 @@
       ]
     },
     "mode-command-mode-line": {
-      "_note": "Each mode command first says the [mode] line its hook printed, word for word, and only without one falls back to the user's word. The hooks own the [mode] line (repo-hooks.md, the mode commands); the auto-run command owns this wording and the other two restate it. Pairs with mode-command-no-hook-fallback, which pins the fallback's tail.",
+      "_note": "Each mode command first says the [mode] line its hook printed, word for word, and only without one falls back to the user's word. The hooks own the [mode] line (repo-hooks.md, the mode commands); the auto-compact command owns this wording and the guard-level and scoring commands restate it. The auto-run command goes on to the `Go on:` line, so it words its own first bullet. Pairs with mode-command-no-hook-fallback, which pins the fallback's tail in three of them: guard-level words its own.",
       "owner": {
-        "file": "setup-plugin/commands/mode/auto-run.md",
+        "file": "setup-plugin/commands/mode/auto-compact.md",
         "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
       },
       "sites": [
         {
-          "file": "setup-plugin/commands/mode/auto-compact.md",
+          "file": "setup-plugin/commands/mode/guard-level.md",
           "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
         },
         {
@@ -9027,7 +8795,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-stop-contract-runs.mts",
+          "file": "stack/hooks/guard-stop-contract-background-constants.mts",
           "marker": "export const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
         },
         {
@@ -9050,18 +8818,18 @@
       ]
     },
     "deepest-existing-folder": {
-      "_note": "Audit 2026-12-04 B74-S1: a path that may not exist yet is resolved through its deepest existing folder with the rest re-attached, so a symlinked or 8.3-short parent reads the same as a root that resolved long. Three homes because the config guard's helpers, the preferences hook and layout-plans.mts (loaded by every hook as layout.mts) ship apart. layout-plans.mts realpathOrSelf resolves the full path first, as the others do, then climbs the same way; its one extra step is a non-native realpath attempt before the climb, so its marker is its whole function. The cross-project guard's climb (guard-cross-project-write-roots.mts realish) reads a cache first and writes its state cell, so it differs for a reason and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "_note": "Audit 2026-12-04 B74-S1: a path that may not exist yet is resolved through its deepest existing folder with the rest re-attached, so a symlinked or 8.3-short parent reads the same as a root that resolved long. Three homes because the config guard's helpers, the preferences hook and layout-roots.mts (loaded by every hook through layout.mts) ship apart. layout-roots.mts realpathOrSelf resolves the full path first, as the others do, then climbs the same way; its one extra step is a non-native realpath attempt before the climb, so its marker is its whole function. The cross-project guard's climb (guard-cross-project-write-roots.mts realish) reads a cache first and writes its state cell, so it differs for a reason and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
       "owner": {
         "file": "stack/hooks/guard-config-protection-helpers.mts",
-        "marker": "export const real = (p: string): string => { const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; } };"
+        "marker": "const climbed = (p: string): string => { const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; } };"
       },
       "sites": [
         {
           "file": "stack/hooks/preferences-session-paths.mts",
-          "marker": "export function real(p: string): string { let cur = path.resolve(p); const rest = []; for (;;) { try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { /* not there yet: one folder up */ } const up = path.dirname(cur); if (up === cur) return path.resolve(p); rest.unshift(path.basename(cur)); cur = up; } }"
+          "marker": "function climbed(p: string): string { let cur = path.resolve(p); const rest = []; for (;;) { try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { /* not there yet: one folder up */ } const up = path.dirname(cur); if (up === cur) return path.resolve(p); rest.unshift(path.basename(cur)); cur = up; } }"
         },
         {
-          "file": "stack/hooks/layout-plans.mts",
+          "file": "stack/hooks/layout-roots.mts",
           "marker": "export function realpathOrSelf(p: string): string { try { return fs.realpathSync.native(p); } catch { /* not there */ } try { return fs.realpathSync(p); } catch { /* not there */ } // Not created yet: its deepest existing folder resolved natively, the rest re-attached (an 8.3 parent kept short // while its project resolved long - 2.1.7, the windows-2025 job). const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } } }"
         }
       ]
@@ -9078,7 +8846,7 @@
           "marker": "sessionStartMs = st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit-steps-3.mts",
+          "file": "stack/hooks/guard-ungated-commit-places.mts",
           "marker": "return st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
         }
       ]
@@ -9121,15 +8889,15 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-ungated-commit-steps-1.mts",
+          "file": "stack/hooks/guard-ungated-commit-places.mts",
           "marker": "const name = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve/scripts/spec-check-effects.mts",
           "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-effects.mts",
           "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
         }
       ]
@@ -9161,7 +8929,7 @@
       ]
     },
     "skill-hook-engine": {
-      "_note": "Audit 2026-12-04 SP86-1: a skill script finds a hook engine in the plugin's hooks folder beside the skills, else in the project's .claude/hooks (a script reached through a link runs from the store, where no engine sits). Two homes because capture-preferences and mode-output-scoring ship apart and load no shared file. The copies differ in shape and each keeps its own text: hookEngine requires every existing copy and returns null, the scorecard finds layout.mts only, takes the first existing copy and throws when none; a missing engine ends the same in both (the loader stays null and the caller degrades: the tools script reads paths alone and returns no docs state, the scorecard reads the plain env and reports the plan engine as not found), and no caller uses the second copy hookEngine loads. preferences-docs.mts and the scorecard's planEngine hold the same lookup inline and are not sites. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "_note": "Audit 2026-12-04 SP86-1: a skill script finds a hook engine in the plugin's hooks folder beside the skills, else in the project's .claude/hooks (a script reached through a link runs from the store, where no engine sits). Three homes because capture-preferences, mode-output-scoring and habits-dev-time ship apart and load no shared file. The copies differ in shape and each keeps its own text: hookEngine requires every existing copy and returns null, the scorecard finds layout.mts only, takes the first existing copy and throws when none; a missing engine ends the same in both (the loader stays null and the caller degrades: the tools script reads paths alone and returns no docs state, the scorecard reads the plain env and reports the plan engine as not found), and no caller uses the second copy hookEngine loads. preferences-docs.mts and the scorecard's planEngine hold the same lookup inline and are not sites. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
       "owner": {
         "file": "stack/skills/capture-preferences/scripts/tools-base.mts",
         "marker": "export const hookEngine = <T extends object>(name: string, root: string): T | null => [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(root, '.claude', 'hooks')].map((d) => path.join(d, name)).filter((f) => fs.existsSync(f)).map((f) => require(f))[0] || null;"
@@ -9170,6 +8938,144 @@
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f));"
+        },
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-effects.mts",
+          "marker": "    const store = path.join(import.meta.dirname, '..', '..', '..', '..', '..');\n    const folders = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), ...[...roots, store].map((root) => path.join(root, '.claude', 'hooks'))];\n    const file = folders.map((folder) => path.join(folder, 'layout.mts')).find((at) => fs.existsSync(at));\n    return file === undefined ? null : require(file) as Loader;"
+        }
+      ]
+    },
+    "plugin-scopes": {
+      "_note": "The install scopes of a plugin, narrowest first, that decide which of its listing rows counts. Read by capture-preferences and capture-awareness: each skill ships apart, and a copied skill cannot import across skills.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-constants.mts",
+        "marker": "export const PLUGIN_SCOPES = ['local', 'project', 'user', 'managed'];"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-source-constants.mts",
+          "marker": "export const PLUGIN_SCOPES = ['local', 'project', 'user', 'managed'];"
+        }
+      ]
+    },
+    "plugin-scope-rank": {
+      "_note": "The rank of a plugin's listing row by its scope, a row that names no scope ranked by its projectPath. Two homes for the reason plugin-scopes gives.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-registrations.mts",
+        "marker": ": PLUGIN_SCOPES.indexOf(row.projectPath ? 'project' : 'user'));"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-listings.mts",
+          "marker": ": PLUGIN_SCOPES.indexOf(row.projectPath ? 'project' : 'user'));"
+        }
+      ]
+    },
+    "path-case-fold": {
+      "_note": "A path as Windows and macOS compare it, case folded. The config guard and the cross-project guard each read it. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-config-protection-helpers.mts",
+        "marker": "export const foldCase = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-cross-project-write-roots.mts",
+          "marker": "export const memFold = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));"
+        }
+      ]
+    },
+    "navigation-edit-tool-names": {
+      "_note": "A navigation server's two edit tools, by name under any registration. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/docs-session-pretool.mts",
+        "marker": "const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/preferences-session-consts.mts",
+          "marker": "export const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;"
+        },
+        {
+          "file": "stack/hooks/guard-stop-contract-work-constants.mts",
+          "marker": "export const NAV_EDIT_RE = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;"
+        }
+      ]
+    },
+    "seats-not-linked": {
+      "_note": "True where no seat of the stack is linked into .claude/agents: the plugin's session-start line and the rule loader say it of the same project. The two share no file both can load by a fixed path. When you change one copy, change the other and its marker too.",
+      "owner": {
+        "file": "stack/hooks/rules-session-command.mts",
+        "marker": "try { return !fs.readdirSync(dir).some((f) => fs.lstatSync(path.join(dir, f)).isSymbolicLink()); } catch { return true; }"
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/hooks/library-stamp.js",
+          "marker": "try { return !fs.readdirSync(dir).some((f) => fs.lstatSync(path.join(dir, f)).isSymbolicLink()); } catch { return true; }"
+        }
+      ]
+    },
+    "real-path-or-given": {
+      "_note": "A path by its real place, or as given where it resolves nowhere. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/rules-summary.mts",
+        "marker": "const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/shell-guards-seat.mts",
+          "marker": "const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };"
+        }
+      ]
+    },
+    "inside-folder-prefix": {
+      "_note": "Whether a real path is a folder or lies below it, on a folder boundary, so `/a/b` never covers `/a/bc`. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/run-made-rows.mts",
+        "marker": "export const within = (target: string, dir: string): boolean => target === dir || target.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/shell-guards-seat.mts",
+          "marker": "const isInside = (p: string, folder: string): boolean => p === folder || p.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);"
+        }
+      ]
+    },
+    "caught-error-fields": {
+      "_note": "The code and the message of a caught value, read with no cast. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-stop-contract-io.mts",
+        "marker": "export const codeOf = (err: unknown): unknown => (typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/plan-status-call.mts",
+          "marker": "export const codeOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined);"
+        }
+      ]
+    },
+    "caught-error-message": {
+      "_note": "The message of a caught value, read with no cast (caught-error-fields). Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-stop-contract-io.mts",
+        "marker": "export const messageOf = (err: unknown): unknown => (typeof err === 'object' && err !== null && 'message' in err ? err.message : undefined);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/plan-status-call.mts",
+          "marker": "export const messageOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'message' in e ? e.message : undefined);"
+        }
+      ]
+    },
+    "regexp-escape": {
+      "_note": "A text as the source of a regular expression that matches it letter for letter. Each hook family loads its own files, and a file one family lacks stops only that family, so the copies stay apart. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-read-whole-file-rules.mts",
+        "marker": "export const escapeRe = (v: unknown): string => String(v).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/discard-consent.mts",
+          "marker": "const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');"
         }
       ]
     },
@@ -9245,18 +9151,6 @@
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
         },
         {
-          "file": "stack/skills/loop-architecture-quality/SKILL.md",
-          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
-        },
-        {
-          "file": "stack/skills/loop-code-quality/SKILL.md",
-          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
-          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
-        },
-        {
           "file": "stack/skills/task-implement/SKILL.md",
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
         },
@@ -9265,20 +9159,42 @@
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
         },
         {
-          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/domain-trio-protocol.md",
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
         },
         {
-          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
-          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
-        },
-        {
-          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
+          "file": "stack/skills/loop-quality/references/substantial-tier.md",
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
         },
         {
           "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
           "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        }
+      ]
+    },
+    "settings-file-shape": {
+      "_note": "A settings file is written back in the shape it was read in: its BOM, line ends, first indent and final line end. stack/hooks/json-file.mts owns the rule; profile.js of habits-dev-time ships in a skill copy, where that file is not on every route, so it holds a short copy. The two differ in form, and tests/dev-time-profile.test.mts holds them to the same answer.",
+      "owner": {
+        "file": "stack/hooks/json-file.mts",
+        "marker": "export function formatOf(text: string | null | undefined): JsonFormat\n{\n    const bom = typeof text === 'string' && text.startsWith('\\uFEFF');\n    const body = typeof text === 'string' ? stripBom(text) : '';\n    if (!body.trim()) return { bom, indent: '  ', eol: '\\n', final: true };\n    const indented = body.split(/\\r?\\n/).find((l) => /^[ \\t]+\\S/.test(l));\n    return {\n        bom,\n        indent: indented ? (/^[ \\t]+/.exec(indented)?.[0] ?? '  ') : '  ',\n        eol: body.includes('\\r\\n') ? '\\r\\n' : '\\n',\n        final: /\\r?\\n$/.test(body) || !/\\n/.test(body),\n    };\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-json.mts",
+          "marker": "export function renderLike(data: Settings, text: string | null): string\n{\n    const bom = text !== null && text.startsWith('\\uFEFF');\n    const body = text === null ? '' : stripBom(text);\n    const indented = body.split(/\\r?\\n/).find((line) => /^[ \\t]+\\S/.test(line));\n    const indent = indented === undefined ? '  ' : (/^[ \\t]+/.exec(indented)?.[0] ?? '  ');\n    const eol = body.includes('\\r\\n') ? '\\r\\n' : '\\n';\n    const final = body.trim() === '' || /\\r?\\n$/.test(body) || !body.includes('\\n');\n    return `${bom ? '\\uFEFF' : ''}${JSON.stringify(data, null, indent).split('\\n').join(eol)}${final ? eol : ''}`;\n}"
+        }
+      ]
+    },
+    "experience-bound": {
+      "_note": "An experience value is one line of 1 to 200 characters with no control character. The hook engine owns the rule for the installer and the reports; profile.js runs with no engine too, so it holds a copy.",
+      "owner": {
+        "file": "stack/hooks/layout-agents.mts",
+        "marker": "export function experienceProblem(value: unknown): string | null\n{\n    if (typeof value !== 'string' || value.trim() === '') return 'it holds no text';\n    if (CONTROL_CHAR.test(value)) return 'it holds a line break or a control character';\n    const length = [...value].length;\n    return length > EXPERIENCE_MAX ? `it has ${length} characters, over ${EXPERIENCE_MAX}` : null;\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/habits-dev-time/scripts/profile-json.mts",
+          "marker": "export function experienceProblem(value: unknown): string | null\n{\n    if (typeof value !== 'string' || value.trim() === '') return 'it holds no text';\n    if (CONTROL_CHAR.test(value)) return 'it holds a line break or a control character';\n    const length = [...value].length;\n    return length > EXPERIENCE_MAX ? `it has ${length} characters, over ${EXPERIENCE_MAX}` : null;\n}"
         }
       ]
     }

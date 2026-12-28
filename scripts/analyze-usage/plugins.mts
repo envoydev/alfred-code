@@ -3,14 +3,21 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseJson } from '../install/json-file.mts';
 import { pluginsRoot } from '../../stack/skills/capture-preferences/scripts/plugins-root.mts';
 import { HOOK_INTERPRETER_RE } from './constants.mts';
 import { byName, loadAgentsDir } from './inventory-disk.mts';
 import type { Attachment, Dict, InstallRecord, Inventory, McpInv, PluginReg, PluginRow } from './types.mts';
 
-const readJsonOr = <T,>(f: string, dflt: T): T => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return dflt; } };
+// A settings file, a registry or an `.mcp.json` a person may have saved with a BOM; a missing or unreadable one is `dflt`.
+const readJsonOr = <T,>(f: string, dflt: T): T => { try { return parseJson(fs.readFileSync(f, 'utf8')); } catch { return dflt; } };
 const isDict = (v: unknown): v is Dict<unknown> => typeof v === 'object' && v !== null;
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+// A plugin hook's transcript row names it by its `command` - or by its `statusMessage`, which the
+// harness writes into the same field when the hook has one (measured: `command: "Loading ponytail
+// mode..."`). The spelling drifts between a release and the transcript (`node "${CLAUDE_PLUGIN_ROOT}
+// /x.js"` declared, `${CLAUDE_PLUGIN_ROOT}/x.js` recorded by an older one), so both sides are
+// compared without quotes, without a leading interpreter, and with `${VAR}` read as `$VAR`.
 export function hookCommandKey(cmd: unknown): string {
   return String(cmd || '').replace(/["']/g, '').replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, '$$$1')
     .replace(/\s+/g, ' ').trim().replace(HOOK_INTERPRETER_RE, '');
@@ -157,7 +164,7 @@ export function loadMcpInventory(inv: Inventory | null): McpInv {
   if (!inv || inv.kind !== 'project' || !inv.dir) return { names: null, source: 'the servers seen in tool names' };
   const f = path.join(path.dirname(inv.dir), '.mcp.json');
   try {
-    const j: { mcpServers?: Dict<unknown> } = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const j: { mcpServers?: Dict<unknown> } = parseJson(fs.readFileSync(f, 'utf8'));
     return { names: Object.keys(j.mcpServers || {}).sort(), source: f };
   } catch { return { names: null, source: 'the servers seen in tool names' }; }
 }

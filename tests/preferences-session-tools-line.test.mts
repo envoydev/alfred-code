@@ -216,7 +216,7 @@ test('a missing tools.js leaves every other push as it was', () =>
         const file = path.join(lone, 'hooks', 'preferences-session.js');
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.copyFileSync(HOOK, file);
-        for (const part of ['preferences-session-command.mts', ...partsOf('preferences-session')]) fs.copyFileSync(path.join(HOOKS, part), path.join(path.dirname(file), part));
+        for (const part of ['preferences-session-command.mts', 'hook-lock.mts', 'hook-lock-constants.mts', ...partsOf('preferences-session')]) fs.copyFileSync(path.join(HOOKS, part), path.join(path.dirname(file), part));
         const r = p.hook(start(sid(), 'startup'), {}, file);
         assert.strictEqual(r.status, 0, r.stderr);
         assert.match(pushed(r), /^The user's personal preferences/);

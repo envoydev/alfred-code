@@ -1,16 +1,11 @@
-// awareness-project.mts - the project: its docs root, its install stamp, the precheck and the live rule's sections.
+// awareness-project.mts - what the project's files say before the inventory: its docs root, its install stamp and the precheck.
 import path from 'node:path';
-import type { PolicyBlock, Precheck, PrecheckHit } from './awareness-types.mts';
+import type { Precheck, PrecheckHit } from './awareness-types.mts';
+import { DOCS_PATH_KEYS, GENERATED_RULE, GENERATED_RULES, STAMPS, WATCHED, WATCH_DEPTH } from './awareness-source-constants.mts';
 import { readDir, readText, relTo, statOf } from './awareness-io.mts';
 import { dataRoot } from './awareness-routing.mts';
 
-// ---------------------------------------------------------------- the project, and the live rule
-
-// This script has no hook-prelude.mts to share, so it reads the key itself. The docs root is <data root>/docs (2.8.0, the
-// user's ruling of 2026-10-20); a leftover ALFRED_CODE_DOCS_PATH, which an update moves and removes, is still read first,
-// for an install not updated since.
-const DOCS_PATH_KEYS = ['ALFRED_CODE_DOCS_PATH'];
-
+// This script has no hook-prelude.mts to share, so it reads the settings itself.
 export function docsRoot(projectRoot: string): { value: string; from: string }
 {
     for (const key of DOCS_PATH_KEYS)
@@ -33,9 +28,6 @@ export function docsRoot(projectRoot: string): { value: string; from: string }
     return { value: `${dataRoot(projectRoot)}/docs`, from: 'the data root\'s docs/' };
 }
 
-// This script ships inside a skill with no installer module beside it, so it names the stamp itself.
-const STAMPS = ['.claude/alfred-code.stamp'];
-
 export function installStamp(projectRoot: string): string | null
 {
     const text = STAMPS.map((f) => readText(path.join(projectRoot, f))).find((t) => t !== null) ?? null;
@@ -55,7 +47,7 @@ export function precheck(projectRoot: string, rulePath: string): Precheck
 {
     const ruleStat = statOf(rulePath);
     if (!ruleStat) return { first: true, hits: [] };
-    const skipName = (n: string) => /^(alfred|baseline)-project-/.test(n) || ['project-code-style.md', 'alfred-awareness.md', 'alfred-agent-awareness.md', 'alfred-related-context.md', 'alfred-architecture.md'].includes(n);
+    const skipName = (n: string) => GENERATED_RULE.test(n) || GENERATED_RULES.has(n);
     const hits: PrecheckHit[] = [];
     const visit = (p: string, depth: number): void =>
     {
@@ -63,14 +55,14 @@ export function precheck(projectRoot: string, rulePath: string): Precheck
         if (!st) return;
         if (st.isDirectory())
         {
-            if (depth > 6) return;
+            if (depth > WATCH_DEPTH) return;
             for (const e of readDir(p)) visit(path.join(p, e.name), depth + 1);
             return;
         }
         if (!st.isFile() || skipName(path.basename(p)) || path.resolve(p) === path.resolve(rulePath)) return;
         if (st.mtimeMs > ruleStat.mtimeMs) hits.push({ path: relTo(projectRoot, p), mtime: st.mtimeMs });
     };
-    for (const src of ['.claude/skills', '.claude/agents', '.claude/rules', '.alfred/stack/rules', '.mcp.json', ...STAMPS])
+    for (const src of WATCHED)
     {
         visit(path.join(projectRoot, src), 0);
     }
@@ -87,59 +79,4 @@ export function precheck(projectRoot: string, rulePath: string): Precheck
         return { first: false, hits: [], captured, stampSame: live };
     }
     return { first: false, hits, captured };
-}
-
-export const sectionsOf = (text: string | null): Map<string, string> =>
-{
-    const map = new Map<string, string>();
-    let head = '(preamble)';
-    let buf: string[] = [];
-    for (const line of (text || '').split(/\r?\n/))
-    {
-        if (/^## /.test(line)) { map.set(head, buf.join('\n').trim()); head = line.trim(); buf = []; }
-        else buf.push(line);
-    }
-    map.set(head, buf.join('\n').trim());
-    return map;
-};
-
-export const normalize = (t: string | null): string => (t || '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n+$/, '\n');
-
-// The Captured line is the run's date, so it never counts as a change: an identical rewrite stays skipped on a later day.
-export const withoutCaptured = (t: string): string => t.replace(/^Captured:.*\n/m, '');
-
-// The policy block ships VERBATIM from the skill - it is the ONE home of the house usage policy and
-// its `policy-rev` stamp is what tells a current copy from a two-release-old one. The skill's copy
-// carries the `<docs-path>` placeholder the generated rule must resolve, so the comparison puts it
-// back before it compares.
-export function policyBlock(text: string | null): PolicyBlock
-{
-    const lines = (text || '').split(/\r?\n/);
-    const at = lines.findIndex((l) => /<!--\s*policy-rev:\s*[0-9a-f]+\s*-->/.test(l));
-    if (at === -1) return { rev: null, lines: [] };
-    const rev = (/policy-rev:\s*([0-9a-f]+)/.exec(lines[at] as string) || [])[1];
-    const body = [];
-    for (let i = at + 1; i < lines.length; i++)
-    {
-        const line = lines[i] as string;
-        if (/^#{1,6} /.test(line) || /^```/.test(line)) break;
-        body.push(line);
-    }
-    return { rev, lines: body.map((l) => l.trim()).filter(Boolean) };
-}
-
-export function mcpRowsOf(text: string | null): string[] | null
-{
-    const lines = (text || '').split(/\r?\n/);
-    const at = lines.findIndex((l) => /^## MCP routing\s*$/.test(l));
-    if (at === -1) return null;
-    const rows: string[] = [];
-    for (let i = at + 1; i < lines.length; i++)
-    {
-        const l = lines[i] as string;
-        if (/^## /.test(l)) break;
-        if (/^- /.test(l)) rows.push(l.trim());
-        else if (rows.length && /^[ \t]+\S/.test(l)) rows[rows.length - 1] += ` ${l.trim()}`;
-    }
-    return rows;
 }

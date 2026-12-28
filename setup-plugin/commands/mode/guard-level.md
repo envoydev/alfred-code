@@ -10,4 +10,6 @@ The user typed `/alfred-code:mode:guard-level $ARGUMENTS`.
 - No such line (the hooks are off, or this host runs none): say in one line that the guard level is
   the user's word alone, and that no hook holds it here, so it holds for this conversation only and a new
   session starts at medium. Then hold to it until they say otherwise: high asks wherever a person can
-  answer, medium asks only for an act that cannot be undone, low parks such an act under auto-run at once.
+  answer, medium asks only for an act that cannot be undone, low parks such an act under auto-run at once, unless they typed `auto-run on present`.
+
+The user can switch during a run with a plain message (`guard-level high`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - then they press Esc and type it, or use the plain message.

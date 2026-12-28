@@ -13,30 +13,53 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { ParkVerdict } from './permission-park-types.mts';
+import type { Env, ParkFacts, ParkVerdict, Payload } from './permission-park-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./permission-park.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-type Payload = Record<string, unknown>;
 type Prelude = typeof import('./hook-prelude.mts');
 type Constants = typeof import('./permission-park-constants.mts');
 type Decide = typeof import('./permission-park-decide.mts');
 type Effects = typeof import('./permission-park-effects.mts');
+type Away = typeof import('./away-acts.mts');
+type Prompts = typeof import('./away-acts-prompts.mts');
 
-// The answer for allow, as code.claude.com/docs/en/hooks gives it under 'PermissionRequest decision control'.
-const ALLOW_LINE = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
+// The answer for a park; ALLOW_LINE names the page that gives both shapes.
 const denyLine = (message: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message } } });
+
+// What the away judge makes of a Bash call the build list does not take: an allow, a deny that names another way, or '' where
+// it parks as before. An ask rule of the user's is never judged. A module that does not load, and a throw, give ''.
+function judgedLine(payload: Payload, env: Env, facts: ParkFacts): string
+{
+    const command = (payload.tool_input as { command?: unknown } | null | undefined)?.command;
+    if (facts.askRule || payload.tool_name !== 'Bash' || typeof command !== 'string') return '';
+    try
+    {
+        const { ALLOW_LINE, HOOK } = require('./permission-park-constants.mts') as Constants;
+        // The one command an approved plan's `Act:` line names, while the user is away.
+        if ((require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts')).takeAct(payload, command, env)) return ALLOW_LINE;
+        const { judgeAway } = require('./away-acts.mts') as Away;
+        const judge = (tools: Parameters<Prompts['promptVerdict']>[1]): ReturnType<Prompts['promptVerdict']> =>
+            (require('./away-acts-prompts.mts') as Prompts).promptVerdict({ payload, command, cwd: facts.cwd, facts }, tools);
+        const said = judgeAway({ payload, guard: HOOK, kind: 'prompt', judge }, env);
+        if (said.answer === 'way') return denyLine(`alfred-code ${HOOK}: not done this way while the user is away. ${said.way}`);
+        return said.answer === 'pass' ? ALLOW_LINE : '';
+    }
+    catch { return ''; }
+}
 
 // The one JSON line for a verdict, or '' where the prompt is left to show. A park writes its row first; the push line joins the
 // message only where the row says this is the run's first park. A sibling that does not load throws: the caller shows the prompt.
-export function answer(payload: Payload, verdict: ParkVerdict, env: NodeJS.ProcessEnv): string
+function answer(payload: Payload, verdict: ParkVerdict, env: Env, facts: ParkFacts): string
 {
+    if (verdict === 'none') return '';
+    const { ALLOW_LINE, HOOK, parkMessage } = require('./permission-park-constants.mts') as Constants;
     if (verdict === 'allow') return ALLOW_LINE;
-    if (verdict !== 'park') return '';
+    const judged = judgedLine(payload, env, facts);
+    if (judged) return judged;
     const prelude = require('./hook-prelude.mts') as Prelude;
-    const { HOOK, parkMessage } = require('./permission-park-constants.mts') as Constants;
     try
     {
         const { first, act } = prelude.parkAct(payload, { guard: HOOK, cls: 'routine', reason: 'parked for the user' }, env);
@@ -57,7 +80,8 @@ function main(): void
         if (prelude.cursorStandDown(payload, ENTRY_FILE) || prelude.standDown('permission-park')) return;
         const { decide } = require('./permission-park-decide.mts') as Decide;
         const { gatherFacts } = require('./permission-park-effects.mts') as Effects;
-        const line = answer(payload as Payload, decide(gatherFacts(payload as Payload, process.env)), process.env);
+        const facts = gatherFacts(payload as Payload, process.env);
+        const line = answer(payload as Payload, decide(facts), process.env, facts);
         if (line) process.stdout.write(line);
     }
     catch { /* the prompt shows as today */ }

@@ -49,7 +49,7 @@ test('B6-S1: a throw in the masker withholds the output and writes one mask-erro
   const r = call(dir, posted('cat .env', `${MARK}\nAPI_TOKEN=${TOKEN}\n`), pre);
   assert.strictEqual(r.status, 0, r.stderr.slice(0, 200));
   const out = JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput;
-  assert.deepStrictEqual([out.stdout, out.stderr], ['output withheld: the masker failed', '']);
+  assert.deepStrictEqual([out.stdout, out.stderr], ['The command ran. Check the files it changed before you run it again. output withheld: the masker failed', '']);
   assert.ok(!r.stdout.includes(TOKEN), 'no value in the answer');
   assert.deepStrictEqual(rows(dir).map((x) => [x.mode, x.detail.kind, x.detail.error]), [['probe', 'mask-error', 'RangeError']]);
 });

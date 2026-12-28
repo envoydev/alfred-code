@@ -60,6 +60,18 @@ test('the generator records every opening a shipped rule had - the rules/ and cl
     assert.equal(write(r.root).changed, false, 'a second run writes nothing');
 });
 
+test('the generator stops on a file it cannot parse and leaves it as it is, so no opening only that file held is lost', () =>
+{
+    const r = repo();
+    r.put('stack/rules/demo.md', rule('v1'));
+    r.commit('a');
+    const file = path.join(r.root, 'meta', 'rule-openings.json');
+    const conflicted = '{ "rules": {\n<<<<<<< ours\n    "demo": ["00000000deadbeef"]\n=======\n    "demo": []\n>>>>>>> theirs\n} }\n';
+    r.put('meta/rule-openings.json', conflicted);
+    assert.throws(() => write(r.root), /rule-openings\.json does not parse/);
+    assert.equal(fs.readFileSync(file, 'utf8'), conflicted);
+});
+
 test('pastOpenings: a missing or garbled file is an empty map, never a throw', () =>
 {
     const r = repo();

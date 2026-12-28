@@ -13,7 +13,7 @@ for them. Audit material: read it to learn WHY a rule is shaped the way it is, n
 
 - **Chained runs. When THIS session already ran an orchestration cycle** - measured: chained orchestrations grew one session's per-message context ~19x
 
-- **When dispatch is available, the scoping verdict IS the mode** - measured: two headless runs rolled through the mid-flow form of this ask straight to a finished feature - one shipped the runtime defect the gated flow exists to catch - while the same model honored the ask shaped as an unskippable step
+- **When dispatch is available and the size is standard or cross, the scoping verdict IS the mode** - measured: two headless runs rolled through the mid-flow form of this ask straight to a finished feature - one shipped the runtime defect the gated flow exists to catch - while the same model honored the ask shaped as an unskippable step
 
 - **Honor a fresh-session answer. When any ask's answer picks the** - measured: one run took a tool-held 'Fresh session' answer and continued 1h51m to 490k ctx
 

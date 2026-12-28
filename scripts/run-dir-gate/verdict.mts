@@ -15,7 +15,7 @@ export interface RunDirInfo
     session: string;
     owned: boolean;
 }
-export interface RunMarker
+interface RunMarker
 {
     dir: string;
     realDir?: string | undefined;
@@ -27,7 +27,7 @@ export interface Verdict
     decision: string | null;
     reason?: string;
 }
-export interface DecideInput
+interface DecideInput
 {
     command: unknown;
     table: Table;

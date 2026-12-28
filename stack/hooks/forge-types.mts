@@ -1,7 +1,6 @@
 import type { Cmd, CommandWord, Parsed } from './shell-writes.mts';
 
-
-// The shapes this file reads and builds. A forge result is what `classify` and the shell, API and MCP routes return.
+// The shapes the forge classifier reads and builds. A forge result is what `classify` and the shell, API and MCP routes return.
 export type Dict = Record<string, unknown>;
 export type Strength = 'known' | 'unknown';
 export type Transport = 'shell' | 'api' | 'mcp';
@@ -16,6 +15,7 @@ export interface ForgeResult
   branch: string | null;
   why: string;
   armed?: boolean;
+  isUnmade?: boolean;
   at?: number;
   end?: number;
 }
@@ -60,8 +60,9 @@ export interface Compiled
   requestCall: RegExp;
   forgeServer: RegExp;
 }
-export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string }
-export interface CurlConfig { words?: string[]; why?: string }
+// `unmadeFile`: all that is unread is this curl config, not there yet, and the command line sends and names nothing itself.
+export interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string; unmadeFile?: string; others?: string[] }
+export interface CurlConfig { words?: string[]; why?: string; isUnmade?: boolean }
 export type ShellCmd = Cmd;
 export type ShellWord = CommandWord;
 export interface ShellRead { command: string; parsed?: Parsed | null; callDir?(call: { at: number, dirs: string[] }): string | null | undefined }
@@ -71,8 +72,7 @@ export interface McpOptions { forgeServers?: string[] | undefined; cwd?: string 
 export interface ClassifyOptions { lexicon?: Lexicon; forgeServers?: string[]; parsed?: ShellRead['parsed'] }
 export interface ClassifyPayload { tool_name?: unknown; tool_input?: Dict; mcp_server?: { name?: string; source?: string } | null; cwd?: string }
 export interface ToolAdapters { types?: Record<string, { jobs?: Record<string, unknown>; tools?: unknown[] }> }
-export interface LsRemote { ok: boolean; refs: Map<string, string>; head?: string | null; reason: string | null }
-export interface LsRemoteOptions { symref?: boolean; timeout?: number }
+export interface LsRemote { ok: boolean; refs: Map<string, string>; reason: string | null }
 export interface UnseenHeadInput { cwd: string; change?: unknown; sha?: string | null; branch?: unknown; receiptHead?: unknown }
 // Each returns the value to take, or undefined once it has named why not.
 export type OpenKey = (k: string, v: unknown, at: string, dropped: string[]) => unknown;

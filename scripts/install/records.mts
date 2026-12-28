@@ -2,20 +2,11 @@
 // lines - the `library-*` hash a library copy wrote, and the `managed-files` row (`skills/<n>`,
 // `agents/<n>.md`) the plugin route's ledger keeps - and every caller asks through this view.
 import path from 'node:path';
-import * as stampLayer from './stamp-command.mts';
-import * as libraryLayer from './library.mts';
+import { readLibrary } from './stamp-command.mts';
+import { hashItem } from './library.mts';
+import { agentAt } from './links.mts';
 import { RECORD_KIND, VIEW_MAP, LEDGER_ROW } from './records-constants.mts';
-import * as linksLayer from './links.mts';
-
-const { readLibrary } = stampLayer;
-const { hashItem } = libraryLayer;
-const { agentAt } = linksLayer;
-
-type Hashes = Record<string, string>;
-type RecordedHash = string | null | undefined;
-type RecordKindName = keyof typeof LEDGER_ROW;
-export interface RecordView { skills: Hashes; agents: Hashes; rules: Hashes; ledgerHeld: boolean }
-interface Ledger { files?: unknown }
+import type { Hashes, Ledger, RecordKindName, RecordView, RecordedHash } from './records-types.mts';
 
 // The library lines win; a ledger row fills only an item they lack. `ledger` is `stamp.readLedger`'s
 // result (or null): `files` is null when the stamp has no managed-files line, which holds nothing.
@@ -40,6 +31,7 @@ export function recordView(stampFile: string | null | undefined, ledger?: Ledger
     return view;
 }
 
+// The hash recorded for one skill or seat, null where the view holds none.
 export function recordOf(view: RecordView | null | undefined, kind: RecordKindName, name: string): RecordedHash
 {
     const map = view?.[VIEW_MAP[kind]];

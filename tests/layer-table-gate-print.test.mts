@@ -105,12 +105,11 @@ test('print: the missing audit, the install inventory, the install audit and the
   }
 });
 
-test('print: nothing for a non-table call, a table with no proof, an over-long table, a failed run or a repeat', () => {
+test('print: nothing for a non-table call, a table with no proof, a failed run or a repeat', () => {
   const big = (n: number) => `${'a'.repeat(n - '\ntotal: 9 rules'.length)}\ntotal: 9 rules`;
   const none: Array<[string, string]> = [
     ['node x.js', RULES_OUT],
     [TABLE_CMD('rules'), 'no footer here\n'],
-    [TABLE_CMD('rules'), big(9001)],
     ['node "$TMP/repo/scripts/plugin-settings.js" --apply "$TMP/answers.json"', 'applied: 2\n'],
     ['node "$TMP/repo/scripts/plugin-settings.js"', 'nothing to offer\n'],
   ];
@@ -118,7 +117,8 @@ test('print: nothing for a non-table call, a table with no proof, an over-long t
     const r = runPrint(cmd, stdout);
     assert.deepStrictEqual([r.status, r.stdout], [0, ''], `${cmd}: ${r.stdout}`);
   }
-  assert.ok(runPrint(TABLE_CMD('rules'), big(9000)).out, 'a 9,000-character table prints');
+  assert.match(runPrint(TABLE_CMD('rules'), big(9000)).out.systemMessage, /^Alfred - the rules table:\na+\ntotal: 9 rules$/, 'a 9,000-character table prints whole');
+  assert.match(runPrint(TABLE_CMD('rules'), big(9001)).out.systemMessage, /the whole table: .+\ntotal: 9 rules$/, 'one more is cut');
   const failed = runPrint(TABLE_CMD('rules'), '', { response: { is_error: true, stdout: RULES_OUT } });
   assert.deepStrictEqual([failed.status, failed.stdout], [0, ''], 'a failed run prints nothing');
   const first = runPrint(TABLE_CMD('rules'), RULES_OUT);
@@ -129,6 +129,25 @@ test('print: nothing for a non-table call, a table with no proof, an over-long t
   assert.ok(other.out, 'the same id in another session prints');
   const off = runPrint(TABLE_CMD('rules'), RULES_OUT, { env: { ALFRED_CODE_HOOKS_OFF: 'guard-layer-table:print' } });
   assert.deepStrictEqual([off.status, off.stdout], [0, ''], 'guard-layer-table:print switches the print off');
+});
+
+test('print: a table script named only inside a heredoc body is no table call', () => {
+  const inBody = ['cat <<\'EOF\'', TABLE_CMD('rules'), RULES_OUT, 'EOF'].join('\n');
+  const none = runPrint(inBody, RULES_OUT);
+  assert.deepStrictEqual([none.status, none.stdout], [0, ''], none.stdout);
+  assert.deepStrictEqual(runPrint(`cat > notes.md <<EOF\n${TABLE_CMD('rules')}\nEOF`, RULES_OUT).stdout, '');
+  // the call itself, with a heredoc beside it or a redirect after it, still prints
+  assert.ok(runPrint(`${TABLE_CMD('rules')}\ncat <<'EOF'\ndone\nEOF`, RULES_OUT).out);
+  assert.ok(runPrint(`cat <<'EOF' > "$TMP/raw.json"\n{}\nEOF\n${TABLE_CMD('rules')}`, RULES_OUT).out);
+  assert.ok(runPrint(`${TABLE_CMD('rules')} && echo "<<EOF"`, RULES_OUT).out);
+});
+
+test('print: a heredoc fed to a shell is run, so its table call prints', () => {
+  const fed = (opener: string) => runPrint([opener, TABLE_CMD('rules'), 'E'].join('\n'), RULES_OUT).out;
+  for (const opener of ["bash <<'E'", 'sh -s <<E', "cat <<'E' | bash", 'bash <<E | head -50'])
+    assert.ok(fed(opener), opener);
+  for (const opener of ['node - <<E', 'python3 <<E', 'grep -c x <<E'])
+    assert.ok(!fed(opener), opener);
 });
 
 test('print: CRLF output and a string tool_response print; an empty response prints nothing', () => {

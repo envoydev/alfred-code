@@ -7,16 +7,9 @@ import { isDeepStrictEqual } from 'node:util';
 // How each server shipped: the copy route's argument templates, the anchor code and the hosted documentation remote.
 import SHIPPED from '../../stack/mcp/shipped-mcps.json' with { type: 'json' };
 import { engineOfServer } from '../../stack/mcp/data-root.mts';
-
-export type McpEntry = { url?: unknown, type?: unknown, command?: unknown, args?: unknown, env?: unknown, headers?: unknown };
-type Remote = { url?: string | undefined, header?: string | undefined };
-type HttpShape = { name?: string | undefined, kind: 'http', url: string, header: string };
-type StdioShape = { name?: string | undefined, kind: 'stdio', words: string[] };
-type HttpWant = { type: string, url: string, headers?: Record<string, string> };
-type StdioWant = { type: string, command: string, args: string[], env: Record<string, string> };
-type Matcher = { optional: boolean, re: RegExp };
-
-type BackupRow = { file: string, ms: number };
+import { ACCOUNT_BACKUP, ADDED_ARG_WORDS, ADDED_ENV_KEYS, ANCHORS, TOKEN_RE, TOKEN_WORDS } from './mcp-constants.mts';
+import type { BackupRow, HttpShape, HttpWant, Matcher, McpEntry, Remote, StdioShape, StdioWant } from './mcp-types.mts';
+import { escapeRegExp } from '../core/values.mts';
 
 // An engine's server under its name or its 2.0.0 one (`<engine>-control`, `browser-<engine>`) as its engine - the two a
 // stack registration's shape is read for; undefined for any other name.
@@ -103,7 +96,6 @@ export function pwArgsFor(args: unknown, engine: string): string
 // Re-verify 3 S2: the copy route's project-anchored rows start `node -e <ROOT_BOOT> -- <checkout|project> <command> ...`
 // (runAtRoot, the anchor the retired memory engine shipped) - the launcher, never the server, which is the command after the anchor. The Windows
 // `cmd /c` wrapper an older release wrote goes the same way.
-const ANCHORS = ['checkout', 'project'];
 // The server's words and, for an anchored row, the anchor code it runs (null for an unanchored one). Any code naming
 // runAtRoot is an anchor for identity; vouching reads the code itself (exactStack, re-verify 4 T5).
 function anchorOf(entry: McpEntry): { words: string[], code: string | null }
@@ -119,7 +111,6 @@ export const serverWords = (entry: McpEntry): string[] => anchorOf(entry).words;
 // F1 (review 2.1.6 B1): the claude CLI keeps an account file it cannot parse (a 0-byte one too) as
 // `backups/.claude.json.corrupted.<ms>` in its config folder when it replaces it, beside its own last good copies,
 // `.claude.json.backup.<ms>` (measured on 2.1.284). Every file of the `kind` under `dirs`, oldest first.
-const ACCOUNT_BACKUP = { corrupted: /^\.claude\.json\.corrupted\.(\d+)$/, good: /^\.claude\.json\.backup\.(\d+)$/ };
 export function accountBackups(dirs: Iterable<string>, kind: 'corrupted' | 'good' = 'corrupted'): BackupRow[]
 {
     const rows: BackupRow[] = [];
@@ -171,19 +162,6 @@ export function accountLoss({ unreadable = false, backups = [], stamped = { ms: 
 // row runs this release's ROOT_BOOT or one an earlier release registered (`boots`) - code of the user's own that merely
 // names runAtRoot is not the stack's - and an engine's profile is the project's own: relative (inside it), or absolute under
 // `projectRoot`. Another project's profile, or the user's own folder that happens to end browser/<engine>, is not.
-const TOKEN_WORDS: Record<string, Matcher> = {
-    UV_EXCLUDE_FLAG: { optional: true, re: /^--exclude-newer$/ },
-    UV_EXCLUDE_NEWER: { optional: true, re: /^\d{4}-\d{2}-\d{2}\S*$/ },
-    SERENA_PROJECT_FLAG: { optional: false, re: /^--project(-from-cwd)?$/ },
-    SERENA_PROJECT_DIR: { optional: true, re: /^\.$/ },
-};
-// An env key a later release ADDED to a template: a registration an earlier release wrote lacks it and is still the
-// stack's, while one that carries it must carry the template's value. Audit 2026-10-14: serena's usage ping off (PL1),
-// mobile-control's npm cut-off (PL4).
-const ADDED_ENV_KEYS = new Set(['SERENA_USAGE_REPORTING', 'npm_config_before']);
-// The same for the argument words a later release ADDED: absent from an earlier release's registration, still the stack's.
-// Audit 2026-10-14 PL10: serena 2.0.0's interface pinned to tools.
-const ADDED_ARG_WORDS = [['--agent-interface', 'tools']];
 function withAddedArgs(matchers: Matcher[], words: string[]): Matcher[]
 {
     const out = matchers.slice();
@@ -192,14 +170,12 @@ function withAddedArgs(matchers: Matcher[], words: string[]): Matcher[]
             if (run.every((w, k) => words[i + k] === w)) for (let k = 0; k < run.length; k += 1) out[i + k] = { ...(out[i + k] as Matcher), optional: true };
     return out;
 }
-const TOKEN_RE = /@[A-Z][A-Z0-9_]*@/g;
-const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function wordMatcher(word: string): Matcher
 {
     const whole = /^@([A-Z][A-Z0-9_]*)@$/.exec(word);
     if (whole) return { optional: false, re: /^(?!-)\S/, ...(TOKEN_WORDS[whole[1] as string] || {}) };
-    if (!word.match(TOKEN_RE)) return { optional: false, re: new RegExp(`^${escapeRe(word)}$`) };
-    return { optional: false, re: new RegExp(`^${word.split(TOKEN_RE).map(escapeRe).join('\\S*')}$`) };
+    if (!word.match(TOKEN_RE)) return { optional: false, re: new RegExp(`^${escapeRegExp(word)}$`) };
+    return { optional: false, re: new RegExp(`^${word.split(TOKEN_RE).map(escapeRegExp).join('\\S*')}$`) };
 }
 function wordsMatch(template: Matcher[], words: string[], i: number = 0, j: number = 0): boolean
 {
@@ -247,7 +223,7 @@ export function exactStack(name: string, entry: McpEntry | null | undefined, { c
     const wantKeys = Object.keys(want.env).filter((k) => Object.hasOwn(env, k) || !ADDED_ENV_KEYS.has(k));
     if (!isDeepStrictEqual(Object.keys(env).sort(), wantKeys.sort())) return false;
     // An env value is free wherever a token sits in it (any text, empty included); the rest of it is literal.
-    const envRe = (v: unknown) => new RegExp(`^${String(v).split(TOKEN_RE).map(escapeRe).join('[^]*')}$`);
+    const envRe = (v: unknown) => new RegExp(`^${String(v).split(TOKEN_RE).map(escapeRegExp).join('[^]*')}$`);
     if (!wantKeys.every((k) => envRe(want.env[k]).test(String(env[k])))) return false;
     const { words, code } = anchorOf(entry);
     if (code !== null && !boots.includes(code)) return false;

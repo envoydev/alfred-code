@@ -1,5 +1,5 @@
 // preferences-parse.mts - a preference doc read as data: its sections, entries, Check: and Scope: values and their globs. Nothing here touches the file system.
-import type { Check, Entry, ScopePart, Section } from './preferences-types.mts';
+import type { Check, Doc, Entry, EntrySpan, ScopePart, Section } from './preferences-types.mts';
 import { CHECK, ENTRY_ID, FENCE, FIELD, HEADING, ID_LINE, LOCKED_LINE, RETIRED } from './preferences-constants.mts';
 
 const globsOf = (s: string | undefined): string[] => [...String(s || '').matchAll(/`([^`]+)`/g)].map((m) => (m[1] as string).trim());
@@ -28,6 +28,36 @@ export function parseCheck(value: string | undefined): Check | null
     return m ? { regex: m[1] as string, include: globsOf(m[2]), exclude: globsOf(m[3]) } : null;
 }
 
+// The docs whose entries carry a Scope:.
+export const takesScope = (doc: Doc): boolean => doc.area === 'code' || doc.area === 'architecture';
+
+// The fence that stands open after a line: a block closes on a line of the character that opened it, at least as many and nothing
+// after them, as the preferences hook reads it (preferences-session-docs.mts fencedLines).
+function fenceAfter(open: string, line: string): string
+{
+    const [, marks = '', rest = ''] = FENCE.exec(line) ?? [];
+    if (open) return marks.startsWith(open) && !rest.trim() ? '' : open;
+    return marks.startsWith('`') && rest.includes('`') ? '' : marks;
+}
+// Each line of a doc, and whether a fenced block holds it - the fence's own lines included.
+function* linesOf(text: string | null): Generator<{ line: string; fenced: boolean }>
+{
+    let fence = '';
+    for (const line of String(text || '').split(/\r?\n/))
+    {
+        const was = fence;
+        fence = fenceAfter(fence, line);
+        yield { line, fenced: Boolean(was || fence) };
+    }
+}
+function headingOf(line: string): { heading: string; id: string | null } | null
+{
+    const heading = (HEADING.exec(line) || [])[1];
+    if (heading === undefined) return null;
+    const id = ENTRY_ID.exec(heading);
+    return { heading, id: id ? `${id[1]}${id[2]}` : null };
+}
+
 // Every `##` section with what lint needs beside the fields: the heading, its id line, the raw Check: text. A fenced
 // block is the entry's text: a `## ` line or a field inside one is an example, never read (audit 2026-10-21 PF-19).
 // `field` is the doc's field pattern: the four entry docs' by default, the tools doc's own from tools.js.
@@ -35,18 +65,13 @@ export function parseSections(text: string | null, field: RegExp = FIELD): Secti
 {
     const out: Section[] = [];
     let cur: Section | null = null;
-    let fence: string | null | undefined = null;
-    for (const line of String(text || '').split(/\r?\n/))
+    for (const { line, fenced } of linesOf(text))
     {
-        const fm = FENCE.exec(line);
-        if (fence) { if (fm && (fm[1] as string)[0] === fence) fence = null; continue; }
-        if (fm) { fence = (fm[1] as string)[0]; continue; }
-        const h = HEADING.exec(line);
+        if (fenced) continue;
+        const h = headingOf(line);
         if (h)
         {
-            const heading = h[1] as string;
-            const id = ENTRY_ID.exec(heading);
-            cur = { heading, id: id ? `${id[1]}${id[2]}` : null, title: heading.replace(/^[A-Z]\d+\s*-\s*/, ''), idLine: null, locked: null, fields: {} };
+            cur = { ...h, title: h.heading.replace(/^[A-Z]\d+\s*-\s*/, ''), idLine: null, locked: null, fields: {} };
             out.push(cur);
             continue;
         }
@@ -65,12 +90,9 @@ export function parseSections(text: string | null, field: RegExp = FIELD): Secti
 function headOf(text: string | null): string
 {
     const out: string[] = [];
-    let fence: string | null | undefined = null;
-    for (const line of String(text || '').split(/\r?\n/))
+    for (const { line, fenced } of linesOf(text))
     {
-        const f = FENCE.exec(line);
-        if (fence) { if (f && (f[1] as string)[0] === fence) fence = null; continue; }
-        if (f) { fence = (f[1] as string)[0]; continue; }
+        if (fenced) continue;
         if (HEADING.test(line)) break;
         out.push(line);
     }
@@ -79,22 +101,14 @@ function headOf(text: string | null): string
 export const retiredIds = (text: string | null): string[] => listOf((RETIRED.exec(headOf(text)) || [])[1], /,/);
 
 // Each entry's span - its heading to the next one, a fenced `## ` line staying text - and its size, trailing blanks out.
-export function entrySpans(text: string): { heading: string; id: string | null; chars: number }[]
+export function entrySpans(text: string): EntrySpan[]
 {
     const out: { heading: string; id: string | null; lines: string[] }[] = [];
-    let cur: { heading: string; id: string | null; lines: string[] } | null = null;
-    let fence: string | null | undefined = null;
-    for (const line of String(text || '').replace(/\r\n/g, '\n').split('\n'))
+    for (const { line, fenced } of linesOf(text))
     {
-        const fm = FENCE.exec(line);
-        if (fence) { if (fm && (fm[1] as string)[0] === fence) fence = null; }
-        else if (fm) fence = (fm[1] as string)[0];
-        else
-        {
-            const h = HEADING.exec(line);
-            if (h) { const heading = h[1] as string; const id = ENTRY_ID.exec(heading); cur = { heading, id: id ? `${id[1]}${id[2]}` : null, lines: [] }; out.push(cur); }
-        }
-        if (cur) cur.lines.push(line);
+        const h = fenced ? null : headingOf(line);
+        if (h) out.push({ ...h, lines: [] });
+        out.at(-1)?.lines.push(line);
     }
     return out.map((e) => ({ heading: e.heading, id: e.id, chars: e.lines.join('\n').trimEnd().length }));
 }
@@ -136,11 +150,12 @@ function globSource(glob: string): string
         }
         else out += c.replace(/[.+^$()|[\]\\{}]/g, '\\$&');
     }
-    return out;
+    // a run of `**/` or of `**` is one: a group for each would backtrack through every split of the path, inside a hook
+    return out.replace(/(?:\.\*|\(\?:\.\*\/\)\?){2,}/g, (run) => (run.split('(?:.*/)?').join('') ? '.*' : '(?:.*/)?'));
 }
 export const globRe = (glob: string): RegExp => new RegExp(`^${globSource(glob.replace(/^\.\//, ''))}$`);
 
-// What an entry's Scope: reaches - the one reader, preferences-session.js loads it from here: nothing
+// What an entry's Scope: reaches - the one reader, and preferences-session-files.mts takes it from here: nothing
 // when any part is a plain area ('every language', 'Node.js') - the hook hands such an entry over for every edit; else
 // one test per glob, where a glob with no `/` matches the file name and a path with no glob character matches itself and
 // everything under it.
@@ -155,4 +170,12 @@ export function scopeOf(value: string | undefined): ScopePart[]
         const re = new RegExp(`^${globSource(g)}$`);
         return { glob, test: g.includes('/') ? (t: string) => re.test(t) : (t: string) => re.test(t.slice(t.lastIndexOf('/') + 1)) };
     });
+}
+
+// Whether a Check: measures a project-relative path: one of its globs takes it and none it excludes does.
+export function measures(check: Check): (rel: string) => boolean
+{
+    const include = check.include.map(globRe);
+    const exclude = check.exclude.map(globRe);
+    return (rel) => include.some((g) => g.test(rel)) && !exclude.some((g) => g.test(rel));
 }

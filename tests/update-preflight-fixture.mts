@@ -45,11 +45,11 @@ export function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa11
     ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(import.meta.dirname, '..', 'scripts', 'stamp-compare.js'), path.join(snap, 'scripts', 'stamp-compare.js'));
     // The compare's summary code is a folder beside it, which a release snapshot carries whole.
     fs.cpSync(path.join(import.meta.dirname, '..', 'scripts', 'stamp-compare'), path.join(snap, 'scripts', 'stamp-compare'), { recursive: true });
-    fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', 'source.mts'), path.join(snap, 'scripts', 'install', 'source.mts'));
+    for (const f of ['source.mts', 'source-constants.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', f), path.join(snap, 'scripts', 'install', f));
     fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', 'brand.mts'), path.join(snap, 'scripts', 'install', 'brand.mts')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', 'install', f), path.join(snap, 'scripts', 'install', f));
     // The compare makes its stdio blocking through the prelude a release snapshot carries beside it.
     fs.mkdirSync(path.join(snap, 'stack', 'hooks'), { recursive: true });
-    for (const file of fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude'))) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(snap, 'stack', 'hooks', file));
+    for (const file of fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude') || name === 'quality-args.mts')) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(snap, 'stack', 'hooks', file));
     fs.writeFileSync(path.join(snap, 'RELEASE-SOURCE'), 'sha: bbb222\nversion: 0.2.70\n');
     fs.writeFileSync(path.join(snap, 'meta', 'migrations.json'), JSON.stringify({ _comment: 'x'.repeat(2000), migrations }));
 

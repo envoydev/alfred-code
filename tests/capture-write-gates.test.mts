@@ -139,7 +139,8 @@ test('audit 2026-10-08: the usage audit quotes the fresh-session seeds the env c
     assert.ok(line.includes(`\`ALFRED_CODE_CONTEXT_WINDOW_FOR_1M\` (${seed('ALFRED_CODE_CONTEXT_WINDOW_FOR_1M')} seeded)`), 'the 1M trigger');
     assert.ok(line.includes(`\`ALFRED_CODE_CONTEXT_WINDOW_FOR_300K\` (${seed('ALFRED_CODE_CONTEXT_WINDOW_FOR_300K')})`), 'the 300K trigger');
     assert.ok(line.includes(`\`ALFRED_CODE_CONTEXT_WINDOW_FOR_200K\` (${seed('ALFRED_CODE_CONTEXT_WINDOW_FOR_200K')}; a trigger at or above the window clamps to 90% of it)`), 'the 200K trigger and its clamp');
-    assert.match(read('stack/hooks/fresh-session-settle.mts'), /at >= window\)\s*\{?\s*at = Math\.floor\(window \* 0\.9\)/, 'the clamp the line names is the hook\'s');
+    assert.match(read('stack/hooks/fresh-session-settle.mts'), /at >= window\)\s*\{?\s*at = Math\.floor\(window \* WINDOW_SHARE\)/, 'the clamp the line names is the hook\'s');
+    assert.match(read('stack/hooks/fresh-session-constants.mts'), /WINDOW_SHARE = 0\.9;/, 'and its share is the 90% the line gives');
     // the privacy invariant sits where compaction never cuts it - before the run, not after ~18k chars
     const skill = read('stack/skills/capture-usage-report/SKILL.md');
     assert.ok(skill.indexOf('## Privacy rule') > -1 && skill.indexOf('## Privacy rule') < skill.indexOf('## The run'), 'privacy rule before the run');
@@ -151,12 +152,14 @@ test('audit 2026-10-08: the inventory marks every capture a loop invokes as mode
     const inv = read('stack/skills/capture-awareness/scripts/awareness-constants.mts');
     const set = /const MODEL_INVOCABLE_BY_DESIGN = new Set\(\[([^\]]*)\]\)/.exec(inv);
     const names = [...groupAt(set ?? []).matchAll(/'([^']+)'/g)].map((m) => m[1]);
-    for (const loop of ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'])
+    const loop = 'loop-quality';
+    const body = ['SKILL.md', 'references/architecture-quality.md', 'references/code-quality.md', 'references/test-coverage-quality.md']
+        .map((f) => read(`stack/skills/${loop}/${f}`)).join('\n');
+    for (const cap of ['capture-awareness', 'capture-quality'])
     {
-        const body = read(`stack/skills/${loop}/SKILL.md`);
-        for (const cap of ['capture-awareness', 'capture-quality'])
-            if (body.includes(`\`${cap}\``) && !/^disable-model-invocation:/m.test(groupAt(read(`stack/skills/${cap}/SKILL.md`).split('---'))))
-                assert.ok(names.includes(cap), `${loop} names ${cap}, so the generated rule lists it as orchestration`);
+        assert.ok(body.includes(`\`${cap}\``), `${loop} names ${cap}`);
+        if (!/^disable-model-invocation:/m.test(groupAt(read(`stack/skills/${cap}/SKILL.md`).split('---'))))
+            assert.ok(names.includes(cap), `${loop} names ${cap}, so the generated rule lists it as orchestration`);
     }
     assert.ok(names.includes('capture-quality') && names.includes('capture-awareness'), 'the loops\' captures are in the set');
 });

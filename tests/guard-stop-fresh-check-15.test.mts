@@ -100,7 +100,7 @@ test('check 15: setting and audit options are not hand-offs', () => {
 test('isFreshHandoff: every template label matches', () => {
   for (const label of ['Resume in a fresh session', 'Resume the next phase in a fresh session', 'Start it in a fresh session', 'Start AUTO in a fresh session',
     'Continue in a fresh session from the loops folder', 'Continue the build in a fresh session', 'Build it in a fresh session: /task-solve docs/work/findings/2026-10-28.v2.md',
-    'Start the loop in a new session', 'Continue in a new chat', 'Continue in fresh session', 'Start it in a fresh session: /clear, then /loop-code-quality',
+    'Start the loop in a new session', 'Continue in a new chat', 'Continue in fresh session', 'Start it in a fresh session: /clear, then /loop-quality',
     'Resume from docs/superpowers/sdd/2026-10-24-no-mcp-stack/plan.md in a fresh session']) {
     const { r, upd } = c15(`label-${label.length}`, 100000, opts3last(label));
     assert.equal(r.status, 0, r.stderr);

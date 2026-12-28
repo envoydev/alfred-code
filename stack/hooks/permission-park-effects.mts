@@ -5,32 +5,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { autoRunFor, gitSafe, guardLevel, pluginWalkNow, userAway } from './hook-prelude.mts';
+import { autoRunFor, backSince, gitSafe, guardLevel, heardLately, parkedAt, pluginWalkNow, userAway } from './hook-prelude.mts';
 import { credentialByName } from './guard-secret-value-command.mts';
 import { dataRoot as dataRootOf, docsRootOf, managedSettingsFile, modeFile } from './layout.mts';
-import { askRuleIn, preToolHookIn } from './permission-park-decide.mts';
-import { RUN_BOOK_NAMES } from './permission-park-constants.mts';
-import { FOLD_DEFAULT, within } from './permission-park-paths.mts';
+import { FOLD_DEFAULT, GIT_TIMEOUT_MS, LINK_DEPTH_MAX, RUN_BOOK_NAMES } from './permission-park-constants.mts';
+import { within } from './permission-park-paths.mts';
 import { runBookCommands } from './permission-park-runbook.mts';
+import { askRuleIn, isObject, preToolHookIn } from './permission-park-settings.mts';
 import { MANAGED_DROPIN_DIR, MDM_DIR, MDM_DOMAIN, REMOTE_SETTINGS_FILE } from './session-status-constants.mts';
 import { depsOf } from './session-status-base.mts';
 import { managedSources } from './session-status-managed.mts';
 import type { Exec } from './session-status-types.mts';
-import type { ParkFacts, SettingsSource } from './permission-park-types.mts';
+import type { Env, ParkFacts, Payload, SettingsSource } from './permission-park-types.mts';
 
-type Payload = Record<string, unknown>;
-type Env = NodeJS.ProcessEnv;
-
-const GIT_TIMEOUT_MS = 3000;
-const LINK_DEPTH_MAX = 40;
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const codeOf = (e: unknown): string => (isObject(e) && typeof e.code === 'string' ? e.code : '');
 // A path that is not there: ENOENT alone. Any other error (a permission, a loop, a path part that is a file) is no answer.
 const absent = (e: unknown): boolean => codeOf(e) === 'ENOENT';
 
 // The real path of `abs`: links followed, and a tail that does not exist kept under the real path of its nearest existing
 // parent. A dangling link is followed to where it points, since a write through it creates its target. Any other error throws.
-export function realOf(abs: string, depth = 0): string
+function realOf(abs: string, depth = 0): string
 {
     if (depth > LINK_DEPTH_MAX) throw new Error('too many links');
     const here = path.resolve(abs);
@@ -46,7 +40,7 @@ export function realOf(abs: string, depth = 0): string
 }
 
 // A stat that follows links: true for a folder, false for a path that is not there, a throw for any other error.
-export function isDirAt(abs: string): boolean
+function isDirAt(abs: string): boolean
 {
     try { return fs.statSync(abs).isDirectory(); }
     catch (e) { if (absent(e)) return false; throw e; }
@@ -59,7 +53,7 @@ function existsAt(file: string): boolean
 }
 
 // One settings scope as read: its text, null where the file is not there, false where it is there and unreadable (a folder, a denied read).
-export function sourceOf(file: string): SettingsSource
+function sourceOf(file: string): SettingsSource
 {
     try { return { file, text: fs.readFileSync(file, 'utf8') }; }
     catch (e) { return { file, text: codeOf(e) === 'ENOENT' || codeOf(e) === 'ENOTDIR' ? null : false }; }
@@ -93,21 +87,27 @@ function mdmPlists(): string[]
 // hook's own folder), so the facts treat it as unreadable.
 const accountOf = (env: Env): string => env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 
+// The settings files a person writes: the account's, the project's two and the mode file.
+function settingsFiles(root: string, account: string): string[]
+{
+    const files = [path.join(account, 'settings.json'), path.join(root, '.claude', 'settings.json'), path.join(root, '.claude', 'settings.local.json')];
+    const mode = modeFile(root);
+    return files.includes(mode) ? files : [...files, mode];
+}
+
 // Every scope that can hold an ask rule or a PreToolUse hook: the account's, the project's two, the remote cache at any age (a
 // stale one is likely overnight, and the status reader drops one past 24 hours), each managed tier as the status reader merges
 // it, an MDM profile that did not read, and the managed file with its drop-ins read one by one (so an unparseable one counts, which
-// the merge would drop). The registry tier of Windows is read through `reg query`, which fails the same way for a missing key and for
-// a failure: a failed read there is not told apart (a known gap).
+// the merge would drop). A registry read of Windows that gave no answer (a timeout) counts as unreadable; a missing key does not.
 function askSources(root: string, env: Env, plists: () => string[], exec?: Exec): Array<SettingsSource | Record<string, unknown> | null>
 {
     const account = accountOf(env);
-    const files = [path.join(account, 'settings.json'), path.join(root, '.claude', 'settings.json'), path.join(root, '.claude', 'settings.local.json')];
-    const mode = modeFile(root);
-    if (!files.includes(mode)) files.push(mode);
+    const files = settingsFiles(root, account);
     const managed = managedSettingsFile(process.platform, env);
-    const tiers = managedSources(env, depsOf({ env, exec }), { policy: true });
+    const unread: string[] = [];
+    const tiers = managedSources(env, depsOf({ env, exec }), { policy: true, unread });
     const mdm = process.platform === 'darwin' ? mdmGaps(tiers.sources[1] ?? null, plists(), existsAt) : [];
-    return [...files.map(sourceOf), sourceOf(path.join(account, REMOTE_SETTINGS_FILE)), ...tiers.sources, tiers.user, ...mdm, sourceOf(managed), ...dropIns(managed)];
+    return [...files.map(sourceOf), sourceOf(path.join(account, REMOTE_SETTINGS_FILE)), ...tiers.sources, tiers.user, ...unread.map((file) => ({ file, text: false as const })), ...mdm, sourceOf(managed), ...dropIns(managed)];
 }
 
 // The root package.json's scripts, each a string; null where the file is missing, unreadable or holds no scripts object.
@@ -128,7 +128,7 @@ function runBookOf(awareness: string): string[][]
     const out: string[][] = [];
     for (const name of RUN_BOOK_NAMES)
     {
-        try { out.push(...runBookCommands(fs.readFileSync(path.join(awareness, name), 'utf8'))); }
+        try { for (const command of runBookCommands(fs.readFileSync(path.join(awareness, name), 'utf8'))) out.push(command); }
         catch { /* not there, or unreadable: no commands from it */ }
     }
     return out;
@@ -183,7 +183,8 @@ export function gatherFacts(payload: Payload, env: Env, plists: () => string[] =
         cwd: textOf(payload.cwd),
         agent: typeof payload.agent_id === 'string' && payload.agent_id !== '',
         autoRun: autoRunFor(payload, env),
-        away: transcriptReadable(payload) && userAway(payload),
+        // A user who came back after this very act was parked gets the prompt the park's text promised them.
+        away: transcriptReadable(payload) && userAway(payload) && !heardLately(payload) && !(guardLevel(env) !== 'low' && backSince(payload, parkedAt(payload, env))),
         level: guardLevel(env),
         walk: pluginWalkNow(payload) !== '',
         // With no project root, or a relative config dir, no scope is read and the call parks: a root of '' fails the decision's fact check.
@@ -193,6 +194,7 @@ export function gatherFacts(payload: Payload, env: Env, plists: () => string[] =
         dataRoot: dataAbs,
         awarenessDir: awarenessReal && !within(dataAbs, awarenessReal, FOLD_DEFAULT, true) ? awarenessReal : null,
         // A relative config dir stays as written, so the decision's fact check fails on it and every call parks.
+        settingsTargets: root && accountAbsolute ? settingsFiles(root, account).map((file) => { try { return realOf(file); } catch { return file; } }) : [],
         accountSkills: accountAbsolute ? realOf(path.join(account, 'skills')) : path.join(account, 'skills'),
         scripts: root ? scriptsOf(root) : null,
         runBook: awarenessReal ? runBookOf(awarenessReal) : [],

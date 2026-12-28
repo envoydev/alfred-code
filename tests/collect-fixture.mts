@@ -1,4 +1,4 @@
-// THE COLLECTOR FIXTURE - one throwaway session for scripts/collect-session.test.mts and the drift test: an isolated
+// THE COLLECTOR FIXTURE - one throwaway session for tests/collect-session-*.test.mts and the drift test: an isolated
 // HOME and CLAUDE_CONFIG_DIR, a project, a transcript in the shape Claude Code writes (head and tail lines carrying no
 // timestamp, read 2026-11-04 on local transcripts), its <sid>/ folder, a second session beside it and, with
 // `stores`, every store the collector reads, for both sessions. A test helper, not a test: nothing here asserts.
@@ -121,7 +121,7 @@ export function makeSession(opts: FixtureOptions = {}): Fixture
 // The name-matched stores of the data root, for both sessions (the other session's content marked OTHER), and the
 // session-inspector status file under the project.
 const SESSION_NAMES = (s: string): string[] => [
-    `AUTO-RUN-${s}`, `AUTO-TAKEN-${s}`, `AUTO-SAID-${s}`, `AUTO-COMPACT-${s}`, `COMPACT-STATE-${s}`, `twins-${s}.json`, `review-snapshot-${s}@c1.json`,
+    `AUTO-RUN-${s}`, `AUTO-APPROVED-${s}.jsonl`, `AUTO-TAKEN-${s}`, `AUTO-SAID-${s}`, `AUTO-COMPACT-${s}`, `COMPACT-STATE-${s}`, `twins-${s}.json`, `review-snapshot-${s}@c1.json`,
     `trivial-${s}`, `turn-check-${s}`, `AGENT-CAP-${s}-R-a1`, `SCORING-${s}`, `SCORING-HELD-${s}`, `preferences-${s}-main.json`,
 ];
 function plantStores(fx: Fixture): void

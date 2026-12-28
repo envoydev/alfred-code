@@ -189,6 +189,22 @@ test('audit 2026-10-30 HK-01: the --with-sensitive runner is a carrier - its lin
   assert.deepStrictEqual(shell.sensitiveRuns(`bash -c 'node ${g} --with-sensitive -- "cat .env"'`).map((s) => s.text), ['cat .env'], 'nested in a carried script');
 });
 
+// Audit 2026-12-25 B6-12: `truncate -s 0 f` named `0` as a file it writes, and `mkdir -m 700 d` named `700`.
+test('the value of an option is no file a filesystem verb changes', () => {
+  const targets = (c: string) => shell.scanShell(c).targets.map((t) => t.raw);
+  assert.deepStrictEqual(targets('truncate -s 0 ../sib/f'), ['../sib/f']);
+  assert.deepStrictEqual(targets('truncate --size 0 f g'), ['f', 'g']);
+  assert.deepStrictEqual(targets('mkdir -p -m 700 d'), ['d']);
+  assert.deepStrictEqual(targets('mkdir --mode 700 d'), ['d']);
+  assert.deepStrictEqual(targets('touch -r /etc/hosts f'), ['f'], 'a file read for its time is not written');
+  assert.deepStrictEqual(targets('touch -t 202601010000 f'), ['f']);
+  assert.deepStrictEqual(targets('shred -n 3 f'), ['f']);
+  assert.deepStrictEqual(targets('touch -a f'), ['f']);
+  for (const c of ['touch -- -d ../sib/f', 'mkdir -- -m ../sib/f', 'truncate -s 0 -- -r ../sib/f', 'touch -d now -- ../sib/f']) assert.deepStrictEqual(targets(c), ['../sib/f'], `${c}: past -- no word is an option`);
+  assert.deepStrictEqual(targets('mkdir -p a b'), ['a', 'b']);
+  // past the first operand a BSD tool reads no option, so each word is a file
+  for (const c of ['truncate -s 0 b.txt -s ../sib/f', 'touch b.txt -d ../sib/f', 'mkdir d -m ../sib/f', 'touch - -d ../sib/f', "truncate -s 0 '' -s ../sib/f"]) assert.ok(targets(c).includes('../sib/f'), c);
+});
 // The 2026-10-30 gate's Windows leg: bash keeps a backslash inside double quotes unless it escapes `$`, a backtick, `"`,
 // `\` or a newline, so `pwsh -Command "[IO.File]::WriteAllText('C:\x\sib\f.txt', 'x')"` hands PowerShell the path as
 // written. The script reader dropped every backslash there and read a relative name inside the project (HK-14 passed).
@@ -199,6 +215,24 @@ test('runtimeScripts: a double-quoted script keeps each backslash bash keeps, an
   assert.strictEqual(js?.body, 'console.log("a\\b$c")', 'an escaped quote, backslash and dollar are undone');
 });
 
+// Audit 2026-12-25 B6-4: the reader knew nine switches after a destination, so an rsync that ends in `--delete` named no target
+// and one that ends in `--exclude x` named x - a write into another project passed with no ask.
+test('a copy names its destination whatever options stand after it', () => {
+  const targets = (c: string) => shell.scanShell(c).targets.map((t) => t.raw);
+  for (const c of ['rsync -a src/ ../sib/dst --delete', 'rsync -a src/ ../sib/dst -z', 'rsync -a src/ ../sib/dst --exclude node_modules',
+    'cp -R a ../sib/dst --preserve=mode', 'install a ../sib/dst -m 755'])
+    assert.ok(targets(c).includes('../sib/dst'), c);
+  assert.deepStrictEqual(targets('rsync -a --delete src/ ../sib/dst'), ['../sib/dst'], 'the options in front read as before');
+  assert.deepStrictEqual(targets('mv a ../sib/dst -v'), ['../sib/dst', 'a']);
+  assert.deepStrictEqual(targets('cp -t ../sib/dst a'), ['a', '../sib/dst'], 'a folder -t names is a target once');
+});
+// Audit 2026-12-25 B6-14: `git branch --delete x` read as a listing, where `-d` read as the write it is.
+test('gitMutates: a branch deleted, moved, copied or forced is a write however the flag is spelled', () => {
+  for (const argv of [['-d', 'x'], ['-D', 'x'], ['-m', 'y'], ['-M', 'y'], ['-rd', 'origin/x'], ['--delete', 'x'], ['--move', 'x', 'y'], ['-C', 'x', 'y'], ['-f', 'x', 'main'], ['--force', 'x', 'main'], ['-q', '-D', 'x']])
+    assert.strictEqual(shell.gitMutates('branch', argv), true, argv.join(' '));
+  for (const argv of [[], ['-a'], ['-r'], ['-vv'], ['-avv'], ['--list', 'feat/*'], ['--merged', 'main'], ['--show-current'], ['--format=%(refname)'], ['--contains', 'abc1234']])
+    assert.strictEqual(shell.gitMutates('branch', argv), false, argv.join(' '));
+});
 // E1-2c (inventory A): unlink, shred, trash and trash-put remove files like rm, so each operand is a write target;
 // shred's -n / -s values are counts, never paths.
 test('E1-2c: unlink, shred and trash name their operands as writes', () => {

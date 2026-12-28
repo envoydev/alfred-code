@@ -1,58 +1,11 @@
-// The lint's shapes, paths and named tables: the manifest, catalog and file row types, the repo roots, the allowed non-skill
-// tokens, the tool names, the ask-template counts and the realpath pins.
+// The lint's paths, limits and named tables: the repo roots, the allowed non-skill tokens, the tool names, the reserved root names,
+// the ask-template counts and the realpath pins. The patterns stand in constants-patterns.mts.
 import path from 'path';
-
-export interface SkillRow { name: string; repo: string; active?: boolean }
-export interface FileRow { file: string; active?: boolean }
-interface PluginRow { id: string; active?: boolean }
-interface McpRow { name: string; skills?: string[]; active?: boolean }
-export interface StackManifest { skills?: SkillRow[]; agents?: FileRow[]; rules?: FileRow[]; hooks?: FileRow[]; plugins?: PluginRow[]; mcps?: McpRow[] }
-
-export type Layer = 'skills' | 'mcps' | 'plugins';
-type EvidenceSignal = string | { label?: unknown; [field: string]: unknown };
-type EvidenceEntry = Record<string, EvidenceSignal[] | string | undefined>;
-type EvidenceLayer = Record<string, EvidenceEntry>;
-export interface EvidenceCatalog { _comment?: string; skills?: EvidenceLayer; mcps?: EvidenceLayer; plugins?: EvidenceLayer; [layer: string]: unknown }
-export interface JudgmentCatalog
-{
-    overlaps?: { items?: string[]; shared?: unknown; gaps?: Record<string, unknown> }[];
-    versionConflicts?: { item: string; package?: unknown; conflict?: unknown; survives?: unknown; below?: unknown }[];
-    occasionBound?: Record<string, unknown>;
-}
-interface PluginSettingsTarget { file?: string; settings?: unknown; why?: Record<string, unknown>; on_platform?: unknown }
-export interface PluginSettingsCatalog { _comment?: string; plugins?: Record<string, { verified?: unknown; targets?: PluginSettingsTarget[] }>; [key: string]: unknown }
-interface SharedRuleCopy { file: string; marker?: unknown }
-export interface SharedRules { rules?: Record<string, { owner?: SharedRuleCopy; sites?: SharedRuleCopy[] }> }
-export interface Seed { skills?: string[]; agents?: string[]; rules?: string[] }
-export interface Recommendations { always?: Seed; stacks?: Record<string, Seed> }
-interface GraphNode { skills?: string[] }
-export interface SeedGraph { agents?: Record<string, GraphNode>; rules?: Record<string, GraphNode>; [kind: string]: Record<string, GraphNode> | undefined }
-export type ClosureKind = 'skills' | 'agents' | 'rules';
-export type Closure = Record<ClosureKind, Set<string>>;
-
-export interface CiteOptions { agents?: Set<string>; self?: string | null; absentIn?: (name: string, layer: 'agents' | 'skills') => string[]; citerKind?: string }
-export interface FsLike { existsSync(file: string): boolean; readdirSync(dir: string): string[]; readFileSync(file: string, encoding: 'utf8'): string }
-export interface DirentLike { name: string; isFile(): boolean; isDirectory(): boolean }
-export interface FsDirLike { readdirSync(dir: string, options: { withFileTypes: true }): DirentLike[] }
-export interface AskFile { skill?: string; file: string; text: string }
-export interface HtmlRows { house: Set<string>; houseManual: Set<string>; houseModelOnly: Set<string>; repoSkills: Set<string>; plugins: Set<string>; mcps: Set<string>; hooks: Set<string> }
-
-export type Placement = ReturnType<typeof import('../plugin-placement.mts').placement>;
-export interface TextFile { file: string; text: string }
-export interface SeatPin { model?: unknown; effort?: unknown; maxTurns?: unknown }
-export interface RetiredMap { renamedSkills?: Record<string, string>; renamedTopics?: Record<string, string>; umbrellaParts?: Record<string, string[]> }
-export interface Umbrella { name: string; routerText?: string; parts: string[]; topics?: Readonly<Record<string, readonly string[]>> }
-export interface JsonString { value: string; at: unknown[]; line: number }
-export interface JsonFrame { arr: boolean; key: unknown; index: number }
-export interface EnvCatalog { env?: unknown; [key: string]: unknown }
-export interface EnvMigrations { migrations?: { id?: string; rename_settings_env?: { from: string; to: string } }[] }
 
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const SKILLS_DIR = path.join(ROOT, 'stack', 'skills');
 export const MANIFEST_JSON = path.join(ROOT, 'meta', 'stack-manifest.json');
-export const README = path.join(ROOT, 'README.md');
 export const STACK_HTML = path.join(ROOT, 'docs', 'alfred-code.html');
-export const AGENTS_DIR = path.join(ROOT, 'stack', 'agents');
 export const AGENTS_TEMPLATE = path.join(ROOT, 'stack', 'AGENTS.template.md');
 export const CLAUDE_RULES_DIR = path.join(ROOT, 'stack', 'rules');
 export const PLUGIN_MARKETPLACE_URLS = new Set([
@@ -60,6 +13,67 @@ export const PLUGIN_MARKETPLACE_URLS = new Set([
     'https://github.com/jarrodwatts/claude-hud',
     'https://github.com/DietrichGebert/ponytail',
 ]);
+
+// 15. A description over this many characters fails, a skill's and an agent's alike: every one is loaded into every session before a
+// single message (check 33 sums them). It is the backstop: 15b caps an agent at 300 and 15c a skill at 160.
+export const DESC_LIMIT = 1000;
+// 15b. An AGENT description is capped far below check 15: the dispatcher's listing carries every enabled
+// seat's description in the first call of every session (pilot 2, 2026-09-27: 13.5k chars for 30 seats).
+// The description is the 'Use when...' sentence plus its 'Do NOT use' clause; the rest lives in the
+// agent's body, which only a dispatched seat pays for.
+export const AGENT_DESC_LIMIT = 300;
+// 15c. A SKILL description is capped too, for the skill listing's own budget: Claude Code lists every
+// model-invocable skill's description (with `when_to_use` appended) in every turn, within 1% of the
+// context window - 8,000 chars on a 200K window - and past it drops whole descriptions, the trigger words
+// with them (live check F3, 2026-09-29: '39 skills, 19901 chars > 8000'). The description is the trigger
+// line - 'Use when' plus the strongest trigger phrases and one 'Not for' boundary; examples, version floors
+// and 'Covers ...' lists live in the body's '## When to use' section. Manual skills are capped as well: the
+// cap is one shape for every skill, and a flipped `disable-model-invocation` must not blow the budget.
+export const SKILL_DESC_LIMIT = 160;
+
+// The two decisions the seed special-cases by literal key name, never through its generic loop (check 58).
+export const SEED_DECISIONS = ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HOOKS_OFF'];
+// The AskUserQuestion tool caps a call at four questions, and init's environment screen goes in two calls (check 58).
+export const MAX_ENV_QUESTIONS = 8;
+// The rule loader's five parts hold 5 x 9,900 characters; the shipped pathless rules take about 29,800 of them, in at most
+// four parts, and what the fourth leaves open is filled by a project's own rules - parts() cuts one at a line end rather
+// than leave it out (check 73).
+export const MAX_SHIPPED_RULE_PARTS = 4;
+// 41. A reference over this many lines opens with its table of contents, inside the head.
+export const LONG_REFERENCE_LINES = 100;
+export const REFERENCE_HEAD_LINES = 15;
+// 34. A sibling skill counts as named beside a pointer when it stands within this many characters before it.
+export const POINTER_REACH = 160;
+// 30. A capability sentence's proof stands within this many characters on either side of it.
+export const PROOF_REACH = 800;
+
+// The values Node's process.platform takes (nodejs.org/api/process.html#processplatform).
+export const NODE_PLATFORMS = ['aix', 'darwin', 'freebsd', 'linux', 'openbsd', 'sunos', 'win32', 'android'];
+
+// 30. The folders the capability sweep reads; 32. the folders the voice sweep reads, the two of them swept for hidden characters
+// only, and a folder it leaves out: a RUN's own output is not shipped text - `setup-plugin/evals/results/` holds the eval report and
+// its aggregate JSON, written by Claude Code with its own punctuation and re-dated on every run (gitignored for the same reason).
+export const CAPABILITY_ROOTS = ['stack/rules', 'stack/hooks', 'scripts/install', 'setup-plugin'];
+export const VOICE_ROOTS = ['stack', 'setup-plugin', 'meta', 'scripts', 'tests'];
+export const HIDDEN_ONLY_ROOTS = ['scripts', 'tests'];
+export const VOICE_SWEEP_SKIP = new Set(['setup-plugin/evals/results']);
+
+// 46. Every marketplace entry that shares this repo as its `source` also gets whatever sits at the
+// ROOT under a component name, whatever that entry lists - measured in spike S9, assert (c): a root
+// `agents/` loaded once PER ENTRY, a root `.mcp.json` and `hooks/hooks.json` loaded once and were
+// attributed to a different entry each. An explicit path list does NOT suppress it. So these names
+// are reserved at the repo root. `.mcp.json` is the one exception: this repo is itself a consuming
+// project, so a machine-local one is expected - but it must stay UNTRACKED, or every install from a
+// local-path marketplace registers this repo's own servers into the consuming project.
+// M21: the reference's standard layout also auto-loads `bin/` (on every entry's Bash PATH), `output-styles/`,
+// `workflows/`, `themes/` and a root SKILL.md (a single-skill plugin) - code.claude.com/docs/en/plugins-reference.
+export const RESERVED_ROOT_NAMES = ['skills', 'commands', 'agents', 'hooks', 'monitors', 'settings.json', '.lsp.json', 'bin', 'output-styles', 'workflows', 'themes', 'SKILL.md'];
+
+// 60. The tags the inventory page renders; any other `<name>` in a row string is dropped by the browser.
+export const PAGE_TAGS = new Set(['a', 'b', 'br', 'code', 'details', 'div', 'em', 'h2', 'h3', 'hr', 'i', 'kbd', 'li', 'ol', 'p', 'pre', 'small', 'span', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
+
+// The two umbrellas whose topic words also have a code home, quality-args.mts QUALITY_TOPICS (check 70b).
+export const QUALITY_UMBRELLAS = ['capture-quality', 'loop-quality'];
 
 // Backticked kebab-case tokens that look like skill names but are not
 // (code identifiers, example selectors). Extend when lint flags a false positive.
@@ -90,6 +104,10 @@ export const NON_SKILL_TOKENS = new Set([
     // npm flags, npmrc keys, and package names in the npm skill - tool identifiers, not skills.
     'ignore-scripts',
     'min-release-age',
+    'allow-file',
+    'allow-remote',
+    'replace-registry-host',
+    'allow-directory',
     'default-days',
     'run-s',
     'run-p',
@@ -158,18 +176,18 @@ export const NON_SKILL_TOKENS = new Set([
 // fails loudly - so a rename upstream or a typo here rots with no signal (the 2026-09-12 agents
 // audit left `LSP` as an open verification item for exactly this reason: nothing in the repo could
 // answer it). Verified against the Claude Code tools reference,
-// https://code.claude.com/docs/en/tools-reference (fetched 2026-12-07): 'The tool names are the
+// https://code.claude.com/docs/en/tools-reference (fetched 2026-12-26): 'The tool names are the
 // exact strings you use in permission rules'. `LSP` is in that table and is real. MCP grants are the
 // documented `mcp__<server>`, `mcp__<server>__<tool>` and `mcp__<server>__*` shapes
 // (https://code.claude.com/docs/en/sub-agents). Legacy spellings the reference no longer lists
 // (`Task`, `MultiEdit`, `BashOutput`, `KillShell`, `SlashCommand`) are findings, not aliases.
 export const TOOL_NAMES = new Set([
-    'Agent', 'Artifact', 'AskUserQuestion', 'Bash', 'CronCreate', 'CronDelete', 'CronList', 'Edit',
+    'Agent', 'Artifact', 'AskUserQuestion', 'Bash', 'CodeHost', 'CronCreate', 'CronDelete', 'CronList', 'Edit',
     'EndConversation', 'EnterPlanMode', 'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'Glob',
-    'Grep', 'ListAgents', 'ListMcpResourcesTool', 'ListPlugins', 'ListSkills', 'LSP', 'Monitor', 'NotebookEdit',
-    'PowerShell', 'PushNotification', 'Read', 'ReadMcpResourceTool', 'RemoteTrigger', 'REPL', 'ReportFindings',
-    'ScheduleWakeup', 'SearchPlugins', 'SearchSkills', 'SendFeedback', 'SendMessage', 'SendUserFile',
-    'ShareOnboardingGuide', 'Skill', 'SubagentHandback', 'SuggestPluginInstall', 'SuggestSkills',
+    'Grep', 'ListAgents', 'ListConnectors', 'ListMcpResourcesTool', 'ListPlugins', 'ListSkills', 'LSP', 'McpEvents', 'Monitor', 'NotebookEdit',
+    'PowerShell', 'PushNotification', 'Read', 'ReadMcpResourceTool', 'ReadNotifications', 'RemoteTrigger',
+    'REPL', 'ReportFindings', 'ScheduleWakeup', 'SearchMcpRegistry', 'SearchPlugins', 'SearchSkills', 'SendFeedback', 'SendMessage', 'SendUserFile',
+    'ShareOnboardingGuide', 'Skill', 'SubagentHandback', 'SuggestConnectors', 'SuggestPluginInstall', 'SuggestSkills',
     'TaskCreate', 'TaskGet', 'TaskList', 'TaskOutput', 'TaskStop', 'TaskUpdate', 'TodoWrite',
     'ToolSearch', 'WaitForMcpServers', 'WebFetch', 'WebSearch', 'Workflow', 'Write',
 ]);
@@ -189,9 +207,9 @@ export const ASK_FLOW_TEMPLATES: Record<string, number> = {
     // +1 task-solve: the asked-push twin (session audit 2026-11-27 N04: a push the user asked for marked Hold and waited 34 minutes).
     'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,
     // +1 task-implement (PF1): the foreign-start ask - a `start` that prints `!!`, another session started the task.
-    'loop-architecture-quality': 10, 'loop-code-quality': 10, 'loop-test-coverage-quality': 8, 'task-implement': 11, 'task-build-from-scratch': 5,
-    // capture-quality's chain (2026-10-29): one template per part state, the mode question and the description match's part pick.
-    'capture-quality': 8, // R127: absent and unstamped ask apart
+    'loop-quality': 6, 'task-implement': 11, 'task-build-from-scratch': 5,
+    // capture-quality's run: one template per part state, the mixed ones, the mode, the projects and the description match's part pick.
+    'capture-quality': 11, // R127: absent and unstamped ask apart
     // capture-awareness's router (2026-10-30): the chain's run ask and mode ask and the description match's part pick.
     'capture-awareness': 3,
     // stack audit 2026-10-20 row 13: task-solve's per-judgment ask, issue-diagnoser's 4a / 4c close, task-version-upgrade's
@@ -210,6 +228,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +1: the plugin settings ask (audit 2026-10-21 commands T2-12).
     // -4: the MCPs layer's browser, engine, desktop and mobile-control asks, with the layer (the no-MCP stack, 2026-10-24).
     'setup-plugin/references/walk.md': 10,
+    // the five asks of a line typed after a command's name (2026-12-27).
+    'setup-plugin/references/typed-change.md': 5,
     // +1: screen B's compact-or-fresh-session ask (2026-10-14). The install phase of /alfred-code:init since setup merged
     // into it (2026-10-17).
     // +7: screen A's scope, root, profile and forge CLI asks (the GitHub CLI ask until 2026-10-23), step 2's permission mode, step 10's blockers and the
@@ -217,6 +237,13 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // -1: the forge CLI ask - the user picks their own tools (the user's report of 2026-11-10; --forge-cli stays for a hand run).
     // -1: screen B's data-root ask - the data root is always .alfred (the fixed root, 2026-11-11).
     'setup-plugin/references/init-install.md': 7,
+    // +1: the agents ask (agent targets, 2026-12-20) - one multi-select template, read with the install file.
+    // +2: configure's team-project asks, one at project scope and one at local scope (agents per developer, 2026-12-22).
+    // +1: the one over an invalid own line, where Keep is not offered.
+    // +1: the one over an invalid team value.
+    'setup-plugin/references/agents-ask.md': 5,
+    // The init ask, the configure ask, the two questions and the removal's second question.
+    'setup-plugin/references/experience-ask.md': 5,
     // a child install's scope ask and its local-scope git-hygiene ask, read only on `child=yes` (workspace layering,
     // 2026-10-26 - init-install.md is already past the Bash output cap, so a standalone install carries neither).
     'setup-plugin/references/init-child.md': 2,
@@ -225,11 +252,12 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     'setup-plugin/references/init-role.md': 1,
     // screen B's second call - the environment rows past the first four (ALFRED_CODE_MAXIMUM_RUN_AGENTS, 2026-10-27).
     'setup-plugin/references/init-env-more.md': 1,
-    // the instruction files' place, one template per `instructions:` case - read by init's step 1 and configure's step 12
+    // the instruction files' place, one template per `instructions:` case - read by init's step 1 and configure's step 11
     // (2026-10-21); +3: the name, one per `instructions-file:` files= case (the user's ask of 2026-10-21, after 2.9.0);
     // +1: update's rename-first name ask for a never-asked .claude/CLAUDE.md install (the user's rulings of 2026-10-22).
     // +1: the CLAUDE.local.md ask over an AGENTS.md answer, never written over unasked (review 2026-10-23, finding 5).
-    'setup-plugin/references/instructions-place.md': 8,
+    // +3: the place where the run serves Cursor - `none`, `claude` and `split`, each with the root marked.
+    'setup-plugin/references/instructions-place.md': 11,
     // the legacy-unstamped ask: update this install or install from scratch (2026-10-17).
     'setup-plugin/commands/init.md': 1,
     // +2: step 1's closing ask, one template per case (audit 2026-10-11, session 5e550055). +1: step 7's memory level,
@@ -244,7 +272,9 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +2: step 8's agents-route ask, one template per current route (the agents route switch, 2026-11-18).
     // +1: step 8's children-included change ask (workspace child stacks, 2026-11-25).
     // +1: step 9's git-versioning-over-ignored-docs ask, on the exit-3 line of variables.js set (kg-findings D9, 2026-12-19).
-    'setup-plugin/commands/configure.md': 17,
+    // -1: step 10's pins ask, which moved with steps 10 and 11 into a file of their own (2026-12-27).
+    'setup-plugin/commands/configure.md': 16,
+    'setup-plugin/references/apply-selection.md': 1,
     // audit 2026-10-11: update's three asks plus step 6's re-spell of the project's own AGENTS.md (session 5e550051).
     // Audit 2026-10-20 C15: update.md is a router, so a gate-refused run carries none of them - the data-root and
     // instruction-file asks ride the walk (steps 1-3), the re-spell and git-hygiene asks the close (steps 6-8).
@@ -271,7 +301,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // area pick; init's machine-install ask.
     'setup-plugin/references/update-slow-path.md': 2,
     // +1: the unedited instruction-file seed's own delete question (the user's ask of 2026-10-23).
-    'setup-plugin/commands/uninstall.md': 2,
+    // +1: the one confirmation of a line with item names (2026-12-27).
+    'setup-plugin/commands/uninstall.md': 3,
     'setup-plugin/commands/status.md': 1,
     // +2: step 4's memory and navigation asks (spec P1 + P2, 2026-10-24). +1: the account's both-instruction-files ask
     // in a joined child (workspace layering, 2026-10-26). +1: the marketplace auto-update ask, once per account (U01 of the
@@ -282,20 +313,28 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // detection confirm and its dispute follow-up, which was asked in plain text (audit 2026-10-21 commands T2-08).
     // +3: the layer and environment consent rounds and the install audit's high-row ask (T2-12).
     // +1: the layer round's second question for a user's own copies, 'Move mine aside' recommended and first (D5.2, 2026-12-19).
-    'setup-plugin/commands/validate.md': 7,
+    // +1: step 9's judgment question, its row in the question (2026-12-28).
+    'setup-plugin/commands/validate.md': 8,
+};
+// A reference init reads with ONE `cat` is held at its size: init-install.md passed the Bash output cap (2026-10-27), so
+// a new screen-B call went into a reference of its own, and growing this file again would cut its tail off that read.
+// The walk and the three typed-selection files are held under the 30,000 characters one Bash output shows.
+export const SETUP_SIZE_PINS = {
+    'setup-plugin/references/init-install.md': 30491, 'setup-plugin/references/walk.md': 29999,
+    'setup-plugin/references/typed-change.md': 29999, 'setup-plugin/references/typed-init.md': 29999,
+    'setup-plugin/references/typed-update.md': 29999,
 };
 // An option that tells the user to TYPE INTO OTHER returns only its label, so the text never arrives - the stop contract
 // denies such an ask on its first send (guard-stop-contract-command.mts OTHER_RE). The templates taught exactly that ('say what
 // changes in Other', 14 lines in 10 skills) and every flow run paid one denied round trip (audit 2026-10-20 C01). The
 // regex is READ from the hook's own line, never copied, so the two cannot drift; null when the line is gone.
-export const STOP_HOOK = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'guard-stop-contract-command.mts');
+export const STOP_HOOK = path.join(ROOT, 'stack', 'hooks', 'guard-stop-contract-command.mts');
 // 71. A test compares two paths through scripts/test-paths.mts (samePath / realLong), never a JS-resolver realpath
 // (O1, burn-down 2026-11-04): Windows spells one folder several ways (a slash, a drive letter's case, CI's 8.3 temp
 // RUNNER~1) and `fs.realpathSync` keeps the spelling it was handed, so such a compare went red on Windows only - 3.7.1's
 // drive-less roots, bdf3b1c1's RUNNER~1. The calls already in the tree stay pinned per file (some meet a value production
 // computes with the same resolver, so a blanket switch would break them); a file over its pin is a new call, a file under
 // it lowers the pin. `node scripts/lint-skills.mts --print-realpath-pins` prints the table from the tree.
-export const REALPATH_TEST_FILE = /(?:\.test\.[cm]?[jt]s|-fixture\.mts)$/;
 export const REALPATH_PINS = {
     'tests/analyze-usage-scorecard.test.mts': 1,
     'tests/audit-2026-10-30-fixpass-gaps.test.mts': 2,
@@ -309,7 +348,7 @@ export const REALPATH_PINS = {
     'tests/docs-fixture.mts': 1,
     'tests/docs-versioning-rule.test.mts': 1,
     'tests/guard-commit-gate.test.mts': 1,
-    'tests/guard-hooks.test.mts': 6,
+    'tests/guard-hooks.test.mts': 5,
     'tests/guard-read-write.test.mts': 7,
     'tests/guard-secret-value.test.mts': 3,
     'tests/guard-sensitive-data.test.mts': 2,

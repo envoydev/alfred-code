@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 
 interface SensitiveLists { listed: string[]; cleared: string[] }
 interface DumpFile { base: string; ext: string; bytes: number; tracked: boolean; head: string | null }
-interface JudgeContext { prelude: { partOff: () => boolean; canAsk: () => boolean }; root: string; payload: Record<string, unknown> }
+interface JudgeContext { prelude: { partOff: () => boolean; guardMode: () => string }; root: string; payload: Record<string, unknown> }
 interface Judges
 {
   piiCounts: (text: string) => { cards: number };
@@ -107,14 +107,16 @@ test('judgeCall asks who answers only when a Read verdict needs the choice, neve
     fs.writeFileSync(path.join(dir, 'orders.csv'), Buffer.alloc(200 * 1024, 'a'));
     fs.writeFileSync(path.join(dir, 'notes.js'), 'x');
     let asked = 0;
-    const prelude = { partOff: () => false, canAsk: () => (asked++, true) };
+    const prelude = { partOff: () => false, guardMode: () => (asked++, 'ask') };
     const ctx = (payload: Record<string, unknown>): JudgeContext => ({ prelude, root: dir, payload: { cwd: dir, ...payload } });
     assert.equal(judgeCall(ctx({ tool_name: 'WebSearch', tool_input: { query: 'node 22 fs.rmSync recursive' } })), null);
     assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'notes.js') } })), null);
     assert.equal(asked, 0);
     assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } }))?.mode, 'ask');
     assert.equal(asked, 1);
-    prelude.canAsk = () => false;
+    prelude.guardMode = () => 'park';
+    assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } }))?.mode, 'deny', 'a park');
+    prelude.guardMode = () => 'deny';
     assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } }))?.mode, 'deny');
     assert.equal(judgeCall(ctx({ permission_mode: 'dontAsk', tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } }))?.mode, 'deny');
   } finally {

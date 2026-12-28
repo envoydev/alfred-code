@@ -12,12 +12,12 @@
 // shell runs and an alias git expands (`alias.pf = push --force`), each from the directory a leading `cd` moved it to.
 // It blocks a `git push` that would irreversibly rewrite or remove main / master / develop:
 //   - a force: -f / --force / --force-with-lease / --force-if-includes, a
-//     '+'-prefixed refspec, --mirror (incl. --mirror=<value>), or a forced --all;
+//     '+'-prefixed refspec, --mirror (incl. --mirror=<value>), or --all / --branches forced or under --prune;
 //   - a deletion: a `:branch` (empty-source) refspec, or --delete / -d;
 //   - named explicitly (refspec, normalized past any refs/heads/ prefix and one
 //     layer of surrounding quotes), or a bare force/delete while HEAD is on a
 //     protected branch - HEAD as it stands when the push runs, after any `git switch` /
-//     `git checkout` earlier in the command (audit 2026-10-30 HK-12);
+//     `git checkout` / `git rebase <upstream> main` (or another protected branch) earlier in the command (audit 2026-10-30 HK-12);
 //   - a bare push whose configured refspec (`-c remote.<r>.push=...`, or a `git config` earlier in
 //     the command) forces or deletes one, or a `remote.<r>.mirror` so set; a forced `git send-pack`;
 //     `gh api -X PATCH .../git/refs/heads/<protected> -F force=true` or `-X DELETE` on it; and
@@ -31,10 +31,10 @@ import fs, { existsSync, realpathSync } from 'fs';
 import path from 'path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { PROTECTED } from './guard-protected-force-push-refs.mts';
+import { PROTECTED } from './guard-protected-force-push-constants.mts';
+import { repoReads, resetAsked, shellWrites } from './guard-protected-force-push-git.mts';
+import { protectedPushRoute } from './guard-protected-force-push-judge.mts';
 import type { Payload } from './guard-protected-force-push-types.mts';
-import { resetAsked, shellWrites } from './guard-protected-force-push-git.mts';
-import { isProtectedForcePush } from './guard-protected-force-push-judge.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-protected-force-push.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -99,10 +99,11 @@ const PUSH_HARM = (c: unknown): { why: string, advice: string } | null =>
         const pos = g.rest.filter((a) => !a.startsWith('-'));
         const refs = pos.slice(1);
         const forced = opts.some((a) => /^--(?:force(?:-with-lease|-if-includes)?(?:=.*)?|mirror|delete)$/.test(a) || /^-[a-zA-Z]*[fd][a-zA-Z]*$/.test(a))
+            || (opts.includes('--prune') && opts.some((a) => /^--(?:all|branches)$/.test(a)))
             || refs.some((r) => /^[+:]/.test(r));
         if (!forced) continue;
         const dsts = refs.map((r) => (r.replace(/^\+/, '').split(':').pop() as string).replace(/^refs\/heads\//, ''));
-        if (opts.includes('--mirror') || dsts.some((d) => PROTECTED.includes(d)))
+        if (opts.some((a) => /^--(?:mirror|all|branches)$/.test(a)) || dsts.some((d) => PROTECTED.includes(d)))
             return { why: `This force-pushes or deletes a shared branch (${PROTECTED.join(', ')}), rewriting history others build on`, advice: 'Recommended: deny, unless you meant to rewrite it.' };
         if (!dsts.length)
             return { why: 'This force-pushes the current branch, and without the helper this guard cannot see which branch that is', advice: `Recommended: approve if the current branch is not ${PROTECTED.join(', ')}, else deny.` };
@@ -178,7 +179,7 @@ function main()
     const command = String(payload?.tool_input?.command ?? '');
     if (!shellWrites) askUnread(command, PUSH_HARM);
     const cwd = payload?.cwd ?? process.cwd();
-    const route = isProtectedForcePush(command, cwd);
+    const route = protectedPushRoute(command, cwd, shellWrites, repoReads);
     if (!route)
     {
         process.exit(0);
@@ -188,8 +189,8 @@ function main()
     blockCall(payload, 'critical',
         'Blocked: rewriting or deleting a shared branch (main/master/develop, or the remote\'s default branch) is forbidden - a house rule enforced here, no prose copy to consult - ' +
         'no force-push, branch deletion, or --mirror. Push to a feature branch and open a PR; ' +
-        'use --force-with-lease only on your own feature branch. If the user wants this push, it is theirs to run: ' +
-        'give them the exact command to type themselves (a `!` prefix runs it in this session), never a way around this guard.\n');
+        'use --force-with-lease only on your own feature branch. If the user wants this push, it is theirs to decide: ' +
+        'run it again after their next message, so this guard can ask them - never a way around this guard.\n');
 }
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
@@ -200,6 +201,9 @@ function blockCall(input: Payload, cls: string, text: string, route?: unknown) {
   process.exit(code); // guard-ask: blockCall exit
 }
 
-// main starts after the thin entry has set module.exports. runGuard (shell-guards-command.mts) imports this module afresh per call and
+// main starts after the thin entry has set module.exports. runGuard (shell-guards-runner.mts) imports this module afresh per call and
 // awaits `ran`; a process that started the thin entry leaves a throw unhandled, as a process whose main threw did, with exit code 1.
-export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;
+// The LAST statement sets the marker, which the entry and the runner ask for and `ran` waits for (shell-guards-runner.mts).
+export let LOADED_WHOLE = false;
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => (LOADED_WHOLE ? main() : undefined)) : undefined;
+LOADED_WHOLE = true;

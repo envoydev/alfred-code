@@ -1,8 +1,11 @@
+// guard-fresh-session-start-ticks.mts - the readers the holds judge by: the answered ask, the ticked plan card, the plan writer's call, the typed turn and the exits a turn states.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import nodePath from 'node:path';
+import { projectRoot } from './guard-fresh-session-start-base.mts';
 import { ledgerRow } from './guard-fresh-session-start-block.mts';
+import { ASK_TAIL_BYTES, DONE_LINE_RE, FEWER_RE, FILE_TOOL_RE, NO_FILE_RE, PLAN_FILE_RE, SHELL_TOOL_RE, SHORT_STEP_RE, WIDE_TAIL_BYTES } from './guard-fresh-session-start-constants.mts';
+import { readTail, sessionFile } from './guard-fresh-session-start-files.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import type { Fresh, Usage, AnsweredAsk, ContentBlock, TickFlat, PlanCall, Hold } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
@@ -27,12 +30,7 @@ export function askGapArm() {
     if (parseFloat(String(guardFreshSessionStartState.envOf(process.env, 'FRESH_SESSION_AFTER_HOURS'))) === 0) return null;   // the route off: no read at all
     const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p || guardFreshSessionStartState.payload.agent_id) return null;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 256 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const text = buf.toString('utf8');
+    const { text } = readTail(p, ASK_TAIL_BYTES);
     if (!text.includes('"AskUserQuestion"')) return null;
     let ask: AnsweredAsk | null = null;
     let answeredAt = NaN;
@@ -58,8 +56,7 @@ export function askGapArm() {
     const gapMs = answeredAt - ask.at;
     const wait = idleWaitOf(ask.usage);
     if (!wait || !(wait.ms > 0) || gapMs < wait.ms) return null;
-    const key = String(p || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-    const marker = nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-askgap-${key}.armed`);
+    const marker = sessionFile('guard-fresh-askgap-', '.armed');
     try { if (fs.readFileSync(marker, 'utf8').trim() === ask.id) return null; } catch { /* not armed for this ask */ }
     return { id: ask.id, gapH: Math.round(gapMs / 360000) / 10, gapMs, wait, marker };
   } catch { return null; }
@@ -69,12 +66,10 @@ export function askGapArm() {
 // close. A main-session edit that ticks a plan card DONE is judged here: past the trigger, with tasks still open, no other
 // card in flight and the verdict paying, it leaves the hold (route 'tick'), and the NEXT task's first change is put to the
 // user - the plan's Resume line already holds the cursor. The common case pays a path test and one regex.
-const PLAN_FILE_RE = /(?:^|[\\/])plans[\\/][^\\/]+\.md$/i;
-const DONE_LINE_RE = /^\s*[-*]\s*\**status\**\s*:\s*\**\s*`?DONE\b/im;
 // PF1 flat plan - until 4.0.0: the tick as an edit of a single-file plan
 export function tickCall(): TickFlat | null {
   try {
-    if (guardFreshSessionStartState.payload.agent_id || !/^(?:Edit|MultiEdit|Write)$/.test(String(guardFreshSessionStartState.payload.tool_name || ''))) return null;
+    if (guardFreshSessionStartState.payload.agent_id || !FILE_TOOL_RE.test(String(guardFreshSessionStartState.payload.tool_name || ''))) return null;
     const input = guardFreshSessionStartState.payload.tool_input || {};
     const file = typeof input.file_path === 'string' ? input.file_path : '';
     if (!PLAN_FILE_RE.test(file)) return null;
@@ -91,27 +86,27 @@ const loadPlanStatus = () => require('./plan-status-command.mts') as typeof impo
 export const planStatusEngine = () => { if (guardFreshSessionStartState.planStatusMod === undefined) { try { guardFreshSessionStartState.planStatusMod = loadPlanStatus(); } catch { guardFreshSessionStartState.planStatusMod = null; } } return guardFreshSessionStartState.planStatusMod; };
 export function planCall(): PlanCall | null {
   try {
-    if (guardFreshSessionStartState.payload.agent_id || !/^(?:Bash|PowerShell|Monitor)$/.test(String(guardFreshSessionStartState.payload.tool_name || ''))) return null;
+    if (guardFreshSessionStartState.payload.agent_id || !SHELL_TOOL_RE.test(String(guardFreshSessionStartState.payload.tool_name || ''))) return null;
     const command = (guardFreshSessionStartState.payload.tool_input || {}).command;
     if (typeof command !== 'string' || !command.includes('plan-status.js')) return null;
     const S = planStatusEngine();
     const call = S && S.parseCall(command);
     if (!call || !call.plan) return null;
-    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+    const root = projectRoot();
     const res = S.resolvePlan(call.plan, { cwd: guardFreshSessionStartState.payload.cwd || root, env: process.env });
     if (!res || !res.ok) return null;
     return { verb: call.verb, task: call.task, dir: res.dir, md: res.md, rel: res.rel };
   } catch { return null; }
 }
-// A typed turn, as fresh-session.mts isHumanTurn judges it. The stand-in (an engine missing or from before the shared
-// parses) keeps this copy: the active flow of a PreCompact note and the gated step's one hold read it, and neither is an offer.
+// A typed turn, close to fresh-session.mts isHumanTurn, which also leaves out another session's message, a side note and a
+// Stop hook's feedback. The stand-in (an engine missing or from before the shared parses) keeps this copy: the active flow of a PreCompact note and the gated step's one hold read it, and neither is an offer.
 export function humanTurn(line: string): boolean {
   let row;
   try { row = JSON.parse(line); } catch { return false; }
   if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return false;
   const c = row.message && row.message.content;
   const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x: { type?: string }) => x && x.type === 'text') || {}).text || '' : '');
-  return !/^\s*<(local-command-stdout|local-command-caveat|task-notification)>/.test(t);
+  return !/^\s*<(bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/.test(t);
 }
 // The cache-aware verdict on one route (fresh-session.mts freshVerdict): its probe row goes to the ledger once per
 // session, route and answer, so a suppressed offer is counted beside a made one.
@@ -121,17 +116,6 @@ export function paysAt(route: string, ctx: number) {
   if (row) ledgerRow(row);
   return !!v.pays;
 }
-// The hold itself. Released - never denied again - once an ask was answered after the compaction, the turn wrote the
-// single-short-step line, a fresh session would not pay back with the cache warm (the engine's verdict - audit
-// 2026-10-10 C26, 5e550101: 120k carry over a 90k floor, the unconditional ask cost two turns), no person to ask
-// (a live AUTO waiver included), or it has denied twice; a hold past 12h is stale. With no post-compaction reading yet
-// (ctx 0) the call passes and the hold stays armed, no denial spent, for the first changing call that has one. A seat's call is the parent's work in
-// flight, never held. One `compact-hold` row (`idle-hold` on the idle route) records how it ended.
-const SHORT_STEP_RE = /\b(?:single|one) short step\b/i;
-// AC-6 (session 5e550017: held after 9.8h idle for a task of ~3 messages under a quoted payback of ~26): the second exit,
-// work shorter than the payback the hold quoted. Its count must be under the payback the hold recorded at its denial; said
-// before any denial, the line form is taken as the single-short-step line is.
-const FEWER_RE = /\bfewer messages than the payback\b[^\n]*?~\s*(\d+)\s*messages?\b/i;
 // 'single-short-step' or 'fewer-than-payback' - the exit the turn stated since `from` - or ''.
 export function shortStepSince(from: number, payback: number = 0): string {
   const said = (text: string) => (SHORT_STEP_RE.test(text) ? 'single-short-step'
@@ -139,13 +123,7 @@ export function shortStepSince(from: number, payback: number = 0): string {
   try {
     const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return '';
-    const size = fs.statSync(p).size;
-    const start = Math.max(from, size - 8 * 1024 * 1024, 0);
-    if (start >= size) return '';
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    for (const line of buf.toString('utf8').split('\n')) {
+    for (const line of readTail(p, WIDE_TAIL_BYTES, from).text.split('\n')) {
       if (!SHORT_STEP_RE.test(line) && !/fewer messages than the payback/i.test(line)) continue;
       try {
         const o = JSON.parse(line);
@@ -165,7 +143,7 @@ export function writesNothing(command: unknown) {
   try {
     const sw = require(nodePath.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts');
     const scan = sw.scanShell(String(command || ''));
-    return !!String(command || '').trim() && !scan.targets.some((t: { raw?: unknown }) => t.raw !== '/dev/null') && !(scan.gitWrites && scan.gitWrites.length)
+    return !!String(command || '').trim() && !scan.targets.some((t: { raw?: unknown }) => !NO_FILE_RE.test(String(t.raw))) && !(scan.gitWrites && scan.gitWrites.length)
       && !(scan.unread && scan.unread.length);
   } catch { return false; }
 }
@@ -178,14 +156,9 @@ export function typedAfterAnswer(hold: Hold) {
   try {
     const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return false;
-    const size = fs.statSync(p).size;
-    const start = Math.max(hold.ask ? 0 : Number(hold.size) || 0, size - 8 * 1024 * 1024, 0);
-    if (start >= size) return false;
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
+    const { text: rows } = readTail(p, WIDE_TAIL_BYTES, hold.ask ? 0 : Number(hold.size) || 0);
     let after = !hold.ask;
-    for (const line of buf.toString('utf8').split('\n')) {
+    for (const line of rows.split('\n')) {
       if (!line.includes('"user"')) continue;
       let o;
       try { o = JSON.parse(line); } catch { continue; }
@@ -199,6 +172,5 @@ export function typedAfterAnswer(hold: Hold) {
   } catch { /* unreadable - the hold stands */ }
   return false;
 }
-// The parse of a prior run - the typed marker, the human turn after it, the answered-run count - is
-// fresh-session.mts priorWalkFromTail, shared with the context-gate script; this keeps the file read.
+// A row a person typed, by the engine's test; without the engine, by the stand-in's.
 export function isHumanTurn(line: string): boolean { return (typeof guardFreshSessionStartState.fresh.isHumanTurn === 'function' ? guardFreshSessionStartState.fresh.isHumanTurn : humanTurn)(line); }

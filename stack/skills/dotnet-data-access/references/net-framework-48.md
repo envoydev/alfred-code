@@ -7,7 +7,7 @@ request lifetime.
 ## EF Core on 4.8 vs EF6 - a real choice
 
 - **EF Core 3.1 runs on .NET Framework 4.8** (it targets .NET Standard 2.0); **EF Core 5.0+ dropped .NET
-  Framework** (it needs net5.0+). So on 4.8 the choice is EF6 vs EF Core 3.1, not the latest EF Core.
+  Framework** (5.0 targets .NET Standard 2.1, which 4.8 does not implement). So on 4.8 the choice is EF6 vs EF Core 3.1, not the latest EF Core.
 - Keep EF6 for a stable data layer with EDMX or mature conventions; choose EF Core 3.1 for a
   greenfield-on-4.8 that will migrate later - it is the forward-compatible bet, since the eventual
   runtime move keeps EF Core. EF Core is not a drop-in replacement for EF6, so budget porting work. The

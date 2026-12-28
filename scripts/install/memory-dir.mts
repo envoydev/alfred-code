@@ -4,7 +4,7 @@
 // settings.json), re-points it after a move, and takes it back on a switch, a refusal or a commit of that file (D11).
 //
 // The rule, the place and the file list live once in stack/hooks/layout.mts (docsMemoryDir, docsMemoryRefusal,
-// docsMemoryShare, memoryFiles), so the installer, tools.js and the session start never disagree. Two calls from
+// docsMemoryShare, memoryFiles), so the installer, the capture-preferences tools and the session start never disagree. Two calls from
 // runLayers: `gate` before the settings pass (a refused `--memory docs` is unset there, so ALFRED_CODE_MEMORY keeps its
 // value), and `step` once the docs root and its versioning are final. The row reaches the stamp through
 // `ctx.memoryDirRow` (ledgerOf): the generic carry drops a local-scope row whenever writeSettings returns rows for that
@@ -14,24 +14,14 @@ import os from 'node:os';
 import path from 'node:path';
 import * as variables from './variables.mts';
 import * as layout from '../../stack/hooks/layout.mts';
-import { parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { dropEmptied, parseJson, formatOf, stringifyLike, unwrittenLine } from './json-file.mts';
+import { managedFiles } from './managed-files.mts';
+import { KEY, LOCAL } from './memory-dir-constants.mts';
 import { shown, memoryEnv, copyStep, attributesStep } from './memory-dir-steps.mts';
-import type { MemoryCtx, Env } from './memory-dir-steps.mts';
-export { shown, copyStep, ATTRIBUTES_TEXT, attributesStep, staleTracked, staleLocalStep } from './memory-dir-steps.mts';
-export type { MemoryCtx } from './memory-dir-steps.mts';
-
-type SettingsData = Record<string, unknown>;
-type LocalFile = { state: 'absent' | 'garbage'; data: null; text?: undefined } | { state: 'ok'; data: SettingsData; text: string }
-interface Refusal { why: string; text: string }
-interface Share { member: string; dir: string }
-
-type RowCtx = Pick<MemoryCtx, 'configDir' | 'projectRoot'>;
-
-interface RowDecision { skip?: true; mode?: string; share?: Share | null; refusal?: Refusal }
-type WarnUnignored = (ctx: MemoryCtx, file: string) => void;
-
-const LOCAL = 'settings.local.json';
-const KEY = 'autoMemoryDirectory';
+import type { Env, LocalFile, MemoryCtx, RowCtx, RowDecision, SettingsData, WarnUnignored } from './memory-dir-types.mts';
+import { isPlainObject } from '../core/values.mts';
+export { ATTRIBUTES_TEXT } from './memory-dir-constants.mts';
+export { attributesStep, copyStep, staleLocalStep } from './memory-dir-steps.mts';
 
 // The row names the folder by its place under the main checkout, so a stamp committed with .claude/ vouches for the same
 // row on every teammate's machine (layout.mts memoryRowHash, P3 review finding 1).
@@ -41,16 +31,10 @@ const priorRow = (ctx: MemoryCtx): string | undefined => ((((ctx.ledger || {}).s
 const oursIn = (ctx: MemoryCtx) => (value: unknown): boolean => priorRow(ctx) !== undefined && layout.memoryRowMatches(value, priorRow(ctx));
 const modeOf = (ctx: RowCtx): string => layout.variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir } }).values.ALFRED_CODE_MEMORY || 'default';
 
-// An `autoMemoryDirectory` value as Claude Code reads it: absolute, or `~/` under home; anything else is no folder.
-function valueDir(value: unknown, home = os.homedir()): string | null
-{
-    if (typeof value !== 'string' || !value.trim()) return null;
-    const v = value.trim();
-    return /^~[\\/]/.test(v) ? path.join(home, v.slice(2)) : path.isAbsolute(v) ? path.resolve(v) : null;
-}
+// The folder an `autoMemoryDirectory` value of any type names (layout.mts memoryDirNamed), or null.
+const valueDir = (value: unknown, home = os.homedir()): string | null => (typeof value === 'string' ? layout.memoryDirNamed(value, home) : null);
 const showValue = (value: unknown, root: string): string => { const dir = valueDir(value); return dir ? shown(dir, root) : String(value); };
 
-const isRecord = (value: unknown): value is SettingsData => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 // The local file: { state: 'absent' | 'ok' | 'garbage', data }. An empty one is {} (settings.mts readSettings, the
 // 2026-10-20 ruling); one that cannot be read keeps the last run's row, as garbage does.
 function readLocal(file: string): LocalFile
@@ -66,7 +50,7 @@ function readLocal(file: string): LocalFile
     try
     {
         const data = parseJson(text);
-        return isRecord(data) ? { state: 'ok', data, text } : { state: 'garbage', data: null };
+        return isPlainObject(data) ? { state: 'ok', data, text } : { state: 'garbage', data: null };
     }
     catch { return { state: 'garbage', data: null }; }
 }
@@ -75,30 +59,31 @@ function writeLocal(file: string, data: unknown, text: string | null = null): vo
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, stringifyLike(data, formatOf(text)));
 }
+function tryWriteLocal(ctx: MemoryCtx, file: string, data: SettingsData, text: string | null): boolean
+{
+    try { writeLocal(file, data, text); return true; }
+    catch (err) { ctx.note(unwrittenLine(file, err)); return false; }
+}
 // Takes the row out; a file left with nothing goes, as writeSettings says it.
-function removeRow(ctx: MemoryCtx, file: string, data: SettingsData, text: string | null = null): void
+// False where the file could not be written: the row is still there, so the stamp keeps it for the next run.
+function removeRow(ctx: MemoryCtx, file: string, data: SettingsData, text: string | null = null): boolean
 {
     delete data[KEY];
-    if (Object.keys(data).length) { writeLocal(file, data, text); return; }
+    if (Object.keys(data).length) return tryWriteLocal(ctx, file, data, text);
     // R163 (burn-down 2026-11-04): a tracked file stays, as {} - its deletion would reach every teammate with the next commit.
     if (variables.tracked(file))
     {
-        writeLocal(file, data, text);
+        if (!tryWriteLocal(ctx, file, data, text)) return false;
         ctx.log(`  ${LOCAL} kept as {} - git tracks it, so deleting it would reach every teammate with the next commit`);
-        return;
+        return true;
     }
-    fs.rmSync(file, { force: true });
-    ctx.log(`  ${LOCAL} removed - it held nothing but the stack's entries`);
+    return dropEmptied(file, "the stack's entries", { log: (line) => ctx.log(line), note: (line) => ctx.note(line) });
 }
 
 // The managed value, read where Claude Code reads it first: the drop-ins (the last in name order wins), then the file.
 function managedValue(managed: string): string | null
 {
-    const dropDir = path.join(path.dirname(managed), 'managed-settings.d');
-    let drops: string[] = [];
-    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().reverse().map((n) => path.join(dropDir, n)); }
-    catch { /* no drop-in folder */ }
-    for (const file of [...drops, managed])
+    for (const file of managedFiles(managed))
     {
         let data = null;
         try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
@@ -169,6 +154,9 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
     ctx.memoryDirRow = prior === undefined ? null : prior;
     if (ctx.docsRootPending) return { skip: true };
     const root = ctx.projectRoot;
+    // An unread variables file hides the mode unless settings.local.json gives it: the row, and the attributes, stay as they are.
+    if (ctx.heldUnread && layout.variablesOf(root, { env: { CLAUDE_CONFIG_DIR: ctx.configDir } }).from.ALFRED_CODE_MEMORY !== 'settings.local.json')
+        return { skip: true, unread: ctx.heldUnread.name };
     const env = memoryEnv(ctx);
     const file = path.join(ctx.claudeDir, LOCAL);
     const read = readLocal(file);
@@ -181,8 +169,7 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
     const share = mode === 'docs' ? layout.docsMemoryShare(root, { env }) : null;
     if (share)
     {
-        if (isOurs) removeRow(ctx, file, read.data, read.text);
-        ctx.memoryDirRow = null;
+        ctx.memoryDirRow = isOurs && !removeRow(ctx, file, read.data, read.text) ? prior : null;
         if (ctx.memoryAsked || isOurs) say(`memory: docs - shares ${share.member}'s docs memory (${shown(share.dir, root)}/), so nothing is written here`);
         return { mode, share };
     }
@@ -191,8 +178,8 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
         if (read.state === 'garbage') return { mode };
         if (isOurs)
         {
+            if (!removeRow(ctx, file, read.data, read.text)) { ctx.memoryDirRow = prior; return { mode }; }
             say(`${LOCAL}: autoMemoryDirectory removed - ALFRED_CODE_MEMORY is no longer docs, so Claude's own memory is back at its default place`);
-            removeRow(ctx, file, read.data, read.text);
         }
         else if (has && prior !== undefined) say(`${LOCAL}: autoMemoryDirectory kept - changed since the stack wrote it, so it is yours`);
         ctx.memoryDirRow = null;
@@ -205,9 +192,9 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
     {
         if (isOurs)
         {
-            say(`${LOCAL}: autoMemoryDirectory removed - ${refusal.text}`);
-            removeRow(ctx, file, read.data, read.text);
-            ctx.memoryDirRow = null;
+            const gone = removeRow(ctx, file, read.data, read.text);
+            if (gone) say(`${LOCAL}: autoMemoryDirectory removed - ${refusal.text}`);
+            ctx.memoryDirRow = gone ? null : prior;
             return { mode, refusal };
         }
         if (read.state !== 'garbage') ctx.memoryDirRow = null;
@@ -252,7 +239,7 @@ export function step(ctx: MemoryCtx, docsPath: string, { warnUnignoredLocal = ()
     // R162 (burn-down 2026-11-04): a copy asked for on a skipped run was dropped without a word.
     if (done.skip)
     {
-        if (ctx.memoryFrom) say(ctx.docsRootPending
+        if (ctx.memoryFrom) say(done.unread ? `memory: copy not made - ${done.unread} cannot be read; once it is fixed, an update with --memory-copy makes the copy` : ctx.docsRootPending
             ? 'memory: copy not made - the docs root waits on /alfred-code:update\'s ask; an update with --memory-copy after it makes the copy'
             : 'memory: copy not made - the data root is not valid; once it is fixed, an update with --memory-copy makes the copy');
         return;
@@ -263,6 +250,7 @@ export function step(ctx: MemoryCtx, docsPath: string, { warnUnignoredLocal = ()
     if (done.share || done.refusal) return;
     const dir = layout.docsMemoryDir(ctx.projectRoot, { env: memoryEnv(ctx) });
     const docs = done.mode === 'docs';
+    if (ctx.heldUnread && !ctx.docsVersioningMode) return;
     try
     {
         attributesStep({

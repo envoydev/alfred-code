@@ -15,7 +15,7 @@ A red check is not automatically a code bug. The highest-value call in CI triage
 ## First: pull the right log, read the right line
 
 - Confirm it is actually red before spending the triage - read the change request's checks through the forge tool the session's `Forge:` line names (`gh pr checks`, `glab ci status`, an MCP pipeline read); a re-run or a later push may already be green.
-- Resolve the failing run from the change's head branch, then pull only the failed step's log - GitHub `gh run list --branch <head> --json databaseId,conclusion`, then `gh run view <id> --log-failed`; GitLab `glab ci view`, then `glab ci trace <job>`; an MCP job-log tool. When the failed-step log is empty or unrevealing (a fatal warning promoted in an earlier green step is invisible to it), fall back to the full step log.
+- Resolve the failing run from the change's head branch, then pull only the failed step's log - GitHub `gh run list --branch <head> --json databaseId,conclusion`, then `gh run view <id> --log-failed`; GitLab `glab ci get -b <head> --status=failed --with-job-details`, then `glab ci trace <job>`; an MCP job-log tool. When the failed-step log is empty or unrevealing (a fatal warning promoted in an earlier green step is invisible to it), fall back to the full step log.
 - Read the FIRST error, not the tail - the first `error CS####` / compile line is the signal; the `Build FAILED` block and the final count just restate it. On GitHub Actions the real error is often an `##[error]` line inside a collapsed `##[group]`, on GitLab inside a `section_start:` block - timestamp-prefixed and colorized - grep loose (a substring, not an exact string).
 
 ## The signatures - what each means and where the fix lives

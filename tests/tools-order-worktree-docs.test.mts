@@ -5,10 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as tools from '../stack/skills/capture-preferences/scripts/tools-command.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { TOOLS, NO_PLUGINS, OLD, shownAt, docsSandbox, CAN_GIT, type DocsSandbox } from './tools-order-fixture.mts';
+
+const HOOKS_DIR = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 
 interface DocsWorktree extends DocsSandbox
 {
@@ -205,4 +208,29 @@ test('validate R7: a leaked path in a docs memory left after a switch to default
         assert.deepStrictEqual(s.rows(), [], 'kept out of git: nothing to name');
     }
     finally { s.done(); }
+});
+
+// A project's hook files can be older than the skill beside them: a member their layout.mts lacks takes no line away.
+test('the start line stands with an older layout.mts that lacks memoryDirNamed', () =>
+{
+    const s = docsSandbox({ row: false });
+    const old = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tools-old-layout-')));
+    try
+    {
+        const hooks = path.join(old, 'hooks');
+        const scripts = path.join(old, 'skills', 'capture-preferences', 'scripts');
+        fs.mkdirSync(hooks);
+        for (const name of fs.readdirSync(HOOKS_DIR).filter((f) => /^(?:layout|workspace-file)[\w-]*\.mts$/.test(f))) fs.copyFileSync(path.join(HOOKS_DIR, name), path.join(hooks, name));
+        fs.cpSync(path.dirname(TOOLS), scripts, { recursive: true });
+        const layoutFile = path.join(hooks, 'layout.mts');
+        const text = fs.readFileSync(layoutFile, 'utf8');
+        const older = text.replace(' memoryDirNamed,', '');
+        assert.notStrictEqual(older, text, 'the re-export is there to take out');
+        fs.writeFileSync(layoutFile, older);
+        const read = spawnSync(process.execPath, ['--input-type=module', '-e',
+            `const t = await import(${JSON.stringify(pathToFileURL(path.join(scripts, 'tools-command.mts')).href)}); console.log(t.memoryStartLine({ projectRoot: ${JSON.stringify(s.root)} }));`],
+        { cwd: s.root, env: s.env, encoding: 'utf8' });
+        assert.match(read.stdout, /^Memory: docs mode, but autoMemoryDirectory is not set here, .* - \/alfred-code:update re-points it\.$/m, read.stdout + read.stderr);
+    }
+    finally { fs.rmSync(old, { recursive: true, force: true }); s.done(); }
 });

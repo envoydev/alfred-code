@@ -323,7 +323,7 @@ test('C08 C09 5e550040#3 5e550025#2 5e550025#6 5e550140#6 5e550019#6 (skill half
 });
 
 // ---- the cache-aware fresh-session verdict (spec 2026-10-28 section 5): the in-session option leads every fresh-session ask
-const FRESH_FLOWS = ['task-solve', 'issue-diagnoser', 'task-solve-cross', 'loop-code-quality', 'loop-architecture-quality', 'loop-test-coverage-quality'];
+const FRESH_FLOWS = ['task-solve', 'issue-diagnoser', 'task-solve-cross', 'loop-quality'];
 const SHARED_FRESH = "mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names";
 const HANDOFF_LABEL = /^(?:Resume|Start|Continue|Build)\b.*\b(?:fresh|new) (?:session|chat)\b/;
 test('fresh-session cache 2026-10-28: each flow skill carries the shared line, and its fresh-session asks lead with this chat', () => {
@@ -336,7 +336,7 @@ test('fresh-session cache 2026-10-28: each flow skill carries the shared line, a
         for (const a of asks(raw(n))) for (const l of a.options)
             if (/fresh session|new session/i.test(l)) assert.match(l, HANDOFF_LABEL, `${n}: '${l}' opens on Resume, Start, Continue or Build`);
     }
-    for (const n of ['loop-code-quality', 'loop-architecture-quality', 'loop-test-coverage-quality']) {
+    for (const n of ['loop-quality']) {
         const round = asks(raw(n)).find((a) => /^Round <N>: LOOP/.test(a.question));
         assert.deepStrictEqual(round?.options, ['Continue here (Recommended)', 'Resume in a fresh session'], `${n}: the round ask`);
         assert.match(skill(n), /when the hook refuses the ask because a fresh session does not pay back, start the next round here/, `${n}: the refused round`);
@@ -348,7 +348,7 @@ test('fresh-session cache 2026-10-28: each flow skill carries the shared line, a
     assert.doesNotMatch(skill('issue-diagnoser'), /or spans hours|Recommend it once the chat has run for hours|the fresh-session option takes the mark/);
     assert.doesNotMatch(skill('task-solve'), /recommends the fresh-session hand-off/);
     assert.doesNotMatch(skill('task-solve-cross'), /TAKES the recommended slot|recommend resuming the next phase/);
-    assert.match(flat(read('stack/skills/loop-code-quality/references/stage-close.md')), /continue here \(recommended\) vs continue in a fresh session from the loops folder/);
+    assert.match(flat(read('stack/skills/loop-quality/references/stage-close.md')), /continue here \(recommended\) vs continue in a fresh session from the loops folder/);
     // the evidence notes behind those rules lose their unconditional recommend
     assert.match(flat(read('stack/skills/task-solve/references/evidence.md')), /offers the fresh-session hand-off when a hook's fresh-session text says it pays back, priced with the cache warm/);
     assert.match(flat(read('stack/skills/task-solve-cross/references/evidence.md')), /offer resuming the next phase in a fresh session; the hook prices it with the cache warm/);

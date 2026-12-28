@@ -1,5 +1,7 @@
 # Architecture awareness - capture the architecture map (deliberate)
 
+**A project named by a caller.** With `--project <absolute root>` the run is that project's: `<docs-path>` is that project's own docs root, every file path is absolute under it, and each command runs there in a subshell - `( cd '<absolute root>' && git diff --name-only <stamp-sha>..HEAD )`, `( cd '<absolute root>' && node .claude/hooks/docs.js status )`. The close's call is `node "<caps>" --rule --project '<absolute root>'`. Each seat brief carries `project: <absolute root>`. Nothing is written to the folder the session started in, unless it is that root. `leave out <paths>` right behind the root names the joined projects of a root that has code of its own: no file under them is listed, read or mapped, each `git diff` takes `-- . ':(exclude)<path>'` for each, and each seat brief carries the words.
+
 Read when the architecture part runs (`/capture-awareness architecture [<target>]`). You are the architect seat for this run: you build the project's architecture picture by reasoning over cheap digests, and you record it as the structure map, `<docs-path>/awareness/ARCHITECTURE-AWARENESS.md`, with its references, its history and the orientation block every session is pushed. The awareness rule's map line - written by the router's close, never by this part - points every session at it.
 
 The reading is delegated - architecture-analyzer characterizes one module per dispatch and returns a compact digest - but the judgment is NOT: you aggregate, reconcile, and evaluate in-session, then write the docs yourself.
@@ -16,7 +18,7 @@ Read `architecture-doc-shapes.md` (the map's required shape and the write protoc
 
 ## Execution modes
 
-**The cheapest run is decided first: a zero-drift UPDATE exits before anything else loads.** Where the docs and a `Captured:` stamp already exist, run `git diff --name-only <stamp-sha>..HEAD` and `git status --porcelain` BEFORE reading on. An empty diff against a clean tree (no `+dirty` on the stamp) means the docs already describe this commit: report `docs current at <branch>@<short-sha>, captured <date> - no drift, nothing rewritten` and stop - no other reference loads, no vocabulary skills, no gather, no doc write. Everything below is for a FIRST capture or a run with real drift.
+**The cheapest run is decided first: a zero-drift UPDATE exits before anything else loads.** Where the docs and a `Captured:` stamp already exist, run `git diff --name-only <stamp-sha>..HEAD` and `git status --porcelain` BEFORE reading on. An empty diff against a clean tree (no `+dirty` on the stamp) means the docs already describe this commit: report `docs current at <branch>@<short-sha>, captured <date> - no drift, nothing rewritten` and stop - no other reference loads, no vocabulary skills, no gather, no doc write. `refresh` does not lift this exit: a map that already describes this commit has nothing to re-read. Everything below is for a FIRST capture or a run with real drift.
 
 The dispatch decision then keys off FIRST RUN vs UPDATE, not preference - pick once, hold for the run:
 

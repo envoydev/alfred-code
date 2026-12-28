@@ -86,8 +86,10 @@ Read the arguments in this order.
    `\` or `.`, or a git URL, never matches.
 3. A match picks that part. A mode word next, `DELEGATED` or `INLINE` (case-insensitive), marks a calling flow: the
    part skips its run gate and its seats-or-inline ask and inherits that mode, and every word after it is the part's
-   own argument. A person may type the same form, and has then chosen. Without a mode word the rest is the part's own
-   argument. On the TYPED command the rest must fit the part's column above; when it does not, the whole text is a
+   own argument. On the architecture topic a caller may put `--project <absolute root>` right behind the mode word:
+   the part then runs for that project, as its reference says. A person may type the same form, and has then chosen.
+   Without a mode word the rest is the part's own argument. On the TYPED command the rest must fit the part's column
+   above; when it does not, the whole text is a
    NOTE for the project part, and the run's first line says so - 'Read as a note: <text>. To run the <part> part,
    type /capture-awareness <topic>.' A caller's Skill call (section 4) is never re-read as a note: its topic wins and
    the rest is its argument.
@@ -169,14 +171,15 @@ The chain:
 1. Run `node "<caps>" --state`. It reads, never writes, always exits 0, and prints one line per part in the router
    table's order - `absent (no <doc>)`, `unstamped (<doc>)`, `current <branch>@<sha>` or `stale <branch>@<sha> (<why>)`,
    and `agents: run` last. A line ending `(no docs engine)` read each doc by presence alone; one ending
-   `(docs engine failed)` kept the stamps and could not read the drift. With `refresh`, read every part as needing a run.
+   `(docs engine failed)` kept the stamps and could not read the drift. With `refresh`, read every part as
+   needing a run; architecture and code-style then re-check only what changed since their stamp, nothing where nothing did.
 2. Put ONE AskUserQuestion call of at most two questions, each a single-select ask template:
 
    ```ask
    Run the awareness capture? <n> of the five parts need it: <part - state, one per part>.
    - 'Run the <n> that need it (Recommended)' - <those parts>; the current ones stay as they are
    - 'Pick the parts' - one more question, part by part
-   - 'Run all five' - every part, the current ones refreshed
+   - 'Run all five' - every part, the current ones too: architecture and code-style re-check only what changed since their stamp, the other three are read again
    ```
 
    The recommended set is never empty, since the agents part always runs. The second question, only when dispatch is
@@ -194,14 +197,16 @@ The chain:
    architecture), each option labelled with its state. Under auto-run the first option of each single-select is
    taken, so the Pick call never opens.
 4. The answers are each part's run gate and mode answer, so no part asks either again; a part's content questions (the
-   run book's asks, the siblings to add) still come. Run each chosen part by reading its reference and following it,
-   in the router table's order, each in the same skill load: the parts are read, not re-invoked.
+   run book's asks, the siblings to add) still come. 'Run all five', or a typed `refresh`, hands each part it runs
+   `refresh` as its own argument. Run each chosen part by reading its reference and following it, in the router table's
+   order, each in the same skill load: the parts are read, not re-invoked.
 5. The close (section 5), with one `Skipped:` line naming the parts not run.
 
 ## 4. Callers
 
 - A calling flow hands `<topic> <DELEGATED|INLINE> <target>`: the mode word right after the topic skips the part's run
-  gate and mode ask, and the part inherits the mode.
+  gate and mode ask, and the part inherits the mode. For a project of a workspace it hands
+  `architecture <DELEGATED|INLINE> --project <absolute root> <target>`.
 - A person may type `/capture-awareness <topic>` (init's capture rows print that form) and gets the part's run gate.
 
 ## 5. The close

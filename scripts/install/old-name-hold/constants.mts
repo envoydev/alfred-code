@@ -7,6 +7,12 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 export const MAX_SCAN_BYTES = 256 * 1024 * 1024;
 // A file is binary when a NUL byte sits in its first bytes (git's own test), so only this much is read to tell.
 export const NUL_PROBE_BYTES = 8192;
+export const NUL = '\u0000';
+// git's list of tracked files: the most text it may print and the longest it may run. Past either git is stopped, and the
+// spawn reports one of STOPPED_CODES.
+export const MAX_LIST_BYTES = 64 * 1024 * 1024;
+export const LIST_TIMEOUT_MS = 20000;
+export const STOPPED_CODES: readonly string[] = ['ENOBUFS', 'ETIMEDOUT'];
 
 export const OLD_STORE_NAME = '.sensitive-data';
 export const NEW_STORE_NAME = '.secrets';

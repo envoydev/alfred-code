@@ -3,21 +3,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fold, layout } from './guard-cross-project-write-base.mts';
-import { untrackedLocal } from './guard-cross-project-write-helpers.mts';
+import { untrackedLocal, writesContent } from './guard-cross-project-write-helpers.mts';
 import { blockCall } from './guard-cross-project-write-reads.mts';
 import { holdsGit, inside, memberMemory, memoryOf, ownMemory, realish, sameRepoWorktree, sessionScratchAllowed, workspaceTop } from './guard-cross-project-write-roots.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { MemberMemory } from './guard-cross-project-write-types.mts';
 
-export function memoryBlock(what: string, shown: string, hit: MemberMemory) {
+export function memoryBlock(what: string, shown: string, hit: MemberMemory, verb?: string) {
   global.BLOCK_DETAIL = { branch: 'ancestor-memory' };
   const { own } = memoryOf();
   const mine = own.length === 1 ? `This project's own memory is ${own[0]}.`
     : own.length ? `This project's own memory: ${own.join(', ')}.` : 'This project has no memory folder of its own yet.';
-  blockCall(guardCrossProjectWriteState.payload, 'critical',
-    `Blocked: ${what} targets '${shown}', the memory of ${hit.root} - a workspace member's memory is read-only from a\n` +
-    `project below it. ${mine} A note that member should keep is written from its own session.`,
-  );
+  const text = `Blocked: ${what} targets '${shown}', the memory of ${hit.root} - a workspace member's memory is read-only from a\n` +
+    `project below it. ${mine} A note that member should keep is written from its own session.`;
+  // A discard there is a security act (the user's ruling of 2026-12-21); a note written into it is not.
+  if (writesContent(what, verb)) blockCall(guardCrossProjectWriteState.payload, 'routine', text);
+  else blockCall(guardCrossProjectWriteState.payload, 'critical', text);
 }
 const PLUGIN_STATE = 'data';
 const CLAUDE_OWNED = new Set(['cache', 'marketplaces', 'data', 'store', 'synced', 'repos', '.trash'].map(fold));
@@ -146,7 +147,7 @@ export function otherProjectName(target: string): string {
   while (i < parts.length && i < rootParts.length && parts[i] === rootParts[i]) i++;
   // On win32 the DRIVE LETTER is the root segment - the analogue of the empty string POSIX
   // absolute paths start with - so a target on another drive diverges at index 0 and 'D:' was
-  // reported as the other project's name. That also hid the glob bail-out below from a target
+  // reported as the other project's name. That also hid the caller's glob bail-out from a target
   // like `/run*.log`, which resolves onto the cwd's drive: the divergence was the drive, not the
   // glob, so a session cleaning its own scratch was blocked and told to hand off to 'D:'.
   if (parts[i] === '' || /^[A-Za-z]:$/.test(parts[i] || '')) i++;
@@ -154,7 +155,6 @@ export function otherProjectName(target: string): string {
   return parts[i] || path.basename(path.dirname(realish(target)));
 }
 // `shown` is the token the session wrote (or the resolved path after a cd); `abs` is where it lands.
-// The plugins-tree denial: no hand-off card (the tree is no project), dropping the change recommended.
 // What a subagent is told past the boundary: a refusal that names what to report; the prompt asks the user where one can answer, and nothing the session was allowed opens it.
 export function seatRefusal(what: string, shown: string, where: string, report: string) {
   blockCall(guardCrossProjectWriteState.payload, 'critical',
@@ -163,6 +163,7 @@ export function seatRefusal(what: string, shown: string, where: string, report: 
     `say in your result ${report} - the main session hands it off or asks the user.`,
   );
 }
+// The plugins-tree denial: no hand-off card (the tree is no project), dropping the change recommended.
 export function pluginBlock(what: string, shown: string, tree: string) {
   global.BLOCK_DETAIL = { branch: 'plugin-code' };
   if (guardCrossProjectWriteState.SEAT) seatRefusal(what, shown, `inside ${tree} - the installed plugins' own code and registries`, 'what you meant to change and where its source lives');

@@ -263,6 +263,69 @@ test('claude-hud absent or switched off: one skip line, nothing written', () =>
     }
 });
 
+test('Claude Code left out (ALFRED_CODE_AGENTS=cursor): the hud skips with the shared wording and nothing is written, through the plan and the CLI', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    const plan = planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE });
+    assert.deepStrictEqual(plan.item, { state: 'skip', detail: 'Claude Code is not served here (ALFRED_CODE_AGENTS)' });
+    assert.strictEqual(plan.changes, 0);
+    assert.deepStrictEqual(applyHud(plan).lines, ['hud: skipped - Claude Code is not served here (ALFRED_CODE_AGENTS)']);
+    const r = spawnSync(process.execPath, [SCRIPT, '--config-dir', dir, '--project', root], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(TMP, 'home') } });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^hud: skipped - Claude Code is not served here/);
+    assert.ok(!fs.existsSync(path.join(dir, 'settings.json')), 'no statusLine written');
+    assert.ok(!fs.existsSync(path.join(dir, 'plugins', 'claude-hud', 'config.json')));
+    // Both agents, and no project at all, plan the write as before.
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude,cursor\n');
+    assert.strictEqual(planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE }).item.state, 'missing');
+    assert.strictEqual(planHud({ configDir: dir, platform: 'darwin', runtime: NODE }).item.state, 'missing');
+});
+
+// The data folder is the one the project's stamp names (an older install's moved root), as status and the library check read it - not the default `.alfred`.
+test('Claude Code gate: a saved ALFRED_CODE_AGENTS=cursor in the data root the stamp names skips the hud, and a note reads from there too', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'sha: abc\ndata-root: var/data\n');
+    fs.mkdirSync(path.join(root, 'var', 'data'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    const plan = planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE });
+    assert.deepStrictEqual(plan.item, { state: 'skip', detail: 'Claude Code is not served here (ALFRED_CODE_AGENTS)' });
+    fs.writeFileSync(path.join(root, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=Cursor\n');
+    assert.match(applyHud(planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE })).lines[0] ?? '', /^!! agents: invalid - /);
+});
+
+// An exported ALFRED_CODE_AGENTS is no saved choice: the gate reads as the installer does (account folder and files), so the launch env cannot split them.
+test('Claude Code gate: an exported ALFRED_CODE_AGENTS=cursor with nothing saved still plans the write', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    const env = { ...process.env, ALFRED_CODE_AGENTS: 'cursor' };
+    assert.strictEqual(planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE, env }).item.state, 'missing');
+});
+
+// A saved value the reader refuses reads as both, so the hud is still planned - and the run says which value it could not read.
+test('Claude Code gate: a malformed saved ALFRED_CODE_AGENTS writes as both and names the value', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=Cursor\n');
+    const plan = planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE });
+    assert.strictEqual(plan.item.state, 'missing', 'planned as both');
+    const res = applyHud(plan);
+    assert.strictEqual(res.lines[0], "!! agents: invalid - ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed");
+    assert.ok(res.lines.some((l) => l.startsWith('hud: statusLine written')), res.lines.join('\n'));
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor,claude\n');
+    assert.match(applyHud(planHud({ configDir: account(), project: root, platform: 'darwin', runtime: NODE })).lines[0] ?? '', /^!! agents: invalid - /);
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude\n');
+    assert.doesNotMatch(applyHud(planHud({ configDir: account(), project: root, platform: 'darwin', runtime: NODE })).lines.join('\n'), /!! agents/);
+});
+
 test('the compact keys merge add-only: a user\'s expanded layout is kept and reported', () =>
 {
     const dir = account({ config: { lineLayout: 'expanded', display: { showCost: false } } });

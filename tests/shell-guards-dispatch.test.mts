@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
 import { repo, section } from './docs-fixture.mts';
-import { HOOKS, DISPATCH, shell, TMP, BIG, prelude, settings, git, project, PLUGIN_ROOT, run, globals, bashPayload, ledgerRows, hooksOf, r, deny, own, type RunResult } from './shell-guards-fixture.mts';
+import { HOOKS, DISPATCH, shell, TMP, BIG, prelude, git, project, PLUGIN_ROOT, run, globals, bashPayload, ledgerRows, hooksOf, r, type RunResult } from './shell-guards-fixture.mts';
 
 // ---- the dispatcher, end to end -----------------------------------------------------------------
 const ASKING = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command', 'guard-ungated-commit', 'guard-config-protection', 'guard-cross-project-write', 'guard-read-whole-file']);
@@ -127,7 +127,10 @@ test('empty or malformed input: every guard fails open, the dispatcher says noth
     const r = spawnSync(process.execPath, [DISPATCH], { input, encoding: 'utf8', cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
     assert.deepStrictEqual({ status: r.status, stdout: r.stdout, stderr: r.stderr }, { status: 0, stdout: '', stderr: '' }, `input ${JSON.stringify(input)}`);
   }
-  assert.ok(!fs.existsSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks')), 'no ledger row');
+  // every ledger file, whatever session it is named for; a slow runner may log the dispatcher's slow probe (HK15), log only
+  const ledger = path.join(dir, '.alfred', 'statistics', 'hook-blocks');
+  const sessions = fs.existsSync(ledger) ? fs.readdirSync(ledger).map((f) => f.replace(/\.jsonl$/, '')) : [];
+  assert.deepStrictEqual(sessions.flatMap((session) => ledgerRows(dir, session)).filter((r) => r.kind !== 'slow'), [], 'no ledger row');
 });
 test('PowerShell is the same shell route', () => {
   const dir = project();

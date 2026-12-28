@@ -64,7 +64,7 @@ Pick the kind that states the span's role in the trace; one span serves one purp
 
 ### Tags vs baggage
 
-Tags describe the current span and stay local to it. Baggage is a name/value pair propagated to every downstream span across process boundaries - for observability correlation only (tenant id, request source), never application data transport, never secrets, string-valued and size-limited. Library code sets it via `Activity.Current?.SetBaggage("tenant.id", id)`; it rides the same `traceparent` / `baggage` headers the SDK already propagates.
+Tags describe the current span and stay local to it. Baggage is a name/value pair propagated to every downstream span across process boundaries - for observability correlation only (tenant id, request source), never application data transport, never secrets, string-valued and size-limited. Set it at the application root with `Baggage.SetBaggage("tenant.id", id)` from the OpenTelemetry API package - the SDK's own propagator carries it - and not through the `Activity` baggage methods, which OpenTelemetry tells its users to avoid.
 
 ## Choosing a metric instrument
 

@@ -9,7 +9,7 @@ You will receive text (in any language, or mixed) describing work done during on
 
 ## When to use
 
-Converts a day's raw work notes (in any language, or mixed) into a structured, past-tense English work log - ticket IDs normalized, time totalled, tasks grouped by project or prefix across one or more days. Fires only on the exact keyword 'dev-log'. A request to log work read off the repo still starts from 'dev-log'.
+Converts a day's raw work notes (in any language, or mixed) into a structured, past-tense English work log - ticket IDs normalized, time totalled, tasks grouped by project or prefix across one or more days. Fires only on the exact keyword 'dev-log'. A request to log work read off the repo still starts from 'dev-log'. Not for an estimate: notes that already carry estimated times are taken as they are ('Notes from an estimate').
 
 Do not use it for general note-taking, meeting minutes, commit messages, or status updates, which are not this format.
 
@@ -132,7 +132,7 @@ Total time: <sum across all groups>.
   - Other markers where the input clearly signals the state: `In progress.`, `Created merge request.`, `Code review.` - never invented.
   - Never append a signal that duplicates what the summary already says.
 - Implicit investigation:
-  - A task completed within the day (a fix applied or a feature fully implemented in that single day) with no mention of investigation, analysis or research opens with `Investigated <brief topic>.` before the fix sentence - a same-day fix began with finding the cause, and the log credits it.
+  - A fix applied and finished within the day - never a new feature - with no mention of investigation, analysis or research opens with `Investigated <brief topic>.` before the fix sentence - a same-day fix began with finding the cause, and the log credits it.
   - Not when the task runs across several days, the summary already opens with an investigation verb, or the input mentions investigation or analysis.
 - Edge cases:
   - Relative dates (`today`, `yesterday`, or the same words in the notes' language): resolve to absolute `dd.mm.yyyy` from today's date (Mon-Sun, no weekend skip).
@@ -147,10 +147,22 @@ Total time: <sum across all groups>.
 - Each day's section title carries that day's own resolved date - the today's-date title rule applies to single-day input only.
 - If a day of week is not provided, write `Day not specified`.
 
+## Notes from an estimate
+
+Notes that hold a line `Times are estimates: <variant>, one record per ticket, one day: <date>` carry a time for
+each ticket, so three answers are settled:
+
+- No split is asked for: each line's time is the log's time.
+- The granularity ask is skipped: one line per ticket.
+- Every record stands under that one day.
+
+The rules for wording, order and the total stay. The line itself is not printed in the log.
+
 ## When the raw material is a repo, not notes
 
-Some runs arrive with no notes - 'write the log for what I did this week', or an effort estimate -
-and the work has to be read off the repository. Three rules:
+Some runs arrive with no notes - 'write the log for what I did this week' - and the work has to be
+read off the repository. Asked for estimated times: `habits-dev-time` first, where it is in your
+skill list, then this skill on its notes. Three rules:
 
 - **The opening survey is ONE capped pass, run as a single literal command block before any
   per-file diff** - prose order gets reordered, a command block does not:
@@ -158,11 +170,27 @@ and the work has to be read off the repository. Three rules:
   git status --short
   git stash list
   git branch --show-current
-  git diff <base>...HEAD --stat
+  git config user.name
+  git config user.email
+  git log <base>..HEAD -n 50 --stat --date=short --format='%h (%p) %ad [%an <%ae>] [%aN <%aE>] [%(trailers:key=Co-authored-by,valueonly,separator=%x2C)] %s'
   ```
   A full diff is read per file off that `--stat`, never as one uncapped dump. `git stash list` is
-  in the survey because an estimate built from the diff and the working tree alone misses stashed
-  scope.
+  in the survey because a log built from the commits and the working tree alone misses stashed work.
+- **Whose work counts.** The log holds every author's commits, and only the user's commits count.
+  The user is the `user.name` and `user.email` of that repository. In a log line the first bracket
+  after the date is the author as written and the second the same person by `.mailmap`; a commit is
+  the user's where either has that name or that address, letter case aside.
+  - An author with the same name and another address counts, and is named above the log as counted.
+  - Every other author's commits are left out, and named once at the end by name and number:
+    'Left out: 3 commits by <name>'.
+  - The author decides, never the committer: a rebase or a merge button changes nothing.
+  - A merge commit (two hashes in the round brackets) counts only for the conflicts the user solved,
+    as `git show <hash>` prints them.
+  - A `Co-authored-by` line that names the user, in the last bracket, makes another author's commit
+    count, named as shared work.
+  - One commit on two branches counts once: same author, author date and subject.
+  - A log that fills its number inside the period: run that line again with a larger one.
+  - Never print an address: names only. With no `user.` line, ask which author the user is.
 - **The ticket id, when the notes name none, comes from that survey's `git branch --show-current`
   output or a commit trailer (`git log -1 --format=%s`) - never from comment or code text inside
   the diff**, where an id on a REMOVED line can pass for the real one.

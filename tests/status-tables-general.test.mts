@@ -6,9 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parseSelection, renderAreas } from '../scripts/status-tables-command.mts';
-import { generalLines, generalRows } from '../scripts/status-tables-general-rows.mts';
-import type { GeneralInput, PlansRead, WorkspaceRead } from '../scripts/status-tables-general-types.mts';
+import { generalLines, generalRows } from '../scripts/status-tables/general-rows.mts';
+import type { Ctx, GeneralInput, PlansRead, WorkspaceRead } from '../scripts/status-tables/types.mts';
 import type { Runner } from '../scripts/variables-env.mts';
+import { agentsRow } from '../scripts/status-tables/general.mts';
+import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const STAMP = 'source: https://example.test/repo\nsha: 0123456789abcdef0123456789abcdef01234567\nversion: 3.25.0\nscope: project\ninitialised: 2026-09-24T10:00:00Z\n';
@@ -111,6 +113,8 @@ test('general: --areas takes general beside the digits, anywhere in the list', (
 });
 
 // A throwaway project with an install stamp, and a Runner that answers the plugin CLI and the three children the general area reads.
+// The account folder inside the throwaway project: the agents line reads its settings.json, never the developer's real ~/.claude/settings.json.
+const acct = (p: { root: string }): NodeJS.ProcessEnv => ({ CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') });
 function project(opts: { engine?: boolean; stamp?: string | null } = {}): { root: string; run: Runner; calls: string[] }
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'status-general-'));
@@ -136,11 +140,11 @@ function project(opts: { engine?: boolean; stamp?: string | null } = {}): { root
 test('general: one call prints the table first, with no banner, then the lines under it', () =>
 {
     const p = project();
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: { CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') } });
     assert.strictEqual(out, [
         '| item | value |', '|---|---|', '| stack version (stamp) | 3.25.0 @ 0123456 |', '| running plugin | 3.25.0 - `alfred-code@envoydev`, enabled at project scope |', '| scope | project |',
         '| data root | .alfred |', '| docs root | .alfred/docs |', '| initialised | 2026-09-24 |', '| workspace | child of .. (ws), 1 gone - own 2, ignored 1 - load check clean 2026-10-25 |',
-        '| plans | p1 - not approved - 0 of 1 done - next task 1 (docs/p1) |', '', 'docs: ../docs', 'plan-status: list ok', 'p1 - not approved - 0 of 1 done - next task 1 (docs/p1)', '!! p1: status.json unreadable',
+        '| plans | p1 - not approved - 0 of 1 done - next task 1 (docs/p1) |', '', 'agents: claude,cursor (default - both)', 'docs: ../docs', 'plan-status: list ok', 'p1 - not approved - 0 of 1 done - next task 1 (docs/p1)', '!! p1: status.json unreadable',
     ].join('\n'));
     assert.strictEqual(p.calls.filter((c) => c.startsWith('workspace.js status')).length, 1, 'the workspace status child ran once');
 });
@@ -148,7 +152,7 @@ test('general: one call prints the table first, with no banner, then the lines u
 test('general: it prints before the numbered areas, whatever its place in the list', () =>
 {
     const p = project();
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [6], general: true, run: p.run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [6], general: true, run: p.run, env: acct(p) });
     assert.ok(out.startsWith('| item | value |'), out);
     assert.ok(out.includes('\n\n[area 6 - environment]\n\n'), out);
 });
@@ -156,7 +160,7 @@ test('general: it prints before the numbered areas, whatever its place in the li
 test('general: a project with no plan engine, and one with no stamp', () =>
 {
     const p = project({ engine: false, stamp: null });
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) });
     assert.ok(out.includes('| plans | engine not installed - /alfred-code:update copies it |'), out);
     assert.ok(out.includes('| stack version (stamp) | no stamp - source never resolved at install time |'), out);
     assert.ok(!p.calls.some((c) => c.startsWith('plan-status.js')), 'no engine, no call');
@@ -166,7 +170,7 @@ test('general: a failed workspace child and a missing CLI keep the other rows', 
 {
     const p = project();
     const run: Runner = (argv, o) => (argv[0] === 'claude' ? { status: 1, stdout: '', stderr: 'claude: command not found' } : argv.some((a) => a.endsWith('workspace.js')) ? { status: 1, stdout: '', stderr: 'workspace: no record\nmore' } : p.run(argv, o));
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: acct(p) });
     assert.ok(out.includes('| running plugin | claude CLI unavailable |'), out);
     assert.ok(out.includes('| workspace | unavailable - failed - workspace: no record |'), out);
     assert.ok(out.includes('| plans | p1 - not approved'), out);
@@ -184,19 +188,76 @@ test('general fix 2: a check --all that fails with no problem line makes the pla
 {
     const p = project();
     const run: Runner = (argv, o) => (argv.some((a) => a.endsWith('plan-status.js')) && argv.includes('--all') ? { status: 1, stdout: '', stderr: 'plan-status: broke\nmore' } : p.run(argv, o));
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: acct(p) });
     assert.ok(out.includes('| plans | unavailable - failed - plan-status: broke |'), out);
     const silent: Runner = (argv, o) => (argv.some((a) => a.endsWith('plan-status.js')) && argv.includes('--all') ? { status: 2, stdout: '', stderr: '' } : p.run(argv, o));
-    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: silent, env: {} }).includes('| plans | unavailable - failed - exit 2 |'));
-    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: {} }).includes('| plans | p1 - not approved'), 'exit 3 with a problem line still reads');
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: silent, env: acct(p) }).includes('| plans | unavailable - failed - exit 2 |'));
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) }).includes('| plans | p1 - not approved'), 'exit 3 with a problem line still reads');
 });
 
 test('general fix 3: a failed workspace children call shows in the role row', () =>
 {
     const p = project();
     const bad: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: 1, stdout: '', stderr: 'workspace: no tree\nmore' } : p.run(argv, o));
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: bad, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: bad, env: acct(p) });
     assert.ok(out.includes('| workspace | child of .. (ws), gone: unavailable - failed - workspace: no tree - own 2, ignored 1 - load check clean 2026-10-25 |'), out);
     const slow: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: null, stdout: '', stderr: '' } : p.run(argv, o));
-    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: slow, env: {} }).includes('child of .. (ws), gone: unavailable - timed out - own'));
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: slow, env: acct(p) }).includes('child of .. (ws), gone: unavailable - timed out - own'));
+});
+
+test('general: an agents read that throws prints agents: unavailable and one line', () =>
+{
+    const p = project();
+    const boom = { root: p.root, env: { get CLAUDE_CONFIG_DIR(): string { throw new Error('the account folder is unreadable'); } } } as unknown as Ctx;
+    assert.strictEqual(agentsRow(boom), 'agents: unavailable - the account folder is unreadable');
+    assert.strictEqual(agentsRow({ root: p.root, env: { CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') } } as unknown as Ctx), 'agents: claude,cursor (default - both)', 'a read that works is as before');
+});
+
+test('general: the agents line under the table', () =>
+{
+    const at = (value: string | null): string[] =>
+    {
+        const p = project();
+        if (value !== null)
+        {
+            fs.mkdirSync(path.join(p.root, '.alfred'), { recursive: true });
+            fs.writeFileSync(path.join(p.root, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`);
+        }
+        return renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) }).split('\n');
+    };
+    const first = (lines: string[]): string => lines[lines.indexOf('') + 1] as string;
+    assert.strictEqual(first(at(null)), 'agents: claude,cursor (default - both)');
+    assert.strictEqual(first(at('cursor')), 'agents: cursor (saved)');
+    assert.strictEqual(first(at('claude')), 'agents: claude (saved)');
+    assert.strictEqual(first(at('claude,cursor')), 'agents: claude,cursor (saved)');
+    assert.strictEqual(first(at('Cursor')), "agents: invalid - ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed");
+    assert.strictEqual(at('cursor').filter((l) => l.startsWith('agents: ')).length, 1, 'one line, never repeated');
+});
+
+// The agents lines under the table of a team project.
+function teamRows(o: Parameters<typeof layTeam>[1]): string[]
+{
+    const p = project();
+    layTeam(p.root, o);
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) }).split('\n');
+    return out.filter((l) => l.startsWith('agents:') || l.startsWith('team:'));
+}
+
+test('general: the agents rows show both values where a developer value exists (D15)', () =>
+{
+    assert.deepStrictEqual(teamRows({ team: teamText('claude'), local: localText('cursor') }),
+        ['agents: cursor (yours, .claude/settings.local.json)', 'team: claude (.alfred/variables.json)']);
+    assert.deepStrictEqual(teamRows({ team: teamText('claude'), local: localText('cursor'), tracked: false }), ['agents: cursor (saved)']);
+});
+
+test('general: a file that gives no value is unknown in the agents rows, never the default', () =>
+{
+    for (const [text, why] of UNREAD_TEAM)
+    {
+        const rows = teamRows({ team: text });
+        assert.strictEqual(rows.length, 1, text);
+        assert.match(rows[0] as string, new RegExp(`^agents: unknown - variables\\.json cannot be read \\(${why}\\)$`), text);
+        assert.match(teamRows({ team: text, local: localText('cursor') })[1] as string, new RegExp(`^team: unknown - variables\\.json cannot be read \\(${why}\\)$`), text);
+    }
+    assert.deepStrictEqual(teamRows({ team: teamText('claude'), local: BROKEN_LOCAL }), [`agents: ${YOURS_UNKNOWN}`, 'team: claude (.alfred/variables.json)']);
 });

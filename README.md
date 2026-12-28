@@ -26,7 +26,7 @@ Alfred Code reads your project, picks what it needs from a catalog of skills, ag
 
 ## Quick start
 
-You need Node 26.13.1 or newer (the release is tested on 26; an older Node stops init, update and each hook with a line that says so), Claude Code 2.1.296
+You need Node 22.18 or newer (23.6 or newer in the 23 line; the release is tested on 26; an older Node stops init, update and each hook with a line that says so), Claude Code 2.1.296
 or newer, the `claude` CLI and git.
 
 **1. Install the plugin** - in your project folder:
@@ -93,17 +93,21 @@ The first time: **init**, restart, **init** again. After that: **update** when a
 | Command | What it does |
 | --- | --- |
 | `/alfred-code:init` | First install: scan, recommend, install - then, after the restart, the one-time finish |
-| `/alfred-code:update` | Move to the newest release |
+| `/alfred-code:update` | Move to the newest release, and add or drop the items you name |
 | `/alfred-code:configure` | Add or remove skills, agents, rules, hooks and plugins |
 | `/alfred-code:status` | Show what is on and what gets used |
-| `/alfred-code:validate` | Match the install to the project again |
+| `/alfred-code:validate` | Match the install to the project again, and add or drop the items you name |
 | `/alfred-code:uninstall` | Remove what the install wrote, nothing else |
+
+Each command also takes its answer on the same line, by exact names: `/alfred-code:configure add sqlite skill drop
+csharp-conventions rule`, `/alfred-code:uninstall dotnet-wpf skill`, `/alfred-code:status skills agents`. The layers you
+name are not asked about again. A question still comes where an item needs another one, or a drop takes more with it.
 
 Type each command with its `alfred-code:` part. Another plugin can use the same short name - alfred-mods has its own
 `init`, `configure` and `update` - and then a bare `/init`, `/configure` or `/update` reaches only one of the two.
 
-Not sure which one? Type `/alfred-code` and it names the command to run. Three more commands switch a mode on
-until you switch it off: see [Modes](#modes). To go back to an earlier release - every project on the machine moves
+Not sure which one? Type `/alfred-code` and it names the command to run. Four more commands set a mode that stays
+until you change it: see [Modes](#modes). To go back to an earlier release - every project on the machine moves
 with it: [`docs/rolling-back.md`](docs/rolling-back.md).
 
 ## Workflows
@@ -117,7 +121,7 @@ Skills you start by name. Every install has these.
 | `/issue-diagnoser` | Find the cause of a failure |
 | `/task-version-upgrade` | A breaking upgrade, like .NET 10 |
 | `/capture-awareness` | The architecture docs, code style, run book, what is installed, sibling repos |
-| `/loop-code-quality` | Find and fix code-quality issues in rounds |
+| `/loop-quality` | Find and fix code, architecture and test-coverage issues in rounds |
 | `/mode-auto-run` | Any request, start to finish, while you are away |
 
 Add what you want after the name:
@@ -132,14 +136,15 @@ More on the two task flows: [`docs/solve-skills-guide.md`](docs/solve-skills-gui
 
 ## Modes
 
-A mode is a switch you type once. Type its command alone on a line, with `on` or `off`. It stays on - in this
-session and every new one in the same checkout - until you type its `off`:
+A mode is a switch you type once. Type its command alone on a line, with `on` or `off` (`guard-level` takes a
+level). It holds - in this session and every new one in the same checkout - until you type another:
 
 | Command | What it does |
 | --- | --- |
 | `/alfred-code:mode:auto-run on` | Each question takes its recommended option, so runs go on without you. No fresh-session question either: the session compacts instead |
 | `/alfred-code:mode:scoring on` | A fresh grader scores plans and root-cause verdicts before they are released. `on 80` also sets the pass level (60 to 100, default 80) |
 | `/alfred-code:mode:auto-compact on` | Only stops the fresh-session question: a long session compacts and goes on |
+| `/alfred-code:mode:guard-level high` | How much a guard asks: `high` asks wherever a person can answer, `medium` (the default) only before an act that cannot be undone, `low` parks such an act at once under auto-run |
 
 ```text
 /alfred-code:mode:auto-run on
@@ -150,10 +155,12 @@ A mode command with no word after it says whether that mode is on. A new session
 line, and each prompt shows them (`Modes ON: auto-run, scoring 80 rounds 3, auto-compact`).
 
 **Where a mode is kept.** In the `env` of the checkout's own `.claude/settings.local.json`, which git never shares, so
-a teammate's clone starts with every mode off. A project below its repository's top uses the top's file, and a git
-worktree uses its main checkout's. The four keys are `ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`,
-`ALFRED_CODE_SCORING` and `ALFRED_CODE_SCORING_LEVEL`; `/alfred-code:configure` shows them but changes them only
-through the commands.
+a mode you set never reaches a teammate's clone. One mode is on from the install: scoring, for plan files
+(`"Scoring": "1"` in `.alfred/variables.json`), until you type its `off`. A project below its repository's top uses
+the top's file, and a git worktree uses its main checkout's. The keys are `ALFRED_CODE_AUTO_RUN`,
+`ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_GUARD_LEVEL`, `ALFRED_CODE_SCORING` and the five that start with
+`ALFRED_CODE_SCORING_` (`LEVEL`, `ROUNDS`, `END`, `STALL`, `FLOOR`); `/alfred-code:configure` shows them but changes
+them only through the commands.
 
 **Auto-run.** `auto-run on` puts every session in the checkout under auto-run, a second window included. Nothing
 outward happens unasked: no push, merge, deploy or publish. A guard's question (a discard, a write outside the
@@ -179,18 +186,21 @@ you set one by hand:
 
 | File | What goes there | In git? |
 | --- | --- | --- |
-| `.alfred/.variables` | the stack's values, one `KEY=value` per line - e.g. `ALFRED_CODE_INSTRUMENT=1` (record tool use), `ALFRED_CODE_DOCS_VERSIONING=git` (commit the docs), `ALFRED_CODE_WORKSPACE=0` (no workspace) | at `project` scope |
-| `.claude/settings.local.json`, its `env` | `ALFRED_CODE_HOOKS_OFF` (guards switched off), `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` (trees a write may reach), and the mode keys the [mode commands](#modes) write | never |
+| `.alfred/variables.json` | the stack's values, one PascalCase key per setting - e.g. `"Instrument": "1"` (record tool use), `"DocsVersioning": "git"` (commit the docs), `"Workspace": "0"` (no workspace); a list key is an array - e.g. `"AllowWriteOutside": ["~/work/shared-lib"]` (folders outside the workspace Claude may read and write with no ask from the stack; read on each call, and honoured only while git does not track this file in a git repository, so a `local` install; a recursive delete of a whole listed folder still asks, as for the project; a tracked file in a submodule or a nested repository counts as tracked; a file that is a link, or in a linked data folder, or behind a linked folder, opens nothing, and an entry that is a link or sits under one - a link to a folder not made yet too - opens nothing and asks you to list the real path, where the env list follows a link; Claude Code's own prompts stay: list the folder in `permissions.additionalDirectories` in `.claude/settings.local.json` too, so reads there take no prompt - edits there still follow the session's permission mode) | at `project` scope |
+| `.claude/settings.local.json`, its `env` | `ALFRED_CODE_HOOKS_OFF` (guards switched off), `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` (the same list as `AllowWriteOutside`, merged with it, and the route at `project` scope), and the mode keys the [mode commands](#modes) write | never |
 | `.alfred/agents.json` | a seat's model for this project: `{ "claude": { "agents": { "aspnet-verifier": { "model": "opus" } } } }` - `sonnet`, `opus`, `haiku` or `fable` | your choice - the installer never writes it |
 | `.alfred/workspace.json` | in a project below a workspace root, what it should not take from the root: `{ "ignore": { "rules": ["csharp-conventions"] } }` | at `project` scope |
 
 Outside the project:
 
-- **Node 26.13.1 or newer.** An older Node stops with a line that names the floor.
+- **Node 22.18 or newer** (23.6 or newer in the 23 line). An older Node stops with a line that names the floor.
+  Node 22 and 23 work, and each command costs about 0.3 s more than on Node 24 or newer.
 - **Claude Code 2.1.296 or newer.** Older clients record no 'a person answered' mark, so under auto-run no answer to a
   guard's question opens it.
 - **Cursor.** Keep Cursor Settings -> Agents -> Third-Party Imports ('Include Third-Party Plugins, Skills, and Other
   Configs') on, its default: that is how Cursor reads the stack's guards from `.claude/settings.local.json`.
+- **Agents.** A project names which agents it serves: Claude Code, Cursor or both (`--agents`, asked by the guided
+  commands). In a team project one developer can hold their own choice, never committed (`--agents-mine`).
 
 ## Supported stacks
 
@@ -205,10 +215,10 @@ Outside the project:
 
 | | Count | What it is |
 | --- | --- | --- |
-| **Skills** | 89 | house conventions and workflows |
+| **Skills** | 88 | house conventions and workflows |
 | **Agents** | 45 | designers, implementers, verifiers, reviewers |
 | **Rules** | 18 | always-on basics and per-file conventions |
-| **Hooks** | 21 | the guards, plus the docs, preferences, history and rules hooks |
+| **Hooks** | 22 | the guards, plus the docs, preferences, history and rules hooks |
 | **Plugins** | 3 | optional: claude-hud (recommended, left out where alfred-mods is enabled) and the C# and TypeScript language servers |
 
 The full inventory is [`docs/alfred-code.html`](docs/alfred-code.html) - open it in a browser.
@@ -218,7 +228,7 @@ The full inventory is [`docs/alfred-code.html`](docs/alfred-code.html) - open it
 | Place | What goes there |
 | --- | --- |
 | `.claude/` in your project | a link per picked skill and agent, the picked rules as marked files Claude Code loads itself, the install stamp, and the stack's settings in `settings.local.json` |
-| `.alfred/` in your project | the picked skills, agents and rules (`stack/`), docs, the hooks' state, the seats' handoff notes - all but the docs stay out of git |
+| `.alfred/` in your project | the stack's values (`variables.json`), the picked skills, agents and rules (`stack/`), docs, the hooks' state, the seats' handoff notes - only the docs and, at project and user scope, `variables.json` can reach git |
 | `~/.claude/` | the plugin cache, the status line |
 
 `/alfred-code:uninstall` removes only what the install recorded. Every file, process and token, in detail: [`docs/install-footprint.md`](docs/install-footprint.md).
@@ -231,7 +241,7 @@ A folder of several projects can share one install's skills, rules, hooks and se
 - In a project below, install with `--scope local` (or `user`): `--scope project` writes the core into the child's committed `.claude/settings.json`.
 - Unattended, init runs only its second (bootstrap) phase: install in an interactive session and restart first, then run `ALFRED_CODE_UNATTENDED=1 claude -p "/alfred-code:init" --permission-mode auto` - print mode without a permission mode refuses every Bash call.
 - Before a project joins, its first session can ask 'allow external imports?' for the root's awareness rule. 'No' is safe: after the join that rule is excluded there.
-- A joined project keeps only its own values in `.alfred/.variables`; the rest it reads from the root. A skill or seat it picks is kept once, in the root's `.alfred/stack/`.
+- A joined project keeps only its own values in `.alfred/variables.json`; the rest it reads from the root. A skill or seat it picks is kept once, in the root's `.alfred/stack/`.
 - A session may write anywhere in the workspace without asking; past it, the main session asks and a subagent is refused.
 - A session started at the root gets a project's own rules and docs the first time it touches a file there, and its start names each project's instructions and rule files.
 - To keep a project below the root out of the workspace, mark it ignored in `/alfred-code:configure` (the workspace role): it keeps what it had and stands alone.
@@ -285,11 +295,11 @@ Or run `/alfred-code:configure` and it writes the key for you.
 <summary><strong>Project, local or user scope?</strong></summary>
 
 - **local** (the default) - the plugin is enabled for you alone, and `git status` shows nothing of the stack's.
-- **project** - the plugin is enabled for everyone who clones the project, and `.alfred/.variables` and the copies are tracked in git.
+- **project** - the plugin is enabled for everyone who clones the project, and `.alfred/variables.json` and the copies are tracked in git.
 - **user** - the plugins are enabled for your whole account. The copies and the stamp still live in the project.
 
 The stack writes its settings to `.claude/settings.local.json`, which never leaves your machine. A teammate who clones
-the project gets the plugin (at project scope), the tracked `.variables` and the copies under `.claude/`, and none of
+the project gets the plugin (at project scope), the tracked `variables.json` and the copies under `.claude/`, and none of
 the stack's settings - no deny rows, no hook switches. Their first `/alfred-code:update` writes the
 deny rows and the seeded keys into their own local file. Where the hooks ride the plugin (the
 default), the hooks your team switched off (`ALFRED_CODE_HOOKS_OFF`) are recorded in no tracked file, so they run for
@@ -351,7 +361,7 @@ Under managed settings:
 
 - `strictKnownMarketplaces` registers nothing, and Claude Code refuses an `extraKnownMarketplaces` entry it does not admit: allow `{ "source": "github", "repo": "envoydev/plugins-marketplaces" }` (the `envoydev` marketplace), `anthropics/claude-plugins-official` (the LSP pair) and `jarrodwatts/claude-hud` if you keep it, then register the same three (`envoydev`, `claude-plugins-official`, `claude-hud`) in `extraKnownMarketplaces`.
 - Enable `alfred-code@envoydev` in `enabledPlugins`, and `claude-hud@claude-hud` if you want its status line.
-- `allowManagedHooksOnly` silently switches off all twenty-one hooks - the guards never fire.
+- `allowManagedHooksOnly` silently switches off all twenty-two hooks - the guards never fire.
 
 Details: [`docs/install-footprint.md`](docs/install-footprint.md#under-managed-settings).
 

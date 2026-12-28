@@ -18,7 +18,9 @@ this project installs as its child`.
   ```
 
 - **The instruction file** - no name or place question: a child's file is `.claude/AGENTS.md`, so the installer call
-  passes `--instructions-file agents --instructions-at claude`.
+  passes `--instructions-file agents --instructions-at claude`. Cursor does not read that file as the project's
+  instructions: where the run serves Cursor, the installer says so in one `instructions: Cursor ...` line on each install
+  and update, and `--instructions-at root` or configure's place row moves it.
 
 ## The parent's set - read once, right after screen A
 
@@ -95,5 +97,5 @@ Ignore these machine-local paths in this clone? <the exact lines>. The install i
 - 'Skip' - nothing is written
 ```
 
-Write `.claude/*` to the chosen file as `init-install.md` does; the offered lines go through ONE call of
-`node "$TMP/repo/scripts/git-hygiene.js" --root . --local-child --apply exclude|gitignore`.
+The offered lines go through ONE call of
+`node "$TMP/repo/scripts/git-hygiene.js" --root . --local-child --apply exclude|gitignore`; write `.claude/*` to the chosen file as `init-install.md` does only after that call's `applied` or `current` line. With no offered line, or a `none` result, skip the call and still write `.claude/*`. A `refused <file> (<why>)` line (exit 1) means nothing was written and skips the hand write: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure`.

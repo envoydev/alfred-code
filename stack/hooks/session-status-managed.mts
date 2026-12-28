@@ -1,18 +1,15 @@
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { execFileSync } from 'child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { Deps, DepsInput, Env, ManagedOptions } from './session-status-types.mts';
 import { MANAGED_CONTROL_KEYS, MANAGED_DROPIN_DIR, MANAGED_MERGE, MDM_DIR, MDM_DOMAIN, POLICY_KEYS, POLICY_OFF_KEY, POLICY_OFF_VALUE, POLICY_TIMEOUT_MS, POLICY_VALUE, READER_PLUGIN_RE, REG_VALUE_RE, REMOTE_CACHE_MAX_MS, REMOTE_SETTINGS_FILE, SETTINGS_FILE } from './session-status-constants.mts';
-import { depsOf, layoutOf } from './session-status-base.mts';
-
-
-const plainObject = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
+import { depsOf, layoutOf, objectOf } from './session-status-base.mts';
 // One settings file as an object, or null: a file that is missing, unreadable, not JSON or no plain object adds nothing.
 function settingsOf(file: string): Record<string, unknown> | null {
-  try { return plainObject(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return null; }
+  try { return objectOf(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return null; }
 }
-const enabledPluginsIn = (settings: Record<string, unknown> | null): Record<string, unknown> | null => plainObject(settings && settings.enabledPlugins);
+const enabledPluginsIn = (settings: Record<string, unknown> | null): Record<string, unknown> | null => objectOf(settings && settings.enabledPlugins);
 // The settings files below the managed tier, lowest first: the user's, the project's and the local file Claude Code reads
 // for the root.
 function settingsLayers(root: string, env: Env, d: Deps): string[] {
@@ -49,10 +46,12 @@ const run = (d: Deps, cmd: string, argv: string[]): string => String((d.exec || 
 export function registrySettings(listing: string): Record<string, unknown> | null {
   const m = REG_VALUE_RE.exec(listing);
   if (!m) return null;
-  try { return plainObject(JSON.parse(m[1] as string)); } catch { return null; }
+  try { return objectOf(JSON.parse(m[1] as string)); } catch { return null; }
 }
-function registryTier(d: Deps, key: string): Record<string, unknown> | null {
-  try { return registrySettings(run(d, 'reg', ['query', key, '/v', POLICY_VALUE])); } catch { return null; }
+// reg ends with a status where the key is not there; a read with no status (a timeout, no start) said nothing, and `unread` names it.
+function registryTier(d: Deps, key: string, unread?: string[]): Record<string, unknown> | null {
+  try { return registrySettings(run(d, 'reg', ['query', key, '/v', POLICY_VALUE])); }
+  catch (error) { if (typeof (error as { status?: unknown }).status !== 'number') unread?.push(key); return null; }
 }
 // The macOS MDM domain: the machine's profile, then the user's, read through plutil.
 function mdmTier(d: Deps): Record<string, unknown> | null {
@@ -61,7 +60,7 @@ function mdmTier(d: Deps): Record<string, unknown> | null {
   const files = [path.join(MDM_DIR, `${MDM_DOMAIN}.plist`), ...(user ? [path.join(MDM_DIR, user, `${MDM_DOMAIN}.plist`)] : [])];
   for (const file of files) {
     if (!fs.existsSync(file)) continue;
-    try { const read = plainObject(JSON.parse(run(d, 'plutil', ['-convert', 'json', '-o', '-', file]))); if (read) return read; } catch { /* the next one */ }
+    try { const read = objectOf(JSON.parse(run(d, 'plutil', ['-convert', 'json', '-o', '-', file]))); if (read) return read; } catch { /* the next one */ }
   }
   return null;
 }
@@ -89,10 +88,10 @@ export function managedSources(env: Env, d: Deps, opts: ManagedOptions): { sourc
     sources: [
       remoteTier(env, d),
       policy && process.platform === 'darwin' ? mdmTier(d) : null,
-      policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.machine) : null,
+      policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.machine, opts.unread) : null,
       managedFileTier(layoutOf(d).managedSettingsFile()),
     ],
-    user: policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user) : null,
+    user: policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user, opts.unread) : null,
   };
 }
 // The options the plugin-list reader hands `managedSources`: the policy tiers go off when `env` holds the test switch and no

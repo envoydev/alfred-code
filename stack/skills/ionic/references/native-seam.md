@@ -42,7 +42,7 @@ Run the full cycle, in order, for any permission-gated API (camera, geolocation,
 
 - Check first with the plugin's `checkPermissions()`; only call `requestPermissions()` when the status is `'prompt'` / `'prompt-with-rationale'`. Never request blind on app start.
 - Request at the point of use, right after a UI affordance that explains why - the OS prompt is one-shot on iOS, so a denial you triggered before the user understood the value is effectively permanent.
-- Handle every terminal state explicitly: `'granted'`, `'denied'`, and the partial states that matter (iOS `'limited'` photo access, coarse-vs-fine location). A denial is a `Result` the UI renders (a disabled control plus a deep-link to system settings via the App plugin), never an unhandled throw.
+- Handle every terminal state explicitly: `'granted'`, `'denied'`, and the partial states that matter (iOS `'limited'` photo access, coarse-vs-fine location). A denial is a `Result` the UI renders (a disabled control plus a control that opens the app's system settings - the App plugin has no call for it, so source a plugin by the order above), never an unhandled throw.
 - Re-check on resume - the user may have changed the grant in system settings while backgrounded.
 
 ## Native-vs-web fallbacks - degrade, never crash

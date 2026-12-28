@@ -8,9 +8,10 @@ through the real `Program` counts, else ONE boot attempt) are in SKILL.md; this 
 
 Bind the port explicitly and verify it from the app's own log line before polling.
 
-- **.NET:** `dotnet run --no-launch-profile --urls <url>` - launchSettings silently overrides
-  `ASPNETCORE_URLS` and a plain `--urls` (measured: a probe polled a dead port through its full
-  ~23s timeout because the profile won).
+- **.NET:** `dotnet run --no-launch-profile --urls <url>` - `--urls` wins over a launch profile, but an
+  `ASPNETCORE_URLS` set in the shell does not: the profile's `applicationUrl` silently replaces it
+  (measured: a probe polled a dead port through its full ~23s timeout because the profile won). A
+  `Kestrel:Endpoints` section in the app's settings beats both.
 - **Angular:** the dev server prints its bound port - poll that one.
 
 A stack not listed here follows the same rule: bind the port explicitly, read the bound port back

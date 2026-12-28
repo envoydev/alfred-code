@@ -1,4 +1,4 @@
-// The web-command guard's rows, and the process they run in. One entry, two manifest rows, and a third that rides another process:
+// The web-command guard's rows, and the process they run in. One entry, four manifest rows, and a fifth that rides another process:
 //   PostToolUse WebFetch, WebSearch, mcp__*  the record row: keep what a web result held, say so on a lure page
 //   PreToolUse  Bash, PowerShell, Monitor    the shell row: ask before a critical command, or a stored web line
 //   PreToolUse  mcp__*__(PowerShell|Shell|execute_shell_command)  the MCP shell row: the shell row's verdict on the tool's `command`
@@ -22,7 +22,7 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { Block, Payload, ShellOptions, WebIo } from './guard-web-command-types.mts';
+import type { Block, NoteCheck, Payload, ShellOptions, WebIo } from './guard-web-command-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-web-command.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -114,7 +114,7 @@ export function onRecord(payload: Payload, io: WebIo, source?: string): string
         const record = l.recordFrom(l.responseText(payload.tool_response), source ?? sourceFor(payload, c, l), Date.now());
         if (record === null) return '';
         io.record(sessionOf(payload), record);
-        return record.lure ? JSON.stringify({ hookSpecificOutput: { hookEventName: c.HOOK_EVENT, additionalContext: c.LURE_NOTE } }) : '';
+        return record.lure ? JSON.stringify({ hookSpecificOutput: { hookEventName: c.EVENT_POST, additionalContext: c.LURE_NOTE } }) : '';
     }
     catch
     {
@@ -124,7 +124,7 @@ export function onRecord(payload: Payload, io: WebIo, source?: string): string
 
 // The clipboard row: '' at once unless the command runs a clipboard reader (a token check first, so a plain `ls` loads
 // nothing heavy); else its output is a page whose source is the clipboard.
-export function onClipboard(payload: Payload, io: WebIo): string
+function onClipboard(payload: Payload, io: WebIo): string
 {
     try
     {
@@ -149,16 +149,24 @@ export function clipboardFromMasker(payload: Payload): void
 {
     try
     {
-        if (prelude()?.standDown('guard-web-command')) return;
+        if (prelude()?.standDown(HOOK_NAME)) return;
         const files = effects();
         if (files !== null) onClipboard(payload, files.webIo(rootOf(payload), process.env));
     }
     catch { /* the masker's own answer never waits on this row */ }
 }
 
+// The look at a note's path, from the call's own folder; with no effects file or no `cwd` there is none, so no exemption.
+function noteCheck(payload: Payload): NoteCheck | undefined
+{
+    const files = effects();
+    const cwd = typeof payload.cwd === 'string' ? payload.cwd : '';
+    return files === null || cwd === '' ? undefined : (target) => files.inertNote(target, cwd);
+}
+
 // The shell row: a critical command, else a command that repeats a line this session read from the web, else a command the
 // reader could not finish that holds a downloader, clipboard or decoder word. Null lets the call pass.
-export function onShell(payload: Payload, io: WebIo, { unread = false, appleScript = false }: ShellOptions = {}): Block | null
+function onShell(payload: Payload, io: WebIo, { unread = false, appleScript = false, notes = false }: ShellOptions = {}): Block | null
 {
     const command = commandOf(payload);
     try
@@ -167,7 +175,7 @@ export function onShell(payload: Payload, io: WebIo, { unread = false, appleScri
         const l = lines();
         const reader = critical();
         if (c === null || l === null || reader === null) return fallbackBlock(command, c, payload);
-        const kind = appleScript ? reader.appleScriptBodies(command).map((body) => reader.criticalKind(body)).find((found) => found !== null) ?? null : reader.criticalKind(command);
+        const kind = appleScript ? reader.appleScriptBodies(command).map((body) => reader.criticalKind(body)).find((found) => found !== null) ?? null : reader.criticalKind(command, notes && !unread ? noteCheck(payload) : undefined);
         if (kind !== null) return asBlock(kind, said(c, c.CRITICAL_TEXT[kind], kind, payload));
         const hit = l.storedHit(command, io.read(sessionOf(payload)));
         if (hit !== null) return asBlock(hit.kind, said(c, storedNote(c, hit.source), hit.kind, payload));
@@ -181,7 +189,7 @@ export function onShell(payload: Payload, io: WebIo, { unread = false, appleScri
 
 // The MCP shell row: the shell row's verdict on the `command` of a desktop or code server's shell tool, run as the base tool the call stands
 // for. A call with no string `command` runs no shell and gets no verdict, unless it was cut short (`unread`); where the forms file did not load, the raw words decide.
-export function onMcpShell(payload: Payload, io: WebIo, unread: boolean): Block | null
+function onMcpShell(payload: Payload, io: WebIo, unread: boolean): Block | null
 {
     const name = typeof payload.tool_name === 'string' ? payload.tool_name : '';
     const call = forms()?.mcpShellCall(name, payload.tool_input);
@@ -199,7 +207,7 @@ const unrecommended = (text: string, payload: Payload): string => (payload.agent
 // The screen row: judge a computer-use call, write the marks it earns (a no-op where the repo was never set up), and block it
 // on a verdict - a route (a deny with the way round) or a critical ask. `unread` says the call was cut short or did not parse.
 // A throw, or a file that did not load, ends in the fallback ask, never in a pass.
-export function onScreen(payload: Payload, io: WebIo, { unread = false }: ShellOptions = {}): Block | null
+function onScreen(payload: Payload, io: WebIo, { unread = false }: ShellOptions = {}): Block | null
 {
     try
     {
@@ -310,7 +318,7 @@ function judge(payload: Payload, c: Constants, input: { oversize: boolean }, who
     // A shell result is the clipboard row's, which the secret masker's process runs; this entry keeps web results only.
     if (event === c.EVENT_POST) return { out: c.SHELL_TOOLS.has(tool) ? '' : onRecord(payload, io), block: null };
     // A call too large to parse was read by its head, and the reader has not seen all of it.
-    if (event === c.EVENT_PRE && c.SHELL_TOOLS.has(tool)) return { out: '', block: onShell(payload, io, { unread: input.oversize }) };
+    if (event === c.EVENT_PRE && c.SHELL_TOOLS.has(tool)) return { out: '', block: onShell(payload, io, { unread: input.oversize, notes: tool === 'Bash' }) };
     if (event === c.EVENT_PRE && c.MCP_SHELL_TOOL.test(tool)) return { out: '', block: onMcpShell(payload, io, input.oversize || !whole) };
     if (event === c.EVENT_PRE && tool.startsWith(c.MCP_PREFIX)) return { out: '', block: onScreen(payload, io, { unread: input.oversize || !whole }) };
     return { out: '', block: null };
@@ -322,7 +330,7 @@ export function main(): void
     let off = false;
     try
     {
-        off = gates?.standDown('guard-web-command') ?? false;
+        off = gates?.standDown(HOOK_NAME) ?? false;
         unsetRepo = gates?.neverSetUp() ?? false;
     }
     catch { /* an install without the prelude runs the hook unchanged */ }
@@ -362,4 +370,7 @@ export function main(): void
     blockCall(payload, 'critical', block.text);
 }
 
-export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;
+// The LAST statement sets the marker, which the entry and the runner ask for and `ran` waits for (shell-guards-command.mts).
+export let LOADED_WHOLE = false;
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => (LOADED_WHOLE ? main() : undefined)) : undefined;
+LOADED_WHOLE = true;

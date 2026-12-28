@@ -4,8 +4,8 @@ import path from 'node:path';
 import { formatOf, stringifyLike } from './json-file.mts';
 import { BRAND } from './brand.mts';
 import type { Log, Report, Settings } from './settings-types.mts';
-import { plain } from './settings-shape.mts';
 import { readSettings, putFile } from './settings-files.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // The seat an `Agent(<core>:<seat>)` deny row names, else undefined.
 export const seatOfDenyRow = (entry: unknown): string | undefined => (new RegExp(`^Agent\\(${BRAND.core}:([A-Za-z0-9_-]+)\\)$`).exec(String(entry)) || [])[1];
@@ -14,7 +14,7 @@ export const seatOfDenyRow = (entry: unknown): string | undefined => (new RegExp
 // `tidy`: a list or a `permissions` object this left empty goes too (the team's settings.json, where the stack made it).
 export function removeSeatDenies(permissions: unknown, seatNames: string[], label: string, log: Log, { tidy = false, report = null }: { tidy?: boolean, report?: Report | null } = {}): boolean
 {
-    if (!plain(permissions) || !Array.isArray(permissions.deny) || !seatNames.length) return false;
+    if (!isPlainObject(permissions) || !Array.isArray(permissions.deny) || !seatNames.length) return false;
     const names = new Set<string | undefined>(seatNames);
     const gone: unknown[] = [];
     for (let i = permissions.deny.length - 1; i >= 0; i--)
@@ -26,13 +26,13 @@ export function removeSeatDenies(permissions: unknown, seatNames: string[], labe
     return true;
 }
 
-// Rule: a narrower scope switches off an MCP server registered at a BROADER one for itself alone. MCP has no
-// per-scope disable command, so the entry is a `deniedMcpServers` `{ serverName }` row in this scope's own
-// settings file (settings.local.json at local scope, settings.json at project scope) - the denylist merges from
-// every settings scope and blocks the name here only (code.claude.com/docs/en/managed-mcp, 'How a server is
+// The `deniedMcpServers` `{ serverName }` rows of this scope's own settings file (settings.local.json at local scope,
+// settings.json at project scope). While the stack shipped MCP servers it wrote them to switch off a server registered
+// at a broader scope; the installer now only lifts them. Never rely on one as a block: the lists whose match blocks a
+// server are managed settings, user settings and `--settings` (code.claude.com/docs/en/managed-mcp, 'How a server is
 // evaluated'). `add` and `lift` are names; only an entry naming exactly `{ serverName: <name> }` is lifted, so a
 // row of the user's own shape stays. `why` is the lift's reason in its line. Returns `{ added, lifted }` as written, or null
-// when the file could not be read or its list is not a list (said once, nothing changed).
+// when the file could not be read or written, or its list is not a list (said once, nothing changed).
 export function applyMcpDeny({ file, add = [], lift = [], why = 'picked again', log = () => {}, note = () => {} }: { file: string, add?: string[], lift?: string[], why?: string, log?: Log, note?: Log }): { added: string[], lifted: string[] } | null
 {
     if (!add.length && !lift.length) return { added: [], lifted: [] };
@@ -44,28 +44,34 @@ export function applyMcpDeny({ file, add = [], lift = [], why = 'picked again', 
     const had = data.deniedMcpServers;
     if (had !== undefined && !Array.isArray(had)) { note(`${label}: deniedMcpServers is not a list - left as it is, and no MCP server is switched off through it`); return null; }
     const list = had || [];
-    const ours = (row: unknown, name: string): boolean => plain(row) && Object.keys(row).length === 1 && row.serverName === name;
+    const ours = (row: unknown, name: string): boolean => isPlainObject(row) && Object.keys(row).length === 1 && row.serverName === name;
     const added: string[] = [];
     const lifted: string[] = [];
+    const lines: string[] = [];
     for (const name of lift)
     {
         const at = list.findIndex((row) => ours(row, name));
         if (at < 0) continue;
         list.splice(at, 1);
         lifted.push(name);
-        log(`  ${label}: deniedMcpServers - ${name} (${why})`);
+        lines.push(`  ${label}: deniedMcpServers - ${name} (${why})`);
     }
     let grew = false;
     for (const name of add)
     {
-        if (!list.some((row) => ours(row, name))) { list.push({ serverName: name }); grew = true; log(`  ${label}: deniedMcpServers + ${name} (dropped here - its broader-scope registration stays for everyone else)`); }
+        if (!list.some((row) => ours(row, name))) { list.push({ serverName: name }); grew = true; lines.push(`  ${label}: deniedMcpServers + ${name} (dropped here - its broader-scope registration stays for everyone else)`); }
         added.push(name);
     }
     // A re-run that finds every entry in place writes nothing.
     if (!grew && !lifted.length) return { added, lifted };
     if (list.length) data.deniedMcpServers = list;
     else delete data.deniedMcpServers;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    putFile(file, stringifyLike(data, formatOf(fileText)));
+    try
+    {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        putFile(file, stringifyLike(data, formatOf(fileText)));
+    }
+    catch (err) { note(`${label}: deniedMcpServers could not be changed (${(err as Error).message}) - make the file writable; the next run tries again`); return null; }
+    for (const line of lines) log(line);
     return { added, lifted };
 }

@@ -2,16 +2,16 @@
 import { ACCEPTANCE_LINE, CONTINUATION_LINE, ESTIMATE_LINE, FENCE, SECTION_HEADING, TASK_HEADING } from './check-plan-page-constants.mts';
 import type { PlanTask } from './check-plan-page-types.mts';
 
-// Per line, whether it sits outside every fenced block (a fence opens on three or more backticks or tildes and closes
-// on the same character). A copy of outsideFences in stack/hooks/plan-status-plan.mts, since a skill script cannot reach the hooks folder.
+// Per line, whether it sits outside every fenced block (a fence opens on three or more backticks or tildes and closes on a
+// line of the same character, at least as many and nothing after them). A copy of outsideFences in stack/hooks/plan-status-plan.mts, since a skill script cannot reach the hooks folder.
 function outsideFences(lines: string[]): boolean[]
 {
     let fence: string | null = null;
     return lines.map((line) =>
     {
         const marker = FENCE.exec(line);
-        if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }
-        if (marker) { fence = marker[1]?.[0] ?? null; return false; }
+        if (fence) { if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = null; return false; }
+        if (marker && !(marker[1]?.startsWith('`') && marker[2]?.includes('`'))) { fence = marker[1] ?? null; return false; }
         return true;
     });
 }

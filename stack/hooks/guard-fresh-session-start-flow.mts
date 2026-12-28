@@ -1,14 +1,18 @@
+// guard-fresh-session-start-flow.mts - what a session has open: its stamps, its writes, the flows its transcript shows, the gated stop between two steps, and the start of an auto-run.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import nodePath from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
 import { layout, projectRoot, legacyFlow, COMPACT_NAME, COMPACT_STATE } from './guard-fresh-session-start-base.mts';
 import { ledgerRow, blockCall } from './guard-fresh-session-start-block.mts';
-import { AUTO_SELF_RE, writeAutoStamp, relToRoot } from './guard-fresh-session-start-mode.mts';
+import { AUTO_SELF_RE, AUTO_SKILL_RE, BOUNDARY_TAIL_BYTES, FLOW_CHAIN, POINTER_MAX_AGE_MS, REATTACH_CHARS, REATTACH_LATER } from './guard-fresh-session-start-constants.mts';
+import { markerDir, readTail, transcriptLines } from './guard-fresh-session-start-files.mts';
+import { writeAutoStamp, relToRoot } from './guard-fresh-session-start-mode.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
+import { harnessPrompt, isTypedCandidate, rowOf, saidPlain, typedRowText } from './hook-prelude-transcript.mts';
 import { isHumanTurn } from './guard-fresh-session-start-ticks.mts';
 import type { Flow, Prelude, ContentBlock, PointerRow, ApprovalStamp } from './guard-fresh-session-start-types.mts';
+import type { Row } from './hook-prelude-types.mts';
 const require = createRequire(import.meta.url);
 // The open stamps: every receipt in <data root>/state/approvals/, then one a pre-2.8.0 hook or skill copy left in the old
 // flow/ - only a receipt's name there (layout.mts flowKind), never the session scratch it shared the folder with.
@@ -22,11 +26,12 @@ export function flowStamps() {
       }
     } catch { /* no such folder */ }
   };
-  if (layout) {
-    const approvals = nodePath.dirname(layout.statePath(projectRoot(), 'approvals', 'APPROVAL'));
+  const paths = layout;
+  if (paths) {
+    const approvals = nodePath.dirname(paths.statePath(projectRoot(), 'approvals', 'APPROVAL'));
     list(approvals, (f) => { try { return fs.statSync(nodePath.join(approvals, f)).isFile(); } catch { return false; } });
     // a plan's own stamp (per-plan approvals, 2026-10-20), named <plan id>/APPROVAL
-    for (const file of layout.approvalStamps ? layout.approvalStamps(projectRoot()) : []) {
+    for (const file of paths.approvalStamps ? paths.approvalStamps(projectRoot()) : []) {
       const f = nodePath.relative(approvals, file).split(nodePath.sep).join('/');
       if (f === 'APPROVAL' || seen.has(f)) continue;
       try { seen.set(f, Math.round((Date.now() - fs.statSync(file).mtimeMs) / 60000)); } catch { /* gone meanwhile */ }
@@ -34,7 +39,7 @@ export function flowStamps() {
   }
   // the retired monitor's state (its turn log and context marker) and the turn check's marker (an edit list before
   // 2026-10-16) are working state, not stamps
-  list(legacyFlow(), layout ? (f) => layout!.flowKind(f) === 'approvals'
+  list(legacyFlow(), paths ? (f) => paths.flowKind(f) === 'approvals'
     : (f) => !/^COMPACT-STATE/.test(f) && f !== 'compact-points.json' && !/^monitor-.*\.(?:json|jsonl|context)$/.test(f) && !/^turn-(?:edits|check)-/.test(f));
   return [...seen].map(([f, age]) => ({ f, age })).sort((a, b) => a.f.localeCompare(b.f));
 }
@@ -75,6 +80,41 @@ const pluginHeads = (base: string, bare: string, folder = '') => [
   nodePath.join(base, 'setup-plugin', 'skills', bare, 'SKILL.md'), nodePath.join(base, 'commands', folder, `${bare}.md`),
   nodePath.join(base, 'setup-plugin', 'commands', folder, `${bare}.md`),
 ];
+// The newest typed message OPENS, on its first line, with attached files (`@path`) and then `/<skill>`: Claude Code then
+// runs no command, and the words are the user's. Nothing else counts - a name later in the message or in a framed paste,
+// an older message, another session's, a seat's call, a message holding a second command. Named limit: an unframed paste
+// that is the whole message and opens that way reads as typed.
+export function typedAfterFiles(skill: string): boolean {
+  try {
+    if (guardFreshSessionStartState.payload.agent_id) return false;
+    const bare = (name: string) => name.replace(/^\/?(?:alfred-code:)?/, '');
+    const rows = readTail(guardFreshSessionStartState.payload.transcript_path as string, BOUNDARY_TAIL_BYTES).text.split('\n');
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (!isTypedCandidate(rows[i] as string) && !(rows[i] as string).includes('"queued_command"')) continue;
+      const row = rowOf(rows[i] as string);
+      const text = saidPlain(row);
+      // a newer message of the user's that carries no plain words ends the search: the older one is not this call's
+      if (!text) { if (personSent(row)) return false; continue; }
+      const [first = '', ...rest] = text.replace(/^\s+/, '').split('\n');
+      const found = /^(?:@(?:"[^"]*"|\S+)[ \t]+)+(\/\S+)/.exec(first);
+      return Boolean(found && bare(found[1] as string) === bare(skill) && !SAME_LINE_COMMAND_RE.test(first.slice(found[0].length))
+        && !rest.some((line) => SECOND_COMMAND_RE.test(line)));
+    }
+  } catch { /* no transcript - the plain refusal */ }
+  return false;
+}
+// A row the person sent: typed words, an image, or a queued message that names no other sender.
+function personSent(row: Row | null): boolean {
+  if (typedRowText(row)) return true;
+  if (!row || row.isMeta || row.isSidechain) return false;
+  const att = row.type === 'attachment' ? row.attachment as { type?: string; origin?: unknown; prompt?: unknown } | undefined : undefined;
+  if (att?.type === 'queued_command') return !att.origin && !harnessPrompt(att.prompt);
+  const content = row.type === 'user' ? row.message?.content : null;
+  return Array.isArray(content) && content.some((c) => c?.type === 'image') && !content.some((c) => c?.type === 'tool_result');
+}
+const SAME_LINE_COMMAND_RE = /(?:^|\s)\/[a-z][\w:-]*(?=\s|$)/;
+// A line that is a command of its own: a command row, or `/name` at its start, attached files before it or not.
+const SECOND_COMMAND_RE = /<command-name>|^\s*(?:@(?:"[^"]*"|\S+)[ \t]+)*\/[a-z][\w:-]*(?:\s|$)/;
 export function skillHeads(root: string, skill: string): string[] {
   const bare = skill.replace(/^.*:/, '');
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
@@ -120,15 +160,9 @@ export function skillHeads(root: string, skill: string): string[] {
 // FLOW_CHAIN. Each Skill-route run carries how many Skill calls came after it: the harness re-attaches the newest skills'
 // first 5,000 tokens each within 25,000 in all (code.claude.com/docs/en/skills, verified 2026-10-21), so an older run
 // can come back cut or not at all.
-const FLOW_CHAIN = 3;
 export function activeFlow(): Flow | null {
   try {
-    const p = guardFreshSessionStartState.payload.transcript_path;
-    if (!p) return null;
-    const size = fs.statSync(p).size;
-    const fd = fs.openSync(p, 'r');
-    let found: Flow | null = null;
-    let chain: Flow[] = [];
+    const open: { found: Flow | null, chain: Flow[] } = { found: null, chain: [] };
     let skillCalls = 0;
     // The one flow-end rule (hook-prelude.mts flowEndStep): a run the user's later prompt closed is no open flow (card item 5,
     // a field session: a validate run that closed hours before was named open). The newest assistant row is parsed only when a
@@ -136,70 +170,51 @@ export function activeFlow(): Flow | null {
     const track: Parameters<Prelude['flowEndStep']>[0] = {};
     let lastAssistant: string | null = null;
     let ended: { found: Flow | null, chain: Flow[] } | null = null;
-    try {
-      const CHUNK = 4 * 1024 * 1024;
-      let carry = '';
-      for (let at = 0; at < size; at += CHUNK) {
-        const buf = Buffer.alloc(Math.min(CHUNK, size - at));
-        fs.readSync(fd, buf, 0, buf.length, at);
-        const lines = (carry + buf.toString('utf8')).split('\n');
-        carry = at + buf.length < size ? (lines.pop() as string) : '';
-        for (const line of lines) {
-          if (line.includes('"type":"assistant"')) lastAssistant = line;
-          else if (line.includes('"type":"user"') && !line.includes('"tool_result"')) {
-            if (lastAssistant) { try { guardFreshSessionStartState.flowEndStep(track, JSON.parse(lastAssistant)); } catch { /* a cut row */ } lastAssistant = null; }
-            let row = null;
-            try { row = JSON.parse(line); } catch { /* a cut row */ }
-            const step = row ? guardFreshSessionStartState.flowEndStep(track, row) : '';
-            if (step === 'end') { ended = found ? { found, chain } : null; found = null; chain = []; }
-            else if (step === 'undo' && ended && !found) { ({ found, chain } = ended); ended = null; }
-          }
-          if (line.includes('<command-name>') && line.includes('"type":"user"') && !line.includes('"tool_result"') && isHumanTurn(line)) {
-            const c = (JSON.parse(line).message || {}).content;
-            const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: ContentBlock | null) => (x && x.type === 'text' && x.text) || '').join('\n') : '';
-            const m = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/.exec(text);
-            if (m && guardFreshSessionStartState.isOrchestration((m[1] as string))) { found = { name: (m[1] as string), route: 'slash' }; chain = [found]; }
-          } else if (line.includes('"Skill"') && line.includes('"tool_use"') && line.includes('"type":"assistant"')) {
-            try {
-              for (const b of JSON.parse(line).message.content || []) {
-                const n = b && b.type === 'tool_use' && b.name === 'Skill' ? String((b.input || {}).skill || (b.input || {}).name || '') : '';
-                if (!n) continue;
-                skillCalls += 1;
-                if (!guardFreshSessionStartState.isOrchestration(n)) continue;
-                found = { name: n, route: 'skill', at: skillCalls };
-                chain = [...chain.filter((r) => r.name !== n), found].slice(-FLOW_CHAIN);
-              }
-            } catch { /* a cut row */ }
-          }
-        }
+    transcriptLines((line) => {
+      if (line.includes('"type":"assistant"')) lastAssistant = line;
+      else if (line.includes('"type":"user"') && !line.includes('"tool_result"')) {
+        if (lastAssistant) { try { guardFreshSessionStartState.flowEndStep(track, JSON.parse(lastAssistant)); } catch { /* a cut row */ } lastAssistant = null; }
+        let row = null;
+        try { row = JSON.parse(line); } catch { /* a cut row */ }
+        const step = row ? guardFreshSessionStartState.flowEndStep(track, row) : '';
+        if (step === 'end') { ended = open.found ? { ...open } : null; open.found = null; open.chain = []; }
+        else if (step === 'undo' && ended && !open.found) { Object.assign(open, ended); ended = null; }
       }
-    } finally { fs.closeSync(fd); }
-    if (!found) return null;
-    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
-    for (const run of chain) {
-      run.body = skillHeads(root, run.name).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
+      if (line.includes('<command-name>') && line.includes('"type":"user"') && !line.includes('"tool_result"') && isHumanTurn(line)) {
+        const c = (JSON.parse(line).message || {}).content;
+        const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: ContentBlock | null) => (x && x.type === 'text' && x.text) || '').join('\n') : '';
+        const name = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/.exec(text)?.[1];
+        if (name && guardFreshSessionStartState.isOrchestration(name)) { open.found = { name, route: 'slash' }; open.chain = [open.found]; }
+      } else if (line.includes('"Skill"') && line.includes('"tool_use"') && line.includes('"type":"assistant"')) {
+        try {
+          for (const b of JSON.parse(line).message.content || []) {
+            const n = b && b.type === 'tool_use' && b.name === 'Skill' ? String((b.input || {}).skill || (b.input || {}).name || '') : '';
+            if (!n) continue;
+            skillCalls += 1;
+            if (!guardFreshSessionStartState.isOrchestration(n)) continue;
+            open.found = { name: n, route: 'skill', at: skillCalls };
+            open.chain = [...open.chain.filter((r) => r.name !== n), open.found].slice(-FLOW_CHAIN);
+          }
+        } catch { /* a cut row */ }
+      }
+    });
+    if (!open.found) return null;
+    for (const run of open.chain) {
+      run.body = skillHeads(projectRoot(), run.name).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
       run.after = run.route === 'skill' ? skillCalls - (run.at as number) : 0;
       try { run.chars = run.body ? fs.statSync(run.body).size : 0; } catch { run.chars = 0; }
-      // re-read: a slash body is never re-attached; a Skill body past ~5,000 tokens comes back cut, and one with five
-      // or more Skill calls after it can fall out of the 25,000-token budget
-      run.reread = run.route === 'slash' || run.chars > REATTACH_CHARS || run.after >= REATTACH_LATER;
+      run.reread = run.route === 'slash' || run.chars > REATTACH_CHARS || run.after >= REATTACH_LATER;   // a slash body is never re-attached
     }
-    found.chain = chain;
-    return found;
+    open.found.chain = open.chain;
+    return open.found;
   } catch { return null; }
 }
-const REATTACH_CHARS = 18000;
-const REATTACH_LATER = 5;
+/** The newest compaction's boundary row in the transcript's tail: its measured tokens, its trigger and its time; null with none. */
 export function boundaryPreTokens() {
   try {
     const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return null;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 4 * 1024 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const lines = buf.toString('utf8').split('\n');
+    const lines = readTail(p, BOUNDARY_TAIL_BYTES).text.split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       const row = (lines[i] as string);
       if (!row.includes('"compact_boundary"')) continue;
@@ -217,10 +232,10 @@ export function compactPointer() {
   try {
     const candidates = layout ? [layout.findState(projectRoot(), 'sessions', COMPACT_NAME()), layout.findState(projectRoot(), 'sessions', 'COMPACT-STATE')] : [COMPACT_STATE()];
     const file = candidates.find((f) => fs.existsSync(f)) || (candidates[0] as string);
-    if (Date.now() - fs.statSync(file).mtimeMs > 60 * 60 * 1000) return '';
+    if (Date.now() - fs.statSync(file).mtimeMs > POINTER_MAX_AGE_MS) return '';
     const state = fs.readFileSync(file, 'utf8').split('\n');
     if (!guardFreshSessionStartState.payload.session_id || !state.includes(`session: ${guardFreshSessionStartState.payload.session_id}`)) return '';
-    const rel = nodePath.relative(process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd(), file).split(nodePath.sep).join('/');
+    const rel = nodePath.relative(projectRoot(), file).split(nodePath.sep).join('/');
     // Every open flow the snapshot marks `re-read` (G2, G9); a snapshot without the block (an older hook) names the
     // newest run alone, re-read only when it was typed as a slash command.
     const open = state.slice(state.indexOf('open flows:') + 1).filter((l, i, a) => state.includes('open flows:') && /^ {2}\//.test(l) && a.slice(0, i).every((x) => /^ {2}\//.test(x)));
@@ -249,30 +264,33 @@ export function compactPointer() {
 // passes with a row; a seat's call and nobody at the terminal (an AUTO waiver included - the flow waives its stops)
 // are never held. The marker sits at the cycle's head - 14.6MB and a compaction before the gate call in 5e550035 - so
 // the whole transcript is read, in 4MB chunks, on these two skill calls only.
-function transcriptLines(each: (line: string) => void) {
-  const p = guardFreshSessionStartState.payload.transcript_path;
-  if (!p) throw new TypeError('no transcript');   // what statSync does with none
-  const size = fs.statSync(p).size;
-  const fd = fs.openSync(p, 'r');
-  try {
-    const dec = new StringDecoder('utf8');   // a chunk edge never splits a character
-    let at = 0;
-    let carry = '';
-    while (at < size) {
-      const buf = Buffer.alloc(Math.min(4 * 1024 * 1024, size - at));
-      fs.readSync(fd, buf, 0, buf.length, at);
-      at += buf.length;
-      const parts = (carry + dec.write(buf)).split('\n');
-      carry = (parts.pop() as string);
-      for (const line of parts) each(line);
-    }
-    if (carry) each(carry);
-  } finally { fs.closeSync(fd); }
+// Under auto-run the typed words may still leave the ask to the user: a stop not taken back since, or a newest request
+// that wishes to be asked. Read back to the typed auto-run command. It may throw: the caller then keeps the hold.
+function userKeptTheAsk(): boolean {
+  const { liftsStop } = require('./auto-approval.mts') as typeof import('./auto-approval.mts');
+  const { stopsRun, asksForQuestions } = require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts');
+  const rows: string[] = [];
+  transcriptLines((line) => { if (line && (isTypedCandidate(line) || line.includes('"queued_command"'))) rows.push(line); });
+  let newest = true;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const text = saidPlain(rowOf(rows[i] as string));
+    if (!text) continue;
+    if (stopsRun(text) || (newest && asksForQuestions(text))) return true;
+    if (AUTO_COMMAND_RE.test(text) || liftsStop(text)) break;
+    newest = false;
+  }
+  return false;
 }
+const AUTO_COMMAND_RE = /(?:<command-name>|^)\s*\/?(?:alfred-code:)?(?:mode:auto-run|mode-auto-run)\b/;
 export function gatedStepHold() {
   const name = String(guardFreshSessionStartState.skill || '').replace(/^alfred-code:/, '').replace(/^alfred-/, '');
   const prev = name === 'task-verify-plan' ? 'task-design' : name === 'task-implement' ? 'task-verify-plan' : null;
   if (!prev || guardFreshSessionStartState.payload.agent_id || guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) return;
+  // Auto-run answers the stop's ask itself, so only a user who is present is asked. An unread mode keeps the hold.
+  try {
+    const pre = require('./hook-prelude.mts') as Prelude;
+    if (pre.autoRunFor(guardFreshSessionStartState.payload) && pre.presenceOf(guardFreshSessionStartState.payload) !== 'present' && !userKeptTheAsk()) return;
+  } catch { /* the hold stays */ }
   const MARK_RE = /<command-name>\s*\/?(?:alfred-code:)?(?:alfred-)?task-solve\s*<\/command-name>|"skill"\s*:\s*"(?:alfred-code:)?(?:alfred-)?task-solve"/;
   // spec-check.js's own two closing lines, never the skill body's backticked mention
   const PATH_RE = /(?:^|\\n)spec: [^"\n]*?\\npath: (gated|merged)\b/;
@@ -314,7 +332,7 @@ export function gatedStepHold() {
   } catch { return; }   // unreadable - never held
   if (!gated || !stepId || stopped) return;
   const key = String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_');
-  const marker = nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-gated-${key}-${(stepId as string).replace(/[^\w-]/g, '_').slice(-40)}.denied`);
+  const marker = nodePath.join(markerDir(), `guard-fresh-gated-${key}-${(stepId as string).replace(/[^\w-]/g, '_').slice(-40)}.denied`);
   if (fs.existsSync(marker)) {
     ledgerRow({ mode: 'probe', kind: 'gated-stop', reason: 'probe: a gated step ran after its once-deny with no stop', detail: { skill: name, after: prev } });
     return;
@@ -330,16 +348,15 @@ export function gatedStepHold() {
     `put the stop to the user now: Result, Progress and Leftovers, then ONE AskUserQuestion with the next step recommended`,
   );
 }
-// --- AUTO-RUN: on for the SESSION (stack-modes spec section 2, 2026-10-27; the mode-commands spec, 2026-11-12) ---
-// `/alfred-code:mode:auto-run on` writes the AUTO stamp at its own prompt (modePrompt, above); a typed
-// `/mode-auto-run <request>` is its own waiver and writes it here, naming the session (hook-prelude.mts approvalStamp),
+// --- AUTO-RUN: on for the CHECKOUT (stack-modes spec section 2, 2026-10-27; the mode-commands spec, 2026-11-12) ---
+// `/alfred-code:mode:auto-run on` saves ALFRED_CODE_AUTO_RUN=1 to the checkout's mode file at its own prompt
+// (guard-fresh-session-start-mode.mts modePrompt); a typed `/mode-auto-run <request>` is its own waiver and writes the AUTO stamp here, naming the session (hook-prelude.mts approvalStamp),
 // BEFORE the run's first step. From there every hook that asks a person reads the session as unattended, and the stop
-// contract answers each ask that marks a Recommended option. The stamp is the MODE; each typed family command under it
+// contract answers each ask that marks a Recommended option. The variable or the stamp is the MODE; each typed family command under it
 // opens a RUN - the marker `<data root>/state/sessions/AUTO-RUN-<session>` (hook-prelude.mts writeRunMarker), which the
-// Stop hold and the dispatch guard read and the run's close deletes. Only `/alfred-code:mode:auto-run off` ends the
+// Stop hold and the dispatch guard read and the Stop hook deletes at the run's close. Only `/alfred-code:mode:auto-run off` ends the
 // mode. The model never starts one (its Skill call is no typed word), nor does a seat: the session that dispatched it
 // owns the run. A digit is part of a skill name (`task-migrate-v2`).
-export const AUTO_SKILL_RE = /^(?:alfred-code:)?(?:alfred-)?(?:task|capture|loop|issue|mode)-[a-z][a-z0-9-]*$/;   // hook-prelude.mts FLOW_FAMILY_RE
 function autoArgs() {
   if (guardFreshSessionStartState.EVENT !== 'UserPromptExpansion') return '';
   if (typeof guardFreshSessionStartState.payload.command_args === 'string') return guardFreshSessionStartState.payload.command_args;
@@ -352,7 +369,7 @@ export function autoModeStart() {
   if (!sid || guardFreshSessionStartState.payload.agent_id || !AUTO_SKILL_RE.test(guardFreshSessionStartState.skill)) return null;
   let pre;
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return null; }   // no prelude: the run asks as it always has
-  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+  const root = projectRoot();
   const flags = pre.modeFlags(typedLine());
   const current = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root });
   const liveHere = Boolean(current && current.live && current.session === sid && /^AUTO\b/.test(current.first));

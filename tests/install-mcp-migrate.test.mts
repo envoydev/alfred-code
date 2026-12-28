@@ -243,6 +243,7 @@ test('update lifts the deniedMcpServers rows an earlier release wrote, and keeps
     assert.deepStrictEqual(stepAt(steps, 1).denied, [{ serverName: 'chrome-control' }, { serverName: 'mine' }], outAt(outs, 1));
     assert.match(outAt(outs, 1), /settings\.json: deniedMcpServers - alfred-navigation \(the stack ships no MCP server since 2\.10\.1\)/, outAt(outs, 1));
     assert.match(outAt(outs, 1), /deniedMcpServers keeps chrome-control - a user-scope registration of it is still there/, outAt(outs, 1));
+    assert.match(outAt(outs, 1), /by the denied list of your user settings, so this project entry may not keep it off/, outAt(outs, 1));
     assert.match(stepAt(steps, 1).stamp, /^mcp-denied: project:chrome-control$/m, 'the kept row lost its record, so no later run lifts it');
     assert.deepStrictEqual(stepAt(steps, 2).denied, stepAt(steps, 1).denied, outAt(outs, 2));
 });

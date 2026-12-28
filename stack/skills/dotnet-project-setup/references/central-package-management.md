@@ -28,8 +28,7 @@ One file, `Directory.Packages.props` at the solution root, owns every NuGet vers
   </ItemGroup>
 
   <ItemGroup Label="Test">
-    <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />   <!-- for `dotnet test`, global.json also needs "test": { "runner": "Microsoft.Testing.Platform" } -->
   </ItemGroup>
 </Project>
 ```

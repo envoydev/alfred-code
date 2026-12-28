@@ -1,6 +1,5 @@
-import type { RECONCILE_LAYERS, STATE } from './reconcile-constants.mts';
+import type { STATE } from './reconcile-constants.mts';
 
-export type ReconcileLayer = (typeof RECONCILE_LAYERS)[number];
 export type RowState = (typeof STATE)[keyof typeof STATE];
 
 /** The text of the audit outputs one layer table is built from. */

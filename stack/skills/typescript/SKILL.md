@@ -29,7 +29,7 @@ The single organizing idea: the compiler is the cheapest test you have. Configur
 - `exactOptionalPropertyTypes` - `x?: T` stops silently accepting `x: undefined`, so an optional property and a present-but-undefined one are no longer conflated.
 - `noImplicitOverride` - an override must say `override`, so a renamed base method surfaces as an error instead of a silent shadow.
 - `noFallthroughCasesInSwitch` and `noImplicitReturns` - close the two control-flow holes where a path returns nothing or falls through unintentionally.
-- The transpiler-safety set: `isolatedModules` (or `verbatimModuleSyntax`, which implies it) is mandatory when a single-file transpiler (esbuild/SWC/Vite/Babel) does the emitting - it forbids `const enum` and demands `export type` re-exports, which keeps the source portable across transpilers. `moduleResolution: "bundler"` for bundled projects, `nodenext` for direct-to-Node code.
+- The transpiler-safety set: `isolatedModules` (or `verbatimModuleSyntax`, which implies it) is mandatory when a single-file transpiler (esbuild/SWC/Vite/Babel) does the emitting - it refuses to read an ambient `const enum` (one a `.d.ts` declares) and demands `export type` for a re-exported type, which keeps the source portable across transpilers. `moduleResolution: "bundler"` for bundled projects, `nodenext` for direct-to-Node code.
 
 Keep these in one shared base `tsconfig` and have each project `extends` it. A per-project config that redefines the flags drifts; one that inherits them cannot.
 
@@ -46,7 +46,7 @@ The whole value proposition collapses the moment you suppress a check. The rules
 - No non-null assertion (`x!`) without a comment stating why null is impossible there. The honest alternatives are an early return or a narrowing check; the assertion is a promise to the compiler that nothing enforces.
 - A user-defined guard returns `value is T`, not `boolean` - the predicate form is what teaches the compiler. Give narrowing logic a name and reuse the guard rather than re-checking inline.
 
-A worked case that bites people: removing nulls from an array. `list.filter((x) => x != null)` keeps the right values but the result is still typed `(T | null)[]` - the compiler doesn't know the predicate narrowed anything. Write the predicate as a guard: `list.filter((x): x is T => x != null)` yields `T[]`. And `.filter(Boolean)` is not the same thing - it also drops `0`, `''`, `false`, and `NaN`, so reach for it only when you really mean every falsy value. State the predicate by what it keeps; an inverted `=> !x` reads as removal but keeps exactly the wrong elements.
+A worked case that bites people: removing nulls from an array. From TypeScript 5.5 `list.filter((x) => x != null)` yields `T[]`: the compiler infers the predicate from a callback with one `return`, no return annotation and no change to its parameter. On an older compiler, or in a callback with an explicit `boolean` return type or several returns, the values are right but the type stays `(T | null)[]`. Write the predicate as a guard there: `list.filter((x): x is T => x != null)`. And `.filter(Boolean)` is not the same thing - it also drops `0`, `''`, `false`, and `NaN`, so reach for it only when you really mean every falsy value. State the predicate by what it keeps; an inverted `=> !x` reads as removal but keeps exactly the wrong elements.
 
 ## Model the data with types
 

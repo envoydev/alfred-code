@@ -1,10 +1,11 @@
 // The named values of the context gate (scripts/context-gate/).
 
-export const WALKS = ['configure', 'validate'] as const;
+/** The walk that asks again after an earlier guided walk, at any size. */
+export const VALIDATE = 'validate';
+export const WALKS = ['configure', VALIDATE] as const;
 export const WALK_FLAG = '--walk';
 
-// The session id Claude Code gives a shell command; a value that is not this shape reads as unset.
-export const SESSION_ENV = 'CLAUDE_CODE_SESSION_ID';
+// The shape of the session id Claude Code gives a shell command; a value of another shape reads as unset.
 export const SESSION_ID_RE = /^[0-9a-f-]{36}$/;
 
 // The reads: the usage row sits in a short tail (one retry over the wide one), a prior walk in the wide one.

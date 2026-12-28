@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import { hashItem as hashOrNull } from '../scripts/install/library.mts';
 import * as links from '../scripts/install/links.mts';
-import type { Log, Runtime, Want } from '../scripts/install/links.mts';
+import type { Log, Runtime, Want } from '../scripts/install/links-types.mts';
 import * as runtime from '../scripts/install/runtime.mts';
 import * as stamp from '../scripts/install/stamp-command.mts';
 import { copyIn } from '../scripts/install/workspace.mts';

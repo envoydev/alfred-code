@@ -10,7 +10,7 @@ import * as childHide from '../scripts/install/child-hide.mts';
 import * as childrenOnly from '../scripts/install/children-only-read.mts';
 import { NAME_ONLY, ROOT_SKILLS, trimLogLine } from '../scripts/install/children-only-constants.mts';
 import * as rt from '../scripts/install/runtime.mts';
-import * as settingsKeys from '../scripts/install/settings-keys.mts';
+import * as settingsKeys from '../scripts/install/settings-key-rows.mts';
 import { SKILL_SHOWN } from '../scripts/install/settings-keys-constants.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import { seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
@@ -375,6 +375,21 @@ test('a same-repository child and a git child linking csharp: no trim key, and t
     try
     {
         assert.deepStrictEqual(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)), { want: {}, said: [`skills: nothing listed by name at the root - ${API} shares its repository`] });
+    }
+    finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
+
+// An unread variables file hides the trim switch: what an earlier run trimmed stays, and nothing new is trimmed on a default.
+test('over an unread variables file the trims already held stay and none is added', POSIX_ONLY, () =>
+{
+    const { work, repo } = bareRoot();
+    try
+    {
+        fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), JSON.stringify({ skillOverrides: { typescript: NAME_ONLY, mine: NAME_ONLY } }));
+        const prior = { [settingsKeys.keyRow('skillOverrides', 'typescript')]: settingsKeys.valueRow(NAME_ONLY) };
+        const got = childHide.skillKeys({ ...ctxOf(repo, work, REPO_ROOT), dataInfo: { root: '.alfred' }, heldUnread: true }, { prior });
+        assert.deepStrictEqual(trimKeys(got.want), ['typescript']);
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 });

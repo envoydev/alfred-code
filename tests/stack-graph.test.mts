@@ -69,7 +69,7 @@ test('the committed stack-graph.json is in sync with a fresh build', () => {
 });
 
 // A Windows checkout reads every file with CRLF (git's autocrlf). The builder's patterns are written for `\n`: it leans
-// on lint-skills.mts, which it imports first and which makes every utf8 fs.readFileSync of the process take CRLF as LF.
+// on core/crlf-reads.mts, which it imports first and which makes every utf8 fs.readFileSync of the process take CRLF as LF.
 test('a utf8 read in the graph builder\'s process takes CRLF as LF', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-graph-crlf-'));
     try {
@@ -92,7 +92,7 @@ test('capture-awareness documents every MCP without pulling a single edge (doc-m
 
 test('the hook catalog carries the installer HOOKS block basenames', () => {
     assert.deepStrictEqual(graph.catalog.hooks,
-        ['check-turn-build', 'communication-reminder', 'docs-session', 'forge-session', 'guard-catastrophic-rm', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-fresh-session-start', 'guard-protected-force-push', 'guard-read-whole-file', 'guard-secret-value', 'guard-stop-contract', 'guard-unapproved-dispatch', 'guard-ungated-commit', 'guard-web-command', 'history-session', 'instrument-tool-usage', 'permission-park', 'preferences-session', 'rules-session'],
+        ['check-turn-build', 'communication-reminder', 'docs-session', 'forge-session', 'guard-catastrophic-rm', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-fresh-session-start', 'guard-layout-edit', 'guard-protected-force-push','guard-read-whole-file', 'guard-secret-value', 'guard-stop-contract', 'guard-unapproved-dispatch', 'guard-ungated-commit', 'guard-web-command', 'history-session', 'instrument-tool-usage', 'permission-park', 'preferences-session', 'rules-session'],
         'catalog.hooks mirrors HOOKS=( ... ) sans .js, sorted');
 });
 

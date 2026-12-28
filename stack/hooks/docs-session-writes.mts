@@ -1,4 +1,4 @@
-// docs-session-writes.mts - the judges of a write: a shell command's path words, the sections a session consulted, the ledger rows of a block, the plan close and the plan-folder write.
+// docs-session-writes.mts - the judges of a write: the sections a session consulted, the plan close, the stamp after a timed-out question and the plan-folder write.
 // A part of docs-session-command.mts.
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -8,26 +8,16 @@ import { docsSessionState } from './docs-session-state.mts';
 import type { HookInput, Docs, Prelude, Layout, PlanStatusEngine } from './docs-session-types.mts';
 import { layout } from './docs-session-base.mts';
 import { createRequire } from 'node:module';
-import { INLINE_FLAG } from './docs-session-constants.mts';
+import { ORIENTED_LINE } from './docs-session-constants.mts';
 import { docsRootEnv, toPosix } from './docs-session-store.mts';
 import { log } from './docs-session-record.mts';
-import { isRecomputedRef } from './docs-session-ledger.mts';
-import { blockWrite, isUnknown, removedTargets, writeTargets } from './docs-session-seats.mts';
+import { isRecomputedRef } from './docs-session-domains.mts';
+import { blockRow, blockWrite } from './docs-session-block.mts';
+import { isUnknown, removedTargets, writeTargets } from './docs-session-targets.mts';
 const require = createRequire(import.meta.url);
-// The path words a stdin-script interpreter call names after its flags (`python3 -I - <path> <<'EOF'`): the heredoc body is
-// not an argument, so a 'tests/' inside it names no path. A call with an inline script (`-e`, `-c`) names none here.
-export function interpreterPathWords(command: string): string[] {
-  if (!docsSessionState.shellReader || typeof docsSessionState.shellReader.commandWords !== 'function') return [];
-  const words: string[] = [];
-  for (const w of docsSessionState.shellReader.commandWords(command)) {
-    if (w.argv.some((a) => INLINE_FLAG.test(a))) return [];
-    // L1-17: a `--name=value` flag names its value as the next word would
-    words.push(...w.argv.map((a) => (a.startsWith('--') ? a.replace(/^--[^=\s]*=/, '') : a))
-      .filter((a) => !a.startsWith('-') && /[\\/]/.test(a) && !/^[a-z][\w+.-]*:\/\//i.test(a)));
-  }
-  return words;
-}
-export const relative = (root: string, paths: string[]): string[] => [...new Set(paths.map((p) => toPosix(path.relative(root, path.resolve(root, p.replace(/^['"]|['"]$/g, ''))))).filter((p) => p && !p.startsWith('..')))];
+// A plan's Markdown under a plans folder: the flat `<name>.md`, or `<id>/<id>.md` of a plan folder.
+const PLAN_MARKDOWN = /^(?:[^/]+|([^/]+)\/\1)\.md$/i;
+const SHELL_READ_VERB = /(?:^|[\s;&|(])(?:cat|head|tail|sed|awk|grep|rg|less|more|bat|nl|type|get-content|gc|select-string)\b/i;
 // Only reading a section's text is a consult: `where`, `toc` and listings point at sections without reading them.
 // `docRoots` is a LIST now, one entry per domain (each domain's own root, project-relative) - a project can be
 // documented in preferences/ or awareness/ alone, and a read under any one of them is a real consult, not
@@ -36,13 +26,12 @@ export const relative = (root: string, paths: string[]): string[] => [...new Set
 // any of them would turn the gate off by accident for a session that merely happens to touch one. A branch
 // override under .branches/ is not credited either, on the same reasoning - it mixes real override text
 // (<id>.md) with pure internal state (BASE.json, .base/, .conflict markers), and the intended way to read an
-// override is `docs.js show <ref>`, which the branch above already credits wherever the text physically lives.
+// override is `docs.js show <ref>`, which the `show` branch below credits wherever the text physically lives.
 // Stricter since the audit of 2026-10-08, which unlocked the hold with a Glob of `references/`, an `ls`, a Read of
 // `watch.json`, `echo "docs.js show x"` and a show of a ref that does not exist - none of them read a section:
 // a `show` counts only where the shell RUNS it (a quoted string holding spaces is text) and only for a ref the engine
 // resolves; a file read counts only for a doc file (`.md`), by Read or Grep, or by a shell command that READS (a reading
 // verb, no write) - never a listing.
-const SHELL_READ_VERB = /(?:^|[\s;&|(])(?:cat|head|tail|sed|awk|grep|rg|less|more|bat|nl|type|get-content|gc|select-string)\b/i;
 export function consultedBy(input: HookInput, paths: string[], docRoots: string[], docs: Docs, plansRels: string[] = []): string[] {
   const name = input.tool_name || '';
   const t = input.tool_input || {};
@@ -55,15 +44,17 @@ export function consultedBy(input: HookInput, paths: string[], docRoots: string[
       run = chars.join('');
     }
   } catch { run = command; }
-  if (/docs\.js["']?[ \t]+show[ \t]/.test(run)) {
+  // the quotes left stand around one word each: a ref is often quoted for its '#'
+  const shows = run.replace(/["']/g, '');
+  if (/docs\.js[ \t]+show[ \t]/.test(shows)) {
     const resolves = (r: string): boolean => {
       if (!docs || typeof docs.findFile !== 'function') return true;
       try { if (!docs.findFile(r.split('#')[0])) return false; } catch { return false; }
       try { return !r.includes('#') || typeof docs.askRef !== 'function' || !!docs.askRef(r); } catch { return true; }
     };
-    return (run.match(/docs\.js["']?[ \t]+show[ \t]+[\w#.\/-]+(?:[ \t]+[\w#.\/-]+)*/g) || [])
+    return (shows.match(/docs\.js[ \t]+show[ \t]+[\w#.\/-]+(?:[ \t]+[\w#.\/-]+)*/g) || [])
       .flatMap((r) => r.split(/[ \t]+/).slice(2))
-      // a path under the docs root resolves like its ref (docs.js stripDocsRoot, audit 2026-10-20 C27)
+      // a path under the docs root resolves like its ref (docs-versioning.mts stripDocsRoot, audit 2026-10-20 C27)
       .filter((r) => !r.startsWith('-') && /^[\w./][\w.\/-]*(#[\w-]+)?$/.test(r))
       .filter(resolves)
       .filter((r) => !isRecomputedRef(docs, r));
@@ -78,11 +69,13 @@ export function consultedBy(input: HookInput, paths: string[], docRoots: string[
   // read, so the first edit of a /clear resume is not held for docs the plan already carries (audit 2026-10-20 C25,
   // 5e550107 / 5e550079 / 5e550076: 3 of 3 resumes of one story opened on that hold). A plan naming none earns nothing.
   if (plansRels.length && reads) {
-    const plans = paths.filter((p) => /\.md$/i.test(p) && plansRels.some((d) => p.startsWith(`${d}/`) && !p.slice(d.length + 1).includes('/')));
+    const plans = paths.filter((p) => /\.md$/i.test(p) && plansRels.some((d) => p.startsWith(`${d}/`) && PLAN_MARKDOWN.test(p.slice(d.length + 1))));
     return plans.flatMap((p) => orientedRefs(path.resolve(process.env.CLAUDE_PROJECT_DIR || '.', p), docs));
   }
   return [];
 }
+// The section refs a plan's `Oriented:` lines name that the engine resolves - `project-structure#inventory, PROJECT-CAPABILITIES#build,
+// PROJECT-CODE-PREFERENCES.md lines 30-99` gives the first two. The first 64KB of the plan is read, where its header sits.
 function orientedRefs(abs: string, docs: Docs): string[] {
   if (!docs || typeof docs.askRef !== 'function') return [];
   let text = '';
@@ -91,50 +84,12 @@ function orientedRefs(abs: string, docs: Docs): string[] {
     try { const buf = Buffer.alloc(64 * 1024); text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0)); } finally { fs.closeSync(fd); }
   } catch { return []; }
   const out = new Set<string>();
-  for (const m of text.matchAll(docsSessionState.ORIENTED_LINE)) {
+  for (const m of text.matchAll(ORIENTED_LINE)) {
     for (const r of (m[1] as string).match(/[A-Za-z][\w.\/-]*#[\w-]+/g) || []) {
       try { if (docs.askRef(r) && !isRecomputedRef(docs, r)) out.add(r); } catch { /* an unresolved name earns nothing */ }
     }
   }
   return [...out];
-}
-// No domain declares a watch entry or a new-module rule, so no change can hit one: watchHits() would return nothing.
-export function noWatch(docs: Docs): boolean {
-  try { const w = docs.loadWatch(); return !w.watch.length && !w.newModule.length; } catch { return false; }
-}
-// A skip with nobody at the terminal is one `mode: unattended` row in the hook-blocks ledger, as every other asking hook
-// writes it - it went to docs-log.jsonl alone, which the block-rate tally never reads (audit 2026-10-08).
-// One row per kind per session (audit 2026-10-20 H11: a row on every Stop and every held write - 145 rows, 61 in one
-// session - said nothing the first did not): an exclusive marker in the hook temp dir claims the kind; a marker that
-// already stands skips the row, and a dir that takes no marker writes it, the old behaviour.
-export function unattendedRow(root: string, input: HookInput, kind: string) {
-  try {
-    let prelude: Prelude | null = null;
-    try { prelude = (require('./hook-prelude.mts') as Prelude); } catch { /* no prelude */ }
-    const dir = (prelude && typeof prelude.envOf === 'function' && prelude.envOf(process.env, 'HOOK_LOG_DIR')) || os.tmpdir();
-    const part = (v: unknown): string => String(v || '').replace(/[^\w.-]/g, '_').slice(-80);
-    try {
-      fs.writeFileSync(path.join(dir, `alfred-docs-unattended-${part(input.session_id || 'nosession')}-${part(kind)}`), new Date().toISOString(), { flag: 'wx' });
-      if (prelude && typeof prelude.sweepStale === 'function') prelude.sweepStale(dir, 'alfred-docs-unattended-');
-    } catch (e) { if (e && (e as NodeJS.ErrnoException).code === 'EEXIST') return; }
-  } catch {}
-  blockRow(root, input, `${kind} skipped - nobody at the terminal`, { mode: 'unattended', kind });
-}
-function verdictFieldsOf(): object {
-  try { return (require('./hook-prelude.mts') as Prelude).verdictFields(); } catch { return {}; }
-}
-// A block row written after its verdict carries the decision, the class and the run (verdictFields); a row naming a `mode` is a
-// measurement and carries none, and a Stop hold, which no ask or deny answers, finds none set.
-export function blockRow(root: string, input: HookInput, reason: string, extra: { mode?: string, kind?: string, detail?: unknown } = {}) {
-  try {
-    const home = docsSessionState.HOME || root;
-    const dir = layout ? layout.statsPath(home, ['hook-blocks']) : path.resolve(home, docsRootEnv(), 'hook-blocks');
-    fs.mkdirSync(dir, { recursive: true });
-    const row: Record<string, unknown> = { ts: new Date().toISOString(), hook: 'docs-session.js', event: input.hook_event_name || '', tool: input.mcpTool || input.tool_name || '', ...(extra.mode ? {} : verdictFieldsOf()), ...extra };
-    if (docsSessionState.MEMBER_REL) row.member = docsSessionState.MEMBER_REL;
-    const file = path.join(dir, `${String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
-    fs.appendFileSync(file, `${JSON.stringify({ ...row, reason: (String(reason).split('\n')[0] as string).slice(0, 200) })}\n`);
-  } catch {}
 }
 function closeMarker(input: HookInput, abs: string): string {
   const id = `${input.session_id || 'nosession'}-${input.agent_id || 'main'}`.replace(/[^\w.-]/g, '_');
@@ -251,6 +206,7 @@ export function planFolderWrite(input: HookInput, root: string): boolean {
       const relDir = `${toPosix(path.relative(root, plan.dir))}/`;
       const rel = toPosix(path.relative(root, abs));
       let reason = null;
+      let route = '';
       let event = null;
       if (base === 'status.json' || base === 'scoring.json') {
         let isFile = false;
@@ -259,6 +215,8 @@ export function planFolderWrite(input: HookInput, root: string): boolean {
         reason = base === 'status.json'
           ? `Blocked: ${rel} is written by plan-status.js only, never by hand. Record it through the script: node .claude/hooks/plan-status.js <verb> --plan ${relDir} (start, done, block, decide, deviate, add-task, cursor - text on stdin).`
           : `Blocked: ${rel} is written by scorecard.js only, never by hand. It is rewritten when a grading run releases.`;
+        route = base === 'status.json' ? `record the change through node .claude/hooks/plan-status.js <verb> --plan ${relDir}`
+          : 'leave this file as it is: the grading run writes it when it releases';
         event = 'plan-json-write';
       } else if (base === `${plan.id}.md`) {
         const S = planStatusEngine();
@@ -267,10 +225,12 @@ export function planFolderWrite(input: HookInput, root: string): boolean {
         // a completed plan takes no writing verb at all (the engine: 'new scope is a new plan'), so none is named
         if (read.status.completedAt) reason = `Blocked: ${rel} was completed (${read.status.completedAt}) - a completed plan is a record, never edited. New scope starts a new plan folder.`;
         else reason = `Blocked: ${rel} was approved (${read.status.approvedAt}) - the approved plan is not edited. Record a decision (decide), a deviation (deviate) or an added task (add-task) through node .claude/hooks/plan-status.js, or reopen the design on the user's answer (redesign).`;
+        route = read.status.completedAt ? 'start the new scope in a new plan folder'
+          : `record the change through node .claude/hooks/plan-status.js (decide, deviate or add-task) --plan ${relDir}`;
         event = 'approved-plan-write';
       } else continue;
       log(root, input, { event, target: rel });
-      blockWrite(input, reason, 'record the change through node .claude/hooks/plan-status.js (decide, deviate or add-task), or start the new scope in a new plan folder');
+      blockWrite(input, reason, route);
       blockRow(root, input, reason);
       return true;
     }

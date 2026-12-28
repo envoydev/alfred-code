@@ -27,7 +27,7 @@ Register Windows-MCP with `--exclude-tools PowerShell,Registry,Process,FileSyste
 kept as `windows-desktop` in the record of its old servers an update prints): shell, registry, process control and
 file writes, moves and deletes are not there unless the user turns them on. What stays on: the observe, input and wait tools, `ControlStatus`, `App`, `Clipboard`, `Scrape` and `Notification`.
 Windows-MCP gates by tool name, never by mode, so `App` stays whole - and its `launch_executable` mode
-starts any program (`powershell.exe -Command ...` included) with no guard in front of it: use that mode only
+starts any program (`powershell.exe -Command ...` included) with at most the web-command guard in front of it: use that mode only
 when the user asked for that program. `launch`, `switch` and `resize` are the UI's own.
 The server reads the list at start, so reconnect it from `/mcp` after a change. Spell each name as the Tools list above
 does: releases have differed on whether a name is matched case-sensitively and whether an unknown one is skipped
@@ -40,7 +40,8 @@ decision, never a way around a blocked step.
 The user's own mouse or keyboard takes the desktop back: while they hold it, a tool call is refused with
 `USER_CONTROL`, `TAKEOVER_PENDING` or `PHYSICAL_INPUT_HELD`, and an indicator shows who has control. Read
 `ControlStatus`, wait out the idle time it gives, then observe again before the next action - the screen
-may have changed under the user's hands. Never race the user for the input.
+may have changed under the user's hands. Never race the user for the input. `CONTROL_DENIED` is different: the
+user turned the server's consent dialog down, so stop and report it, and call no control tool again until they say so.
 
 ## What the machine needs
 
@@ -48,9 +49,9 @@ may have changed under the user's hands. Never race the user for the input.
   the signed-in user's input desktop: a locked screen, a disconnected remote session, a service or an SSH
   shell leaves it unable to connect. Unlock, then reconnect it from `/mcp`.
 
-- **English display language.** The `App` tool finds apps by their English names; on another display
-  language launching and switching by name fails. Launch the app another way the user agrees to, or
-  add `App` to the gate's list above.
+- **Windows-MCP 0.8.6 or later on a non-English display language.** From there `App` resolves localized Start
+  Menu names; an older server fails to launch or switch by name. Ask the user to update it, or launch the app
+  another way they agree to.
 - **The same privilege level as the app.** Windows keeps a normal process from sending input to an
   elevated one: an app started as administrator takes no clicks from a Claude Code that is not, and
   the reverse. A UAC prompt runs on the secure desktop and can never be automated - the user answers

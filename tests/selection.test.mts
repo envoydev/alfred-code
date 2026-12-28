@@ -62,7 +62,8 @@ test('environment catalog: every row is askable, seeded and shaped', () =>
     // ALFRED_CODE_MEMORY_DB, the channel a plugin MCP entry cannot expand and its launcher reads.
     // 'hours' is a duration the idle-gap offer reads with parseFloat: decimals allowed, 0 meaning off.
     // 'int' is a whole number in min..max - a count, never a percent (ALFRED_CODE_SCORING_ROUNDS).
-    const TYPES = new Set(['percent', 'enum', 'relative-path', 'absolute-path', 'int-or-auto', 'tokens', 'window', 'csv', 'hours', 'int']);
+    // 'text' is one line of free text up to max characters, empty by default (the two experience values).
+    const TYPES = new Set(['percent', 'enum', 'relative-path', 'absolute-path', 'int-or-auto', 'tokens', 'window', 'csv', 'hours', 'int', 'text']);
     assert.ok(cat.env.length >= 5, 'the catalog carries the stack env values');
     for (const row of cat.env)
     {

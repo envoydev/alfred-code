@@ -10,13 +10,15 @@ import * as library from './library.mts';
 import { recordView, recordOf, editedSince } from './records.mts';
 import * as workspace from './workspace.mts';
 import * as childKeep from './child-keep.mts';
-import { takeLock, sleepMs } from './file-lock.mts';
+import { takeLock } from './file-lock.mts';
 import * as links from './links.mts';
-import type { CopyOptions, Ctx, PickLists, Routes, Kind, LibRead, Held, SettleReadArgs, Home } from './alfred-code-types.mts';
+import type { CopyOptions, Ctx, PickLists, Routes, Kind, LibRead, Held, SettleReadArgs } from './alfred-code-types.mts';
 import { CORE_DEP_PLUGINS } from './alfred-code-lists.mts';
-import { pruneCopies, copyRender, retiredKeep, foreignSkill, keepEdited, unpickedSeatKeep, skipsOwnFlatSeat, projectOwnSeat, skillClaim, foreignLine, flatSeatKept, unrecordedFlatSeat, projectSeat, ownSeatLine } from './alfred-code-copy.mts';
+import { pruneCopies, copyRender, retiredKeep, foreignSkill, keepEdited, unpickedSeatKeep, skipsOwnFlatSeat, skillTestOf, projectOwnSeat, skillClaim, foreignLine, flatSeatKept, unrecordedFlatSeat, projectSeat, ownSeatLine } from './alfred-code-copy.mts';
 import { listingRead, engineOn, blindStandDown, retiredBack } from './alfred-code-mcps.mts';
-import { runSelectionPlugins, releaseVersion } from './alfred-code-ledger.mts';
+import { runSelectionPlugins } from './alfred-code-ledger.mts';
+import { releaseVersion } from './release-version.mts';
+import { sleepSync } from '../core/sleep.mts';
 
 /** Each call here copies one kind, and the callee reads only the folders of the lists it is given; every call names its `sourceDir`. */
 export const copyLibraryOf = (options: CopyOptions) => library.copyLibrary(options);
@@ -63,7 +65,7 @@ export function installSkillsAndAgents(ctx: Ctx): void
     // Workspace stage 3: a root holds its members' own picks, read and copied under its workspace lock.
     const lock = ctx.workspace && ctx.workspace.on && !ctx.workspace.parent ? workspace.locate(ctx.projectRoot).lock : null;
     let locked = false;
-    try { if (lock) { fs.mkdirSync(path.dirname(lock), { recursive: true }); locked = takeLock(lock, { now: Date.now, sleep: sleepMs, retryMs: 500, staleMs: 30000 }); } }
+    try { if (lock) { fs.mkdirSync(path.dirname(lock), { recursive: true }); locked = takeLock(lock, { now: Date.now, sleep: sleepSync, retryMs: 500, staleMs: 30000 }); } }
     catch { locked = false; }
     try { ctx.held = membersHeld(ctx, lock ? locked : ctx.workspace && !ctx.workspace.on ? 'off' : null); copyKinds(ctx, closure); }
     finally { if (locked && lock) try { fs.unlinkSync(lock); } catch { /* already gone */ } }
@@ -161,9 +163,9 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
     for (const l of lines.filter((x) => !own.has(x)))
     {
         const [cat = '', name = ''] = l.split(' ');
-        // An unknown category still throws here, as the untyped lookups did.
-        if (!(shipped[cat] as string[]).includes(name)) continue;
-        if (cat === 'rule' || (ctx.homes[`${cat}s`] as Home).store) (heldByKind[`${cat}s`] as string[]).push(name);
+        const names = shipped[cat];
+        if (names === undefined || !names.includes(name)) continue;
+        if (cat === 'rule' || ctx.homes[`${cat}s`]?.store) heldByKind[`${cat}s`]?.push(name);
         else { ctx.log(`  member pick ${cat}s/${name} not held: .claude/${cat}s is not ignored here`); continue; }
         held.lines.push(l);
     }
@@ -171,6 +173,29 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
     held.keptRules = childKeep.keptStoreRuleNames(keptStore);
     if (held.lines.length) ctx.log(`  kept for members below: ${held.lines.map((l) => l.split(' ')[1]).join(', ')}`);
     return held;
+}
+
+// The three quality loops became the parts of one command, and before 2.5.0 its name was the code loop alone. An install that still holds one
+// of them, or that older copy, hears the change of meaning from the run that puts the one loop there. A run that finds the loop in place says
+// nothing, so it is said once also where an old copy stays (tracked in git, or edited). Beside the project's own loop-quality the stack's
+// loop is not installed, which that skill's `kept` line says, so the new command's meaning is not named.
+// The disk is read before the prunes, and the line is written after them: an old code loop that stayed still answers its
+// own command, so `/loop-quality code` is not called its heir.
+function loopPartsLine(ctx: Ctx): () => void
+{
+    const silent = (): void => {};
+    if (skillTestOf(ctx).own('loop-quality')) return silent;
+    const now = path.join(ctx.skillsDir, 'loop-quality', 'SKILL.md');
+    const there = fs.existsSync(now);
+    const older = there && recordOf(ctx.records, 'skill', 'loop-quality') !== null && !fs.readFileSync(now, 'utf8').includes('quality-run.js');
+    if (there && !older) return silent;
+    const olds = Object.entries(ctx.manifest.renamed.skills || {}).filter(([, to]) => to === 'loop-quality').map(([old]) => old);
+    if (!older && !olds.some((old) => fs.existsSync(path.join(ctx.skillsDir, old)))) return silent;
+    return () =>
+    {
+        const heir = skillTestOf(ctx).holds('loop-code-quality') ? '' : '; /loop-quality code is the old /loop-code-quality';   // legacy
+        ctx.log(`  loop-quality: /loop-quality with no type now runs architecture, code and tests${heir}`);
+    };
 }
 
 function copyKinds(ctx: Ctx, closure: ReturnType<typeof plugins.resolveStackPlugins>): void
@@ -187,8 +212,10 @@ function copyKinds(ctx: Ctx, closure: ReturnType<typeof plugins.resolveStackPlug
         : copy.installFromSource({ sourceDir: ctx.source.dir, subdir: path.join('stack', 'agents'), label: 'agent', destDir: dir, files: [`${n}.md`], folder: true, render: copyRender(ctx, 'agent'), log: () => {}, note: ctx.note }));
     const away = { skills: childAway(ctx, 'skills', plugin ? closure.extraSkills : ctx.lists.skills.map((e) => e.split('|').pop() ?? ''), skillAt), agents: childAway(ctx, 'agents', plugin ? closure.extraAgents : ctx.lists.agents.map((a) => a.replace(/\.md$/, '')), agentAt) };
     const skillNames = [...new Set([...ctx.lists.skills.map((e) => e.split('|').pop() ?? ''), ...ctx.held.skills])].filter((n) => !away.skills.has(n));
+    const sayLoopParts = loopPartsLine(ctx);
     pruneCopies(ctx, ctx.skillsDir, ctx.manifest.retired.skills, 'skill', 'retired upstream', { keepTracked: true, keep: retiredKeep(ctx, 'skill', ctx.skillsDir) });
     pruneCopies(ctx, agentsDir, ctx.manifest.retired.agents, 'agent', 'retired upstream', { keepTracked: true, keep: retiredKeep(ctx, 'agent', agentsDir) });
+    sayLoopParts();
     if (ctx.routes.skills)
     {
         // Every skill and every seat is a library copy on this route: a library item this run did not pick is
@@ -327,7 +354,8 @@ export function installPlugins(ctx: Ctx): void
     // A-I4: said once, after the plugin pass on either action. Marked `!!`, like every line a user acts on.
     const hudLine = () =>
     {
-        if (plugins.hudStatusLineMissing({ plugins: set, listing, settingsFiles: [path.join(ctx.configDir, 'settings.json'), ...['settings.json', 'settings.local.json'].map((f) => path.join(ctx.projectRoot, '.claude', f))] }))
+        // init sets the status line for Claude Code alone, so a Cursor-only run has nothing to point it at
+        if (ctx.agents.claude && plugins.hudStatusLineMissing({ plugins: set, listing, settingsFiles: [path.join(ctx.configDir, 'settings.json'), ...['settings.json', 'settings.local.json'].map((f) => path.join(ctx.projectRoot, '.claude', f))] }))
             ctx.log('  !! claude-hud has no status line yet - run /alfred-code:init to set it up');
     };
     // The plugins a release cut (meta/retired-plugins.json) go the same way, each by its full spec and

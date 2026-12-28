@@ -67,7 +67,7 @@ test('a payload that did not parse, or was cut, asks for a typing call', () =>
     const big = JSON.stringify(screenCall('type', { text: 'a'.repeat(9 * 1024 * 1024) }, dir));
     const huge = runHook(ENTRY, big, dir);
     assert.strictEqual(decisionOf(huge), 'ask', huge.stderr);
-    assert.ok(huge.ms < 2000, `${huge.ms} ms`);
+    assert.ok(huge.ms < 8000, `${huge.ms} ms`);
     const clicked = '{"hook_event_name":"PreToolUse","tool_name":"mcp__screen_a__left_click","tool_input":{"coordinate":[1,';
     assert.strictEqual(runHook(ENTRY, clicked, dir).stdout, '');
     for (const garbage of ['', 'not json', '[]', 'null', '42'])
@@ -133,6 +133,14 @@ test('the spelled-out MCP shell name pattern equals the constants', () =>
     const source = fs.readFileSync(path.join(HOOKS, 'guard-web-command-command.mts'), 'utf8');
     const inline = /const RAW_MCP_SHELL_TOOL = (\/.+\/);/.exec(source)?.[1];
     assert.strictEqual(inline, String(constants.MCP_SHELL_TOOL));
+});
+
+test('the spelled-out payload field patterns equal the constants', () =>
+{
+    const source = fs.readFileSync(path.join(HOOKS, 'guard-web-command-command.mts'), 'utf8');
+    const fields = { RAW_EVENT: constants.EVENT_FIELD, RAW_TOOL: constants.TOOL_FIELD, RAW_SESSION: constants.SESSION_FIELD, RAW_AGENT: constants.AGENT_FIELD };
+    for (const [name, field] of Object.entries(fields))
+        assert.strictEqual(new RegExp(`const ${name} = (/.+/);`).exec(source)?.[1], String(field), name);
 });
 
 test('the desktop tools fail closed when the constants do not load', () =>

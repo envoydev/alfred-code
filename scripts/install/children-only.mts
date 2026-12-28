@@ -2,8 +2,9 @@
 // reader beside it (children-only-read.mts) loads the catalogs and the root's files and hands them here.
 
 import path from 'node:path';
+import { isPlainObject } from '../core/values.mts';
 
-export interface Signal { evidence: boolean; globs: string[] }
+interface Signal { evidence: boolean; globs: string[] }
 interface Child { skills: string[]; sameRepo?: boolean }
 interface SignalsInput { names: string[]; evidence: { skills?: unknown }; graph: { rules?: unknown }; stacks?: unknown }
 interface TrimmedInput
@@ -18,23 +19,22 @@ interface TrimmedInput
 
 const hasEvidence = (entry: unknown): boolean => !!entry && Object.values(entry).some((signal) => Array.isArray(signal) && signal.length > 0);
 
-const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const listOf = (entry: unknown, key: string): string[] => (isObject(entry) && Array.isArray(entry[key]) ? entry[key] as string[] : []);
+const listOf = (entry: unknown, key: string): string[] => (isPlainObject(entry) && Array.isArray(entry[key]) ? entry[key] as string[] : []);
 
 // { evidence, globs } for each name: `evidence` when evidence.skills holds a signal for it; `globs` the paths of each rule that
 // loads it, and of each rule of each stack that seeds it. A rule or a stack of the wrong shape gives no glob, so the skill
 // it would have signalled is trimmed by nothing.
 export function signalsOf({ names, evidence, graph, stacks }: SignalsInput): Map<string, Signal>
 {
-    const rules: Record<string, unknown> = isObject(graph.rules) ? graph.rules : {};
-    const evidenceSkills: Record<string, unknown> = isObject(evidence.skills) ? evidence.skills : {};
+    const rules: Record<string, unknown> = isPlainObject(graph.rules) ? graph.rules : {};
+    const evidenceSkills: Record<string, unknown> = isPlainObject(evidence.skills) ? evidence.skills : {};
     const pathsOf = (rule: string): string[] => listOf(rules[rule], 'paths');
     const out = new Map<string, Signal>();
     for (const name of names)
     {
         const globs = new Set<string>();
         for (const rule of Object.keys(rules)) if (listOf(rules[rule], 'skills').includes(name)) pathsOf(rule).forEach((glob) => globs.add(glob));
-        for (const stack of Object.values(isObject(stacks) ? stacks : {}))
+        for (const stack of Object.values(isPlainObject(stacks) ? stacks : {}))
         {
             if (!listOf(stack, 'skills').includes(name)) continue;
             for (const rule of listOf(stack, 'rules')) pathsOf(rule).forEach((glob) => globs.add(glob));

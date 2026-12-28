@@ -8,7 +8,6 @@ import { hashItem } from '../scripts/install/library.mts';
 import { gitState } from '../scripts/install/links.mts';
 import * as nativeRules from '../scripts/install/native-rules.mts';
 import { execCommand } from '../scripts/install/runtime.mts';
-import * as workspace from '../scripts/install/workspace.mts';
 import { seedRun, POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
 import { stampOf, store, claude, ledgerFiles, libraryOf, lineOf, lineIn, KID_SEL, gitInit, child, joinApi, ALWAYS_RULES, RULE_SEL, ruleNames, unmove } from './install-store-fixture.mts';
 

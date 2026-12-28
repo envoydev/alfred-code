@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { TMP, runIn, transcript, assistantRow, ctxRows, logEnv, close, ctxOf, askIn, oneQ, type Row, type Result, type Question } from './guard-stop-fresh-fixture.mts';
+import { TMP, runIn, transcript, assistantRow, ctxRows, logEnv, ctxOf, askIn, oneQ, type Row, type Result, type Question } from './guard-stop-fresh-fixture.mts';
 
 // Audit 2026-10-20 C37 (5e550010, 5e550125): a small close that never stated `Size:` escaped the review check, which keyed
 // on the close's own `Size: small`. The cycle's size is read from the transcript - the size stated earlier, else the

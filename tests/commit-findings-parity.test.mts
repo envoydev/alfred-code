@@ -2,7 +2,7 @@
 // One table of inputs runs through both, so a change to one that skips the other fails here.
 import test from 'node:test';
 import assert from 'node:assert';
-import { parseFindings as receiptParse } from '../stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts';
+import { parseFindings as receiptParse } from '../stack/skills/habits-commit-checkpoint/scripts/receipt-findings.mts';
 import { parseFindings as guardParse } from '../stack/hooks/guard-ungated-commit-findings.mts';
 
 const INPUTS: Array<[string, string | null | undefined]> = [

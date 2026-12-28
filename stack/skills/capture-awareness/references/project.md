@@ -83,7 +83,7 @@ How is the app started and reached for a manual check? The repo shows: <start co
 
 ```ask
 How does an agent log in? The repo shows: <a login route, an auth config - or no login>. Never type a password here - only the login steps, the account's role and WHERE its credentials already live (an env var, a file and key, a vault item).
-- 'A test account - name its keys and I add them to the sensitive data (Recommended)' - the report hands one `KEY=` line per key for `<data root>/.secrets`; the doc points at them
+- 'A test account - name its keys (Recommended)' - the report hands one `KEY=` line per key for `<data root>/.secrets`; the doc points at them
 - 'No login - the app is open' - the section says so
 - 'Unknown for now' - the section says unknown; the next capture asks again
 ```

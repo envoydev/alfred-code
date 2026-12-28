@@ -11,7 +11,7 @@ Layered internal structure. Load when the chosen internal style is clean. The sh
 - **Infrastructure** - EF `DbContext`, EF configs, migrations, and implementations of the Application interfaces.
 - **Api** - thin endpoints mapping HTTP <-> use case, nothing more.
 
-The folders follow the reference layout in `layered-architecture.md` - one layout for every internal style.
+The folders follow the reference layout in `layered-architecture.md` - the one layout for every style once a solution splits into projects.
 
 ## Rules that keep it clean
 

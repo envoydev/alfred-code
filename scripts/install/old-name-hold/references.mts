@@ -1,10 +1,7 @@
 // THE OLD-NAME HOLD (B4), the decision: which of the files the effects layer read still name `.sensitive-data`. Pure -
 // file texts in, relative paths out. Never returns a value from a file, only its path.
 import { OLD_NAME_PATTERN, OLD_TEMPLATE_LINES, SETTINGS_DIR, SETTINGS_FILE_PATTERN, INSTALLER_DENY_ROW, SCAN_COVERS, OLD_STORE_NAME, NEW_STORE_NAME } from './constants.mts';
-import type { InstalledPaths } from './installed.mts';
-
-interface OwnFiles { runBooks?: readonly string[]; installed?: InstalledPaths | undefined }
-interface FileText { path: string; text: string }
+import type { FileText, OwnFiles } from './types.mts';
 
 const isSettingsFile = (rel: string): boolean => rel.startsWith(`${SETTINGS_DIR}/`) && SETTINGS_FILE_PATTERN.test(rel.slice(SETTINGS_DIR.length + 1));
 const isRunBook = (runBooks: readonly string[], rel: string): boolean => runBooks.some((book) => rel === book || rel.endsWith(`/${book}`));
@@ -45,6 +42,6 @@ export function holdLines(root: string, references: readonly string[], capped: b
 {
     const lines = [`  !! sensitive: ${root}/${OLD_STORE_NAME} stays, both names stay readable - the scan covers ${SCAN_COVERS}`];
     for (const rel of references) lines.push(`  !! sensitive: ${rel} names ${root}/${OLD_STORE_NAME} - change it to ${root}/${NEW_STORE_NAME}; the next update renames the store once no file names the old one`);
-    if (capped) lines.push(`  !! sensitive: the scan stopped at ${maxFiles} files - a file it did not read may still name the old store, so the rename waits`);
+    if (capped) lines.push(`  !! sensitive: the scan stopped at ${maxFiles} files, or at its size or time limit - a file it did not read may still name the old store, so the rename waits`);
     return lines;
 }

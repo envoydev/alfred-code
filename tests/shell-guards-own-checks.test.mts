@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { askText, blockText, verdictOf } from '../scripts/hook-test-env.mts';
-import { repo } from './docs-fixture.mts';
-import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, build, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, deny, own, ZSH, DECLINED, type HookSpecific, type LedgerRow } from './shell-guards-fixture.mts';
+import { backgroundJobs, powershellWait } from '../stack/hooks/shell-guards-wait.mts';
+import { HOOKS, DISPATCH, shell, TMP, ROUTE_LEAD, git, project, PLUGIN_ROOT, run, bashPayload, ledgerRows, r, own, ZSH, DECLINED, type HookSpecific, type LedgerRow } from './shell-guards-fixture.mts';
 
 const rowsIn = (dir: string): LedgerRow[] => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'own.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
 test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quoted before any guard reads the command', () => {
@@ -27,6 +27,193 @@ test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quo
   // the guards judge the fixed command: the commit gate still blocks an unreceipted commit, and nothing else changes
   assert.equal(own(dir, 'echo ===== && git commit -am x', ZSH).verdict, 'ask', 'a block wins over the quoting');
 });
+// The one call a rewrite cannot reach in auto mode: one that asks to run outside the sandbox. Its own log folder, so
+// each case is a session's first.
+const unsandboxed = (dir: string, env: Record<string, string> = {}) => ({ env: { ...ZSH.env, ALFRED_CODE_HOOK_LOG_DIR: dir, ...env }, mode: 'auto', extra: { dangerouslyDisableSandbox: true } });
+test('in auto permission mode a bare pattern is rewritten as in every other mode', () => {
+  const dir = project('zshauto-');
+  for (const [command, quoted] of [['grep -rn --include=*.cs foo .', "grep -rn --include='*.cs' foo ."], ['echo =====', "echo '====='"]] as const) {
+    const res = own(dir, command, { ...ZSH, mode: 'auto' });
+    assert.deepEqual([res.verdict, res.command], [0, quoted], command);
+  }
+});
+test('outside the sandbox in auto mode the first bare pattern of a session is refused alone, later ones run as written', () => {
+  const dir = project('zshauto-');
+  assert.equal(own(dir, 'echo =====', unsandboxed(dir)).verdict, 'deny');
+  for (const command of ['echo =====', 'find . -name *.md']) {
+    const res = own(dir, command, unsandboxed(dir));
+    assert.deepEqual([res.verdict, res.command], [0, null], command);
+  }
+  // what runs as written is still judged by every guard
+  assert.equal(own(dir, 'echo ===== && git commit -am x', unsandboxed(dir)).verdict, 'ask');
+});
+const AUTO_QUOTED: Array<[string, string, string]> = [
+  ['a tool-owned glob', 'grep -n --include=*.ts foo a.txt', "grep -n --include='*.ts' foo a.txt"],
+  ['a bare =word', 'echo =====', "echo '====='"],
+];
+for (const [label, command, quoted] of AUTO_QUOTED) {
+  test(`outside the sandbox in auto mode ${label} is given back quoted, not rewritten`, () => {
+    const dir = project('zshauto-');
+    const res = own(dir, command, unsandboxed(dir));
+    assert.equal(res.verdict, 'deny');
+    assert.equal(res.command, null, 'no updatedInput');
+    assert.ok(res.text.split('\n').includes(quoted), `the quoted command on its own line: ${res.text}`);
+    const rows = rowsIn(dir).filter((x) => x.detail?.branch === 'zsh-quote');
+    assert.equal(rows.length, 1, 'one row');
+    assert.equal(rows[0]?.mode, undefined, 'a block row');
+    assert.equal(rows[0]?.detail?.permissionMode, 'auto');
+  });
+}
+test('outside auto mode a bare =word is still rewritten, and a quoted glob passes in auto mode', () => {
+  const dir = project('zshauto-');
+  for (const mode of ['default', 'acceptEdits', undefined]) {
+    assert.equal(own(dir, 'echo =====', { ...ZSH, ...(mode ? { mode } : {}) }).command, "echo '====='", String(mode));
+  }
+  const res = own(dir, "grep -n --include='*.ts' foo a.txt", { ...ZSH, mode: 'auto' });
+  assert.deepEqual([res.verdict, res.command], [0, null]);
+});
+test('in auto permission mode the quoted command is given beside the commit gate\'s own reason', () => {
+  const dir = project('zshauto-');
+  const gate = own(dir, "echo '=====' && git commit -am x", unsandboxed(dir));
+  const reason = /Blocked: git commit[^\n]*/.exec(gate.text)?.[0];
+  assert.ok(reason, `the gate blocks the quoted command alone: ${gate.text}`);
+  const res = own(dir, 'echo ===== && git commit -am x', unsandboxed(dir));
+  assert.equal(res.verdict, 'deny');
+  assert.ok(res.text.split('\n').includes("echo '=====' && git commit -am x"), res.text);
+  assert.ok(res.text.includes(reason), res.text);
+  assert.ok(res.text.indexOf(reason) < res.text.indexOf("echo '=====' && git"), `the gate's reason first: ${res.text}`);
+  assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/, 'nothing recommends running what another guard refuses');
+  assert.equal(res.command, null);
+});
+test('in auto permission mode a poll loop beside a bare glob is not recommended to run either', () => {
+  const dir = project('zshauto-');
+  const res = own(dir, 'until grep -q READY run.log; do sleep 5; done; echo =====', unsandboxed(dir));
+  assert.equal(res.verdict, 'deny');
+  assert.ok(res.text.indexOf('FOREGROUND wait') >= 0 && res.text.indexOf('FOREGROUND wait') < res.text.indexOf("echo '====='"), res.text);
+  assert.doesNotMatch(res.text, /Run it quoted|run the command with the bare pattern quoted/);
+});
+test('in auto permission mode the bare glob is a deny at every guard level', () => {
+  for (const level of ['high', 'medium', 'low']) {
+    const dir = project('zshauto-');
+    const res = own(dir, 'echo =====', unsandboxed(dir, { ALFRED_CODE_GUARD_LEVEL: level }));
+    assert.equal(res.verdict, 'deny', level);
+    assert.ok(res.text.split('\n').includes("echo '====='"), `${level}: ${res.text}`);
+    assert.doesNotMatch(res.text, /credential is masked/);
+  }
+});
+test('in auto permission mode a credential shape in the quoted command is masked', () => {
+  const dir = project('zshauto-');
+  const made = 'made-up-pass';
+  const res = own(dir, `echo ===== https://user:${made}@example.test/x`, unsandboxed(dir));
+  assert.ok(!res.text.includes(made) && !res.asked.includes(made), res.text);
+  assert.match(res.text, /echo '=====' https:\/\/[^\n]*<redacted>/);
+  assert.match(res.text, /A credential is masked here: put your own value back before you run it\./);
+});
+test('in auto permission mode a masked credential beside another refusal recommends no run', () => {
+  const dir = project('zshauto-');
+  const made = `ghp_${'a1B2'.repeat(9)}`;
+  const res = own(dir, `echo ===== ${made}`, unsandboxed(dir));
+  assert.equal(res.verdict, 'deny');
+  assert.ok(!res.text.includes(made), res.text);
+  assert.match(res.text, /A credential is masked here\./);
+  assert.doesNotMatch(res.text, /put your own value back|before you run it|Run it quoted|run the command with the bare pattern quoted/);
+});
+test('under zsh only a =word that no command name follows is quoted: =ls is the path of ls', () => {
+  const dir = project('zsh-');
+  for (const command of ['echo =ls', 'echo =/bin/ls', 'echo =_x', 'echo =.x', 'echo =7z'])
+    assert.equal(own(dir, command, ZSH).command, null, `left as written: ${command}`);
+  assert.equal(own(dir, 'echo =ls', { ...ZSH, mode: 'auto' }).verdict, 0);
+  assert.equal(own(dir, 'echo ==x', ZSH).command, "echo '==x'");
+});
+// A command the guards cannot read inside the hook's time is refused unread: a hook that times out lets the call through.
+const LIMIT = 256 * 1024;
+const TOO_LONG = /too long to read/;
+const filled = (length: number): string => `echo ${'a '.repeat(length)}`.slice(0, length);
+const note = (head: string, size: number, rest = ''): string => `${head}\n${'plain words\n'.repeat(Math.ceil(size / 12))}EOF${rest}`;
+test('a shell command of the length limit is judged, and one over it is refused unread', () => {
+  const dir = project('long-');
+  assert.equal(own(dir, filled(LIMIT)).verdict, 0);
+  const over = own(dir, filled(LIMIT + 1));
+  assert.equal(over.verdict, 'deny');
+  assert.match(over.text, TOO_LONG);
+  assert.ok(rowsIn(dir).some((x) => !x.mode && x.detail?.branch === 'too-long'), 'a block row');
+});
+test('rm of 100,000 names is refused inside 10 seconds', () => {
+  const dir = project('long-');
+  const at = Date.now();
+  const res = own(dir, `rm ${Array.from({ length: 100_000 }, (_, i) => `f${i}`).join(' ')}`);
+  assert.ok(Date.now() - at < 10_000, `answered in ${Date.now() - at} ms`);
+  assert.equal(res.verdict, 'deny');
+  assert.match(res.text, TOO_LONG);
+});
+test('a note body the parse does not read is no part of the length', () => {
+  const dir = project('long-');
+  for (const command of [note("cat > notes.md <<'EOF'", 300_000), note("mkdir -p docs && cat >> docs/n.md <<'EOF'", 300_000, '\ngit add docs/n.md')])
+    assert.equal(own(dir, command).verdict, 0, command.slice(0, 60));
+});
+test('a body the parse reads counts: fed to a shell, unquoted, or written to a file the command runs', () => {
+  const dir = project('long-');
+  for (const command of [note("bash <<'EOF'", 300_000), note('cat > notes.md <<EOF', 300_000), note("cat <<'EOF' | sh", 300_000), note("cat > b.sh <<'EOF'", 300_000, '\nsh b.sh')])
+    assert.match(own(dir, command).text, TOO_LONG, command.slice(0, 40));
+});
+test('a loop the command itself puts in the background is no foreground wait', () => {
+  const dir = project('poll-');
+  for (const command of [
+    'while true; do date >> t.log; sleep 2; done &',
+    'until test -f f; do sleep 2; done > w.log 2>&1 &\necho started',
+    '(until grep -q READY run.log; do sleep 5; done; echo ok) &',
+    '{ while true; do sleep 5; done; } >/dev/null 2>&1 &',
+    'nohup sh -c "while true; do date; sleep 2; done" > "w.log" 2>&1 &',
+    'tail -f run.log > copy.log &',
+  ]) assert.equal(own(dir, command).verdict, 0, command);
+  for (const command of [
+    'while true; do sleep 2; done & wait',
+    '(until test -f f; do sleep 2; done) &\nwait $!',
+    'nohup sh -c "while true; do sleep 2; done" &\nfg',
+    'while true; do sleep 2; done && echo ok',
+    'until test -f f; do sleep 2; done; sleep 1 &',
+    'while true; do sleep 5 & wait; done',
+    '(sleep 1 &); until test -f f; do sleep 2; done',
+    'until test -f f; do sleep 2; done |& cat',
+    'until test -f f; do sleep 2; done &> w.log',
+    'until test -f f; do sleep 2; done 2>&1',
+    'echo "x ) &"; until test -f f; do sleep 2; done',
+  ]) assert.equal(own(dir, command).verdict, 'ask', command);
+});
+test('a wait behind a `&` that something still waits for is a foreground wait', () => {
+  const dir = project('poll-held-');
+  for (const command of [
+    'x=$(while true; do sleep 2; done &)',
+    'x="y"; echo "$x" $( (while true; do sleep 2; done) & )',
+    '{ while true; do sleep 2; done & } | cat',
+    '(while true; do sleep 2; done &) 2>&1 | tee w.log',
+    'while true; do sleep 2; done; echo done &',
+    '{ while true; do sleep 2; done; } & "wait"',
+    "(while true; do sleep 2; done) & 'fg'",
+  ]) assert.equal(own(dir, command).verdict, 'ask', command);
+  for (const command of [
+    'echo "$(date)"; while true; do sleep 2; done &',
+    '(while true; do sleep 2; done) & echo "wait"',
+    '{ while true; do sleep 2; done & } || true',
+    'for f in a b; do while true; do sleep 2; done; done &',
+  ]) assert.equal(own(dir, command).verdict, 0, command);
+});
+test('the background job reader takes time in step with the command', () => {
+  const shapes = {
+    digits: (n: number) => `a ${'1'.repeat(n)} &`,
+    redirects: (n: number) => `a ${'>f '.repeat(n / 3)}&`,
+    'redirect jobs': (n: number) => 'a>b & '.repeat(n / 6),
+    'sleep jobs': (n: number) => 'sleep 1 & '.repeat(n / 10),
+    closers: (n: number) => ') & '.repeat(n / 4),
+    dones: (n: number) => 'done & '.repeat(n / 7),
+  };
+  for (const [name, make] of Object.entries(shapes)) {
+    const took = (text: string) => Math.min(...[1, 2, 3].map(() => { const from = process.hrtime.bigint(); backgroundJobs(text, text); return Number(process.hrtime.bigint() - from) / 1e6; }));
+    const small = Math.max(took(make(15_000)), 5);
+    const large = took(make(45_000));
+    assert.ok(large <= 4 * small, `${name}: ${large.toFixed(0)}ms against ${small.toFixed(0)}ms`);
+  }
+});
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');
   const r = own(dir, 'until grep -q READY run.log; do sleep 5; done');
@@ -35,6 +222,10 @@ test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is block
   assert.doesNotMatch(r.text, /timeout 60 <the loop>/, 'no bounded-loop hint - the model chained them (deep hooks review 2026-10-16)');
   assert.equal(own(dir, 'while true; do curl -s localhost:1 && break; sleep 2; done').verdict, 'ask');
   assert.equal(own(dir, "bash -c 'until test -f done.flag; do sleep 1; done'").verdict, 'ask', 'inside a shell -c string');
+  for (const shellWord of ['bash -lc', 'zsh -ic', 'bash -e -c', 'sh -ec'])
+    assert.equal(own(dir, `${shellWord} 'until test -f done.flag; do sleep 1; done'`).verdict, 'ask', `inside a ${shellWord} string`);
+  assert.equal(own(dir, 'gtimeout 60 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 0, 'coreutils on macOS names it gtimeout');
+  assert.equal(own(dir, 'gtimeout 600 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 'ask', 'its 600s bound is the wait too');
   assert.equal(own(dir, 'until grep -q READY run.log; do sleep 5; done', { extra: { run_in_background: true } }).verdict, 0, 'in the background');
   assert.equal(own(dir, 'timeout 60 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 0, 'bounded at 60s');
   assert.equal(own(dir, 'timeout 600 bash -c "until test -f done.flag; do sleep 1; done"').verdict, 'ask', 'a 600s bound is the wait it replaces');
@@ -79,6 +270,17 @@ test('B13-RG1: a foreground PowerShell poll loop or Get-Content -Wait is blocked
     "Write-Host 'while (1) { Start-Sleep 1 }'", 'Write-Host "do { sleep 1 }"', '# while ($true) { Start-Sleep 1 }', 'Get-Content run.log | Select-String -Pattern Wait'])
     assert.equal(ps(c).verdict, 0, `PowerShell: ${c} passes`);
   assert.ok(rowsIn(dir).some((x) => !x.mode && x.tool === 'PowerShell' && x.detail && x.detail.branch === 'poll-loop'), 'a block row on the PowerShell route');
+});
+test('a PowerShell sleep counts inside a loop alone, its condition included', () =>
+{
+  for (const c of ['while ($i -lt 3) { $i++ }\nStart-Sleep 2', 'do { $i++ } while ($i -lt 3); Start-Sleep -Seconds 5; Get-Content run.log', 'do { $i++ } until ($i -gt 3)\nsleep 1', 'while ($a) { foreach ($b in $c) { $b } }; & { Start-Sleep 1 }'])
+    assert.equal(powershellWait(c), false, c);
+  for (const c of ['while ($true)\n{\n  if (Test-Path x) { break }\n  Start-Sleep 5\n}', 'do\n{ Start-Sleep 5 } while (-not (Test-Path x))', 'while (-not (Test-Path x)) { foreach ($f in 1..3) { Start-Sleep 1 } }',
+    'while ((Start-Sleep 1) -or $true) { $i++ }', 'do { Get-Date } until (Start-Sleep 5)', 'while ($i -lt 3) { $i++ }; while ($true) { sleep 1 }', 'while ($true) { Start-Sleep 5'])
+    assert.equal(powershellWait(c), true, c);
+  const start = process.hrtime.bigint();
+  powershellWait('while ('.repeat(7000));
+  assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 1000, 'unclosed brackets stay linear');
 });
 // audit 2026-10-14 RU04: the watch mechanics left the always-on quality-gates rule (533 chars every session) for the
 // first background call of each actor, where they apply (a background Bash call in 24.8% of sessions).
@@ -165,14 +367,41 @@ test('audit 2026-10-10: an unaddressed sed -i s/// over several lines of its fil
   assert.equal(own(dir, "sed -i '' '2s/^- status: TODO$/- status: IN_PROGRESS/' plan.md").context, '', 'an addressed command');
   assert.equal(own(dir, "sed -i '' 's/^# plan$/# Plan/' plan.md").context, '', 'one line matches');
   assert.equal(own(dir, "sed -i '' 's/(/[/' plan.md").context, '', 'a pattern that is not a regex in JS is skipped, never thrown');
+  assert.match(own(dir, "sed -i .bak 's/^- status: TODO$/- status: DONE/' plan.md").context, /matches 2 lines of plan\.md/, 'a BSD backup suffix');
+  assert.match(own(dir, "sed -i '' --expression='s/^- status: TODO$/- status: DONE/' plan.md").context, /matches 2 lines of plan\.md/, 'the long spelling');
   const sedRow = rowsIn(dir).find((x) => x.detail && x.detail.branch === 'sed-multi-match');
   assert.strictEqual(sedRow?.kind, 'sed-multi-match', 'the probe row names its kind (item 7)');
+});
+test('the sed note counts the file of the folder a cd moved to', () => {
+  const dir = project('sed-cd-');
+  fs.mkdirSync(path.join(dir, 'pkg'));
+  fs.writeFileSync(path.join(dir, 'a.md'), 'foo\nx\nfoo\n');
+  fs.writeFileSync(path.join(dir, 'pkg', 'a.md'), 'foo\n');
+  fs.writeFileSync(path.join(dir, 'pkg', 'b.md'), 'x\nfoo\nfoo\n');
+  const note = (command: string) => own(dir, command).context;
+  for (const c of ["cd pkg && sed -i 's/foo/bar/' a.md", "(cd pkg && sed -i 's/foo/bar/' a.md)", 'cd "$SOMEWHERE" && sed -i \'s/foo/bar/\' a.md']) assert.equal(note(c), '', c);
+  assert.match(note("cd pkg && sed -i 's/foo/bar/' b.md"), /matches 2 lines of b\.md \(lines 2, 3\)/);
+  for (const c of ["(cd pkg; ls); sed -i 's/foo/bar/' a.md", "cd pkg; cd ..; sed -i 's/foo/bar/' a.md", "sed -i 's/foo/bar/' a.md && cd pkg"]) assert.match(note(c), /matches 2 lines of a\.md \(lines 1, 3\)/, c);
+  fs.mkdirSync(path.join(dir, 'lib'));
+  fs.writeFileSync(path.join(dir, 'lib', 'b.md'), 'foo\nfoo\nfoo\n');
+  const inPkg = "cd pkg && sed -i 's/foo/bar/' b.md";
+  const inLib = "cd ../lib && sed -i 's/foo/bar/' b.md";
+  assert.match(note(`${inPkg}; ${inLib}`), /matches 2 lines of b\.md/, 'the first call, in pkg');
+  assert.match(note(`cd lib && sed -i 's/foo/bar/' b.md; cd ../pkg && sed -i 's/foo/bar/' b.md`), /matches 3 lines of b\.md/, 'the first call, in lib');
+  assert.match(note(`cd pkg && sed -i 's/foo/bar/' a.md; ${inLib}`), /matches 3 lines of b\.md/, 'the second call, in lib');
+  const many = process.hrtime.bigint();
+  assert.equal(own(dir, "cd pkg; sed -i s/a/b/ absent.txt; cd ..;".repeat(1500)).status, 0);
+  assert.ok(Number(process.hrtime.bigint() - many) / 1e6 < 60_000, 'one folder reader for all of them');
+  const start = process.hrtime.bigint();
+  own(dir, "sed -i s/a/b/ absent.txt;".repeat(3000));
+  assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 6000, 'one scan for all of them');
 });
 test('stage 1 A3: a recursive symbol grep in the main session writes no probe row', () => {
   const dir = project('sym-');
   assert.equal(own(dir, 'grep -rn SearchTermNormalizer .').status, 0);
   assert.equal(own(dir, 'grep -rn "cartTotal(" .').status, 0);
-  assert.deepStrictEqual(rowsIn(dir).filter((x) => x.mode === 'probe'), [], 'the symbol-grep probe is gone');
+  // a dispatcher run past 1,000 ms adds its own 'slow' probe row by design
+  assert.deepStrictEqual(rowsIn(dir).filter((x) => x.mode === 'probe' && x.kind !== 'slow'), [], 'the symbol-grep probe is gone');
 });
 test('audit 2026-10-10: the dispatcher\'s own checks stand down where the stack does - a repo never set up, hook_profile minimal', () => {
   const bare = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'unset-')));

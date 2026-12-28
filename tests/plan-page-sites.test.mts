@@ -19,13 +19,11 @@ const ASK_SITES: [string, string][] = [
     ['stack/skills/task-solve-cross/SKILL.md', 'The plan passed the audit'],
     ['stack/skills/task-solve-cross/SKILL.md', 'Full spec - designed and audited in one step (<the five audit verdicts>)'],
     ['stack/skills/task-build-from-scratch/SKILL.md', '<slice> plan, <N> tasks. Build it?'],
-    ['stack/skills/loop-architecture-quality/SKILL.md', '<plan id>, <N> tasks. Build it?'],
-    ['stack/skills/loop-code-quality/SKILL.md', '<plan id>, <N> tasks. Build it?'],
-    ['stack/skills/loop-test-coverage-quality/SKILL.md', '<plan id>, <N> tasks. Build it?'],
     ['stack/skills/task-implement/SKILL.md', '<plan> is not approved. Build it?'],
+    ['stack/skills/loop-quality/references/substantial-tier.md', '<plan id>, <N> tasks. Build it?'],
 ];
 const PROTOCOLS = [
-    'task-solve-cross', 'loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch',
+    'task-solve-cross', 'task-build-from-scratch', 'loop-quality',
 ].map((skill) => `stack/skills/${skill}/references/domain-trio-protocol.md`);
 const SITE_FILES = [...new Set(ASK_SITES.map(([file]) => file)), ...PROTOCOLS.slice(1)];
 const OWNER = 'stack/skills/task-solve/SKILL.md';
@@ -34,6 +32,8 @@ const NON_SITES: [string, RegExp][] = [
     ['stack/skills/issue-diagnoser/SKILL.md', /Build it from that file|Build it here: \/task-solve|Build it in a fresh session/],
     ['stack/skills/task-implement/SKILL.md', /Build it here\?/],
     ['stack/skills/habits-explain-topic/SKILL.md', /Build it as one self-contained HTML file/],
+    // names the labels that open the plan's lines; puts no ask
+    ['stack/skills/habits-plan-writing/SKILL.md', /The lines open with the user's own pick/],
     ['stack/skills/dotnet-hosted-services/references/resilience-and-io.md', /Build it:/],
 ];
 const APPROVAL_LABEL = /Approve and build|Approve - build|Build as planned|Build it/;
@@ -80,7 +80,7 @@ test('the sentence count per file', () =>
         assert.equal(n, COPIES[file] ?? 1, `${file}: ${n} copies of the sentence`);
         total += n;
     }
-    assert.equal(total, 14, 'fourteen copies in all');
+    assert.equal(total, 10, 'ten copies in all');
 });
 
 test('no approval label outside the ten sites and the non-sites', () =>
@@ -122,7 +122,7 @@ test('the pin is registered', () =>
     const sites: { file: string; marker: string }[] = rule.sites;
     const expected = [...new Set(ASK_SITES.map(([file]) => file))].filter((f) => f !== OWNER).concat(PROTOCOLS);
     assert.deepEqual(sites.map((s) => s.file).sort(), expected.sort());
-    assert.equal(sites.length, 11);
+    assert.equal(sites.length, 7);
     for (const s of sites) assert.equal(s.marker, PIN, `${s.file}: marker`);
 });
 

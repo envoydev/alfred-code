@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { planFolder } from './plan-folder-fixture.mts';
-import { WINDOW_ACCOUNT, project, userRow, usageRow, startText, reply, point, type Row, type HookResult, type Project } from './compact-state-fixture.mts';
+import { WINDOW_ACCOUNT, project, userRow, usageRow, startText, point, type Row, type HookResult, type Project } from './compact-state-fixture.mts';
 
 const toolUse = (name: string, input: Row) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name, input }] } });
 test('compact-state: PreCompact writes the live plan, the flow stamps with ages and the files this session wrote', () =>
@@ -194,6 +194,20 @@ test('compact-state: a Windows plan path - backslashes, as Claude Code writes fi
     const tp = p.transcript([toolUse('Edit', { file_path: 'C:\\r\\.alfred\\docs\\plans\\2026-10-11-live.md', old_string: 'a', new_string: 'b' })]);
     p.run({ hook_event_name: 'PreCompact', trigger: 'auto', transcript_path: tp });
     assert.match(fs.readFileSync(p.state, 'utf8'), /^live plan: C:\\r\\\.alfred\\docs\\plans\\2026-10-11-live\.md$/m);
+});
+// Audit 2026-12-25 B11-7: the path was cut at its last space or quote, so a resume was sent to a file that is not there.
+test('compact-state: a plan path with a space or an apostrophe is named whole', () =>
+{
+    const live = (name: string, input: Row) =>
+    {
+        const p = project();
+        p.run({ hook_event_name: 'PreCompact', trigger: 'auto', transcript_path: p.transcript([toolUse(name, input)]) });
+        return /^live plan: (.*)$/m.exec(fs.readFileSync(p.state, 'utf8'))?.[1];
+    };
+    for (const file of ['/r/My Project/.alfred/docs/plans/csv export.md', '/r/o\'neil/plans/csv.md', 'C:\\r\\My Project\\plans\\csv.md']) assert.strictEqual(live('Edit', { file_path: file }), file);
+    assert.strictEqual(live('Bash', { command: 'cat "/r/My Project/plans/csv.md" | head' }), '/r/My Project/plans/csv.md');
+    assert.strictEqual(live('Bash', { command: 'cat docs/plans/a.md && cat docs/plans/b.md' }), 'docs/plans/b.md');
+    assert.strictEqual(live('Bash', { command: 'git commit -m "add docs/plans/a.md"' }), 'docs/plans/a.md');
 });
 test('compact-state: compact-points.json is read from state/sessions/, else from the legacy flow/ (2.8.0)', async () =>
 {

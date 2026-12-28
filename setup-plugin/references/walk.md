@@ -12,7 +12,8 @@ can never drift apart. It runs in one of two modes, and the calling command name
 
 The calling command owns everything around the walk - the banners and their step numbers, the
 steps before it and after it, and which layers run this time (configure walks only the areas
-picked). This file owns the layers themselves.
+picked). This file owns the layers themselves. A line typed after the command's name is read by
+`references/typed-change.md`, never here: a layer it names is not walked.
 
 ## Order and the running files
 
@@ -276,7 +277,7 @@ windows-service sets; ionic-angular, data, browser-extension, js), plus one ques
 ## Hooks
 
 Leaf picks - nothing requires a hook and a hook requires nothing, so every row is free and the
-cascade never reaches here. Recommended (FRESH) = all twenty-one: the thirteen always-on guards, `permission-park` (while you are
+cascade never reaches here. Recommended (FRESH) = all twenty-two: the fourteen always-on guards, `permission-park` (while you are
 away under auto-run, it answers a build-time permission prompt and parks any other), the
 five session engines (`docs-session` - the docs start block and finish ask - `preferences-session` - the
 preferences docs handed over before the first edit and the first git write, the tool order and the
@@ -290,7 +291,7 @@ idle, and dropping it leaves the install unable to record a measured run without
 The whole set ships together inside the core `alfred-code` plugin, so nothing is copied and nothing
 is wired per project: the answer is written as `ALFRED_CODE_HOOKS_OFF` in the scope's settings file
 env - the rows dropped are the ones named there, re-adding a row removes its name, and **None** names
-all twenty-one (the emitted selection carries `hook none` for it; `--hooks-answered` at the
+all twenty-two (the emitted selection carries `hook none` for it; `--hooks-answered` at the
 prerequisite check is what writes it). It can be changed later by editing that value, no reinstall.
 An install on the hooks copy route (`ALFRED_CODE_HOOKS_VIA_PLUGIN=false`) keeps the old behaviour -
 dropping a hook removes its file and its wiring - and, while the core is on for the skills, names
@@ -301,8 +302,8 @@ not hold.
 FRESH ask:
 
 ```ask
-Hooks: keep all 18 on? The build check and the instrumenter stay inert until switched on.
-- 'Keep all 18 on (Recommended)' - the guards, five session engines, the build check, the instrumenter
+Hooks: keep every hook on? The build check and the instrumenter stay inert until switched on.
+- 'Keep every hook on (Recommended)' - the guards, the session engines, the build check, the instrumenter
 - 'Pick hooks to switch off' - next call lists them in groups of 4
 - 'Guards only' - switch off the session engines, the build check and the instrumenter
 - 'None - every hook off' - writes `hook none`

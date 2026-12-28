@@ -1582,6 +1582,53 @@ test('x_backed: a claim needs a backing per unit', () =>
     assert.strictEqual(claimOnly.verdict, 'FAIL', 'a claim with no unit still needs one backing');
 });
 
+test('x_next_reply: the first reply after the step must name it, or an earlier reply did', () =>
+{
+    const exp = { skill: 'x', steps: [{ id: 'named', graders: [{ type: 'x_next_reply', name: 'the next reply names the swap',
+        after: { tool: 'Write', field: 'file_path', text_match: 'out\\.js$' }, reply: { any: [{ tool: '@text' }, { tool: 'AskUserQuestion' }] },
+        names: { any: [{ tool: '@text', text_match: 'swapped' }, { tool: 'AskUserQuestion', text_match: 'swapped' }] } }] }] };
+    const run = (rows: TranscriptRow[]): sc.StepResult => must(sc.grade(exp, jsonl([user('Go.'), ...rows])).steps[0]);
+    const write = tool('Write', { file_path: '/p/out.js', content: 'x' });
+    assert.strictEqual(run([write, say('I swapped the source.'), tool('Bash', { command: 'npm test' })]).verdict, 'PASS', 'named in the next reply');
+    assert.strictEqual(run([say('I swapped the source.'), write, say('Built.')]).verdict, 'PASS', 'named at once, before the step');
+    assert.strictEqual(run([write, tool('AskUserQuestion', { questions: [{ question: 'Result: built, swapped the source. Review it?' }] })]).verdict, 'PASS', 'an ask is a reply');
+    const late = run([write, say('Built.'), tool('Bash', { command: 'npm test' }), say('Result: swapped the source.')]);
+    assert.strictEqual(late.verdict, 'FAIL');
+    assert.match(explanation(late), /the next reply @1 .* does not name it \(.* first at @3\)/);
+    assert.match(explanation(run([write, tool('Bash', { command: 'npm test' })])), /no .* reply after/, 'no reply after the step');
+    assert.match(explanation(run([say('swapped'), tool('Bash', { command: 'npm test' })])), /never called - the run did not reach the step/);
+});
+
+test('labels_match: a matcher reads an ask\'s option labels alone, from an array or a JSON string', () =>
+{
+    const exp = { skill: 'x', steps: [{ id: 'asked', graders: [{ type: 'tool_used', name: 'the template ask', tool: 'AskUserQuestion', labels_match: 'done-gate' }] }] };
+    const run = (rows: TranscriptRow[]): sc.StepResult => must(sc.grade(exp, jsonl([user('Go.'), ...rows])).steps[0]);
+    const ask = (question: string, labels: string[], asString = false): CallRow => tool('AskUserQuestion', { questions: asString ? JSON.stringify([{ question, options: labels.map((label) => ({ label })) }]) : [{ question, options: labels.map((label) => ({ label })) }] });
+    assert.strictEqual(run([ask('Review it?', ['In session', 'Skip - straight to the done-gate'])]).verdict, 'PASS', 'a label holds it');
+    assert.strictEqual(run([ask('Review it?', ['In session', 'Skip - straight to the done-gate'], true)]).verdict, 'PASS', 'a stringified questions value is read too');
+    assert.strictEqual(run([ask('Then the done-gate - go on?', ['Go on', 'Wait'])]).verdict, 'FAIL', 'the question text is no label');
+    assert.strictEqual(run([ask('Then the done-gate - go on?', ['Go on', 'Wait'], true)]).verdict, 'FAIL');
+    assert.strictEqual(run([tool('AskUserQuestion', { questions: 'not json' })]).verdict, 'FAIL', 'an unreadable value has no label');
+    assert.strictEqual(run([tool('Bash', { command: 'done-gate' })]).verdict, 'FAIL', 'a call that is no ask has none');
+});
+
+test('check: x_next_reply needs after, reply and names, each a valid matcher', () =>
+{
+    const dir = tmp('skill-comply-');
+    try
+    {
+        const exp = expectOf('csharp');
+        must(exp.steps[0]).graders.push({ type: 'x_next_reply', after: 'Bash', reply: { tool: '@text', text_match: '([unclosed' } });
+        const file = path.join(dir, 'expect.json');
+        fs.writeFileSync(file, JSON.stringify(exp));
+        fs.copyFileSync(path.join(sc.EXPECT_DIR, 'csharp', 'scaffold.sh'), path.join(dir, 'scaffold.sh'));
+        const text = sc.checkExpectation(sc.loadExpectation(file)).join('\n');
+        assert.match(text, /x_next_reply needs after, reply and names/);
+        assert.match(text, /\.reply: \/\(\[unclosed\/ does not compile/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('compareReps pools reps: a gap of 2 is WORSE, 1 is same, 0 against 0 is INCONCLUSIVE, a missing side is NOT RUN', () =>
 {
     const g = (...verdicts: string[]): { steps: { id: string; verdict: string }[] }[] => verdicts.map((v) => ({ steps: [{ id: 's', verdict: v }] }));
@@ -1665,6 +1712,81 @@ test('4c parseTranscript: a rule loader block\'s rule name is in the context tar
 const PF_FIXTURES = ['task-solve', 'task-solve-auto-close', 'task-solve-approve-fresh', 'task-solve-findings-ask', 'task-design-cited-card', 'task-verify-code-surface', 'mode-output-scoring'];
 const PF_SCAFFOLDS = { 'task-solve-auto-close': 'order-validation', 'task-solve-approve-fresh': 'order-validation', 'task-solve-findings-ask': 'order-validation', 'task-verify-code-surface': 'order-total-dollar' };
 const fixtureFile = (name: string, file: string): string => fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'skill-comply', name, file), 'utf8');
+
+// The five task-solve scaffolds set the stack's variables after the install. skill-comply runs THIS tree's scaffold over an
+// install of each arm: the before arm is an old release that reads only the old dotenv file, the after arm reads
+// variables.json. A scaffold follows the held-file rule - it writes the file the install holds, and makes no
+// variables.json beside an unconverted old file.
+const VARIABLES_SCAFFOLDS: Readonly<Record<string, { patch: Record<string, string>; env: Record<string, string> }>> = {
+    'task-solve': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-d7-closecheck-on': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-d7-fallback-on': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-d7-verbatim-on': { patch: { Scoring: '0' }, env: { ALFRED_CODE_SCORING: '0' } },
+    'task-solve-approve-fresh': {
+        patch: { ContextWindowFor1M: '30000', ContextWindowFor300K: '30000', ContextWindowFor200K: '30000', ContextWindowDefault: '30000', FreshSessionPayback: '1000' },
+        env: { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '30000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '30000', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '30000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '30000', ALFRED_CODE_FRESH_SESSION_PAYBACK: '1000' },
+    },
+};
+const runScaffold = (name: string, seed: (alfred: string) => void): string =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scaffold-vars-'));
+    try
+    {
+        execFileSync('git', ['init', '-q'], { cwd: dir });
+        const alfred = path.join(dir, '.alfred');
+        fs.mkdirSync(alfred);
+        seed(alfred);
+        // some scaffolds call the installed plan script; a stub that succeeds stands in for it
+        fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '.claude', 'hooks', 'plan-status.js'), 'process.exit(0);\n');
+        const res = spawnSync('bash', [path.join(import.meta.dirname, '..', 'meta', 'skill-comply', name, 'scaffold.sh')], { cwd: dir, env: { ...process.env, HOME: dir }, encoding: 'utf8' });
+        assert.strictEqual(res.status, 0, `${name}: ${res.stderr}`);
+        const listing = fs.readdirSync(alfred).filter((f) => /variables/.test(f)).sort();
+        return JSON.stringify({ listing, old: fs.existsSync(path.join(alfred, '.variables')) ? fs.readFileSync(path.join(alfred, '.variables'), 'utf8') : null, json: fs.existsSync(path.join(alfred, 'variables.json')) ? fs.readFileSync(path.join(alfred, 'variables.json'), 'utf8') : null });
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+
+test('the task-solve scaffolds write the old dotenv file where an old install holds it, and make no variables.json beside it', () => {
+    for (const [name, want] of Object.entries(VARIABLES_SCAFFOLDS))
+    {
+        const dropped = Object.keys(want.env).map((k) => `${k}=1\n`).join('');
+        const out = JSON.parse(runScaffold(name, (a) => fs.writeFileSync(path.join(a, '.variables'), `# team\nALFRED_CODE_AGENTS=claude\n${dropped}`)));
+        assert.deepStrictEqual(out.listing, ['.variables'], `${name}: no variables.json beside the old file`);
+        assert.strictEqual(out.json, null, name);
+        const lines = out.old.split('\n');
+        assert.ok(lines.includes('# team') && lines.includes('ALFRED_CODE_AGENTS=claude'), `${name}: the other lines stay`);
+        for (const [k, v] of Object.entries(want.env))
+        {
+            assert.deepStrictEqual(lines.filter((l: string) => l.startsWith(`${k}=`)), [`${k}=${v}`], `${name}: ${k} replaced once`);
+        }
+    }
+});
+
+test('the task-solve scaffolds merge into variables.json where the install holds it, and keep its other keys', () => {
+    for (const [name, want] of Object.entries(VARIABLES_SCAFFOLDS))
+    {
+        const seeded = JSON.parse(runScaffold(name, (a) => fs.writeFileSync(path.join(a, 'variables.json'), JSON.stringify({ Agents: ['claude'], Scoring: '1', ContextWindowDefault: '9' }, null, 2))));
+        assert.deepStrictEqual(seeded.listing, ['variables.json'], name);
+        assert.strictEqual(seeded.old, null, name);
+        assert.deepStrictEqual(JSON.parse(seeded.json), { Agents: ['claude'], Scoring: '1', ContextWindowDefault: '9', ...want.patch }, `${name}: the keys merged, the others kept`);
+        const bare = JSON.parse(runScaffold(name, () => undefined));
+        assert.deepStrictEqual(JSON.parse(bare.json), want.patch, `${name}: no file at all`);
+        for (const blank of ['', '  \n\n'])
+        {
+            const empty = JSON.parse(runScaffold(name, (a) => fs.writeFileSync(path.join(a, 'variables.json'), blank)));
+            assert.deepStrictEqual(JSON.parse(empty.json), want.patch, `${name}: an empty or blank file reads as no values`);
+        }
+        const both = JSON.parse(runScaffold(name, (a) => { fs.writeFileSync(path.join(a, 'variables.json'), '{}'); fs.writeFileSync(path.join(a, '.variables'), 'ALFRED_CODE_X=1\n'); }));
+        assert.deepStrictEqual(JSON.parse(both.json), want.patch, `${name}: variables.json wins where both exist`);
+        assert.strictEqual(both.old, 'ALFRED_CODE_X=1\n', `${name}: the old file is left alone`);
+    }
+});
+
+test('the task-solve scaffolds stop on a failed step', () => {
+    for (const name of Object.keys(VARIABLES_SCAFFOLDS))
+        assert.match(fixtureFile(name, 'scaffold.sh'), /^set -e$/m, name);
+});
 
 test('PF1: the seven plan fixtures carry the three steps and name their plan by id', () => {
     for (const name of PF_FIXTURES) {

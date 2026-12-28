@@ -40,4 +40,5 @@ one-change-per-step) still govern.
 ## Tooling
 
 - The generic upgrade sweep and the Upgrade Assistant vs Copilot tool choice are in SKILL.md's Flow B.
-  Add the .NET Portability Analyzer / API Port to inventory unavailable APIs before you start.
+  Run the picked tool's assessment to inventory unavailable APIs before you start. The older .NET Portability
+  Analyzer (API Port) is deprecated and its backend is shut down - do not plan on it.

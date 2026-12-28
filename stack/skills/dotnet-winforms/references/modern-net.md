@@ -140,7 +140,7 @@ rollback - is the `dotnet-migrate` skill's. These are the deltas particular to W
    call. The WinForms/VB delta: the Assistant does not recognize `System.Configuration` settings files
    or `My.*` extensions, so migrated VB libraries need manual `net10.0-windows` + `<UseWindowsForms>`
    fixes.
-4. **The default-font re-serialization trap.** The WinForms default moved from MS Sans Serif 8.25pt to
+4. **The default-font re-serialization trap.** The WinForms default moved from Microsoft Sans Serif 8.25pt to
    **Segoe UI 9pt**, so opening a form in the new designer re-serializes `AutoScaleDimensions`, control
    `Location` / `Size`, and `Margin` - which shifts layouts, breaks apps that persist window sizes, and
    can stomp user-set `DataGridView` font styles. Mitigate with `Application.SetDefaultFont(...)` and
@@ -157,11 +157,9 @@ rollback - is the `dotnet-migrate` skill's. These are the deltas particular to W
 - **ClickOnce** (VS 2019 16.8+) is supported for modern .NET desktop, framework-dependent or
   self-contained - the usual choice for auto-updating internal apps. **MSIX** is the modern
   Store/enterprise format.
-- **Trimming is risky for WinForms** - it leans on reflection and designer serialization, so
-  `PublishTrimmed` can strip runtime-needed types; it is also only valid for self-contained apps
-  (trimming a framework-dependent build errors with `NETSDK1102`). Prefer `PublishReadyToRun` for
-  startup and avoid trimming unless you test exhaustively. General CI / release orchestration is the
-  CI-and-deploy skill's.
+- **Never trim a WinForms app.** Leave `PublishTrimmed` off: WinForms needs built-in COM marshalling, which
+  trimming removes, so the .NET SDK disables trimming for it (`NETSDK1175`). Use `PublishReadyToRun` for
+  startup. General CI / release orchestration is the CI-and-deploy skill's.
 
 ## Analyzers to keep on
 

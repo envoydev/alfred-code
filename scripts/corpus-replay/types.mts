@@ -1,11 +1,11 @@
-export interface RouteBase { hook: string; deny: boolean; always?: boolean; probe?: string; needsTranscript?: boolean; noShell?: boolean }
-export interface ToolRoute extends RouteBase { event: 'PreToolUse'; tools: string[]; pattern?: string }
-export type LifecycleEvent = 'SubagentStart' | 'SubagentStop' | 'Stop' | 'UserPromptExpansion' | 'PreCompact' | 'PostModelSwitch'
+interface RouteBase { hook: string; deny: boolean; always?: boolean; probe?: string; needsTranscript?: boolean; noShell?: boolean }
+interface ToolRoute extends RouteBase { event: 'PreToolUse'; tools: string[]; pattern?: string }
+type LifecycleEvent = 'SubagentStart' | 'SubagentStop' | 'Stop' | 'UserPromptExpansion' | 'PreCompact' | 'PostModelSwitch'
   | 'UserPromptSubmit' | 'PostToolUse' | 'PostToolUseFailure';
-export interface LifecycleRoute extends RouteBase { event: LifecycleEvent; tools?: undefined; pattern?: undefined }
+interface LifecycleRoute extends RouteBase { event: LifecycleEvent; tools?: undefined; pattern?: undefined }
 export type Route = ToolRoute | LifecycleRoute;
-export type Payload = Record<string, unknown>;
-export interface Prefix { file: string; upto: number }
+type Payload = Record<string, unknown>;
+interface Prefix { file: string; upto: number }
 export interface Job {
   key: string; route: string; hook: string; deny: boolean; always?: boolean | undefined; probe?: string | undefined;
   payload?: Payload; cwd: string; prefix?: Prefix | null;
@@ -19,3 +19,11 @@ export interface ReplayArgs {
   out?: string | undefined; hook?: string | undefined; extractOnly?: boolean;
 }
 export interface RouteStats { route: string; always: boolean; replayed: number; fired: number; errors: number; firedKeys: string[] }
+// One transcript as extraction reads it: `agentType` is the seat a subagent's sibling .meta.json names, '' for a session.
+export interface TranscriptSource { file: string; text: string; agentType: string }
+// `commandMatcher`: the wired slash route's own matcher; null lets every typed command through.
+export interface ExtractOptions { stops: number; commandMatcher: RegExp | null }
+export interface Extraction { jobs: Map<string, Job>; counts: Counts }
+export type ParsedArgs = { ok: true; args: ReplayArgs } | { ok: false; problem: string };
+export interface LedgerRow { hook?: string; event?: string; tool?: string; mode?: string; kind?: string }
+export interface RunReport { rows: RouteStats[]; replays: number; transcripts: number; field: Record<string, number>; date: string }

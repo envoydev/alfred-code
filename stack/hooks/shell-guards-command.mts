@@ -21,16 +21,17 @@
 // PROTECTIVE guard's deny (force-push, rm, secret, web command; an exit 2 or a JSON deny - an ask does not end the run, so every later guard
 // judges the call and the one prompt names every harm), which is answered at once: the guards run one after
 // another, so a later one stalling past the budget would drop it - a timed-out command hook has its output discarded
-// (code.claude.com/docs/en/hooks, 'Timeouts'). This hook carries `onFailure: "block"` (scripts/install/settings.mts
+// (code.claude.com/docs/en/hooks, 'Timeouts'). This hook carries `onFailure: "block"` (scripts/install/settings-hook-table.mts
 // BLOCK_ON_FAILURE), so the call is then refused with the timeout notice and the guard's reason is lost; where the host
 // drops that key, a timed-out PreToolUse hook 'doesn't block the tool call' and the call goes through the normal
 // permission flow. The deny-on-timeout of the agent-sdk page is the SDK callback family. So the protective ones run first
 // (RUN_ORDER). Context
 // (`additionalContext`) is joined with a newline and delivered even beside a block, as separate
 // hooks' was; `updatedInput` (a guard's rewrite of the command) applies only when nothing blocks, and every
-// guard judged the ORIGINAL command, as it did beside the others in parallel. A guard that throws or
-// exits non-zero without JSON fails open for ITSELF - the others' verdicts stand - and the user gets
-// the same notice a separate hook's failure gave (a `systemMessage`, never seen by the model).
+// guard judged the same command: the one written, or the dispatcher's own zsh fix of it (ownChecks). A guard that throws or
+// exits non-zero without JSON asks where `unjudged` (shell-guards-merge.mts) says its answer cannot be lost, a PROTECTIVE one
+// always. Any other fails open for ITSELF - the others' verdicts stand - and the user gets the same notice a separate
+// hook's failure gave (a `systemMessage`, never seen by the model).
 //
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them; each guard runs its own.
 // The dispatcher's one is GATE 2 for itself: a project that wires the copied dispatcher (the hooks
@@ -39,40 +40,26 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROTECTIVE, globals, runGuard } from './shell-guards-runner.mts';
-import type { Combined, LedgerFields, OwnChecks, Payload, Prelude, WiringRow } from './shell-guards-types.mts';
-import { SELF } from './shell-guards-base.mts';
+import { globals, runGuard } from './shell-guards-runner.mts';
+import { PROTECTIVE } from './shell-guards-runner-constants.mts';
+import type { Combined, GuardResult, LedgerFields, OwnChecks, Prelude, WiringRow } from './shell-guards-types.mts';
+import { payloadOf, preludeOf } from './shell-guards-base.mts';
+import { DEADLINE_MS, GUARDS, MATCHER, SELF, SLOW_MS } from './shell-guards-constants.mts';
 import { ownChecks } from './shell-guards-checks.mts';
-import { combine, isDenied, ledgerRow, unjudged } from './shell-guards-merge.mts';
+import { combine, isDenied, lateRefusal, ledgerRow, refuses, unjudged } from './shell-guards-merge.mts';
 import { runnerResults } from './shell-guards-runner-line.mts';
-export { SELF } from './shell-guards-base.mts';
-export { PROTECTIVE, trustedCacheEntry, runGuard } from './shell-guards-runner.mts';
-export { parseOut, blockResult, unjudged, isDenied, combine } from './shell-guards-merge.mts';
-export { BACKGROUND_NOTE, MONITOR_NOTE, ownChecks } from './shell-guards-checks.mts';
+// The dispatcher's face: the installer, the lint, the file dispatcher and the tests name this file, whichever part holds it.
+export { BACKGROUND_NOTE, DEADLINE_MS, GUARDS, MATCHER, MONITOR_NOTE, SELF, SLOW_MS } from './shell-guards-constants.mts';
+export { PROTECTIVE } from './shell-guards-runner-constants.mts';
+export { trustedCacheEntry, runGuard } from './shell-guards-runner.mts';
+export { parseOut, blockResult, unjudged, isDenied, lateRefusal, combine } from './shell-guards-merge.mts';
+export { ownChecks } from './shell-guards-checks.mts';
 export { pollLoopIn } from './shell-guards-wait.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./shell-guards.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The guards a shell call runs, in the manifest's order. A guard joins when its verdict is a
-// function of the payload and the files it reads - true of all eleven, docs-session's and
-// preferences-session's state files and the post-compaction hold's marker included. instrument-tool-usage is not here: it is wired on every tool (`.*`), so it would fire
-// for Bash as well.
-export const GUARDS = [
-    'guard-protected-force-push',
-    'guard-catastrophic-rm',
-    'guard-read-whole-file',
-    'guard-secret-value',
-    'guard-web-command',
-    'guard-ungated-commit',
-    'guard-fresh-session-start',
-    'guard-config-protection',
-    'guard-cross-project-write',
-    'docs-session',
-    'preferences-session',
-];
-export const MATCHER = 'Bash|PowerShell|Monitor';
 // The order the guards RUN in: the protective ones first, so a guard stalling past the budget can never drop their
 // verdict (the secret guard ran after the read guard - the 2.1.5 hooks review), the rest in the manifest's order.
 // The answer still lists every message in GUARDS order.
@@ -115,11 +102,23 @@ export function wiringRows(rows: Array<string | WiringRow>, { listGuards = false
 // named the guard that spent it. A run past SLOW_MS - timed from the process's own start, so a slow node boot counts -
 // writes one `mode: probe`, `kind: slow` row with each guard's ms, its own checks' and the boot's. Log only: the budget
 // a guard gets is tuned on a week of these rows, never on one.
-export const SLOW_MS = 1000;
 export function slowProbe(timings: Record<string, unknown>, totalMs: number): LedgerFields | null
 {
     if (!(totalMs > SLOW_MS)) return null;
     return { mode: 'probe', kind: 'slow', reason: `probe: slow - the dispatcher ran ${totalMs}ms`, detail: { branch: 'slow', total_ms: totalMs, ...timings } };
+}
+
+// Writes that row, where the dispatcher runs here. Telemetry never changes a verdict.
+function writeSlowRow(stdin: Buffer, fields: LedgerFields | null): void
+{
+    if (!fields) return;
+    try
+    {
+        const payload = payloadOf(stdin);
+        const prelude = preludeOf();
+        if (payload && !(prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, import.meta.filename)))) ledgerRow(payload, prelude, fields);
+    }
+    catch { /* no row */ }
 }
 
 // ---- the hook -----------------------------------------------------------------------------------
@@ -130,8 +129,8 @@ async function main(): Promise<void>
     catch { stdin = Buffer.alloc(0); }
     // E1-3: the session this call belongs to narrows every twin check in this process - the dispatcher's and each
     // in-process guard's - to the twins wired when that session began (hook-prelude.mts useSession).
-    let session: string | undefined;
-    try { const id = (JSON.parse(stdin.toString('utf8')) || {}).session_id; session = typeof id === 'string' && id ? id : undefined; } catch { session = undefined; }
+    const id = payloadOf(stdin)?.session_id;
+    const session = typeof id === 'string' && id ? id : undefined;
     try
     {
         const prelude = require('./hook-prelude.mts') as Prelude;
@@ -139,22 +138,37 @@ async function main(): Promise<void>
         if (prelude.yieldToCopiedTwin(SELF, undefined, { session })) process.exit(0);
     }
     catch { /* an install without the prelude runs every guard */ }
+    // A mode command held during the turn is applied before the first guard reads a mode; a failure says nothing.
+    let held: GuardResult | null = null;
+    try { held = (require('./mode-queue.mts') as typeof import('./mode-queue.mts')).queuedResult(stdin); }
+    catch { held = null; }
     // the dispatcher's own checks first: a zsh fix hands every guard the command that will run
     const started = performance.now();
     globals.PARK_ONCE = new Set(); // hook-prelude.mts parkAct: this call's act is listed once, whichever guard parks it
     let own: OwnChecks = { stdin, results: [] };
-    // a throw here fails open like a crashed guard's: the guards still judge, and the user gets the same notice
+    // a throw here loses these checks alone, with a notice to the user: every guard below still judges the call
     try { own = ownChecks(stdin); }
     catch (err) { own.results.push({ guard: `${SELF}.js`, code: 1, stdout: '', stderr: `${err instanceof Error ? err.stack : String(err)}\n` }); }
     stdin = own.stdin;
     const ownMs = performance.now() - started;
     const named = process.argv.slice(2).filter((a) => GUARDS.includes(a));
-    const guards = named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER;
-    const results = [...own.results];
+    // a command too long to read is refused at once: a guard that reads it would outlast the hook, and the refusal with it
+    const guards = own.unreadable ? [] : named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER;
+    const results = held ? [held, ...own.results] : [...own.results];
     const spent: Record<string, number> = {};
     let protectiveBlock = false;
+    let late = false;
+    const overdue = (at: string): boolean =>
+    {
+        if (!(performance.now() > DEADLINE_MS)) return false;
+        const refusal = lateRefusal(stdin, SELF, at, results, spent);
+        if (refusal) results.push(refusal);
+        late = true;
+        return true;
+    };
     for (const g of guards)
     {
+        if (overdue(g)) break;
         const at = performance.now();
         const ran = await runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
         const r = unjudged(stdin, ran, PROTECTIVE) ?? ran;
@@ -166,27 +180,23 @@ async function main(): Promise<void>
         if (PROTECTIVE.has(g) && isDenied(r)) { protectiveBlock = true; break; }
     }
     // the sensitive runner's line, judged by the guards with a reader of their own (HK-01)
-    if (!protectiveBlock && stdin.includes('with-sensitive'))
+    if (!protectiveBlock && !late && !own.unreadable && stdin.includes('with-sensitive') && !overdue('the sensitive runner\'s lines'))
     {
         const at = performance.now();
         try { results.push(...await runnerResults(stdin, guards)); }
-        catch { /* a runner read that fails leaves the guards' own verdicts */ }
+        catch (error)
+        {
+            // nothing judged the lines, so the secret guard's answer on them is lost
+            const lost = guards.includes('guard-secret-value') ? unjudged(stdin, { guard: 'guard-secret-value.js', code: 1, stdout: '', stderr: '', error }, PROTECTIVE) : null;
+            if (lost) results.push(lost);
+        }
         spent['sensitive-runner'] = Math.round(performance.now() - at);
     }
-    try
-    {
-        const slow = slowProbe({ startup_ms: Math.round(started), own_ms: Math.round(ownMs), guards: spent }, Math.round(performance.now()));
-        if (slow)
-        {
-            const payload: Payload | null = JSON.parse(stdin.toString('utf8'));
-            let prelude: Prelude | null = null;
-            try { prelude = require('./hook-prelude.mts') as Prelude; }
-            catch { prelude = null; }
-            if (payload && typeof payload === 'object' && !(prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, import.meta.filename))))
-                ledgerRow(payload, prelude, slow);
-        }
-    }
-    catch { /* telemetry never changes a verdict */ }
+    // a bare pattern beside a command something else refuses: its block stops recommending the run
+    const quoting = own.quoting;
+    if (quoting && results.some((r) => r !== quoting.alone && refuses(r))) results[results.indexOf(quoting.alone)] = quoting.beside;
+    // a refused late run wrote its slow row already
+    if (!late) writeSlowRow(stdin, slowProbe({ startup_ms: Math.round(started), own_ms: Math.round(ownMs), guards: spent }, Math.round(performance.now())));
     exitWithVerdict(combine(results.sort((a, b) => GUARDS.indexOf(a.guard.replace(/\.js$/, '')) - GUARDS.indexOf(b.guard.replace(/\.js$/, '')))));
 }
 
@@ -203,4 +213,8 @@ export function exitWithVerdict(verdict: Combined): void
 }
 
 // main starts after the thin entry has set module.exports: hook-prelude.mts reads require.main.exports.MATCHER while a guard runs.
-if (IS_MAIN) Promise.resolve().then(main).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+// The LAST statement sets the marker. The entry and the runner take the file for loaded only with it, and `ran` starts
+// main only with it: a copy cut short, or one that throws on its last line, has read nothing when the fallback asks.
+export let LOADED_WHOLE = false;
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => (LOADED_WHOLE ? main() : undefined)).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); }) : undefined;
+LOADED_WHOLE = true;

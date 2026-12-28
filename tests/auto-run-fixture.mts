@@ -47,7 +47,7 @@ export function transcript(dir: string, rows: Row[] = [], model = 'claude-opus-5
 export const autoStamp = (p: { gate: string }, sid: string, extra = ''): void => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n${extra}`);
 // The run marker (stack-modes spec section 2): open while a run in auto-run goes; the Stop hold and the dispatch guard read it.
 export const marker = (p: { root: string }, sid: string): string => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
-export const openRun = (p: { root: string }, sid: string, skill = 'loop-code-quality'): void =>
+export const openRun = (p: { root: string }, sid: string, skill = 'loop-quality'): void =>
 {
     fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
     fs.writeFileSync(marker(p, sid), `skill: ${skill}\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);

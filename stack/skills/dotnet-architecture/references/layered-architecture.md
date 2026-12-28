@@ -22,7 +22,7 @@ What each layer owns, which libraries a client project can take on, how desktop 
 
 ## The default
 
-- **A modular monolith outside, vertical slices inside each module, a rich Domain project only in modules with real invariants.** Size the project count to the domain, never to a template, and hold the boundaries with architecture tests rather than review.
+- **Once the system holds several bounded contexts: a modular monolith outside, vertical slices inside each module, a rich Domain project only in modules with real invariants.** One team on one domain stays the single deployable `SKILL.md` picks. Size the project count to the domain, never to a template, and hold the boundaries with architecture tests rather than review.
 - The debate moved from 'layers or slices' to 'dependency direction plus feature cohesion plus module boundaries': slices are about cohesion, clean / onion about which way dependencies point, so the two compose (Comartin); 'minimize coupling between slices, and maximize coupling in a slice' (Bogard); slices inside modular-monolith modules, each module free to pick its style (Jovanovic). Both maintained clean-architecture templates now organize by feature.
 - **Still contested:** a separate Application project, repositories over EF. Decide each once per codebase, write it down, and enforce it - never mix both answers in one solution.
 
@@ -123,7 +123,7 @@ The .NET testing skill owns what each layer's tests cover and how. The layering 
 
 ## Reference layout (medium or complex)
 
-The one folder layout for every internal style - `clean-architecture.md` points here.
+The one folder layout for every internal style once a solution splits into projects - `clean-architecture.md` points here. A single-project slice app keeps the tree in `vertical-slice.md`.
 
 ```text
 src/

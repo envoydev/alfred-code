@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, userRow, usageRow, boundary, startText, MIN, stamped, idleNotice, boundaryRow, engine, thresholdOf, settle, pointsOf, holdOf, reply, point, type Env, type Project } from './compact-state-fixture.mts';
+import { project, userRow, usageRow, boundary, startText, MIN, stamped, idleNotice, boundaryRow, engine, thresholdOf, settle, pointsOf, holdOf, reply, type Env, type Project } from './compact-state-fixture.mts';
 
 const summaryRow = (atMs: number) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued ...' }, timestamp: new Date(atMs).toISOString() });
 const resumeAtOf = (p: Project, tp: string, env?: Env) => engine(p, tp, 'return S.buildStatus(payload, { entry: null }).resumeAt;', env);

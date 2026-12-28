@@ -45,7 +45,7 @@ If audit noise drowns signal, add reachability analysis rather than lowering the
 
 - All npm classic tokens were permanently revoked (Dec 9, 2025) - they cannot be recreated or recovered.
 - `npm login` issues a short session token (hours, not months); 2FA is enforced for publishing; granular write tokens cap at 90 days with 2FA by default.
-- **OIDC trusted publishing is the CI path** (GitHub Actions, GitLab CI/CD): no stored token, provenance generated automatically. Configure per package (bulk configuration via `npm trust`, npm >= 11.10.0).
+- **OIDC trusted publishing is the CI path** (GitHub Actions, GitLab CI/CD): no stored token, provenance generated automatically. Configure per package (bulk configuration via `npm trust`, npm >= 11.15.0, for packages already on the registry, from an account with 2FA on).
 - **Provenance** (Sigstore): the CI OIDC identity gets a short-lived certificate, the attestation lands in a public transparency log, npmjs.com shows the badge, consumers verify with `npm audit signatures`. Without OIDC, pass `--provenance` explicitly.
 - **Staged publishing** (npm >= 11.15.0): the tarball waits in a stage queue until a human approves with a 2FA challenge - proof-of-presence even for non-interactive CI publishes; trusted publishers can be locked stage-only so a bare `npm publish` is rejected.
 

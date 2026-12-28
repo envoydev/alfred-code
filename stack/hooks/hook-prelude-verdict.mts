@@ -4,10 +4,13 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { PROTECTIVE, hookGlobal, isPlainObject } from './hook-prelude-constants.mts';
-import type { BlockOptions, BlockOutput, BlockRecord, Call, Env, Payload, Verdict } from './hook-prelude-constants.mts';
-import { canAsk, guardMode, neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
+import type { BlockOptions, BlockOutput, Call, Env, Payload, Verdict } from './hook-prelude-types.mts';
+import { canAsk, guardMode, presentDeny } from './hook-prelude-ask.mts';
+import { neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
 import { baseName, hookDisabled, isCliInvocation, profileOff } from './hook-prelude-gates.mts';
-import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, ROUTE_LEAD, SENTENCE_END_RE, SPAN_SENTENCE_END_RE, classOf, cursorHost, guardLabel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
+import { classOf, cursorHost, guardLabel, guardLevel, joinLines, nestedGuard, pushLine,redactShapes, seatLine } from './hook-prelude-host.mts';
+import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, PARK_NO_PROMPT, ROUTE_LEAD,
+    SENTENCE_END_RE, SPAN_SENTENCE_END_RE, STOPS } from './hook-prelude-constants.mts';
 import { parkAct, runIdOf } from './hook-prelude-park.mts';
 
 const require = createRequire(import.meta.url);
@@ -38,15 +41,23 @@ function reasonText(reason: unknown, guard: unknown): string
 // The first sentence of a reason for the prompt: a leading 'Blocked: ' or 'Held once: ' dropped, line breaks joined into
 // spaces, cut after the first . ! or ? that a space or the end follows - a backtick code span read whole, never cut inside -
 // capped at 400 characters (cut at a word, then '...').
-function firstSentence(text: string): string
+function firstSentence(text: string, input: Payload): string
 {
-    const joined = text.trim().replace(BLOCK_LEAD_RE, '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+    const joined = holdNames(joinLines(text.trim().replace(BLOCK_LEAD_RE, '')).trim(), input);
     const sentence = SPAN_SENTENCE_END_RE.exec(joined) || SENTENCE_END_RE.exec(joined);
-    const cut = (sentence ? sentence[0] : joined).trim();
+    const cut = (sentence ? sentence[0] : joined).trim().replace(/[\ue000-\ue002]/g, (c) => STOPS[c.charCodeAt(0) - 0xe000] ?? c);
     if (cut.length <= ASK_SENTENCE_MAX) return cut;
     const room = cut.slice(0, ASK_SENTENCE_MAX - 3);
     const atWord = room.lastIndexOf(' ');
     return `${(atWord > 0 ? room.slice(0, atWord) : room).trimEnd()}...`;
+}
+// The text with each stop inside a file or folder name of the call's own path (`Contract No. 12.pdf`) held as a private-use character, one for
+// one, so that it ends no sentence; firstSentence puts the stop back.
+function holdNames(text: string, input: Payload): string
+{
+    const given = isPlainObject(input.tool_input) ? input.tool_input : {};
+    const names = [given.file_path, given.notebook_path, given.path].flatMap((value) => (typeof value === 'string' ? value.split(/[\\/]/) : [])).filter((name) => /[.!?]\s/.test(name));
+    return names.reduce((out, name) => out.split(name).join(name.replace(/[.!?](?=\s)/g, (c) => String.fromCharCode(0xe000 + STOPS.indexOf(c)))), text);
 }
 // A No at the prompt drops the hook's additionalContext, so the call is recorded for the next prompt's relay (asked-calls.mts).
 function recordAskedCall(input: Payload, guard: unknown, reason: unknown, opts?: BlockOptions | null): void
@@ -62,9 +73,11 @@ function parkText(input: Payload, text: string, opts: BlockOptions): string
     const { first, act } = parkAct(input, { guard, cls: opts.cls, reason: text }, opts.env || process.env);
     // The reason can quote the raw act (an MCP call's input JSON): masked like the list row, in the lead and the full text.
     const safe = redactShapes(text);
-    const lead = `${guardLabel(guard)}: parked for the user - ${firstSentence(safe) || 'a guard blocked this call.'}`;
+    const lead = `${guardLabel(guard)}: parked for the user - ${firstSentence(safe, input) || 'a guard blocked this call.'}`;
     const extra = input.agent_id ? [seatLine(act)] : first ? [pushLine(act)] : [];
-    return [lead, PARK_GO_ON, ...extra, safe].join('\n');
+    const env = opts.env || process.env;
+    const goOn = canAsk(input, env) && guardLevel(env) !== 'low' ? PARK_GO_ON : PARK_NO_PROMPT;
+    return [lead, goOn, ...extra, safe].join('\n');
 }
 // The verdict a block writes, with the text the block row keeps (`said`) - never throws. The mode is today's (ask where a
 // person can answer, else deny) for a call that names no class, and guardMode's for one that does. `ask` carries the user's
@@ -95,11 +108,13 @@ function deliverVerdict(input: Payload, reason: unknown, opts?: BlockOptions | n
         }
         if (mode === 'deny')
         {
-            const routeText = typeof route === 'string' ? route.trim().replace(/\s*[\r\n]+\s*/g, ' ') : '';
-            return denied(cls === 'route' && routeText && !nestedGuard(env) ? `${ROUTE_LEAD}${routeText}\n${text}` : text);
+            const routeText = typeof route === 'string' ? joinLines(route.trim()) : '';
+            if (cls === 'route' && routeText && !nestedGuard(env)) return denied(`${ROUTE_LEAD}${routeText}\n${text}`);
+            const reach = forceDeny || nestedGuard(env) ? '' : presentDeny(input, env, cls);
+            return denied(reach ? `${text}\n${reach}` : text);
         }
         recordAskedCall(input, guard, text, opts);
-        const sentence = firstSentence(text) || 'a guard blocked this call.';
+        const sentence = firstSentence(text, input) || 'a guard blocked this call.';
         const spoken = sentence.replace(/[.!?]+$/, '');
         return { decision: 'ask', said: text, hookSpecificOutput: { ...output, permissionDecision: 'ask',
             permissionDecisionReason: `${guardLabel(guard)}: ${sentence}\n${ASK_RECOMMENDATION}`,
@@ -168,7 +183,7 @@ export const blockExitCode = (input: unknown, decision: unknown): number => ((de
 // GATE 6's call. A hook runs it ONCE, right after it has parsed its own payload (`if (prelude.cursorStandDown(
 // payload, ENTRY_FILE)) process.exit(0)`, the thin entry's path): true only for a Cursor payload and a NON-protective hook, never for
 // a CLI invocation. No stdin is read here - the hook already holds the payload, so no bounded read moves and
-// nothing is patched. scripts/hook-prelude.test.mts fails when a non-protective hook file lacks the call.
+// nothing is patched. tests/hook-prelude-setup.test.mts fails when a non-protective hook file lacks the call.
 export function cursorStandDown(input: unknown, file: unknown, argv?: string[]): boolean
 {
     try
@@ -182,7 +197,7 @@ export function cursorStandDown(input: unknown, file: unknown, argv?: string[]):
 }
 // The one call every hook makes: true means do nothing at all, exit 0, print nothing. `setUp: false` skips
 // GATE 4 alone - for a hook that keeps one check live in a repo never set up and reads neverSetUp() itself
-// (the dispatch guard's implementer gate, M9). `twin: false` leaves GATE 3 to the caller: a hook run as its own process
+// (the dispatch guard's implementer gate, M9). `twin: false` leaves GATE 2 to the caller: a hook run as its own process
 // calls yieldToCopiedTwin once it has read the payload's session (E-batch final review M1).
 export function standDown(hook: unknown, env?: Env, argv?: string[], { setUp = true, call, twin = true }: { setUp?: boolean; call?: Call; twin?: boolean } = {}): boolean
 {

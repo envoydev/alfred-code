@@ -1455,7 +1455,7 @@ test('seed plan: --print-plan over a project with cut plugins prints no removal 
     assert.ok(!/plugin pruned|add it back:|plugin removed/.test(out), out.split('\n').filter((l) => /plugin pruned|add it back:|plugin removed/.test(l)).join('\n'));
 });
 
-const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'docs-base.mts', 'docs-sections.mts', 'docs-ctx.mts', 'docs-bind.mts', 'docs-repo.mts', 'docs-files.mts', 'docs-versioning.mts', 'docs-read.mts', 'docs-write.mts', 'docs-refs.mts', 'docs-promote.mts', 'docs-watch.mts', 'docs-scan.mts', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'plan-status-model.mts', 'plan-status-store.mts', 'plan-status-plan.mts', 'plan-status-mutate.mts', 'plan-status-verbs.mts', 'plan-status-view.mts', 'plan-status-time.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'plan-status-wip.mts', 'plan-status-wip-store.mts', 'plan-time.js', 'plan-time-command.mts', 'plan-time-steps.mts', 'plan-time-constants.mts', 'plan-time-types.mts', 'model-windows.json', 'package.json', 'layout-plans.mts', 'layout-chain.mts', 'layout-variables.mts', 'layout-memory.mts', 'layout-docs-memory.mts', 'workspace-file-types.mts', 'workspace-file-checks.mts', 'workspace-file-legacy.mts', 'history-base.mts', 'history-start.mts'];
+const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'docs-types.mts', 'docs-constants.mts', 'docs-base.mts', 'docs-sections.mts', 'docs-ctx.mts', 'docs-bind.mts', 'docs-repo.mts', 'docs-lint.mts', 'docs-files.mts', 'docs-versioning.mts', 'docs-read.mts', 'docs-write.mts', 'docs-refs.mts', 'docs-promote.mts', 'docs-watch.mts', 'docs-scan.mts', 'history.js', 'history-command.mts', 'history-mask.mts', 'history-mask-constants.mts','layout.mts', 'handoff.js', 'handoff-command.mts', 'handoff-types.mts', 'handoff-constants.mts', 'handoff-notes.mts', 'handoff-effects.mts', 'plan-status.js', 'plan-status-command.mts', 'plan-status-model.mts', 'plan-status-constants.mts', 'plan-status-call.mts', 'plan-status-shape.mts', 'plan-status-store.mts', 'plan-status-plan.mts', 'plan-status-mutate.mts', 'plan-status-verbs.mts', 'plan-status-view.mts', 'plan-status-time.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'plan-status-wip.mts', 'plan-status-wip-store.mts', 'plan-status-wip-route.mts', 'plan-time.js', 'plan-time-command.mts', 'plan-time-effects.mts', 'plan-time-steps.mts', 'plan-time-constants.mts', 'plan-time-types.mts', 'model-windows.json', 'package.json', 'layout-plans.mts', 'layout-chain.mts', 'layout-types.mts', 'layout-constants.mts', 'layout-roots.mts', 'layout-links.mts', 'layout-variables-constants.mts', 'layout-agents.mts', 'layout-allow-outside.mts', 'layout-data-volume.mts','layout-variables.mts', 'layout-variables-json.mts', 'layout-memory.mts', 'layout-docs-memory.mts', 'workspace-file-types.mts', 'workspace-file-checks.mts', 'workspace-file-legacy.mts', 'history-base.mts', 'history-start.mts', 'history-types.mts', 'history-constants.mts', 'history-reads.mts', 'history-block.mts', 'history-find.mts', 'history-find-match.mts', 'history-turns.mts', 'typed-request.mts', 'typed-request-constants.mts', 'typed-request-types.mts','layout-sensitive.mts', 'quality-args.mts', 'quality-run.js', 'quality-run-command.mts', 'quality-run-store.mts', 'quality-run-units.mts', 'quality-run-types.mts', 'quality-run-constants.mts', 'quality-run-output.mts', 'quality-run-lock.mts', 'quality-run-verdict.mts', 'quality-run-answers.mts', 'quality-run-holds.mts', 'quality-run-lines.mts', 'quality-run-change.mts', 'quality-run-proof.mts'];
 
 // The one-word docs part name is load-bearing in four places (the missing-engine match in docs-session-command.mts, docs-session.test.mts,
 // awareness-state.test.mts, flow-skill-prose-flows.test.mts): a docs engine part named otherwise slips past each of them.
@@ -1948,6 +1948,17 @@ test('seed install: claude-hud with no status line in the account settings names
     assert.strictEqual((run({ env: {} }).match(LINE) || []).length, 1, 'an account settings file with no statusLine');
     assert.doesNotMatch(run({ statusLine: { type: 'command', command: 'my-line' } }), LINE);
     assert.doesNotMatch(run(null, JSON.stringify([{ id: 'claude-hud@claude-hud', version: '0.8.0', scope: 'user', enabled: false }])), LINE);
+});
+
+// The agents choice: a Cursor-only run serves no Claude Code status line, so it must not say init will set one up
+// (init skips it there). Claude only and both still say it.
+test('seed install: the claude-hud status line line is said where Claude Code is served and not on a Cursor-only run', POSIX_ONLY, () =>
+{
+    const LINE = /claude-hud has no status line yet/g;
+    const run = (agents: string) => seedRun('install', HUD_SELECTION, { args: ['--agents', agents] }).out;
+    assert.strictEqual((run('claude').match(LINE) || []).length, 1, 'claude');
+    assert.strictEqual((run('claude,cursor').match(LINE) || []).length, 1, 'both');
+    assert.doesNotMatch(run('cursor'), LINE);
 });
 
 // --- 2.2.0: each optional item at the scope the user chose (--scope-of) ------------------------------------------

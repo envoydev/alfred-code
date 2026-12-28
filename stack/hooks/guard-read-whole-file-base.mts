@@ -1,4 +1,4 @@
-// guard-read-whole-file-base.mts - what guard-read-whole-file-command.mts and its parts share: its entry file's path, the data root it reads, the block exit and the variable test.
+// guard-read-whole-file-base.mts - what guard-read-whole-file-command.mts and its parts share: its entry file's path, the data root it reads, the block exit, the variable test and the word readers.
 // A part of that command: no value changes between runs, and the data root reads its environment at call time, so the part keeps no per-run state.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -22,3 +22,8 @@ export function blockCall(input: Payload, cls: string, text: string, route?: unk
 // the same reason: 6 of 12 measured denials in one project named a `$R/...` target, and judging a
 // path whose value is unknown is guessing, not gating.
 export const isVar = (s: string): boolean => /\$\{?[A-Za-z_]/.test(s);
+// A stretch of a command as its words, each still as written: a quoted span and an escaped space belong to the word they
+// stand in (`"my folder"/a.ts`, `my\ file.ts`). `wordOf` is the word the shell hands on; a quote left at an end belongs
+// to a script around it (`bash -c "cat a.ts"`).
+export const wordsIn = (text: string): string[] => text.match(/(?:[^\s"'\\]+|"[^"]*"|'[^']*'|\\\s|\S)+/g) || [];
+export const wordOf = (w: unknown): string => String(w ?? '').replace(/"([^"]*)"|'([^']*)'|\\(\s)/g, (_m, d, s, e) => d ?? s ?? e).replace(/^["']|["']$/g, '');

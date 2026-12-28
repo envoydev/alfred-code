@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, usageRow, boundary, MIN, stamped, idleNotice, boundaryRow, engine, thresholdOf, settle, pointsOf, point, type Row } from './compact-state-fixture.mts';
+import { project, usageRow, MIN, stamped, idleNotice, boundaryRow, engine, thresholdOf, settle, pointsOf, point, type Row } from './compact-state-fixture.mts';
 
 // ---- the settle pass: each pending point confirmed against its own transcript (2026-10-30) ----
 // A project whose points belong to other sessions, their transcripts beside the payload's own.

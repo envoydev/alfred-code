@@ -1,19 +1,33 @@
-// guard-read-whole-file-rules.mts - the cumulative range cap and the convention-rule notice of guard-read-whole-file-command.mts.
-// A part of that command: it keeps no per-run state, reads the cell where it needs the run, and does no work at load.
+// guard-read-whole-file-rules.mts - what guard-read-whole-file-command.mts keeps per session: the cumulative range cap and the convention-rule notice.
+// A part of that command: it reads the run's cell and keeps no state of its own.
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import pathMod from 'node:path';
-import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
-import { createRequire } from 'node:module';
-import { SMALL_RANGE_LINES } from './guard-read-whole-file-constants.mts';
-import { navHint, treeState } from './guard-read-whole-file-heredoc.mts';
 import { blockCall, docsRootEnv, isVar } from './guard-read-whole-file-base.mts';
+import { CAP, CONVENTION_RULES, RANGE_CAP_EXEMPT_SEATS, RUN, SED_SCRIPT_ARG, SMALL_RANGE_LINES } from './guard-read-whole-file-constants.mts';
+import { treeState } from './guard-read-whole-file-git.mts';
+import { navHint } from './guard-read-whole-file-hint.mts';
+import { realPathOf, sizeOf } from './guard-read-whole-file-size.mts';
+import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { CdMatch } from './guard-read-whole-file-types.mts';
+import { shellWordsOf } from './guard-read-whole-file-verbs.mts';
 const require = createRequire(import.meta.url);
 
 // One per-session state file, shared by the cumulative read cap and the convention-rule announcer.
-const sessionStateFile = (): string => pathMod.join(os.tmpdir(), `guard-read-${(guardReadWholeFileState.payload.session_id || 'nosession').replace(/[^\w-]/g, '')}.json`);
+const stateFileOf = (sessionId: unknown): string => pathMod.join(os.tmpdir(), `guard-read-${String(sessionId || 'nosession').replace(/[^\w-]/g, '')}.json`);
+const sessionStateFile = (): string => stateFileOf(guardReadWholeFileState.payload.session_id);
+const rangeLogOf = (stateFile: string): string => stateFile.replace(/\.json$/, '-ranges.jsonl');
+// The main session was compacted, so what its earlier ranges read has left the context: a row that restarts its count.
+// The session-start hook calls this, so it takes the session id and reads none of this guard's per-run state. A write
+// that fails leaves the old count, which is the stricter one.
+export function markRangesCompacted(sessionId: unknown): void {
+  try { fs.appendFileSync(rangeLogOf(stateFileOf(sessionId)), JSON.stringify({ compact: true, ag: 'main' }) + '\n'); } catch { /* the old count stands */ }
+}
 
+const rangeCapExempt = () => guardReadWholeFileState.payload.agent_id !== undefined && guardReadWholeFileState.payload.agent_id !== null
+  && RANGE_CAP_EXEMPT_SEATS.has(String(guardReadWholeFileState.payload.agent_type || '').replace(/^alfred-code:/, ''));
+const fileVersion = (abs: string, lineCount: number): string => { try { return `${Math.floor(fs.statSync(abs).mtimeMs)}:${lineCount}`; } catch { return `?:${lineCount}`; } };
 // ---- the cumulative range cap, ONE rule for the Read tool and the shell's literal spans ---------------------------
 // Merge this range into the coverage of the file; past CAP of its lines the remainder goes through the navigation
 // server - two half-splits reconstructing the file are the whole-file read in two calls (measured). The ranges are ROWS
@@ -27,22 +41,34 @@ const sessionStateFile = (): string => pathMod.join(os.tmpdir(), `guard-read-${(
 // 15% read at 90%), and a shell span (`sed -n a,bp`, `head`, `tail`, `awk 'NR>=a && NR<=b'`) is a row like a Read's:
 // the cap was per route, and `sed -n` / `awk NR` read the rest of a file the Read half had just refused (5e550065,
 // 5e550025, 5e550039, 5e550066).
-export const CAP = 0.6;
-// Seats the cap does not bind (audit 2026-10-14 HK16, the user's ruling): code-quality-analyzer reads code to judge it,
-// and over 2026-10-07..14 its 85 runs made 143 of the 277 range-cap blocks (and 290 of all 588 read-guard blocks), while
-// the verifiers made 9. The size and sweep gates still bind it. Bare or the house's own prefix - another plugin's seat
-// of that name is not ours.
-const RANGE_CAP_EXEMPT_SEATS = new Set(['code-quality-analyzer']);
-const rangeCapExempt = () => guardReadWholeFileState.payload.agent_id !== undefined && guardReadWholeFileState.payload.agent_id !== null
-  && RANGE_CAP_EXEMPT_SEATS.has(String(guardReadWholeFileState.payload.agent_type || '').replace(/^alfred-code:/, ''));
-const fileVersion = (abs: string, lineCount: number): string => { try { return `${Math.floor(fs.statSync(abs).mtimeMs)}:${lineCount}`; } catch { return `?:${lineCount}`; } };
+// A port reads whole files: one that the card of a task in progress names in full is past the cap (audit of 2026-12-27). The
+// plan, its state and its card are read by plan-status's own readers; anything that fails keeps the cap.
+function namedByRunningCard(abs: string): boolean {
+  try {
+    const { payload, anchorDirs } = guardReadWholeFileState;
+    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || anchorDirs[0] || process.cwd();
+    const rel = pathMod.relative(realPathOf(root), abs).split(pathMod.sep).join('/');
+    const { planFiles } = require('./layout-plans.mts') as typeof import('./layout-plans.mts');
+    const { readStatus } = require('./plan-status-store.mts') as typeof import('./plan-status-store.mts');
+    const { cardOf } = require('./plan-status-plan.mts') as typeof import('./plan-status-plan.mts');
+    const { cardPaths } = require('./plan-status-wip.mts') as typeof import('./plan-status-wip.mts');
+    return planFiles(root).some((plan) => {
+      const read = plan.dir ? readStatus(plan.dir) : null;
+      if (!read || !read.ok) return false;
+      const running = read.status.tasks.filter((task) => task.status === 'in_progress');
+      if (!running.length) return false;
+      const markdown = fs.readFileSync(plan.md, 'utf8');
+      return running.some((task) => cardPaths(cardOf(markdown, task.id)).includes(rel));
+    });
+  } catch { return false; }
+}
 export function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: number) {
-  let fileKey = abs;
-  try { fileKey = fs.realpathSync(abs); } catch { /* as resolved */ }
+  const fileKey = realPathOf(abs);
   const ver = fileVersion(fileKey, lineCount);
-  const rangeLog = sessionStateFile().replace(/\.json$/, '-ranges.jsonl');
+  const size = sizeOf(fileKey);
+  const rangeLog = rangeLogOf(sessionStateFile());
   const rowId = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: guardReadWholeFileState.actorKey, v: ver }) + '\n'); } catch { /* best-effort */ }
+  try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: guardReadWholeFileState.actorKey, v: ver, s: size }) + '\n'); } catch { /* best-effort */ }
   // State hygiene when this guard writes its state (hook-prelude.mts sweepStale, audit 2026-10-08 S9): its session files
   // past 7 days go.
   try { const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts'); if (typeof pre.sweepStale === 'function') pre.sweepStale(os.tmpdir(), 'guard-read-'); } catch { /* no prelude */ }
@@ -56,20 +82,27 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
   let merged: Array<[number, number]> = [];
   let prior: Array<[number, number]> | null = null; // the coverage before this range - what the cap still leaves readable
   let mine = false;
+  // Changed since this actor read it: an earlier row of its own holds another size. A file being worked on is read as often as the
+  // work needs (audit of 2026-12-27: a fix was stopped at 68% of the test file it was for). A touch moves no size.
+  let edited = false;
   try {
     for (const line of fs.readFileSync(rangeLog, 'utf8').split('\n')) {
       let row;
       try { row = JSON.parse(line); } catch { continue; }
+      if (row && row.compact === true && row.ag === guardReadWholeFileState.actorKey) merged = [];
       // a row written before 2026-10-10 carries no actor or version: the main session's, of this version
-      if (!row || row.f !== fileKey || (row.ag || 'main') !== guardReadWholeFileState.actorKey || (row.v && row.v !== ver)) continue;
+      if (!row || row.f !== fileKey || (row.ag || 'main') !== guardReadWholeFileState.actorKey) continue;
+      if (typeof row.s === 'number' && row.s !== size) edited = true;
+      if (row.v && row.v !== ver) continue;
+      if (Math.min(row.b, lineCount) < row.a) continue; // a range past the end of the file read nothing
       const next = mergeIn(merged, row.a, Math.min(row.b, lineCount));
       if (row.id === rowId) { prior = merged; merged = next; mine = true; break; }
-      if (coverOf(next) <= lineCount * CAP) merged = next; // an earlier row past the cap was blocked: it read nothing
+      if (coverOf(next) <= lineCount * CAP) merged = next; // an earlier row past the cap was blocked, or was a short range the cap lets by: neither counts
     }
   } catch { /* no log - this range alone */ }
   if (!mine) { prior = merged; merged = mergeIn(merged, a, b); }
   const covered = coverOf(merged);
-  if (covered <= lineCount * CAP || b - a + 1 <= SMALL_RANGE_LINES || rangeCapExempt()) return;
+  if (covered <= lineCount * CAP || b - a + 1 <= SMALL_RANGE_LINES || edited || rangeCapExempt() || namedByRunningCard(fileKey)) return;
   // A file the working tree ADDS is under review whole - a verifier seat left half of a new 251-line test file unread
   // behind this cap (audit 2026-10-10, session 5e550060) - so its ranges complete it. A changed file names its diff.
   const state = treeState(fileKey);
@@ -100,30 +133,6 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
 // 123 `.md` write targets and 54 authored docs. This hook already runs on every Bash call and
 // already parses the extension, so it is the one place that can close the gap: it names the rule
 // that governs the file, ONCE per rule per session, as non-blocking additionalContext.
-const CONVENTION_RULES: Array<[RegExp, string]> = [
-  // Twin of the rule's paths (Designer + *Form.cs + *Form.*.cs); case-SENSITIVE so Platform.cs / Transform.cs stay plain C#.
-  // An EF migration's `*.Designer.cs` under Migrations/ is schema work, never a form (audit 2026-10-14 RU12).
-  [/^(?!.*(?:^|\/)Migrations\/).*(?:\.Designer\.cs\b|\w*Form(\.[^\s\/]+)?\.cs\b)/, 'winforms-conventions.md'],
-  // Twin of sql-conventions.md's `**/Migrations/**/*.cs`: an EF migration is schema work (audit 2026-10-14 RU12).
-  [/(?:^|\/)Migrations\/(?:[^\s\/]+\/)*[^\s\/]+\.cs$/, 'sql-conventions.md'],
-  [/\.cs\b/i, 'csharp-conventions.md'],
-  [/\.xaml\b/i, 'wpf-conventions.md'],
-  // Twin of the rule's own `paths:`. The suffixes are the pre-v20 spelling; the directory shapes are
-  // the current one - the Angular style guide now recommends suffix-less names, and the rule matches
-  // `**/src/app/**/*.ts` for exactly that reason, so a write to `src/app/user-profile.ts` was being
-  // announced as typescript-conventions.md alone.
-  // Audit 2026-10-30 RU-03: both rows widened to every glob of the two rules - a template (`*.component.html`, an Ionic
-  // `home.page.html` under src/app), `angular.json`, `src/global.scss`, `src/theme/**/*.scss` and the src/app / src/lib
-  // stylesheets were never named on the shell route.
-  [/\.(component|service|directive|pipe|guard|resolver|module|routes)\.ts\b|\.component\.html\b|(?:^|[\s"'=\/])angular\.json$|(?:^|[\s"'=\/])src\/(?:app|lib)\/[^\s"';|&]*\.(?:tsx?|html)\b/i, 'angular-conventions.md'],
-  [/\.(component|global)\.(scss|css)\b|\bstyles\.(scss|css)\b|(?:^|[\s"'=\/])src\/(?:global\.scss|theme\/[^\s"';|&]*\.scss|(?:app|lib)\/[^\s"';|&]*\.(?:scss|css))\b/i, 'angular-styling-conventions.md'],
-  [/\.tsx?\b/i, 'typescript-conventions.md'],
-  [/\.(jsx?|mjs|cjs)\b/i, 'javascript-conventions.md'],
-  [/\.sql\b/i, 'sql-conventions.md'],
-  // Twin of the rule's own `paths:` - containers, compose, the three pipeline families, deploy scripts and env templates.
-  [/\bDockerfile\b|\b(docker-)?compose[^\s]*\.ya?ml\b|\.github\/workflows\/[^\s]+\.ya?ml\b|\.github\/actions\/(?:\S+\/)?action\.ya?ml$|(?:^|\/)azure-pipelines[^\s\/]*\.ya?ml$|(?:^|\/)\.gitlab-ci\.yml$|(?:^|\/)deploy[^\s\/]*\.(?:sh|ps1)$|(?:^|\/)[^\s\/]*\.env\.(?:example|template)$/i, 'devops-conventions.md'],
-  [/\.md\b/i, 'markdown-docs.md'],
-];
 // The announcement is HELD until the call is allowed, and only then marked as said: a denial and an
 // injection are two different answers to the same tool call, and a rule announced into a turn that
 // was blocked would be spent on a command that never ran.
@@ -136,22 +145,6 @@ const CONVENTION_RULES: Array<[RegExp, string]> = [
 // the text named javascript-conventions.md for `node <installer>/stamp-compare.js > out.txt` - the
 // EXECUTED script, not a write - in 3 of 5 measured bundles, and `2>/dev/null` on a read-only `find`
 // tested TRUE as 'a redirection into a path' and spent the once-per-session announcement.
-export const shellWordsOf = (s: unknown): string[] => {
-  const out: string[] = [];
-  let cur = ''; let q = null; let started = false;
-  for (let i = 0; i < String(s).length; i++) {
-    const c = (String(s)[i] as string);
-    if (q) { if (c === q) q = null; else cur += c; started = true; continue; }
-    if (c === '"' || c === '\'') { q = c; started = true; continue; }
-    if (/\s/.test(c)) { if (started) { out.push(cur); cur = ''; started = false; } continue; }
-    cur += c; started = true;
-  }
-  if (started) out.push(cur);
-  return out;
-};
-// A sed/perl SCRIPT is an argument, not a path - `sed -i '' 's/a/b/' f.cs` names ONE target.
-const SED_SCRIPT_ARG = /^(?:[sy]\/|\/.*\/[a-z]*$|\d*,?\$?[dpq=]$)/;
-const RUN = '[^|;&\\n]*';
 function writeTargets(text: string): string[] {
   const out: string[] = [];
   const add = (t: unknown) => {
@@ -212,15 +205,16 @@ const ruleAt = (rule: string): string | null => {
 // The docs root is RESOLVED, not assumed: hard-coding `.claude/` meant that with a docs root of
 // `docs` (a pre-2.8.0 ALFRED_CODE_DOCS_PATH an update has not drained yet) a write to
 // a doc under `docs/` still drew the announcement the rule says does not apply.
+/** A folder's path as a relative target spells it: no `./` before it and no `/` after. */
+export const docsRootRel = (root: string = docsRootEnv()): string => root.replace(/^\.\//, '').replace(/\/+$/, '');
 export const escapeRe = (v: unknown): string => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function announceRules(text: string, extra: Array<[string, number] | string> = [], cds: CdMatch[] = []) {
-  const docsRel = docsRootEnv().replace(/^\.\//, '').replace(/\/+$/, '');
+  const docsRel = docsRootRel();
   const ungoverned = (t: string) => guardReadWholeFileState.UNGOVERNED_MD.test(` ${t}`) || t.includes('.claude/') || t.includes(`${docsRel}/`);
   // A write outside the project - the session scratchpad, a temp folder - is governed by no rule of this project's
   // (audit 2026-10-10, session 5e550053: a heredoc into the scratchpad drew javascript-conventions.md).
   const root = process.env.CLAUDE_PROJECT_DIR || guardReadWholeFileState.payload.cwd || '';
-  const real = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
-  const roots = root ? [...new Set([pathMod.resolve(root), real(pathMod.resolve(root))])] : [];
+  const roots = root ? [...new Set([pathMod.resolve(root), realPathOf(pathMod.resolve(root))])] : [];
   // A target is resolved where the shell stands when it is written: after `cd /tmp && cat > x.ts` the write is in /tmp,
   // never the project (audit 2026-10-10, session 5e550033). `cds` are shell-writes.mts's, indexed into the same text.
   const cdBefore = (at: number) => {
@@ -233,7 +227,7 @@ export function announceRules(text: string, extra: Array<[string, number] | stri
     const cd = cdBefore(at);
     const base = cd ? pathMod.resolve(guardReadWholeFileState.anchorDirs[0] || root, guardReadWholeFileState.nativePath(cd)) : (guardReadWholeFileState.anchorDirs[0] || root);
     const abs = pathMod.resolve(base, guardReadWholeFileState.nativePath(t));
-    const absReal = pathMod.join(real(pathMod.dirname(abs)), pathMod.basename(abs));
+    const absReal = pathMod.join(realPathOf(pathMod.dirname(abs)), pathMod.basename(abs));
     return [abs, absReal].some((a) => roots.some((r) => a === r || a.startsWith(r + pathMod.sep)));
   };
   const targets = [...writeTargets(String(text)).map((t) => ([t, String(text).indexOf(t)] as [string, number])), ...extra.map((e) => (Array.isArray(e) ? e : ([e, -1] as [string, number])))]

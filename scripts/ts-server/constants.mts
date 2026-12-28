@@ -3,7 +3,6 @@
 export const SERVER_PACKAGE = 'typescript-language-server';
 export const TYPESCRIPT_PACKAGE = 'typescript';
 export const TSSERVER_FILE = 'tsserver.js';
-export const PACKAGE_FILE = 'package.json';
 // Where npm's Windows shim keeps the package it starts: below the shim's own folder.
 export const SHIM_PACKAGES = 'node_modules';
 export const STATE = Object.freeze({ ok: 'ok', missing: 'missing', unknown: 'unknown' });

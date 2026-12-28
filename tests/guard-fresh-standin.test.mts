@@ -51,6 +51,7 @@ for (const engine of ['missing', 'old'] as const)
     {
         assert.strictEqual(gate(project(), HOOK[engine], gatedCycle()).status, 'ask', 'the hold still runs');
         assert.strictEqual(gate(project(), HOOK[engine], [...gatedCycle(), userRow('looks good, audit it')]).status, 0, 'a typed prompt is the stop');
+        assert.strictEqual(gate(project(), HOOK[engine], [...gatedCycle(), userRow('<bash-input>ls</bash-input>')]).status, 'ask', 'a shell line typed with ! is no stop');
         assert.strictEqual(gate(project(), HOOK[engine], [...gatedCycle(), userRow('<local-command-stdout>ok</local-command-stdout>')]).status, 'ask', 'a harness row is no stop');
     });
 

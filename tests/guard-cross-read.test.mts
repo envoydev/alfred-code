@@ -12,7 +12,7 @@ import { isolateHookSuite, verdictOf, askText, blockText } from '../scripts/hook
 import { putWorkspace } from './workspace-fixture.mts';
 import * as cross from '../stack/hooks/cross-read.mts';
 import {
-  GUARD, PLUGIN_ROOT, HIGH, git, keyOf, envOf, run, read, grep, glob, blockRows, passes, asks, denies, withFixture,
+  GUARD, PLUGIN_ROOT, HIGH, git, keyOf, envOf, run, read, grep, glob, bash, blockRows, passes, asks, denies, withFixture,
 } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 // The installer's module graph loads the hook prelude, which applies the project's variables to the environment as it
@@ -27,7 +27,8 @@ test('read of another project asks, naming the workspace end', withFixture((fx) 
   assert.ok(shown.includes(fx.proj.replace(fx.home, '~')) || shown.includes(fx.proj), `names where the workspace ends: ${shown}`);
   assert.ok(shown.includes('~'), 'the home folder is shown as ~');
   assert.match(blockText(r), /Stay inside the workspace, or ask the user in chat/, 'the model is told what to do after a No');
-  assert.match(blockText(r), /join that project to the workspace, or list it in ALFRED_CODE_ALLOW_WRITE_OUTSIDE/, 'the model is told the two levers');
+  assert.match(blockText(r), /join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables\.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings\.local\.json/, 'the model is told the levers');
+  assert.match(blockText(r), /permissions\.additionalDirectories/, 'and the lever for Claude Code\'s own prompt');
   assert.strictEqual(blockRows(fx, 'xr')[0]?.detail.branch, 'read-outside');
 }));
 
@@ -101,6 +102,22 @@ test('a link inside the project is the project\'s', { skip: process.platform ===
   fs.symlinkSync(path.dirname(fx.other), path.join(fx.proj, 'node_modules', 'dep'), 'dir');
   passes(fx, read(path.join(fx.proj, 'node_modules', 'dep', 'notes.md')), {}, 'a linked dependency, judged as written');
   asks(fx, read(fx.other), {}, 'the same file by its own path');
+}));
+
+test('a program of an app in the user\'s own Applications folder is read as a program, not as a project', { skip: process.platform !== 'darwin' && 'the macOS folder' }, withFixture((fx) => {
+  const program = fx.put('Applications/Docker.app/Contents/Resources/bin/docker');
+  const bin = path.join(fx.outer, 'bin');
+  fs.mkdirSync(bin);
+  const link = (name: string, target: string) => { fs.symlinkSync(target, path.join(bin, name)); return path.join(bin, name); };
+  const docker = link('docker', program);
+  for (const command of [`ls -l ${docker}`, `[ -x ${docker} ]`, `cat ${docker}`]) passes(fx, bash(command), {}, command);
+  passes(fx, read(program), {}, 'a Read of the program');
+  asks(fx, read(link('notes', fx.other)), {}, 'a link into another project');
+  asks(fx, bash(`cat ${link('tool', fx.put('work/other-app/Tool.app/Contents/bin/tool'))}`), {}, 'an app built inside a project');
+  asks(fx, read(fx.put('Applications/notes.md')), {}, 'a file beside the apps');
+  asks(fx, read(fx.put('Applications/Docker.app-src/main.ts')), {}, 'a folder that only starts like an app');
+  asks(fx, bash(`echo x > ${docker}`), {}, 'a write to the program');
+  asks(fx, bash(`rm ${program}`), {}, 'a removal of the program');
 }));
 
 test('a linked worktree of this repository passes', withFixture((fx) => {
@@ -226,7 +243,8 @@ test('cross-read.mts: the pure parts of the read half', () => {
   const text = cross.readText(hits, { boundary: '/home/me/work/proj', homes: ['/home/me'], seat: false, platform: 'linux' });
   assert.ok(text.startsWith('Grep reads outside this workspace (it ends at ~/work/proj) - No keeps the work workspace only: ~/a, ~/b, ~/c and 2 more. Approve only if you meant to look there.\n'), text);
   assert.match(text, /Stay inside the workspace, or ask the user in chat/);
-  assert.match(text, /join that project to the workspace, or list it in ALFRED_CODE_ALLOW_WRITE_OUTSIDE/);
+  assert.match(text, /join that project to the workspace, or list the folder in AllowWriteOutside in an untracked variables\.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings\.local\.json/);
+  assert.match(text, /permissions\.additionalDirectories/);
   assert.match(cross.readText([hitAt('a')], { boundary: '/b', homes: [], seat: true, platform: 'linux' }), /A subagent does not read outside/);
 });
 
@@ -246,12 +264,12 @@ test('cross-read.mts ships with the copied hooks, and a guard beside no copy of 
   assert.strictEqual(verdictOf(runCopy()), 'ask', 'the same copy asks once the module is beside it');
 }));
 
-// cross-read.mts keeps its own copy of the shell reader's cd verbs (it loads beside the reader, never from it): the two
+// cross-read-constants.mts keeps its own copy of the shell reader's cd verbs (it loads beside the reader, never from it): the two
 // lists are read from the source and held equal, so a verb added to one is added to the other.
-test('cross-read.mts CD_VERBS holds the same verbs as shell-writes.mts CD_VERB', () => {
+test('cross-read-constants.mts CD_VERBS holds the same verbs as shell-writes-words-constants.mts CD_VERB', () => {
   const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-  const crossSrc = fs.readFileSync(path.join(hooks, 'cross-read.mts'), 'utf8');
-  // the module and every part of it: CD_VERB sits in shell-writes-words.mts
+  const crossSrc = fs.readFileSync(path.join(hooks, 'cross-read-constants.mts'), 'utf8');
+  // the module and every part of it: CD_VERB sits in shell-writes-words-constants.mts
   const writesSrc = [...fs.readdirSync(hooks).filter((f) => f === 'shell-writes.mts' || /^shell-writes-.+\.mts$/.test(f))].sort().map((f) => fs.readFileSync(path.join(hooks, f), 'utf8')).join('\n');
   const copy = /const CD_VERBS = new Set\(\[([^\]]+)\]\)/.exec(crossSrc)?.[1];
   const home = /const CD_VERB = '([^']+)'/.exec(writesSrc)?.[1];

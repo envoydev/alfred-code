@@ -15,7 +15,7 @@ import { putWorkspace } from './workspace-fixture.mts';
 
 const require = createRequire(import.meta.url);
 isolateHookSuite();
-type CatalogRow = { key: string, default?: unknown };
+type CatalogRow = { key: string, default?: unknown, list?: boolean };
 
 const ROOT = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
@@ -82,11 +82,11 @@ test('planPageOn: only 0 after a trim is off', () =>
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'false' }), true);
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'off' }), true);
 });
-test('MODE_KEYS: the nine, AUTO_RUN outside VARIABLE_KEYS, the other eight inside', () =>
+test('MODE_KEYS: the ten, AUTO_RUN and AUTO_RUN_PRESENCE outside VARIABLE_KEYS, the other eight inside', () =>
 {
-    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('SCORING_FLOOR'), K('GUARD_LEVEL')]);
-    assert.ok(!layout.VARIABLE_KEYS.includes(K('AUTO_RUN')));
-    for (const k of layout.MODE_KEYS.slice(1)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
+    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_RUN_PRESENCE'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('SCORING_FLOOR'), K('GUARD_LEVEL')]);
+    for (const k of layout.MODE_KEYS.slice(0, 2)) assert.ok(!layout.VARIABLE_KEYS.includes(k) && !(k in layout.VARIABLE_JSON_NAMES), k);
+    for (const k of layout.MODE_KEYS.slice(2)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
 });
 test('a same-repository child reads the three modes from the top file, over its own local file and its .variables', { skip: process.platform === 'win32' }, () =>
 {
@@ -109,10 +109,80 @@ test('the scoring rounds: the mode file outranks a child\'s own .variables, and 
     assert.deepStrictEqual([old.values[K('SCORING_ROUNDS')], old.from[K('SCORING_ROUNDS')]], ['4', 'own'], 'an install with no mode-file rounds reads .variables');
 });
 
-test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-run mode key', () =>
+test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the two auto-run mode keys, in the catalog\'s order', () =>
 {
-    const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN'));
-    assert.deepStrictEqual([...layout.VARIABLE_KEYS].sort(), catalog.sort());
+    const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN') && k !== K('AUTO_RUN_PRESENCE'));
+    assert.deepStrictEqual([...layout.VARIABLE_KEYS], catalog, 'the writer\'s default order is the catalog\'s: a converted file reads in the same order as a fresh one');
+});
+
+const environment = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] };
+test('VARIABLE_JSON_NAMES maps every catalog key by the rule', () =>
+{
+    assert.deepStrictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).sort(), [...layout.VARIABLE_KEYS].sort());
+    for (const key of layout.VARIABLE_KEYS) assert.strictEqual(layout.VARIABLE_JSON_NAMES[key], layout.jsonNameOf(key), key);
+    assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_CONTEXT_WINDOW_FOR_1M'), 'ContextWindowFor1M');
+    assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_CONTEXT_WINDOW_FOR_300K'), 'ContextWindowFor300K');
+    assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_MAXIMUM_RUN_AGENTS'), 'MaximumRunAgents');
+    assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_AGENTS, 'Agents');
+    assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_PLAN_PAGE, 'PlanPage');
+    assert.strictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).length, 29);
+    assert.ok(Object.isFrozen(layout.VARIABLE_JSON_NAMES));
+    assert.strictEqual(layout.envNameOf('ScoringRounds'), 'ALFRED_CODE_SCORING_ROUNDS');
+    assert.strictEqual(layout.envNameOf('scoringRounds'), undefined);
+});
+test('LIST_KEYS equals the catalog rows marked list', () =>
+{
+    assert.deepStrictEqual([...layout.LIST_KEYS].sort(), environment.env.filter((r) => r.list === true).map((r) => r.key).sort());
+    assert.deepStrictEqual([...layout.LIST_KEYS], ['ALFRED_CODE_AGENTS', 'ALFRED_CODE_SCORING_OUTPUTS']);
+});
+
+const pick = (r: layout.AgentsRead) => ({ value: r.value, claude: r.claude, cursor: r.cursor, saved: r.saved, error: r.error });
+
+test('agents: parseAgents reads, normalises and refuses', () =>
+{
+    assert.deepStrictEqual(pick(layout.parseAgents(undefined)), { value: 'claude,cursor', claude: true, cursor: true, saved: false, error: '' });
+    assert.deepStrictEqual(pick(layout.parseAgents('  ')), { value: 'claude,cursor', claude: true, cursor: true, saved: false, error: '' });
+    assert.deepStrictEqual(pick(layout.parseAgents('cursor')), { value: 'cursor', claude: false, cursor: true, saved: true, error: '' });
+    assert.deepStrictEqual(pick(layout.parseAgents('claude')), { value: 'claude', claude: true, cursor: false, saved: true, error: '' });
+    assert.strictEqual(layout.parseAgents('claude,cursor').value, 'claude,cursor');
+    // canonical only: case, spaces and order are malformed, like an unknown word
+    for (const bad of ['Cursor', 'claude, cursor', ' claude', 'cursor,claude', 'claude,', 'claude,claude', 'vscode', ',', 'claude;cursor'])
+    {
+        const r = layout.parseAgents(bad);
+        assert.match(r.error, /ALFRED_CODE_AGENTS/); assert.match(r.error, /claude, cursor or claude,cursor/);
+        assert.strictEqual(r.value, 'claude,cursor'); assert.ok(r.claude && r.cursor && r.saved);
+    }
+});
+
+test('agents: an error shows a short plain value, and a long or odd one by its length only', () =>
+{
+    assert.match(layout.parseAgents('vscode').error, /'vscode'/);
+    const long = layout.parseAgents('x'.repeat(41)).error;
+    assert.match(long, /\(41 chars\)/); assert.ok(!long.includes('xxx'));
+    assert.strictEqual(layout.parseAgents('x'.repeat(40)).error.includes('x'.repeat(40)), true, 'at 40 characters it is shown');
+    const odd = layout.parseAgents('claude;sk-12345').error;
+    assert.match(odd, /\(15 chars\)/); assert.ok(!odd.includes('sk-12345'));
+});
+
+test('agents: agentsOf reads .variables, a quoted value, and a child through its chain', () =>
+{
+    const at = three({ ws: { vars: `${layout.AGENTS_KEY}="cursor"\n` } });
+    const root = layout.agentsOf(at('ws'), { env: { ...ON } });
+    assert.deepStrictEqual([root.value, root.saved, root.from], ['cursor', true, 'own']);
+    const child = layout.agentsOf(at('ws/api'), { env: { ...ON } });
+    assert.deepStrictEqual([child.value, child.claude, child.cursor, child.saved], ['cursor', false, true, true]);
+    assert.ok(child.from !== '' && child.from !== 'own', 'from names the root the child read it from');
+    const none = layout.agentsOf(three()('ws/api'), { env: { ...ON } });
+    assert.deepStrictEqual([none.value, none.saved, none.from], ['claude,cursor', false, '']);
+    const bad = layout.agentsOf(three({ ws: { vars: `${layout.AGENTS_KEY}=Cursor\n` } })('ws'), { env: { ...ON } });
+    assert.match(bad.error, /ALFRED_CODE_AGENTS/);
+});
+
+test('agents: agentsLine says the source', () =>
+{
+    assert.strictEqual(layout.agentsLine(layout.parseAgents('cursor')), 'agents: cursor (saved)');
+    assert.strictEqual(layout.agentsLine(layout.parseAgents('')), 'agents: claude,cursor (default - both)');
+    assert.match(layout.agentsLine(layout.parseAgents('x')), /^agents: invalid - .*; read as claude,cursor until fixed$/);
 });
 
 test('the order: step 2 over 3 over 4 over 5', () =>
@@ -439,7 +509,12 @@ test('Review Focus 6: a guard switch in .variables is not read - own and a membe
         const notes = varsOf(api).notes;
         const label = where === 'own' ? '.variables' : '.variables of ..';
         for (const key of ['CONFIG_PROTECT', 'PUSH_GATE', 'ALLOW_WRITE_OUTSIDE'])
-            assert.ok(notes.includes(`!! variables: ${K(key)} in ${label} is not read - only the stack's variables are; a guard switch stays in .claude/settings.json`), `${where} ${key}: ${notes.join('\n')}`);
+        {
+            const want = key === 'ALLOW_WRITE_OUTSIDE'
+                ? `!! variables: ${K(key)} in ${label} is not read - list the folders as "AllowWriteOutside": [...]`
+                : `!! variables: ${K(key)} in ${label} is not read - only the stack's variables are; a guard switch stays in .claude/settings.json`;
+            assert.ok(notes.includes(want), `${where} ${key}: ${notes.join('\n')}`);
+        }
     }
 });
 
@@ -522,6 +597,9 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
         GUARD_LEVEL: (e) => prelude.guardLevel(e),
         GUARD_ASK: (e) => prelude.canAsk({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, e),
         PLAN_PAGE: (e) => layout.planPageOn(e),
+        DEVELOPMENT_EXPERIENCE: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_DEVELOPMENT_EXPERIENCE || '',
+        PROJECT_EXPERIENCE: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_PROJECT_EXPERIENCE || '',
+        AGENTS: (e) => layout.agentsOf(empty, { env: e }).value,
     };
     // The user's ruling of 2026-10-21: an unset tier takes the DEFAULT trigger, never its own seed - so two tiers read
     // 180000 with nothing set while their seeds are 400000 and 280000. D5 seeds both everywhere, so only a vanished parent
@@ -558,9 +636,363 @@ test('layers files reads settings.local.json, .variables and settings.json only;
     assert.deepStrictEqual(pick(layout.variablesOf(at('ws/api'), { env: { ...env }, layers: 'team' })), ['8', 'custom', undefined, undefined, undefined], 'team: settings.local.json skipped');
 });
 
+// The team read (agents-per-developer D4): the two shared files and the members - a developer's own value is in none of them.
+const teamTree = (extra: { vars?: unknown, local?: unknown, account?: string }): { p: string, acct: string } =>
+{
+    const p = tree({ 'p': { stamp: true, ...(extra.local !== undefined ? { local: extra.local } : {}) } })('p');
+    if (extra.vars !== undefined) { fs.mkdirSync(path.join(p, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(p, '.alfred', 'variables.json'), JSON.stringify(extra.vars)); }
+    const acct = fs.mkdtempSync(path.join(TMP, 'acct-shared-'));
+    if (extra.account !== undefined) fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { [layout.AGENTS_KEY]: extra.account } }));
+    return { p, acct };
+};
+
+test('shared layers: the team files and the members, never settings.local.json or the account file', () =>
+{
+    const { p, acct } = teamTree({ vars: { Agents: ['claude'] }, local: { env: { [layout.AGENTS_KEY]: 'cursor' } }, account: 'cursor' });
+    const env = { CLAUDE_CONFIG_DIR: acct, [layout.AGENTS_KEY]: 'cursor' };   // the launch env is not the team's either
+    assert.strictEqual(layout.agentsOf(p, { env, layers: 'shared' }).value, 'claude');
+    assert.strictEqual(layout.agentsOf(p, { env, layers: 'all' }).value, 'cursor');
+});
+
+test('shared layers: an account value is not the team\'s', () =>
+{
+    const { p, acct } = teamTree({ account: 'cursor' });
+    const r = layout.agentsOf(p, { env: { CLAUDE_CONFIG_DIR: acct, [layout.AGENTS_KEY]: 'cursor' }, layers: 'shared' });   // the launch env is not the team's either
+    assert.deepStrictEqual([r.value, r.saved], ['claude,cursor', false]);
+});
+
+test('shared layers: the checkout\'s settings.json is read, and the checkout\'s own value beats a member\'s', () =>
+{
+    const settings = { env: { [layout.AGENTS_KEY]: 'claude' } };
+    const alone = tree({ 'p': { stamp: true, settings } })('p');
+    assert.strictEqual(layout.agentsOf(alone, { env: { ...ON }, layers: 'shared' }).value, 'claude');
+    for (const api of [{ settings }, { vars: `${layout.AGENTS_KEY}=claude\n` }])
+    {
+        const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n` }, api });
+        assert.strictEqual(layout.agentsOf(at('ws/api'), { env: { ...ON }, layers: 'shared' }).value, 'claude', JSON.stringify(api));
+    }
+});
+
+test('shared layers: no member\'s settings.local.json is read, and the launch folder\'s only for the workspace switch', (t) =>
+{
+    const local = { env: { [K('HOOKS_OFF')]: 'guard:part' } };
+    const at = three({ ws: { vars: '', local }, api: { local } });
+    const [member, own] = [at('ws'), at('ws/api')].map((root) => path.join(root, '.claude', 'settings.local.json'));
+    const read = t.mock.method(fs, 'readFileSync');
+    layout.variablesOf(at('ws/api'), { env: { ...ON }, layers: 'shared' });
+    const files = read.mock.calls.map((c) => String(c.arguments[0]));
+    assert.deepStrictEqual([files.filter((f) => f === member).length, files.filter((f) => f === own).length], [0, 1]);
+});
+
+test('shared layers: a member\'s variables file is read, its mode file is not', () =>
+{
+    const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n`, local: { env: { [K('SCORING')]: '0' } } } });
+    const read = (layers: string) => layout.variablesOf(at('ws/api'), { env: { ...ON }, layers });
+    assert.deepStrictEqual([read('all').values[layout.AGENTS_KEY], read('all').values[K('SCORING')]], ['cursor', '0']);
+    assert.deepStrictEqual([read('shared').values[layout.AGENTS_KEY], read('shared').values[K('SCORING')]], ['cursor', undefined]);
+});
+
+// A variables file that is there and cannot give its values: its choice is unknown, which is not the same as absent.
+const unreadOf = (root: string, layers: string = 'shared') => layout.variablesUnread(root, { env: { ...ON }, layers });
+const projectWith = (lay: (dataDir: string) => void): string =>
+{
+    const p = tree({ 'p': { stamp: true } })('p');
+    fs.mkdirSync(path.join(p, '.alfred'), { recursive: true });
+    lay(path.join(p, '.alfred'));
+    return p;
+};
+test('variablesUnread: a file that does not parse or cannot be read is named with the reason and no value', (t) =>
+{
+    const bad = projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), '{ "Agents": "zzz-private", }\n'));
+    const read = unreadOf(bad)!;
+    assert.strictEqual(read.name, 'variables.json');
+    assert.match(read.why, /^not valid JSON, line 1, column \d+$/);
+    assert.doesNotMatch(read.why, /zzz-private/);
+    const folder = projectWith((d) => fs.mkdirSync(path.join(d, 'variables.json')));
+    assert.deepStrictEqual(unreadOf(folder), { name: 'variables.json', why: 'not a file' });
+    const oldFolder = projectWith((d) => fs.mkdirSync(path.join(d, '.variables')));
+    assert.deepStrictEqual(unreadOf(oldFolder), { name: '.variables', why: 'not a file' });
+    const real = fs.readFileSync;
+    const locked = projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), '{}\n'));
+    t.mock.method(fs, 'readFileSync', ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) =>
+    {
+        if (String(file) === path.join(locked, '.alfred', 'variables.json')) throw Object.assign(new Error('no'), { code: 'EACCES' });
+        return (real as (...a: unknown[]) => unknown)(file, ...rest);
+    }) as typeof fs.readFileSync);
+    assert.deepStrictEqual(unreadOf(locked), { name: 'variables.json', why: 'EACCES' });
+});
+test('variablesUnread: no file, a readable one and an old file beside a readable one say nothing', () =>
+{
+    assert.strictEqual(unreadOf(projectWith(() => {})), null);
+    assert.strictEqual(unreadOf(tree({ 'p': { stamp: true } })('p')), null);
+    assert.strictEqual(unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), '{ "Agents": "vscode" }\n'))), null);
+    assert.strictEqual(unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, '.variables'), `${layout.AGENTS_KEY}=claude\n`))), null);
+});
+test('variablesUnread: a member\'s broken file counts only where no nearer file gave the agents choice', () =>
+{
+    const broken = (vars?: string) =>
+    {
+        const at = three({ ws: { vars: '' }, ...(vars === undefined ? {} : { api: { vars } }) });
+        fs.rmSync(path.join(at('ws'), '.alfred', '.variables'));
+        fs.writeFileSync(path.join(at('ws'), '.alfred', 'variables.json'), '{ oops\n');
+        return at('ws/api');
+    };
+    for (const layers of ['shared', 'all'])
+    {
+        assert.match(unreadOf(broken(), layers)!.name, /^variables\.json of /);
+        assert.strictEqual(unreadOf(broken(`${layout.AGENTS_KEY}=claude\n`), layers), null);
+    }
+});
+
+test('variablesUnread: an agents value of the wrong type is unknown, named by its key and never the value', () =>
+{
+    for (const [key, value] of [['Agents', null], ['Agents', { a: 'zzz' }], ['Agents', [['zzz']]], [layout.AGENTS_KEY, null]] as const)
+    {
+        const p = projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), JSON.stringify({ [key]: value })));
+        assert.deepStrictEqual(unreadOf(p), { name: 'variables.json', why: `${key} holds a value that is not a string or a list of strings` });
+    }
+    assert.strictEqual(unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), JSON.stringify({ Memory: null })))), null);
+    const member = three({ ws: { vars: '' } });
+    fs.rmSync(path.join(member('ws'), '.alfred', '.variables'));
+    fs.writeFileSync(path.join(member('ws'), '.alfred', 'variables.json'), '{ "Agents": null }');
+    assert.match(unreadOf(member('ws/api'))!.name, /^variables\.json of /);
+});
+// The agents key of the wrong type leaves every other key readable, so only the agents question is unanswered.
+test('heldUnread: a file that gives no values is named, one with only a wrong-typed agents value is not', () =>
+{
+    const held = (text: string) => layout.heldUnread(projectWith((d) => fs.writeFileSync(path.join(d, 'variables.json'), text)), { env: { ...ON } });
+    assert.match(held('{ oops\n')!.why, /^not valid JSON, line 1, column \d+$/);
+    assert.strictEqual(held('{ "Agents": null }\n'), null);
+    assert.strictEqual(held('{}\n'), null);
+});
+test('variablesUnread: a bad line of the agents key in an old .variables is unknown, one of another key is not', () =>
+{
+    const dotenv = (text: string) => unreadOf(projectWith((d) => fs.writeFileSync(path.join(d, '.variables'), text)));
+    for (const line of [`${layout.AGENTS_KEY} claude`, `  export ${layout.AGENTS_KEY}: claude`])
+        assert.deepStrictEqual(dotenv(`# c\n${line}\n`), { name: '.variables', why: 'line 2 is not a KEY=value line' }, line);
+    assert.strictEqual(dotenv(`${K('MEMORY')} docs\n${layout.AGENTS_KEY}=claude\n`), null);
+    assert.strictEqual(dotenv(`${layout.AGENTS_KEY}_OLD claude\n`), null);
+    assert.strictEqual(dotenv(`${layout.AGENTS_KEY} claude\n${layout.AGENTS_KEY}=claude\n`), null);
+});
+test('the full read does no extra check of a member\'s file - only variablesUnread asks', (t) =>
+{
+    const at = three({ ws: { vars: '' } });
+    fs.rmSync(path.join(at('ws'), '.alfred', '.variables'));
+    const file = path.join(at('ws'), '.alfred', 'variables.json');
+    fs.writeFileSync(file, '{ oops\n');
+    const root = at('ws/api');
+    const read = t.mock.method(fs, 'readFileSync');
+    const times = () => read.mock.calls.filter((c) => String(c.arguments[0]) === file).length;
+    layout.variablesOf(root, { env: { ...ON } });
+    assert.strictEqual(times(), 1);
+});
+
+test('team layers still read no member', () =>
+{
+    const at = three({ ws: { vars: `${layout.AGENTS_KEY}=cursor\n` } });
+    const r = layout.agentsOf(at('ws/api'), { env: { ...ON }, layers: 'team' });
+    assert.deepStrictEqual([r.value, r.saved], ['claude,cursor', false]);
+});
+
 test('a BOM\'d settings.json and settings.local.json are read like any other', () =>
 {
     const at = tree({ 'p': { stamp: true, settings: `\uFEFF${JSON.stringify({ env: { [K('TURN_CHECK')]: '1' } })}`, local: `\uFEFF${JSON.stringify({ env: { [K('HISTORY')]: '4' } })}` } });
     const v = varsOf(at('p'), UNSET);
     assert.deepStrictEqual([v.values[K('TURN_CHECK')], v.values[K('HISTORY')]], ['1', '4']);
+});
+
+// ---- AllowWriteOutside ----------------------------------------------------------------------------------------------
+test('AllowWriteOutside: the parsed key, each shape', () =>
+{
+    const ok = layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a/b', '~/c', 'C:\\d', 'C:/e', '\\\\srv\\share'] });
+    assert.deepStrictEqual(ok, { entries: ['/a/b', '~/c', 'C:\\d', 'C:/e', '\\\\srv\\share'], problem: null });
+    assert.deepStrictEqual(layout.allowOutsideOfParsed({}), { entries: [], problem: null }, 'no key');
+    assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: [] }), { entries: [], problem: null }, 'empty');
+    assert.deepStrictEqual(layout.allowOutsideOfParsed(null), { entries: [], problem: null }, 'malformed file: fileNotes names it');
+    for (const bad of ['/a/b', 1, { x: 1 }, null, true])
+        assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: bad }).entries, [], `no array: ${JSON.stringify(bad)}`);
+    for (const items of [['/a', 2], ['/a', ''], ['/a', '  '], ['/a', 'x\ny'], ['/a', 'rel/dir'], ['/a', './x'], ['/a', '..'], ['/a', '~x']])
+        assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: items }).entries, [], `one bad item drops the key: ${JSON.stringify(items)}`);
+    const many = Array.from({ length: 65 }, (_, i) => `/f${i}`);
+    assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: many }).entries, [], 'over 64');
+    assert.strictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: many.slice(0, 64) }).entries.length, 64, 'at 64');
+    assert.match(String(layout.allowOutsideOfParsed({ allowWriteOutside: ['/a'] }).problem), /allowWriteOutside is not read - the key is AllowWriteOutside/);
+    assert.match(String(layout.allowOutsideOfParsed({ AllowWriteOutside: 'x' }).problem), /AllowWriteOutside must be a list of folders/);
+    assert.match(String(layout.allowOutsideOfParsed({ AllowWriteOutside: ['rel'] }).problem), /relative path 'rel'/);
+});
+
+test('AllowWriteOutside: a problem shows a path up to 80 characters, never a line break', () =>
+{
+    const long = `rel/${'x'.repeat(200)}`;
+    const shown = String(layout.allowOutsideOfParsed({ AllowWriteOutside: [long] }).problem);
+    assert.ok(shown.includes(long.slice(0, 80)) && !shown.includes(long.slice(0, 81)), shown);
+    assert.ok(!/[\r\n]/.test(String(layout.allowOutsideOfParsed({ AllowWriteOutside: ['x\ny'] }).problem)));
+    assert.strictEqual(layout.ALLOW_OUTSIDE_KEY, layout.jsonNameOf(layout.ALLOW_OUTSIDE_ENV));
+    assert.strictEqual(layout.ALLOW_OUTSIDE_MAX, 64);
+    assert.match(layout.ALLOW_OUTSIDE_TRACKED_NOTE, /^AllowWriteOutside is ignored: variables\.json is tracked - /);
+    assert.match(layout.ALLOW_OUTSIDE_NOREPO_NOTE, /^AllowWriteOutside is ignored: the project is in no git repository - /);
+});
+
+test('AllowWriteOutside: the refusal rule', () =>
+{
+    const ctx = { root: '/h/work/proj', home: '/h', accountDirs: ['/h/.claude', '/cfg'], accountPrefix: '/h/.claude-',
+        pluginTrees: ['/h/.claude/plugins', '/cfg/plugins'], pluginRoot: '/dev/plug', fold: (p: string) => p };
+    assert.strictEqual(layout.allowOutsideRefusal('/', ctx), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('/h', ctx), 'the home folder or a folder above it');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude', ctx), 'a Claude account folder or a folder that holds one');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude-work', ctx), 'a Claude account folder or a folder that holds one');
+    assert.strictEqual(layout.allowOutsideRefusal('/', { ...ctx, home: '' }), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/work', ctx), 'a folder that holds this project');
+    for (const code of ['/h/.claude/plugins', '/h/.claude/plugins/cache', '/h/.claude/plugins/cache/m/alfred-code/3.29.0/stack/hooks',
+        '/cfg/plugins/x', '/h/.claude-work/plugins', '/h/.claude-work/plugins/cache', '/dev/plug', '/dev/plug/stack/hooks'])
+        assert.strictEqual(layout.allowOutsideRefusal(code, ctx), 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)', code);
+    for (const fine of ['/h/other', '/h/workx', '/h/.claude/projects/p', '/h/.claude/pluginsx', '/h/.claude-work/x', '/dev/plugx', '/dev', '/h/work/proj/sub', '/opt/lib'])
+        assert.strictEqual(layout.allowOutsideRefusal(fine, ctx), null, fine);
+});
+
+test('AllowWriteOutside: the refusal rule - a trailing separator, the fold, the project itself and a drive root', () =>
+{
+    const ctx = { root: '/h/work/proj', home: '/h', accountDirs: ['/h/.claude'], accountPrefix: null, pluginTrees: [], pluginRoot: null, fold: (p: string) => p.toLowerCase() };
+    assert.strictEqual(layout.allowOutsideRefusal('/h/', ctx), 'the home folder or a folder above it', 'trailing separator');
+    assert.strictEqual(layout.allowOutsideRefusal('/H/.CLAUDE', ctx), 'a Claude account folder or a folder that holds one', 'folded');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/work/proj/', ctx), 'a folder that holds this project', 'the project itself');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude-work', ctx), null, 'no prefix: only the listed account folders');
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\', ctx), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/', ctx), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/other/', ctx), null);
+});
+
+// A variables.json under the data root of a folder; `text` is written as it stands.
+const putJson = (dir: string, text: string): string =>
+{
+    fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true });
+    const file = path.join(dir, '.alfred', 'variables.json');
+    fs.writeFileSync(file, text);
+    return file;
+};
+const gitIn = (dir: string, ...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@example.com', '-c', 'user.name=test', ...a], { stdio: 'ignore' });
+const ALLOW = (...items: string[]): string => JSON.stringify({ AllowWriteOutside: items });
+
+test('AllowWriteOutside: allowOutsideOf reads the own variables.json, else the main worktree\'s, never a member\'s or .variables', () =>
+{
+    // (a) the own file with the key -> its entries and `file`
+    const own = tree({ 'p': { git: true } })('p');
+    const ownFile = putJson(own, ALLOW('/a/b', '~/c'));
+    assert.deepStrictEqual(layout.allowOutsideOf(own, { env: UNSET }), { entries: ['/a/b', '~/c'], problem: null, file: ownFile });
+    // (b) a linked worktree with no own file -> the main checkout's entries and file
+    const main = tree({ 'm': { git: true } })('m');
+    const mainFile = putJson(main, ALLOW('/x/y'));
+    fs.writeFileSync(path.join(main, 'a.txt'), 'seed\n');
+    gitIn(main, 'add', 'a.txt'); gitIn(main, 'commit', '-qm', 'seed');
+    const linked = path.join(path.dirname(main), 'linked');
+    gitIn(main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    assert.deepStrictEqual(layout.allowOutsideOf(fs.realpathSync.native(linked), { env: UNSET }), { entries: ['/x/y'], problem: null, file: mainFile }, 'linked worktree');
+    // (c) a workspace child whose root lists a folder -> nothing for the child
+    const at = three({ ws: { git: true } });
+    putJson(at('ws'), ALLOW('/root/lists'));
+    assert.deepStrictEqual(layout.allowOutsideOf(at('ws'), { env: ON }).entries, ['/root/lists'], 'the root reads its own');
+    assert.deepStrictEqual(layout.allowOutsideOf(at('ws/api'), { env: ON }), { entries: [], problem: null, file: null }, 'a member never takes it');
+    assert.deepStrictEqual(layout.allowOutsideOf(at('ws/api/tool'), { env: ON }), { entries: [], problem: null, file: null }, 'nor a member below');
+    // (d) an unconverted .variables only -> nothing
+    const old = tree({ 'o': { git: true, vars: `${K('ALLOW_WRITE_OUTSIDE')}=/x\nAllowWriteOutside=/y\n` } })('o');
+    assert.deepStrictEqual(layout.allowOutsideOf(old, { env: UNSET }), { entries: [], problem: null, file: null }, '.variables');
+    // (e) no file
+    const none = tree({ 'n': { git: true } })('n');
+    assert.deepStrictEqual(layout.allowOutsideOf(none, { env: UNSET }), { entries: [], problem: null, file: null }, 'no file');
+    // (f) a folder named variables.json
+    const dirNamed = tree({ 'd': { git: true } })('d');
+    fs.mkdirSync(path.join(dirNamed, '.alfred', 'variables.json'), { recursive: true });
+    assert.deepStrictEqual(layout.allowOutsideOf(dirNamed, { env: UNSET }), { entries: [], problem: null, file: null }, 'a folder');
+    // (g) truncated JSON: the file is named, nothing opens, fileNotes names the cause
+    const cut = tree({ 'c': { git: true } })('c');
+    const cutFile = putJson(cut, '{ "AllowWriteOutside": ["/a", ');
+    assert.deepStrictEqual(layout.allowOutsideOf(cut, { env: UNSET }), { entries: [], problem: null, file: cutFile }, 'truncated');
+    // a bad item drops the key and names why, with the file
+    const bad = tree({ 'b': { git: true } })('b');
+    const badFile = putJson(bad, ALLOW('/ok', 'rel'));
+    const read = layout.allowOutsideOf(bad, { env: UNSET });
+    assert.deepStrictEqual([read.entries, read.file], [[], badFile]);
+    assert.match(String(read.problem), /relative path 'rel'/);
+});
+
+test('AllowWriteOutside: allowOutsideOf never throws - a missing folder or an unreadable file gives no entries', () =>
+{
+    const root = tree({ 'u': { git: true } })('u');
+    const file = putJson(root, ALLOW('/a'));
+    assert.deepStrictEqual(layout.allowOutsideOf(path.join(root, 'no', 'such', 'folder'), { env: UNSET }), { entries: [], problem: null, file: null });
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    fs.chmodSync(file, 0o000);
+    try { assert.deepStrictEqual(layout.allowOutsideOf(root, { env: UNSET }).entries, []); }
+    finally { fs.chmodSync(file, 0o644); }
+});
+
+test('AllowWriteOutside: fileNotes names the env spelling in a variables.json and keeps the key itself clean', () =>
+{
+    const root = tree({ 'e': { git: true } })('e');
+    putJson(root, JSON.stringify({ [K('ALLOW_WRITE_OUTSIDE')]: '/x', AllowWriteOutside: ['/y'] }));
+    const notes = varsOf(root, UNSET).notes;
+    assert.ok(notes.includes(`!! variables: ${K('ALLOW_WRITE_OUTSIDE')} in variables.json is not read - list the folders as "AllowWriteOutside": [...]`), notes.join('\n'));
+    assert.ok(!notes.some((n) => /AllowWriteOutside in variables\.json/.test(n)), `the key draws no note: ${notes.join('\n')}`);
+});
+
+// ---- AllowWriteOutside: fix round 1 -----------------------------------------------------------------------------------
+test('AllowWriteOutside: the refusal rule reads a Windows entry as Windows on any host - drive letter, case and mixed separators', () =>
+{
+    const ctx = { root: 'C:\\work\\proj', home: 'C:\\Users\\Me', accountDirs: ['C:\\Users\\Me\\.claude'], accountPrefix: 'C:\\Users\\Me\\.claude-',
+        pluginTrees: ['C:\\Users\\Me\\.claude\\plugins'], pluginRoot: null, fold: (p: string) => p };
+    const PLUGINS = 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)';
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\Users\\Me\\.claude\\Plugins\\x', ctx), PLUGINS, 'mixed case below a plugins folder');
+    assert.strictEqual(layout.allowOutsideRefusal('c:/users/me/.CLAUDE/plugins/cache', ctx), PLUGINS, 'forward slashes');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/Users\\Me/.claude-work\\Plugins', ctx), PLUGINS, 'a prefixed account\'s plugins, mixed separators');
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\USERS\\me\\', ctx), 'the home folder or a folder above it', 'home, a trailing separator');
+    assert.strictEqual(layout.allowOutsideRefusal('c:\\users\\ME\\.Claude', ctx), 'a Claude account folder or a folder that holds one');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/Users/Me/.claude-work', ctx), 'a Claude account folder or a folder that holds one', 'the prefix');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/WORK', ctx), 'a folder that holds this project');
+    assert.strictEqual(layout.allowOutsideRefusal('\\\\srv\\share', ctx), 'a filesystem root', 'a UNC share');
+    for (const fine of ['C:\\work\\lib', 'c:/work/library', 'C:\\work\\proj2', 'D:\\Users\\Me\\data', 'C:\\Users\\Me\\.claude\\Projects\\p', 'C:\\Users\\Me\\.claude\\pluginsx', 'C:\\Users\\Me\\.claude-work\\x'])
+        assert.strictEqual(layout.allowOutsideRefusal(fine, ctx), null, fine);
+    // A POSIX entry stays case-sensitive and never reads a backslash as a separator.
+    const posix = { root: '/h/work/proj', home: '/h', accountDirs: ['/h/.claude'], accountPrefix: null, pluginTrees: ['/h/.claude/plugins'], pluginRoot: null, fold: (p: string) => p };
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude/Plugins/x', posix), null, 'case matters on POSIX');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/a\\b', posix), null, 'a backslash is a name character');
+});
+
+test('AllowWriteOutside: an item with a control or a Unicode line character drops the key', () =>
+{
+    for (const bad of ['/b\u2028c', '/b\u2029c', '/b\u0085c', '/b\0c', '/b\tc', '/b\x7fc', '/b\x1bc', '/b\x9bc', '/b\u202ac', '/b\u202ec', '/b\u2066c', '/b\u2069c'])
+    {
+        const read = layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a', bad] });
+        assert.deepStrictEqual(read.entries, [], JSON.stringify(bad));
+        assert.match(String(read.problem), /item 2 holds a control or line-break character/, JSON.stringify(bad));
+        assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(String(read.problem)), `the problem echoes none: ${JSON.stringify(bad)}`);
+    }
+    assert.strictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a b', '/caf\u00e9'] }).entries.length, 2, 'a space and a letter pass');
+});
+
+test('AllowWriteOutside: the refusal reasons are exported through the layout engine', () =>
+{
+    assert.deepStrictEqual([layout.ALLOW_REFUSED_ROOT, layout.ALLOW_REFUSED_HOME, layout.ALLOW_REFUSED_ACCOUNT, layout.ALLOW_REFUSED_PLUGINS, layout.ALLOW_REFUSED_PROJECT, layout.ALLOW_REFUSED_FORM], [
+        'a filesystem root', 'the home folder or a folder above it', 'a Claude account folder or a folder that holds one',
+        'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)', 'a folder that holds this project',
+        'a path in the other system\'s form (Windows or POSIX) than this project\'s']);
+});
+
+test('AllowWriteOutside: an entry in the other form than the project root is refused', () =>
+{
+    const posix = { root: '/h/work/proj', home: '/h', accountDirs: [], accountPrefix: null, pluginTrees: [], pluginRoot: null, fold: (p: string) => p };
+    const windows = { ...posix, root: 'C:\\work\\proj', home: 'C:\\Users\\Me' };
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\data\\lib', posix), layout.ALLOW_REFUSED_FORM, 'a Windows entry, a POSIX project');
+    assert.strictEqual(layout.allowOutsideRefusal('\\\\srv\\share\\lib', posix), layout.ALLOW_REFUSED_FORM, 'a UNC entry, a POSIX project');
+    assert.strictEqual(layout.allowOutsideRefusal('/data/lib', windows), layout.ALLOW_REFUSED_FORM, 'a POSIX entry, a Windows project');
+    assert.strictEqual(layout.allowOutsideRefusal('D:/data/lib', windows), null, 'the same form stands');
+    assert.strictEqual(layout.allowOutsideRefusal('/data/lib', posix), null, 'the same form stands');
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\', posix), layout.ALLOW_REFUSED_ROOT, 'a root is named a root first');
+    assert.match(layout.ALLOW_REFUSED_FORM, /form/);
+});
+
+test('an agents value of blanks in settings.local.json is no value: the file\'s own serves', () =>
+{
+    const at = tree({ 'p': { stamp: true, local: { env: { [K('AGENTS')]: '  ' } }, vars: `${K('AGENTS')}=claude\n` } });
+    const got = varsOf(at('p'), UNSET);
+    assert.deepStrictEqual([got.values[K('AGENTS')], got.from[K('AGENTS')]], ['claude', 'own']);
 });

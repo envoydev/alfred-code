@@ -87,7 +87,7 @@ export const CERTUTIL_FETCH = /^[-/](?:urlcache|verifyctl)$/i;
 // A brace list of literal words that bash expands before the command runs: `{curl,-s,http://x}`, one level, no quote, `$` or space inside.
 export const BRACE_WORD = /(^|[\s;|&(])\{([^\s{}'"$`\\,]+(?:,[^\s{}'"$`\\,]*)+)\}(?=$|[\s;|&)])/g;
 export const BRACE_SEPARATOR = ',';
-export const POWERSHELL = new Set(['powershell', 'pwsh']);
+export const POWERSHELL: ReadonlySet<string> = new Set(['powershell', 'pwsh']);
 
 // PowerShell, read as lower-case tokens of a statement.
 export const PS_STATEMENT_BREAK = /[;\n]+|&&|\|\|/;
@@ -112,6 +112,31 @@ export const PS_COMMAND_FLAG = 'command';
 export const PS_FLAG_VALUES: ReadonlySet<string> = new Set(['bypass', 'unrestricted', 'remotesigned', 'allsigned', 'restricted', 'undefined', 'hidden', 'minimized', 'maximized', 'normal', 'text', 'xml']);
 // Commands that run text given as an argument, each argument judged again: a quoted script, a remote command.
 export const RUNNER_COMMANDS: ReadonlySet<string> = new Set(['powershell', 'pwsh', 'cmd', 'start-process', 'saps', 'start', 'ssh', 'wsl', 'invoke-command', 'icm']);
+
+// A command that only writes a note (`withoutUnreadNotes`), an allowlist. One token of it: blanks, a line break, `;`, `&&`,
+// a heredoc or output operator, a word quoted whole, or a bare word of literal characters. Anything else is a doubt.
+export const NOTE_TOKEN = /([ \t]+)|(\n|;|&&)|(<<-|<<|>>|>)|('[^'\\\n\r]*'|"[^"$`\\!\n\r]*"|[\p{L}\p{M}\p{N}_./+@:,=%~-]+)/uy;
+export const NOTE_WRITE_OPS: ReadonlySet<string> = new Set(['>', '>>']);
+export const NOTE_STRIP_OP = '<<-';
+export const NOTE_HEREDOC_OPS: ReadonlySet<string> = new Set(['<<', NOTE_STRIP_OP]);
+// The heredoc tag must be quoted, so the shell expands nothing in the body.
+export const NOTE_TAG = /^(['"])([A-Za-z_][\w.-]*)\1$/;
+export const NOTE_CAT = 'cat';
+export const NOTE_MKDIR = 'mkdir';
+export const NOTE_MKDIR_FLAG = '-p';
+export const NOTE_GIT = 'git';
+export const NOTE_GIT_VERB = 'add';
+// A file with any other ending, or none, is no note: a later call can run it, and no guard reads it then.
+export const NOTE_ENDING = /\.(?:md|markdown|txt|rst|adoc)$/i;
+// Note endings on files that a build tool runs or an agent takes its orders from.
+export const NOTE_REFUSED_NAME = /(?:^|\/)(?:cmakelists\.txt|(?:requirements|constraints)[^/]*\.txt|claude\.md|claude\.local\.md|agents\.md|skill\.md)$/i;
+// pip reads every `.txt` of a folder with this name as a list to install.
+export const NOTE_LIST_FOLDER = 'requirements';
+export const NOTE_LIST_ENDING = '.txt';
+// Folders whose files something runs or loads by itself, beside every dot folder.
+export const NOTE_REFUSED_PARTS: ReadonlySet<string> = new Set(['hooks', 'cron.d', 'profile.d', 'launchagents', 'launchdaemons']);
+// A body that opens this way is a script, whatever its file is called.
+export const NOTE_SHEBANG = '#!';
 
 // Persistence steps.
 export const LAUNCHCTL_VERBS: ReadonlySet<string> = new Set(['load', 'bootstrap', 'submit']);
@@ -154,7 +179,6 @@ export const FILE_EXTENSION = '.json';
 export const NAME_RETRIES = 4;
 export const HEX_BYTES = 2;
 export const SEARCH_SOURCE = 'search: ';
-export const HOOK_EVENT = 'PostToolUse';
 export const RESPONSE_FIELDS: readonly string[] = ['content', 'result', 'text', 'stdout'];
 // How deep a structured result is walked for its string leaves.
 export const LEAF_DEPTH = 8;
@@ -287,8 +311,8 @@ export const OPEN_TOOLS: ReadonlySet<string> = new Set(['open_application', 'req
 export const TYPE_ACTION = 'type';
 
 // The terminal apps, by display name and by bundle id. Matched case-folded on the last part of a path, an `.app` or `.exe` ending dropped.
-export const TERMINAL_APPS: readonly string[] = ['Terminal', 'iTerm', 'iTerm2', 'Warp', 'Ghostty', 'kitty', 'Alacritty', 'Hyper', 'WezTerm', 'PowerShell', 'Windows Terminal', 'cmd', 'Run', 'pwsh', 'Command Prompt', 'Windows PowerShell', 'wt', 'WindowsTerminal'];
-export const TERMINAL_BUNDLES: readonly string[] = [
+const TERMINAL_APPS: readonly string[] = ['Terminal', 'iTerm', 'iTerm2', 'Warp', 'Ghostty', 'kitty', 'Alacritty', 'Hyper', 'WezTerm', 'PowerShell', 'Windows Terminal', 'cmd', 'Run', 'pwsh', 'Command Prompt', 'Windows PowerShell', 'wt', 'WindowsTerminal'];
+const TERMINAL_BUNDLES: readonly string[] = [
     'com.apple.Terminal', 'com.googlecode.iterm2', 'dev.warp.Warp-Stable', 'com.mitchellh.ghostty', 'net.kovidgoyal.kitty', 'org.alacritty', 'co.zeit.hyper', 'com.github.wez.wezterm',
 ];
 export const TERMINAL_FOLDED: ReadonlySet<string> = new Set([...TERMINAL_APPS, ...TERMINAL_BUNDLES].map((name) => name.toLowerCase()));

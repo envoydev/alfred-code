@@ -107,7 +107,7 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
         assert.ok(!text.includes("<<'EOF'"), `${f}: no heredoc - Claude Code asks before one that holds '{' and then a quote`);
         assert.ok(text.includes(HANDOFF_QUOTING), `${f}: says how to write the note inside single quotes`);
     }
-    assert.strictEqual(TRIO_COPIES.length, 5);
+    assert.strictEqual(TRIO_COPIES.length, 3);
     for (const f of TRIO_COPIES)
     {
         const text = read(f);
@@ -127,7 +127,7 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
     assert.doesNotMatch(solve, /named `<feature>\/cycle`/);
     assert.match(solve, /\(`<feature>\/<contract_version>\/<seat>\/<task>`\), never a second cursor/);
     assert.match(solve, /`status\.json` every stamp, tick and the resume note - the one cursor \(step, modes, next task\)/);
-    assert.match(read('stack/skills/loop-code-quality/references/delegated-mode.md'), /named `<feature>\/<contract_version>\/<seat>\/<task>`/);
+    assert.match(read('stack/skills/loop-quality/references/delegated-mode.md'), /named `<feature>\/<contract_version>\/<seat>\/<task>`/);
 });
 
 // The purge count is a script's number, never a recollection: `node .claude/hooks/handoff.js left <feature>` reads the
@@ -151,7 +151,7 @@ test('M39 the purge count is the bus\'s own count of the feature\'s notes, the s
     try
     {
         fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
-        for (const file of ['handoff.js', 'layout.mts', 'workspace-file.mts', ...fs.readdirSync(path.join(ROOT, 'stack', 'hooks')).filter((name) => /^(layout|workspace-file)-.+\.mts$/.test(name))]) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(ROOT, 'stack', 'hooks', file), path.join(dir, '.claude', 'hooks', file));
+        for (const file of ['handoff.js', 'layout.mts', 'workspace-file.mts', ...fs.readdirSync(path.join(ROOT, 'stack', 'hooks')).filter((name) => /^(handoff|layout|workspace-file)-.+\.mts$/.test(name))]) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(ROOT, 'stack', 'hooks', file), path.join(dir, '.claude', 'hooks', file));
         const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: dir };
         delete env.ALFRED_CODE_DATA_PATH;
         const bus = (args: string[], input?: string) => spawnSync(process.execPath, [path.join(dir, '.claude', 'hooks', 'handoff.js'), ...args], { cwd: dir, env, input, encoding: 'utf8' });

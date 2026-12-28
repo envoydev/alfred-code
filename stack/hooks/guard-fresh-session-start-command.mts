@@ -1,6 +1,6 @@
-// Three routes into ONE decision: a DELIBERATE orchestration run - a capture, a loop, a solve
+// The routes into ONE decision: a DELIBERATE orchestration run - a capture, a loop, a solve
 // flow - must start in a session that is not already carrying a finished run's history.
-//   PreToolUse (Skill)      - the run arrives as a Skill call. Blocks it (blockCall below).
+//   PreToolUse (Skill)      - the run arrives as a Skill call. Blocks it (guard-fresh-session-start-block.mts blockCall).
 //   UserPromptExpansion     - the run arrives as a SLASH COMMAND, which emits NO Skill event at
 //                             all: measured 4 of 4 runs slash-injected, ZERO Skill tool_use events
 //                             in 45 messages, two captures entered at 150k and 164k, both ungated.
@@ -18,11 +18,15 @@
 //                             point, which moves with the window), at a moment a Stop may never come (measured: 23m27s /
 //                             277 messages / +178k ctx, zero Stop events; and a conforming
 //                             solve-task run emits zero Stops BY DESIGN). Injects, cannot block. The rule existed as
-// prose in the generated capabilities rule and lost every time it was tested: measured across 4
-// sessions, one of which NAMED the fresh-session need in its own text ('a fresh session is the
-// right home for a loop like this') and then ran the loop anyway, to 380k tokens per message.
-// Same step run fresh in the next session cost 134k. This is that rule mechanized.
-//   UserPromptSubmit        - the mode prompt (modePrompt: a mode command switching its mode for the session, a retired
+//                             prose in the generated capabilities rule and lost every time it was tested: measured
+//                             across 4 sessions, one of which NAMED the fresh-session need in its own text ('a fresh
+//                             session is the right home for a loop like this') and then ran the loop anyway, to 380k
+//                             tokens per message. Same step run fresh in the next session cost 134k. This is that rule
+//                             mechanized.
+//   PreToolUse (the rest)   - the holds after a compaction, an idle gap or a ticked plan card (guard-fresh-session-start-hold.mts).
+//   PreCompact              - the snapshot a resume reads (guard-fresh-session-start-entry.mts writeCompactState).
+//   PostModelSwitch         - the session's model, saved for the window (below).
+//   UserPromptSubmit        - the mode prompt (modePrompt: a mode command switching its mode for the checkout, a retired
 //                             flag's pointer, the takeover notice; any other typed prompt is input to the run - the
 //                             user's ruling of 2026-10-15), else the idle-gap offer (audit 2026-10-10 C09): the prompt ending a
 //                             gap past the clock route's hours injects the offer once per gap. It runs beside the
@@ -32,27 +36,26 @@
 //
 // The incoming skill must be one of the orchestration entry points below - everything else passes -
 // and then EITHER trigger is enough: the session's context is already past the threshold, or - on
-// the slash route only - this session has already made one typed run (see priorOrchestrationRun
-// below, which is what reaches the chained case the size trigger structurally cannot).
+// the slash route only - this session has already made one typed run (guard-fresh-session-start-banner.mts
+// priorOrchestrationRun, which is what reaches the chained case the size trigger structurally cannot).
 // A block goes through blockCall: hook-prelude.mts askOrBlock asks, or denies where nobody can answer, and the hook
 // exits 2 only on a Cursor deny or park, or with no prelude; every other exit it makes is 0. Fail-open on anything unparseable.
-import { createHash } from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import nodePath from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
-import { fileURLToPath } from 'node:url';
-import { lastUsage, firstExpansion, BANNER_RE, modeBanner, solveFlowLine, sweepOffers, compactNoteFile, sizeOfferedAt, sizeOfferAnswered, REOFFER_GROWTH, chainedOfferSpent, priorOrchestrationRun, chainedOfferFile, recordSizeOffer, sizeOfferFile } from './guard-fresh-session-start-banner.mts';
-import { ENTRY_FILE, docsRootEnv, COMPACT_STATE, permissionModeLine } from './guard-fresh-session-start-base.mts';
-import { blockCall, ledgerRow } from './guard-fresh-session-start-block.mts';
+
+import { lastUsage, firstExpansion, modeBanner, solveFlowLine, sweepOffers, compactNoteFile, sizeOfferedAt, sizeOfferAnswered, chainedOfferSpent, priorOrchestrationRun, chainedOfferFile, recordSizeOffer, sizeOfferFile } from './guard-fresh-session-start-banner.mts';
+import { ENTRY_FILE, docsRootEnv, COMPACT_STATE, carryOf, permissionModeLine, projectRoot, reofferGrowth } from './guard-fresh-session-start-base.mts';
+import { addContext, blockCall, ledgerRow } from './guard-fresh-session-start-block.mts';
+import { AUTO_SELF_RE, AUTO_SKILL_RE, BUILTIN_REVIEW, FRONTMATTER_BYTES, HOLD_TOOL_RE, SEAT_TOOL_RE, UNATTENDED_SKIP } from './guard-fresh-session-start-constants.mts';
 import { compactStart, idleVerdict, recordCompaction, writeCompactState } from './guard-fresh-session-start-entry.mts';
-import { skillHeads, autoModeStart, gatedStepHold } from './guard-fresh-session-start-flow.mts';
-import { compactHoldFile, armAskGap, compactHold, armTick, idleGapOffer, UNATTENDED_SKIP } from './guard-fresh-session-start-hold.mts';
-import { modePrompt, AUTO_SELF_RE, standingHere, standingFile, lasts } from './guard-fresh-session-start-mode.mts';
+import { skillHeads, autoModeStart, gatedStepHold, typedAfterFiles } from './guard-fresh-session-start-flow.mts';
+import { compactHoldFile, armAskGap, compactHold, armTick, idleGapOffer } from './guard-fresh-session-start-hold.mts';
+import { closedHere, modePrompt, standingHere, standingFile, lasts, whoIsThere } from './guard-fresh-session-start-mode.mts';
+import { OTHER_WAY_ASK, OTHER_WAY_ITEM,OWN_LIMIT_LINE, PRESENT_ASKS, PRESENT_OUTWARD } from './mode-words-constants.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planCall, planStatusEngine, askGapArm, tickCall, humanTurn, paysAt } from './guard-fresh-session-start-ticks.mts';
-import type { Prelude, Fresh } from './guard-fresh-session-start-types.mts';
+import type { Payload, Prelude, Fresh } from './guard-fresh-session-start-types.mts';
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
@@ -62,7 +65,7 @@ const require = createRequire(import.meta.url);
 guardFreshSessionStartState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 guardFreshSessionStartState.unattended = () => false;
 // hook-prelude.mts harnessPrompt - a prompt the harness wrote (a task notice, a command's output, a seat's hand-back).
-guardFreshSessionStartState.harnessPrompt = (prompt) => /^\s*<(?:task-notification|local-command-stdout|local-command-caveat)>/.test(String(prompt || ''));
+guardFreshSessionStartState.harnessPrompt = (prompt) => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message|cross-session-message)\b|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(prompt || ''));
 // hook-prelude.mts flowEndStep - the one flow-end rule (card items 5, 7, 12); without the prelude a flow never ends, as before
 guardFreshSessionStartState.flowEndStep = () => '';
 if (IS_MAIN) {
@@ -75,13 +78,9 @@ if (IS_MAIN) {
     if (prelude.standDown('guard-fresh-session-start')) process.exit(0);
   } catch { /* an install without the prelude runs the hook unchanged */ }
 }
-guardFreshSessionStartState.payload = undefined!;
-try {
-  guardFreshSessionStartState.payload = JSON.parse(fs.readFileSync(0, 'utf8'));
-} catch {
-  process.exit(0);
-}
-if (!guardFreshSessionStartState.payload || typeof guardFreshSessionStartState.payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
+const payload: Payload | null = (() => { try { return JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return process.exit(0); } })();
+if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
+guardFreshSessionStartState.payload = payload;
 // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
 try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(guardFreshSessionStartState.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
@@ -133,13 +132,11 @@ if (cursorOff) process.exit(0);
   };
 })();
 
-// The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-// A hold or an offer that ASKS is itself the offer, shown once: `askedOffer`, set by the hold or the offer before its block,
-// runs when the prompt went out, so the next call is not held again whatever the user answered (the model never puts the
-// AskUserQuestion once the user approved the call). A deny - nobody to ask - leaves the state to its older readers.
+// Set by a hold or an offer before its block (guard-fresh-session-start-block.mts blockCall).
 guardFreshSessionStartState.askedOffer = null;
 
 guardFreshSessionStartState.EVENT = guardFreshSessionStartState.payload.hook_event_name || '';
+const IS_PRE_TOOL = guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT;
 const IS_SKILL_CALL = guardFreshSessionStartState.payload.tool_name === 'Skill';
 // THE POST-COMPACTION HOLD (audit 2026-10-10 C09). The compact start below only INJECTS - SessionStart cannot block -
 // and the injection lost to the harness's own summary line, 'Continue the conversation from where it left off without
@@ -148,8 +145,7 @@ const IS_SKILL_CALL = guardFreshSessionStartState.payload.tool_name === 'Skill';
 // leaves a one-shot marker, and the first call that CHANGES something after it - an edit, a shell command, a dispatch,
 // a phase Skill call - is denied once with the measured numbers, until an AskUserQuestion is answered or the turn says
 // the rest is a single short step. Reads (Read, Grep, Glob) pass: the plan header is read first.
-const HOLD_TOOL_RE = /^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent|Task|Skill)$/;
-const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(guardFreshSessionStartState.payload.tool_name || '')) && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT);
+const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(guardFreshSessionStartState.payload.tool_name || '')) && IS_PRE_TOOL;
 // THE REVIEW SNAPSHOT (2026-10-22, the user's ruling 'Snapshot at review'): a review of the code starting - the model's
 // review skill, a verifier or reviewer seat, the typed command - records what each changed file holds, so the commit
 // guard can tell a file rewritten since with its code unchanged from one edited since (hook-prelude.mts snapshotReview).
@@ -159,12 +155,12 @@ const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(guardFreshSessionStartState.payloa
   // [tool, name, the arguments a review reads its target from]
   const typedArgs = () => (typeof guardFreshSessionStartState.payload.command_args === 'string' ? guardFreshSessionStartState.payload.command_args
     : (String(guardFreshSessionStartState.payload.prompt || '').match(/^\s*\/[A-Za-z0-9:_-]+\s*([\s\S]*)$/) || [])[1] || '');
-  const call: [string, unknown, unknown] | null = IS_SKILL_CALL && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT) ? ['Skill', input.skill || input.name, input.args]
-    : /^(?:Agent|Task)$/.test(String(guardFreshSessionStartState.payload.tool_name || '')) && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT) ? ['Agent', input.subagent_type, input.prompt]
+  const call: [string, unknown, unknown] | null = IS_SKILL_CALL && IS_PRE_TOOL ? ['Skill', input.skill || input.name, input.args]
+    : SEAT_TOOL_RE.test(String(guardFreshSessionStartState.payload.tool_name || '')) && IS_PRE_TOOL ? ['Agent', input.subagent_type, input.prompt]
       : guardFreshSessionStartState.EVENT === 'UserPromptExpansion' ? ['Skill', guardFreshSessionStartState.payload.command_name, typedArgs()] : null;
   try {
     const pre = (require('./hook-prelude.mts') as Prelude);
-    const project = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+    const project = projectRoot();
     if (call && pre.codeReviewCall(call[0], call[1])) {
       const base = guardFreshSessionStartState.payload.cwd || project;
       const targets = call[0] === 'Agent' ? pre.briefTargets(call[2], base) : pre.reviewTargets(call[1], call[2], base);
@@ -172,7 +168,7 @@ const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(guardFreshSessionStartState.payloa
     }
   } catch { /* never blocks the call */ }
 }
-guardFreshSessionStartState.planStatusMod = undefined!;
+guardFreshSessionStartState.planStatusMod = undefined;
 const PLAN_CALL = IS_HOLD_CALL && !IS_SKILL_CALL ? planCall() : null;
 // The set: a call that works on the plan names it as the session's (resume, or a writing verb but complete, whose close
 // the Stop's re-check nulls); the history-session stand-down gates the write as it gates the prompt's.
@@ -187,18 +183,19 @@ guardFreshSessionStartState.ASK_GAP = IS_HOLD_CALL && !IS_SKILL_CALL ? askGapArm
 guardFreshSessionStartState.TICK = IS_HOLD_CALL && !IS_SKILL_CALL
   ? tickCall() || (PLAN_CALL && PLAN_CALL.verb === 'done' && PLAN_CALL.task ? { file: PLAN_CALL.md, dir: PLAN_CALL.dir, rel: PLAN_CALL.rel, taskId: String(PLAN_CALL.task) } : null)
   : null;
+// A resumed plan's first text: the lines of it that this session holds no approval of.
+const RESUMED_CLOSED = PLAN_CALL && PLAN_CALL.verb === 'resume' ? closedHere(projectRoot()).trim() : '';
 // The common case - no hold pending - leaves before anything else is read.
-if (IS_HOLD_CALL && !IS_SKILL_CALL && !guardFreshSessionStartState.ASK_GAP && !guardFreshSessionStartState.TICK && !fs.existsSync(compactHoldFile())) process.exit(0);
+if (IS_HOLD_CALL && !IS_SKILL_CALL && !RESUMED_CLOSED && !guardFreshSessionStartState.ASK_GAP && !guardFreshSessionStartState.TICK && !fs.existsSync(compactHoldFile())) process.exit(0);
 if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmit', 'SessionStart', 'PreCompact', 'PostModelSwitch'].includes(guardFreshSessionStartState.EVENT)) process.exit(0);
 
 // The fresh-session arithmetic lives in fresh-session.mts beside this hook, shared with
 // guard-stop-contract.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
-guardFreshSessionStartState.fresh = undefined!;
 try { guardFreshSessionStartState.fresh = require(nodePath.join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
   // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
   guardFreshSessionStartState.fresh = {
-    use() {}, freshAt: (k: unknown, d: unknown) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
+    use() {}, freshAt: (_key: unknown, fallback: unknown) => fallback, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
     sessionModelId: () => null, tableWindow: () => null, usageFromTail: () => null, priorWalkFromTail: () => false, isHumanTurn: humanTurn, recordSessionModel: () => false, knownWindow: () => null,
     ctxThreshold: () => null, coldFloor: () => null, worthResuming: () => false,
     freshVerdict: () => ({ pays: false }), verdictProbe: () => null, payText: () => '', notPayText: () => '',
@@ -207,16 +204,21 @@ try { guardFreshSessionStartState.fresh = require(nodePath.join(import.meta.dirn
 }
 guardFreshSessionStartState.fresh.use(guardFreshSessionStartState.payload);
 // THE SESSION'S MODEL (the user's ruling, 2026-10-21): every SessionStart saves the `model` it carries and a /model switch
-// the `to_model`, so the window is the model's own capacity from the first prompt on (fresh-session.mts readModelId). Only
+// the `to_model`, so the window is the model's own capacity from the first prompt on (fresh-session-window.mts readModelId). Only
 // the compaction start goes on from here.
 // A seat's own compaction runs the SessionStart hooks inside the seat, its agent_id on the payload (loading audit
 // 2026-10-21 G3, 77 of 77 compacted seats in transcripts): the model, the snapshot pointer, the hold and the offer are
 // the main session's, so none of them is written or said there.
 if (guardFreshSessionStartState.EVENT === 'SessionStart' && guardFreshSessionStartState.payload.agent_id) process.exit(0);
+// The compacted content left the context, so the read guard's range cap starts again for the main session.
+if (guardFreshSessionStartState.EVENT === 'SessionStart' && String(guardFreshSessionStartState.payload.source || '') === 'compact') {
+  try { (require('./guard-read-whole-file-rules.mts') as typeof import('./guard-read-whole-file-rules.mts')).markRangesCompacted(guardFreshSessionStartState.payload.session_id); }
+  catch { /* an install without the read guard has no count to restart */ }
+}
 // E1-3: the copied twins wired as this session begins - a twin written later is not yielded to (hook-prelude.mts
 // writeTwinSnapshot). A compaction is the same session and wiring, so its start leaves the file.
 if (guardFreshSessionStartState.EVENT === 'SessionStart' && String(guardFreshSessionStartState.payload.source || '') !== 'compact' && guardFreshSessionStartState.payload.session_id) {
-  try { (require('./hook-prelude.mts') as Prelude).writeTwinSnapshot(process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd(), String(guardFreshSessionStartState.payload.session_id)); }
+  try { (require('./hook-prelude.mts') as Prelude).writeTwinSnapshot(projectRoot(), String(guardFreshSessionStartState.payload.session_id)); }
   catch { /* an install without the prelude keeps today's yield */ }
 }
 if (guardFreshSessionStartState.EVENT === 'SessionStart' || guardFreshSessionStartState.EVENT === 'PostModelSwitch') {
@@ -239,6 +241,7 @@ if (IS_HOLD_CALL && !IS_SKILL_CALL) {
   if (guardFreshSessionStartState.ASK_GAP) armAskGap();
   compactHold();
   if (guardFreshSessionStartState.TICK) armTick();
+  if (RESUMED_CLOSED) addContext('PreToolUse', RESUMED_CLOSED);
   process.exit(0);
 }
 if (guardFreshSessionStartState.EVENT === 'UserPromptSubmit') {
@@ -276,7 +279,7 @@ if (guardFreshSessionStartState.EVENT === 'PreCompact') {
     if (String(guardFreshSessionStartState.payload.trigger || '') === 'auto') {
       const u = lastUsage();
       if (u) {
-        const tokens = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
+        const tokens = carryOf(u);
         const v = idleVerdict({ atBoundary: false, preTokens: tokens });
         idle = v.idle;
         recordCompaction(tokens, v.held);
@@ -292,25 +295,34 @@ if (guardFreshSessionStartState.EVENT === 'PreCompact') {
 
 if (IS_SKILL_CALL && guardFreshSessionStartState.skill) {
   try {
-    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
     // the flag lives in the frontmatter - read the head, never the body
     let head = '';
-    for (const file of skillHeads(root, guardFreshSessionStartState.skill)) {
+    let body = '';
+    for (const file of skillHeads(projectRoot(), guardFreshSessionStartState.skill)) {
       let fd;
       try { fd = fs.openSync(file, 'r'); } catch { continue; }
-      const buf = Buffer.alloc(4096);
+      const buf = Buffer.alloc(FRONTMATTER_BYTES);
       let n: number;
-      try { n = fs.readSync(fd, buf, 0, 4096, 0); } finally { fs.closeSync(fd); }
+      try { n = fs.readSync(fd, buf, 0, FRONTMATTER_BYTES, 0); } finally { fs.closeSync(fd); }
       head = (buf.toString('utf8', 0, n).split(/^---\s*$/m)[1] || '');
+      body = file;
       break;
     }
     if (/^disable-model-invocation:\s*true\s*$/m.test(head)) {
+      const name = guardFreshSessionStartState.skill;
+      // typed after attached files: the call is refused all the same, and the words are the user's, so the file is read
+      const typed = typedAfterFiles(name);
       blockCall(guardFreshSessionStartState.payload, 'route',
-        `Blocked: ${guardFreshSessionStartState.skill} is marked disable-model-invocation - it is the USER's to type, never yours\n` +
-        `to call. Do not retry it under another spelling and do not spend the turn explaining that you\n` +
-        `cannot: name the command, say in ONE line what it does, and hand the turn back so the user\n` +
-        `can run /${guardFreshSessionStartState.skill} themselves.`,
-        `name /${guardFreshSessionStartState.skill}, say in one line what it does, and hand the turn back so the user can run it`,
+        `Blocked: ${name} is marked disable-model-invocation - it is the USER's to type, never yours\n` +
+        (typed
+          ? `to call. Their newest message does name /${name}, after attached files, so Claude Code ran no command.\n` +
+            `Read ${body} and follow it from step 1 with that message as the request, and say in one line that you do.`
+          : `to call. Do not retry it under another spelling and do not spend the turn explaining that you\n` +
+            `cannot: name the command, say in ONE line what it does, and hand the turn back so the user\n` +
+            `can run /${name} themselves.`),
+        typed
+          ? `Read ${body} and follow it from step 1 - the user typed /${name} after attached files`
+          : `name /${name}, say in one line what it does, and hand the turn back so the user can run it`,
         true,
       );
     }
@@ -325,7 +337,6 @@ if (IS_SKILL_CALL && guardFreshSessionStartState.skill) {
 // it off): a deny then would leave the model with no reviewer at all (final review 2026-10-22, I1). Ours is a library
 // copy - personal or project - never the core's own stack/skills source in the plugin cache.
 // `guard-fresh-session-start:builtin-review` in ALFRED_CODE_HOOKS_OFF switches this part off.
-const BUILTIN_REVIEW = { 'code-review': '/review-code', 'security-review': '/review-security' };
 type BuiltinReview = keyof typeof BUILTIN_REVIEW;
 // The copy and skillOverrides read live in the prelude (skillCopyState, shared with the scoring); no prelude skips the deny.
 const oursLoadable = (root: string, ours: string) => { try { return (require('./hook-prelude.mts') as Prelude).oursLoadable(root, ours); } catch { return false; } };
@@ -333,7 +344,7 @@ if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, guardF
   const name = (guardFreshSessionStartState.skill.trim().replace(/^\//, '') as BuiltinReview);   // the hasOwnProperty test above
   let off = false;
   try { off = (require('./hook-prelude.mts') as Prelude).partOff('guard-fresh-session-start', 'builtin-review'); } catch { /* no prelude: the part is on */ }
-  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+  const root = projectRoot();
   if (!off && !skillHeads(root, name).some((f) => fs.existsSync(f)) && oursLoadable(root, BUILTIN_REVIEW[name].slice(1))) {
     global.BLOCK_DETAIL = { branch: 'builtin-review', skill: name };
     blockCall(guardFreshSessionStartState.payload, 'route',
@@ -344,7 +355,7 @@ if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, guardF
     );
   }
 }
-// A phase Skill call after a compaction is a change like any other (the post-compaction hold above).
+// A phase Skill call after a compaction is a change like any other (guard-fresh-session-start-hold.mts compactHold).
 if (IS_SKILL_CALL) compactHold();
 // Why this command's auto-run did not start, for the banner: a refusal the user cannot see is a run they think is
 // unattended and is not (a side review of the hooks track, 2026-10-20). hook-prelude.mts autoRunRefusal is the one check
@@ -354,12 +365,15 @@ guardFreshSessionStartState.autoRefused = '';
 guardFreshSessionStartState.autoAlreadyOn = false;
 const auto = guardFreshSessionStartState.EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
 const SAY = firstExpansion();
-const banner = SAY && guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && !guardFreshSessionStartState.payload.agent_id && BANNER_RE.test(guardFreshSessionStartState.skill) && !guardFreshSessionStartState.unattended({ ...guardFreshSessionStartState.payload, session_id: '' })
+// Nobody at the terminal is judged WITHOUT the session's own AUTO stamp (a payload with no session id reads none): that
+// stamp is the auto-run this banner reports ON, and the person who typed the command is there to read it. A print-mode
+// run, ALFRED_CODE_UNATTENDED=1 or a hand-written stamp still reads as nobody.
+const banner = SAY && guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && !guardFreshSessionStartState.payload.agent_id && AUTO_SKILL_RE.test(guardFreshSessionStartState.skill) && !guardFreshSessionStartState.unattended({ ...guardFreshSessionStartState.payload, session_id: '' })
   ? modeBanner(Boolean(auto) || guardFreshSessionStartState.autoAlreadyOn) : '';
 // Every UserPromptExpansion output goes through here, the banner after the text; `leave` is an exit with nothing else to say.
 function expansionOut(text: string) {
   const body = [text, banner].filter(Boolean).join('\n\n');
-  if (body) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: body } }));
+  if (body) addContext('UserPromptExpansion', body);
 }
 function leave() {
   if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion') expansionOut('');
@@ -372,28 +386,39 @@ if (auto && !auto.marker && !auto.markerFailed) {
 }
 if (auto) {
   const m = auto.marker;
-  const contract = (auto.markerFailed ? '!! the run marker could not be written - each ask still takes its (Recommended) option or is parked, but no hook sends a turn back between steps; tell the user so in one line.\n' : '')
-    + `auto-run is ON for this /${auto.run} run: ${standingHere() ? `auto-run is on for this checkout, new sessions included (${standingFile()})`
-      : `auto-run is on for this session (${auto.file} holds the user's words)`}${m ? `, and ${m} marks this run` : ''}. `
-    + 'Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide, never shown. '
+  const who = whoIsThere();
+  const present = who === 'present';
+  // item (1)'s two sentences every form keeps: what becomes of a finding, and the one ask before a series of outward acts
+  const finding = (rest: string): string => `A finding the run raises, a MINOR included, is fixed in the run when the fix stays inside the change; ${rest}. A fix covers every path with the same cause, not only the one reported. `;
+  const series = "When the run holds a series of outward acts of one kind (N publishes, N ticket comments), put ONE ask before the first, its question naming them 'outward acts' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed. The user's pick is the approval a plan or project rule asks for each listed act: each then runs without another ask, its body shown in chat with its dry run before it goes out and read back after; an act on another target or of another kind asks again. A project rule that says each write needs its OWN ask outranks the pick: then ask per act, as before. ";
+  const unanswered = 'Nobody answers until the run ends' + (who === 'clock' ? ', whoever is at the terminal' : '') + ': an ask is answered, parked or yours to decide. '
+    + 'Three asks still go to the user: one their own message asked for and, while they are there, the projects of a workspace run and a plan approval their later message holds back. '
     + '(1) Every stop takes its (Recommended) option: an AskUserQuestion whose every question marks one is answered with it by the stop hook; '
     + 'one whose recommended option acts outward (push, merge, deploy, publish, open a PR, post, send, delete a remote, rotate a credential, reset, drop, spend on a billed run) is parked - leave the act undone and list it under Left for you; one that marks no single option is yours to decide, logged as auto:; a pick that holds such an act (\'Hold - push later\') is answered; '
     + "a guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow: take its safe option and list the act for the user in the close; "
     + "the (Recommended) option is the user's own choice where they stated one in this session - your case against it goes in the question text and the close - and it carries the run on to its end: never one that holds, stops or leaves for later a step the run may still take itself, or hands it to the user. "
-    + 'A finding the run raises, a MINOR included, is fixed in the run when the fix stays inside the change; only one that needs the user\'s decision or an outward act goes to the close. A fix covers every path with the same cause, not only the one reported. '
+    + finding('only one that needs the user\'s decision or an outward act goes to the close')
     + "write every AskUserQuestion's questions and labels in English while auto-run is on - the hook reads English only and an ask it cannot read is parked - and the rest of the run in the user's language. "
-    + "When the run holds a series of outward acts of one kind (N publishes, N ticket comments), put ONE ask before the first, its question naming them 'outward acts' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed. The user's pick is the approval a plan or project rule asks for each listed act: each then runs without another ask, its body shown in chat with its dry run before it goes out and read back after; an act on another target or of another kind asks again. A project rule that says each write needs its OWN ask outranks the pick: then ask per act, as before. "
+    + series;
+  const failed = `!! the run marker could not be written - ${present ? 'each ask still goes to the user' : 'each ask still takes its (Recommended) option or is parked'}, but no hook sends a turn back between steps; tell the user so in one line.\n`;
+  const contract = (auto.markerFailed ? failed : '')
+    + `auto-run is ON for this /${auto.run} run: ${standingHere() ? `auto-run is on for this checkout, new sessions included (${standingFile()})`
+      : `auto-run is on for this session (${auto.file} holds the user's words)`}${m ? `, and ${m} marks this run` : ''}. `
+    + (present ? `(1) ${PRESENT_ASKS} ${finding('one that needs the user\'s decision or an outward act is put to them')}${series}` : unanswered)
     + (m ? `(2) Do not end a turn between steps: the Stop hook sends you back while ${m} stands. ` : '(2) Do not end a turn between steps: no run marker stands, so carry each step on in the same turn. ')
     + 'Before any wait - on work, a clock time or the user - start every open step that does not depend on it. A wait on work this session started is a one-line turn end; the harness wakes you when it lands. '
-    + "(3) Commit through the usual gates; never push, merge, deploy or send anything out, unless the user's own pick in this run approved that exact act (the series rule in (1)) - list each other one for the user in the close (an unpushed commit is a Leftovers line, never an ask). Remove what the run made by its literal path, never through a shell variable (`rm -rf $S/x`) - Claude Code's own check refuses that and waits for a person; a debug line the run added to a tracked file comes out with Edit; a revert or a stash drop runs unasked only when every line it loses came from this session's own Edit or Write, else it asks the user. "
+    + (present ? PRESENT_OUTWARD : "(3) Commit through the usual gates; never push, merge, deploy or send anything out, unless the user's own pick in this run approved that exact act (the series rule in (1)) - list each other one for the user in the close (an unpushed commit is a Leftovers line, never an ask). ")
+    + "Remove what the run made by its literal path, never through a shell variable (`rm -rf $S/x`) - Claude Code's own check refuses that and waits for a person; a debug line the run added to a tracked file comes out with Edit; a revert or a stash drop runs unasked only when every line it loses came from this session's own Edit or Write, else it asks the user. "
     + '(4) The fresh-session offers are off and the fresh-session hand-off is never taken or recommended: the session compacts at its auto-compact window and the run goes on from its own state files. '
     + "(5) A `--mode-*` token in the arguments is a retired flag, not a target - leave it out. "
     + `(6) The stamp is the session's approval: never write an APPROVED or AUTO line over it and never delete it - only the user's /alfred-code:mode:auto-run off ends auto-run. An answered ask is the go - carry on in the same turn. `
     + (m ? `(7) When the whole run is finished, print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the Stop hook removes ${m}, which ends this run; never delete it yourself and never ask the user to; ` : '(7) When the whole run is finished, print its close - that ends this run; ')
     + `${lasts()} /alfred-code:mode:auto-run off. `
-    + `(8) A message the user types mid-run is input to the run: take it in and carry on; if it asks to stop the run, print its close as (7) says.`
-    + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(guardFreshSessionStartState.payload.permission_mode)}` : '')
-    + (AUTO_SELF_RE.test(auto.run) ? ` ${solveFlowLine()}` : '');
+    + `(8) A message the user types mid-run is input to the run: take it in and carry on; if it asks to stop the run, print its close as (7) says. `
+    + (present ? OTHER_WAY_ASK : OTHER_WAY_ITEM)
+    + (who === 'away' ? ` ${OWN_LIMIT_LINE}` : '')
+    + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(guardFreshSessionStartState.payload.permission_mode, who)}` : '')
+    + (AUTO_SELF_RE.test(auto.run) ? ` ${solveFlowLine(who)}` : '');
   if (SAY) expansionOut(contract);
   process.exit(0);
 }
@@ -404,7 +429,7 @@ if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && guardFreshSes
 // M7: a refused /mode-auto-run start offers no fresh session - nothing runs, so there is nothing to resume; nor does a
 // /mode-auto-run line with no request, which only flips a switch (final review I3)
 if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && AUTO_SELF_RE.test(guardFreshSessionStartState.skill)) leave();
-if (IS_SKILL_CALL && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT)) gatedStepHold();
+if (IS_SKILL_CALL && IS_PRE_TOOL) gatedStepHold();
 
 if (guardFreshSessionStartState.EVENT !== 'SessionStart' && !guardFreshSessionStartState.isOrchestration(guardFreshSessionStartState.skill)) leave();
 
@@ -425,14 +450,11 @@ if (guardFreshSessionStartState.COMPACT_INSTEAD) {
   try { fs.writeFileSync(compactNoteFile(), new Date().toISOString(), { flag: 'wx' }); sweepOffers(); } catch (e) { first = !(e && (e as NodeJS.ErrnoException).code === 'EEXIST'); }
   const note = first ? `${COMPACT_NOTE} So /${guardFreshSessionStartState.skill} puts no fresh-session option in any ask and never ends a turn to move to a new session.` : '';
   if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion') expansionOut(note);
-  else if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }));
+  else if (note) addContext('PreToolUse', note);
   process.exit(0);
 }
-const usage = lastUsage();
 // A session with no readable usage has ctx 0: the size trigger cannot fire, the chained one still can.
-const ctx = usage
-  ? (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.input_tokens || 0)
-  : 0;
+const ctx = carryOf(lastUsage());
 const FRESH_AT = guardFreshSessionStartState.ctxThreshold();   // null = this window's trigger is switched off
 // Both triggers are subject to the same question - what a resume would actually recover - so the
 // gate and the offer can never sit on different arithmetic in one session.
@@ -440,7 +462,7 @@ const sizeAlreadyOffered = sizeOfferedAt();
 // An offer stands until an ask answers it; an ask THIS turn that already put the fresh-session choice to the user
 // (task-solve's stop asks carry it) is that answer for the phase Skill call that follows (audit 2026-10-08).
 const overSize = !guardFreshSessionStartState.FRESH_OFF && FRESH_AT !== null && ctx > FRESH_AT
-  && (!sizeAlreadyOffered || !sizeOfferAnswered() || ctx >= sizeAlreadyOffered * REOFFER_GROWTH)
+  && (!sizeAlreadyOffered || !sizeOfferAnswered() || ctx >= sizeAlreadyOffered * reofferGrowth())
   && !(IS_SKILL_CALL && guardFreshSessionStartState.fresh.freshAskAnsweredThisTurn()) && paysAt('size', ctx);
 // The chained trigger judges only a run the user TYPED (the slash route); a Skill call is a phase
 // of a run already in flight, and the size trigger still covers that route.

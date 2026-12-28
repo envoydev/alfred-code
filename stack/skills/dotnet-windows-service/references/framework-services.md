@@ -49,8 +49,8 @@ public partial class IngestService : ServiceBase
         catch (Exception ex)
         {
             Log.Fatal(ex, "Worker loop terminated");
-            ExitCode = 1;  // surfaces to the SCM so recovery actions fire
-            Stop();
+            ExitCode = 1;  // recovery acts on it only with the failure flag on - operations.md says how and from when
+            _ = Task.Run(() => Stop()); // off this task: Stop() runs OnStop, which waits for it
         }
     }
 }

@@ -47,7 +47,7 @@ test('--respell: the project\'s own instruction file gets a per-line plan, and -
 
 // 2026-10-29 (spec 5.3): the plan the user approves is the edit written, so a merged name's command form shows its topic
 // word - read from the snapshot's top-level renamedTopics, which the raw `renamed` block does not carry. Invented names:
-// the real old ones live in install-renames.test.mts.
+// the real old ones live in install-renames-quality-respell.test.mts.
 test('--respell shows the topic form of a merged name', () => {
     const dir = tempDir('preflight-respell-topic-');
     try {
@@ -162,6 +162,18 @@ test('the name line: the full read and --offers both print it from the stamp\'s 
     const offers = run(['--offers', '--root', install]).out;
     assert.match(offers, /^instructions-file: claude files=agents answer=claude local=no update=ask$/m, offers);
     assert.doesNotMatch(offers, /^agents-md:/m);
+});
+
+test('the name line: Claude Code left out of ALFRED_CODE_AGENTS reads update=agents-only in the full read and --offers; both agents keep the ask', () => {
+    const { snap, install, fixtureFile } = scaffold({ stamp: 'sha: aaa111\nversion: 0.2.60\n' });
+    fs.writeFileSync(path.join(install, 'CLAUDE.md'), '# team\n');
+    const lines = () => [run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile]).out, run(['--offers', '--root', install]).out];
+    for (const out of lines()) assert.match(out, /^instructions-file: agents files=claude answer=none local=no update=ask$/m, out);
+    fs.mkdirSync(path.join(install, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(install, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    for (const out of lines()) assert.match(out, /^instructions-file: agents files=claude answer=none local=no update=agents-only$/m, out);
+    fs.writeFileSync(path.join(install, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude,cursor\n');
+    for (const out of lines()) assert.match(out, /update=ask$/m, out);
 });
 
 // D5 (workspace layering): an update in a joined child with a CLAUDE.md above it asks the account question.

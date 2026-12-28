@@ -1,14 +1,9 @@
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 //
-// rules-session-read.mts - how a rule file is read: its rendered text, its `paths:` globs as Claude Code matches them, its
-// key line and the rule files of one folder. rules-session-command.mts (the loader) and rules-summary.mts (the summary and
-// edit-time lines) both import it, so neither loads the other to read a rule.
-import fs from 'node:fs';
-import path from 'node:path';
-
-export const RULE_FILES = ['.claude', 'rules'];
-const isFile = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
-export const mdFiles = (dir: string) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith('.md') && isFile(path.join(dir, f))).sort(); } catch { return []; } };
+// rules-session-read.mts - how a rule's text is read: what the model is sent of it, its `paths:` globs as Claude Code matches
+// them, its description, its marker and its key line. The loader's parts and rules-summary.mts both import it, so neither
+// loads the other to read a rule. Text in, values out: the disk is rules-session-files.mts's.
+import { FRONTMATTER_FENCE, KEY_LINE_CHARS, KEY_LINE_TAIL, RULE_MARKER } from './rules-session-constants.mts';
 
 // What the model is sent of a rule: Claude Code drops the frontmatter and block-level HTML comments, a fenced one
 // kept (code.claude.com/docs/en/memory). Lint check 33 counts the always-on surface with this same function.
@@ -54,23 +49,84 @@ export function render(text: unknown): string
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// The frontmatter's `paths:` as a list: an inline `["a", "b"]`, a scalar or `- item` lines; [] when there is none.
+export const eolOf = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
+
+// Where the text after the frontmatter starts (0 with none): the index just past the closing fence line and its line end.
+export function bodyStart(text: string): number
+{
+    const eol = eolOf(text);
+    if (!text.startsWith(`${FRONTMATTER_FENCE}${eol}`)) return 0;
+    const close = text.indexOf(`${eol}${FRONTMATTER_FENCE}`, FRONTMATTER_FENCE.length);
+    if (close === -1) return 0;
+    const afterFence = close + eol.length + FRONTMATTER_FENCE.length;
+    if (afterFence === text.length) return -1;   // the fence ends the text: the body starts after a line end the text lacks
+    return text.startsWith(eol, afterFence) ? afterFence + eol.length : 0;
+}
+
+export function hasMarker(text: unknown): boolean
+{
+    if (typeof text !== 'string') return false;
+    const start = bodyStart(text);
+    if (start === -1) return false;
+    const eol = eolOf(text);
+    return text.startsWith(`${RULE_MARKER}${eol}`, start) || text.slice(start) === RULE_MARKER;
+}
+
+// The frontmatter's `description:` scalar as YAML reads it: a double-quoted one with its JSON escapes read (a bad escape
+// leaves the inner text raw), a single-quoted one with `''` read as `'`, a plain one without a trailing ` # comment`; a
+// quoted value with text after its closing quote stays raw. Null with no frontmatter, no key, an empty or comment-only
+// value, or a block scalar (`>` or `|`). CRLF reads like LF.
+export function descriptionOf(raw: string): string | null
+{
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
+    const line = fm && /^description:[ \t]*(.*)$/m.exec((fm[1] ?? '').replace(/\r\n/g, '\n'));
+    const value = line ? (line[1] ?? '').trimEnd() : '';
+    if (!value || /^[>|#]/.test(value)) return null;
+    const double = /^"((?:[^"\\]|\\.)*)"([ \t]*(?:#.*)?)$/.exec(value);
+    if (double)
+    {
+        const inner = double[1] ?? '';
+        if (!inner.trim()) return null;
+        try { return JSON.parse(`"${inner}"`) as string; } catch { return inner; }
+    }
+    const single = /^'((?:[^']|'')*)'([ \t]*(?:#.*)?)$/.exec(value);
+    if (single)
+    {
+        const text = (single[1] ?? '').replace(/''/g, '\'');
+        return text.trim() ? text : null;
+    }
+    if (/^["']/.test(value)) return value;
+    return value.replace(/[ \t]#.*$/, '').trimEnd();
+}
+
+// One YAML scalar: its quotes off, the ` # comment` after it dropped.
+function scalarOf(raw: string): string
+{
+    const value = raw.trim();
+    const quoted = /^(["'])(.*?)\1[ \t]*(?:#.*)?$/.exec(value);
+    return quoted ? quoted[2] ?? '' : value.replace(/(?:^|[ \t])#.*$/, '').trim();
+}
+
+// The frontmatter's `paths:` as a list: an inline `["a", "b"]` on one line or several, `- item` lines, or a comma-separated
+// string whose braces keep their commas (code.claude.com/docs/en/memory, 'Rule frontmatter reference'); [] when there is none.
 export function pathsOf(text: unknown): string[]
 {
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text));
-    const m = fm && /^paths:[ \t]*(.*)((?:\r?\n[ \t]*-.*)*)/m.exec(fm[1] ?? '');
+    const fm = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text)) || [])[1] ?? '';
+    const list = /^paths:[ \t]*\[([\s\S]*?)\][ \t]*(?:#.*)?$/m.exec(fm);
+    if (list) return ((list[1] ?? '').match(/"[^"]*"|'[^']*'|[^,\s][^,]*/g) || []).map(scalarOf).filter(Boolean);
+    const m = /^paths:[ \t]*(.*)((?:\r?\n[ \t]*(?:-.*|#.*|$))*)/m.exec(fm);
     if (!m) return [];
-    const inline = (m[1] ?? '').trim();
-    const list = /^\[(.*)\]$/.exec(inline);
-    const items = !inline ? (m[2] ?? '').split(/\r?\n/).map((l) => l.replace(/^\s*-/, '')) : list ? (list[1] ?? '').match(/"[^"]*"|'[^']*'|[^,]+/g) || [] : [inline];
-    return items.map((s) => s.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
+    const inline = scalarOf(m[1] ?? '');
+    if (inline) return (inline.match(/(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^,])+/g) || []).map((s) => s.trim()).filter(Boolean);
+    return (m[2] ?? '').split(/\r?\n/).filter((l) => /^\s*-/.test(l)).map((l) => scalarOf(l.replace(/^\s*-/, ''))).filter(Boolean);
 }
 
 // A glob as an anchored RegExp, the way Claude Code matches a rule's paths: `**/` any folders, a trailing `/**` all below,
-// `*` and `?` within a segment, `[...]` a class, `{a,b}` (nested too) either, a leading `/` the rule's own folder;
-// null on a negation or an unclosed brace or class.
+// `*` and `?` within a segment, `[...]` a class, `{a,b}` (nested too) either, a leading `/` the rule's own folder, no `/` at
+// all any folder (`*.md`: code.claude.com/docs/en/memory, 'Path-specific rules'); null on a negation, an unclosed brace or class, or a class no RegExp takes (`[z-a]`).
 export function pathGlob(glob: unknown): RegExp | null
 {
+    const anyFolder = String(glob).includes('/') ? '' : '(?:.*/)?';
     const g = String(glob).replace(/^\//, '');
     if (g.startsWith('!')) return null;
     let depth = 0;
@@ -94,14 +150,15 @@ export function pathGlob(glob: unknown): RegExp | null
         else if (g[i] === ',' && depth) { re += '|'; i += 1; }
         else { re += (g[i] ?? '').replace(/[.+^$()|\\\]}]/, (c) => `\\${c}`); i += 1; }
     }
-    return depth ? null : new RegExp(`^${re}$`);
+    if (depth) return null;
+    // a run of `**/` or of `**` is one: a group for each would backtrack through every split of the path, inside the guards' own process
+    const one = re.replace(/(?:\.\*|\(\?:\.\*\/\)\?){2,}/g, (run) => (run.split('(?:.*/)?').join('') ? '.*' : '(?:.*/)?'));
+    try { return new RegExp(`^${anyFolder}${one}$`); } catch { return null; }
 }
 
 // The KEY LINE of a rule (card 'Layered native rules', 2026-11-23): its first sentence once the frontmatter, every HTML
 // comment (one over several lines included), the headings and fenced blocks are gone - a sentence ends at '.', '!' or
 // '?' before whitespace or the end, never inside a code span nor before a lowercase word - cut at KEY_LINE_CHARS with ', ...'.
-const KEY_LINE_CHARS = 240;
-const KEY_LINE_TAIL = ', ...';
 export function keyLine(text: unknown): string
 {
     let body = String(text).replace(/\r\n/g, '\n');

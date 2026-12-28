@@ -18,12 +18,12 @@ The .NET process must *receive* `SIGTERM` (.NET maps it to graceful host shutdow
 
 ## Service-manager integration
 
-- **systemd.** Add `Microsoft.Extensions.Hosting.Systemd` and call `builder.Services.AddSystemd()` (no-ops when not under systemd). Use `Type=notify` in the unit so the host signals readiness (`READY=1`) and `STOPPING=1` via sd_notify; logs map to journald priorities, so `journalctl -p 3` filters errors. Set the unit to restart on failure.
+- **systemd.** Add `Microsoft.Extensions.Hosting.Systemd` and call `builder.Services.AddSystemd()` (no-ops when not under systemd). Use `Type=notify` in the unit so the host signals readiness (`READY=1`) and `STOPPING=1` via sd_notify; logs map to journald priorities, so `journalctl -p 3` filters errors. Set `Restart=on-failure` in the unit, and on the .NET 10 floor log a fatal error, set `Environment.ExitCode = 1` and rethrow it: a worker that fails under `StopHost` otherwise exits 0 there, and systemd does not restart that. An entry point that returns an `int` returns `Environment.ExitCode`. Not `Environment.Exit(1)`: it ends the process before any `StopAsync` runs.
 - **Windows Service.** The whole SCM layer - `AddWindowsService`, the System32 working-directory trap, non-zero exits for recovery, install scripts, service accounts and hardening - is the Windows Service skill's (the SCM layer over this host); load it when the worker targets the SCM, and without it apply the floors under 'Hosting as a Windows Service' in `SKILL.md`.
 
 ## Containers
 
-The SDK publishes an OCI image with no Dockerfile - `dotnet publish /t:PublishContainer` (in the SDK from 8.0.200; a worker/console project also needs `<EnableSdkContainerSupport>true`). The build invocation, the `ContainerFamily` choice, and the CI that ships the image are the CI-and-deploy skill's; what matters for the *host* running inside it:
+The SDK publishes an OCI image with no Dockerfile - `dotnet publish /t:PublishContainer` (in the SDK from 8.0.200; below the .NET 10 SDK a plain console project also needs `<EnableSdkContainerSupport>true`). The build invocation, the `ContainerFamily` choice, and the CI that ships the image are the CI-and-deploy skill's; what matters for the *host* running inside it:
 
 - **Non-root by default** - the `app` user, UID 1654, exposed as `$APP_UID`; set `USER` by that UID (not by name) so Kubernetes `runAsNonRoot` is satisfied.
 - **Run on a chiseled (distroless) runtime image** for the smallest attack surface - no shell, no package manager. Chiseled images omit ICU and tzdata unless you use the `-extra` variant, so a worker that formats cultures or converts time zones needs the extra family or `InvariantGlobalization` set deliberately.

@@ -58,13 +58,14 @@ security is the strongest reason to move - hardening it in place is the interim.
   providers. Use `EnvironmentConfigBuilder` in containers, and Managed Identity for Key Vault so no
   credential lives in config.
 
-## Dependency auditing needs PackageReference
+## The dependency-audit gate needs PackageReference
 
-- `dotnet list package --vulnerable --include-transitive` and NuGet Audit (automatic during restore,
-  warnings NU1901-NU1904) both effectively require the PackageReference format - a `packages.config`
-  project cannot run the CLI audit. The conversion itself belongs to the skill covering the solution build
-  spine, in its own 4.8 notes; both commands then work even for a net48 target, checking the GitHub
-  Advisory Database.
+- NuGet Audit (automatic during restore, warnings NU1901-NU1904) also reads a `packages.config` project,
+  from NuGet 6.10 / Visual Studio 17.10. MSBuild's severity properties are not supported there, so the codes
+  cannot be raised to errors and the restore gates nothing. `dotnet list package --vulnerable
+  --include-transitive` cannot run on a `packages.config` project either. The conversion itself belongs to the
+  skill covering the solution build spine, in its own 4.8 notes; the gate and the report then work even for a
+  net48 target, checking the GitHub Advisory Database.
 
 Algorithm choice and the Framework crypto defaults (PBKDF2's SHA-1 default, the RNG API) belong to the
 skill covering .NET crypto primitives, in its own 4.8 notes; general secret placement is SKILL.md's, and

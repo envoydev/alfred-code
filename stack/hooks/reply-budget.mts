@@ -1,56 +1,11 @@
 // The last-reply check communication-reminder.js uses: the size of Claude's last reply, read from the end of the transcript.
 // `replyCheckOf(text)` is pure; `noteFor(path)` reads the file in growing tails and returns the note, or ''.
 // No dependency on hook-prelude: a missing module or a failed read adds no note.
-import fs from 'fs';
-
-interface ContentPart { type?: unknown; text?: unknown }
-interface Origin { kind?: unknown }
-interface TranscriptEntry {
-  type?: unknown;
-  message?: { content?: unknown };
-  attachment?: { type?: unknown; prompt?: unknown; origin?: Origin };
-  origin?: Origin;
-  isMeta?: unknown;
-  isCompactSummary?: unknown;
-}
-interface Exchange { reply: string; request: string | null; turnRunning: boolean }
-interface ReplyCheck { requestFound: boolean; note: string | null }
-interface Tail { text: string; reachedStart: boolean }
-
-const REPLY_MAX_PROSE_CHARS = 900;
-const REPLY_MAX_LEAD_SENTENCES = 3;
-const MIN_SENTENCE_WORDS = 3;
-// The lift words of the budget line itself (BUDGET_TEXT in communication-reminder-command.mts), so the note never contradicts it.
-const LIFT_PATTERN = /\b(?:in detail|step by step|teach me|walk me through|eli5|write a plan)\b/i;
-// The field lines the communication rule and the skills require in a close. One closed set: a line that starts with one
-// of these labels is outside the budget, with its wrapped lines. The label shape is a copy of guard-stop-contract-command.mts's
-// LABEL_HEAD and LABEL_TAIL (list marker, bold or underscore marks, any case); hooks are separate files, so it is copied.
-const FIELD_LABELS = Object.freeze(['Result', 'Progress', 'Leftovers', 'Deferred by you', 'Checks', 'Cleanup']);
-const CLOSE_LABEL = 'Checks';
-const LABEL_HEAD = String.raw`^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+|\|[ \t]*)?(?:\*\*|__)?`;
-const LABEL_TAIL = String.raw`(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*`;
-const labelPattern = (labels: readonly string[], flags: string, end = ''): RegExp => new RegExp(`${LABEL_HEAD}(?:${labels.join('|')})${LABEL_TAIL}${end}`, flags);
-const FIELD_LINE_PATTERN = labelPattern(FIELD_LABELS, 'i');
-const BARE_FIELD_LINE_PATTERN = labelPattern(FIELD_LABELS, 'i', '$');
-const CLOSE_LINE_PATTERN = labelPattern([CLOSE_LABEL], 'im');
-const CODE_BLOCK_PATTERN = /```[\s\S]*?```/g;
-const INLINE_CODE_PATTERN = /`[^`]*`/g;
-const INLINE_CODE_STAND_IN = 'X';
-const TABLE_ROW_START = '|';
-const HEADING_START = '#';
-const BULLET_PATTERN = /^\s*(?:[-*]|\d+[.)])\s+/;
-const CONTINUATION_PATTERN = /^[ \t]+\S/;
-const SENTENCE_BREAK = /(?<=[.!?])\s+/;
-const WORD_GAP = /\s+/;
-const NEWLINE = '\n';
-// A turn nobody typed opens with one of these where its transcript entry records no origin.
-const NOT_TYPED_OPENINGS = Object.freeze(['<task-notification', '<cross-session-message', 'Another Claude session sent', '[SYSTEM NOTIFICATION', 'This session is being continued']);
-const TYPED_ORIGIN = 'human';
-const ENTRY_TYPE = Object.freeze({ user: 'user', assistant: 'assistant', attachment: 'attachment' });
-const QUEUED_COMMAND = 'queued_command';
-const TEXT_PART = 'text';
-const TURN_RUNNING_PARTS = Object.freeze(['tool_use', 'tool_result']);
-const TRANSCRIPT_TAIL_STEPS = Object.freeze([512 * 1024, 2 * 1024 * 1024, 8 * 1024 * 1024, 32 * 1024 * 1024]);
+import fs from 'node:fs';
+import { BARE_FIELD_LINE_PATTERN, BULLET_PATTERN, CLOSE_LINE_PATTERN, CODE_BLOCK_PATTERN, CONTINUATION_PATTERN, FIELD_LINE_PATTERN, HEADING_START, INLINE_CODE_PATTERN, INLINE_CODE_STAND_IN, LIFT_PATTERN, MIN_SENTENCE_WORDS, NEWLINE, REPLY_MAX_LEAD_SENTENCES, REPLY_MAX_PROSE_CHARS, SENTENCE_BREAK, TABLE_ROW_START, TRANSCRIPT_TAIL_STEPS, TURN_RUNNING_PARTS, WORD_GAP } from './reply-budget-constants.mts';
+import type { Exchange, ReplyCheck, Tail, TranscriptEntry } from './reply-budget-types.mts';
+import { ENTRY_TYPE } from './typed-request-constants.mts';
+import { isPart, textOf, typedRequestOf } from './typed-request.mts';
 
 // The lines that are not field lines; a field line's wrapped lines - indented, up to the next blank line - go with it,
 // and so do the bullet lines right after a field label that stands alone on its line.
@@ -94,32 +49,9 @@ function parseEntry(line: string): TranscriptEntry | null {
   } catch { return null; }
 }
 
-const isPart = (value: unknown): value is ContentPart => value !== null && typeof value === 'object';
-
-function textOf(entry: TranscriptEntry): string {
-  const content = entry.message && entry.message.content;
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.filter(isPart).filter((part): part is ContentPart & { text: string } => part.type === TEXT_PART && typeof part.text === 'string').map((part) => part.text).join(NEWLINE);
-}
-
 function hasPart(entry: TranscriptEntry, types: readonly string[]): boolean {
   const content = entry.message && entry.message.content;
   return Array.isArray(content) && content.some((part) => isPart(part) && typeof part.type === 'string' && types.includes(part.type));
-}
-
-// The text of a request nobody but a person typed, or null: a user turn, or a prompt queued while a turn ran. Where the
-// entry records an origin the origin decides - a queued prompt's sits inside 'attachment' - else its opening does.
-function typedRequestOf(entry: TranscriptEntry): string | null {
-  const { attachment } = entry;
-  const queued = entry.type === ENTRY_TYPE.attachment && attachment && attachment.type === QUEUED_COMMAND;
-  if (entry.type !== ENTRY_TYPE.user && !queued) return null;
-  const said = queued ? attachment.prompt : textOf(entry);
-  if (typeof said !== 'string' || said.trim() === '' || entry.isMeta || entry.isCompactSummary) return null;
-  const origin = queued ? attachment.origin : entry.origin;
-  const kind = origin && origin.kind;
-  if (typeof kind === 'string') return kind === TYPED_ORIGIN ? said : null;
-  return NOT_TYPED_OPENINGS.some((opening) => said.trimStart().startsWith(opening)) ? null : said;
 }
 
 // The last reply in the transcript's lines, the typed request it answered (null where the lines hold none) and whether a

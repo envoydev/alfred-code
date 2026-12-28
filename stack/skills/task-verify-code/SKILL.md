@@ -71,9 +71,10 @@ Probe code: <deleted: <what>, or `none written`>
 Next run:   <what the next pass must cover, or `nothing owed`>
 ```
 
-Under auto-run, when the run marker's `skill:` line names this skill (a direct run, not a phase of another flow), delete
-`<data root>/state/sessions/AUTO-RUN-<session>` once the six fields print - that is the run's close; auto-run stays on
-for the session.
+Under auto-run, when the run marker's `skill:` line names this skill (a direct run, not a phase of another flow), end the
+reply, after the punch-list, with two lines that each open their own line: `Done: <what was reviewed, and the verdict>` and
+`Left for you: <the findings handed back, or none>`. That is the run's close: the Stop hook then removes the run marker, so
+never delete it yourself. Auto-run stays on for the session.
 
 `none`, `none written` and `nothing owed` are answers; an omitted line is not. `NOT RUN -
 environment: <what refused>` after the one boot attempt is an accepted verdict, beside the tests
@@ -84,7 +85,7 @@ cleanup the quality-gates rule already requires with no ask, folded in here as a
 the cross-cutting sentence lost: the check passed, the scratch probe stayed, and the USER had to
 ask for the cleanup (measured). Delete it as soon as the check that needed it passes, then say so.
 
-Then the body: a ranked punch-list, most severe first - one line per finding: `severity | the defect (file:symbol) | the fix`. If the code is sound, say so plainly and name what you checked and ran. Every finding keyed to a file + symbol so a fix lands exactly there. Nothing you could not verify is reported as unverified - unverified is never a pass. Hand the list back; this skill does not apply fixes.
+Then the body: a ranked punch-list, most severe first - one line per finding: `severity | the defect (file:symbol) | the fix`. If the code is sound, say so plainly and name what you checked and ran. Every finding keyed to a file + symbol so a fix lands exactly there. What you could not verify is reported as `unverified`, and unverified is never a pass. Hand the list back; this skill does not apply fixes.
 
 An effect on a surface or device class the plan did not name - another page or screen, a browser, a phone, a platform the changed code also serves - is at least MATERIAL, under auto-run too: no planned check looked there, so the user is the one who finds it (usage audit 2026-11-03: one filed MINOR took 14% of its run in rework).
 

@@ -1,5 +1,5 @@
-// communication-reminder-modes.mts - the helpers of the modes section of communication-reminder-command.mts: the auto-run and scoring lines, the scoring bounds and the compaction point.
-// A part of communication-reminder-command.mts: modesText and its callers of ledgerRow stay there, beside dataRoot.
+// communication-reminder-modes.mts - the helpers of the modes section of communication-reminder-command.mts: the auto-run and scoring lines and the compaction point.
+// A part of communication-reminder-command.mts: the typed switches and modesText are communication-reminder-switches.mts, the ledger row stays in the command, beside dataRoot.
 import { communicationReminderState } from './communication-reminder-state.mts';
 import { createRequire } from 'node:module';
 import type { Fresh, ModeFlags, ModeSettings, ModesPrelude, ScoringState } from './communication-reminder-types.mts';
@@ -11,13 +11,11 @@ const require = createRequire(import.meta.url);
 // decides; the scoring command saves ALFRED_CODE_SCORING to the checkout's mode file (mode-settings.mts writeModes) and gets its
 // `[mode]` line - the first line of the context, since the command file tells the model to say a line starting so. A
 // seat's prompt and a missing prelude carry no line. Each other line rides after the budget with one leading space.
-export const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option or is parked; only /alfred-code:mode:auto-run off ends it';
-// The plugin's own walks are never auto-run's (the user's ruling, 2026-11-20): the line says so for their turns.
 // A standing auto-run the checkout inherits from a workspace member's mode file (mode inheritance D3): the member's rel, else ''.
 export function inheritedAutoFrom(root: string): string | undefined {
   try { const i = (require('./mode-settings.mts') as ModeSettings).autoRunInherited(root, process.env); return i && i.held === 'own' ? i.from : ''; } catch { return ''; }
 }
-export const inheritedAutoLine = (from: string | undefined): string => `auto-run: on, inherited from ${from} - each ask takes its (Recommended) option or is parked; /alfred-code:mode:auto-run off here stops it for this folder`;
+// The plugin's own walks are never auto-run's (the user's ruling, 2026-11-20): the line says so for their turns.
 export const walkLine = (walk: string): string => `auto-run: on, but not for /alfred-code:${walk} - put each of its asks to the user and wait for the answer`;
 export const SCORING_UNUSABLE: Record<string, string> = { absent: 'the scoring skill is not installed in this project', off: 'the scoring skill is switched off in this project' };
 function scoringPhrases(prelude: ModesPrelude, outputs: string[]): string | undefined {
@@ -47,10 +45,6 @@ export function autoRunNow(prelude: ModesPrelude, flags: ModeFlags | null): bool
     return Boolean(stamp && stamp.live && stamp.session && stamp.session === String(communicationReminderState.payload.session_id || '') && /^AUTO\b/.test(String(stamp.first)));
   } catch { return false; }
 }
-// The range a typed scoring level and run cap may take.
-export const SCORING_LEVEL = Object.freeze({ min: 60, max: 100 });
-export const SCORING_ROUNDS = Object.freeze({ min: 1, max: 10 });
-export const SCORING_STALL = Object.freeze({ min: 1, max: 10 });
 // ' (at 400k)' when a settings file names this session's model's compaction window (the engine's own reader), else ''.
 export function compactAt(): string {
   try { const fresh = require('./fresh-session.mts') as Fresh; fresh.use(communicationReminderState.payload); const compactWindow = fresh.autoCompactWindow();

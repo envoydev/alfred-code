@@ -5,18 +5,19 @@
 // never reads a throw as 'nothing found'; the lighter readers below read a throw as a miss, and the caller decides what a miss means.
 import { carriedScripts, commandWords, parseShell } from './shell-writes.mts';
 import type { CommandWord } from './shell-writes.mts';
-import type { CriticalKind, RiskKind } from './guard-web-command-types.mts';
+import type { CriticalKind, NoteCheck, RiskKind } from './guard-web-command-types.mts';
 import { isInterpreter, pipelineKind, substitutionKind } from './guard-web-command-forms.mts';
-import { powerShellKind, runnerScripts } from './guard-web-command-powershell.mts';
+import { powerShellKind, runnerScripts, withoutUnreadNotes } from './guard-web-command-powershell.mts';
 import {
     APPLESCRIPT_ESCAPE, APPLESCRIPT_RUN, BRACE_SEPARATOR, BRACE_WORD, CARRY_DEPTH, CERTUTIL_FETCH, CHMOD_FLAG, CHMOD_OCTAL, CHMOD_SYMBOLIC_EXEC, CRITICAL_KIND, CRON_READ_FLAGS, CRONTAB_USER_FLAG, HAS_URL, LAUNCHCTL_VERBS,
     LINE_BREAK, ODD_DIGIT, OSASCRIPT_DANGER, OSASCRIPT_SCRIPT_FLAG, OSASCRIPT_VALUE_FLAGS, PERSISTENCE_CMDLETS, QUOTES, REG_PROGRAMS, REGISTRY_WRITERS, REGSVR_REMOTE, REGSVR_SCRIPTLET,
     RISK_PERSISTENCE, RUN_KEY, RUNDLL_URL_HANDLER, SCHTASKS_CREATE, SCHTASKS_PROGRAMS, URL_ARG, WORD_BREAK,
     CLIPBOARD_READERS, DECODER_WORDS, DOWNLOADERS, PROGRAMS, PS_CLIPBOARD_WORDS, WORD_TOKEN,
 } from './guard-web-command-constants.mts';
+import { JAVASCRIPT_URL } from './guard-web-command-form-constants.mts';
 
 // An AppleScript text that drives a shell or the keyboard: encoded, since the script itself is code the guard cannot read to the end.
-export function appleScriptKind(text: string): CriticalKind | null
+function appleScriptKind(text: string): CriticalKind | null
 {
     return OSASCRIPT_DANGER.test(text) ? CRITICAL_KIND.encoded : null;
 }
@@ -29,7 +30,7 @@ export function appleScriptBodies(text: string): string[]
 }
 
 // Each match of a brace list written as its words with spaces, as bash expands it; the rest of the command is unchanged.
-export function expandBraces(command: string): string
+function expandBraces(command: string): string
 {
     return command.replace(BRACE_WORD, (_whole: string, before: string, list: string) => `${before}${list.split(BRACE_SEPARATOR).join(' ')}`);
 }
@@ -58,7 +59,7 @@ function standaloneKind(word: CommandWord): CriticalKind | null
         case PROGRAMS.regsvr32:
             return argv.some((arg) => REGSVR_REMOTE.test(arg)) && argv.some((arg) => HAS_URL.test(arg) || REGSVR_SCRIPTLET.test(arg)) ? encoded : null;
         case PROGRAMS.rundll32:
-            return argv.some((arg) => RUNDLL_URL_HANDLER.test(arg) || HAS_URL.test(arg) || /^javascript:/i.test(arg)) ? encoded : null;
+            return argv.some((arg) => RUNDLL_URL_HANDLER.test(arg) || HAS_URL.test(arg) || JAVASCRIPT_URL.test(arg)) ? encoded : null;
         case PROGRAMS.osascript:
             return appleScriptKind(argv.join(' '));
         case PROGRAMS.certutil:
@@ -90,7 +91,8 @@ function carriedKind(command: string, words: readonly CommandWord[], depth: numb
     return null;
 }
 
-function kindAt(command: string, depth: number): CriticalKind | null
+// `inert` is set only for a command read as written, at depth 0: a carried script gets no note exemption.
+function kindAt(command: string, depth: number, inert?: NoteCheck): CriticalKind | null
 {
     const words = commandWords(command);
     return pipelineKind(words, command)
@@ -98,16 +100,23 @@ function kindAt(command: string, depth: number): CriticalKind | null
         ?? carriedKind(command, words, depth)
         ?? words.map(standaloneKind).find((kind) => kind !== null)
         ?? stdinAppleScriptKind(words, command)
-        ?? powerShellKind(command);
+        ?? powerShellKind(inert ? withoutUnreadNotes(command, inert) : command);
 }
 
 // The critical kind of a command, or null. A throw of the reader reaches the caller: a throw is no 'nothing found', and the shell
-// and screen rows ask on it (the shell row's catch asks on a risk word, the screen row's on a typing tool).
-export function criticalKind(command: string): CriticalKind | null
+// and screen rows ask on it (the shell row's catch asks on a risk word, the screen row's on a typing tool). `inert` is the Bash
+// shell row's alone: with it a command that only writes a note is read without the note's body.
+export function criticalKind(command: string, inert?: NoteCheck): CriticalKind | null
 {
     const text = String(command ?? '');
+    const found = kindAt(text, 0, inert);
     const expanded = expandBraces(text);
-    return kindAt(text, 0) ?? (expanded === text ? null : kindAt(expanded, 0));
+    if (found || expanded === text)
+    {
+        return found;
+    }
+    // braces that expand inside a note's body keep its exemption; any other expanded text gets none
+    return kindAt(expanded, 0, inert && withoutUnreadNotes(text, inert) !== text ? inert : undefined);
 }
 
 // ---- a command the reader could not finish -----------------------------------------------------------------------

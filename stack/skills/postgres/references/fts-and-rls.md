@@ -5,7 +5,7 @@ the tenancy mechanism. Everything else Postgres-specific stays in `SKILL.md`.
 
 ## Full-text search
 
-`LIKE '%term%'` cannot use an index. Store a generated `tsvector`, index it with GIN, query with `@@`:
+No B-tree serves `LIKE '%term%'`. For a substring match, use a `pg_trgm` index: `CREATE INDEX ... USING GIN (col gin_trgm_ops)` serves `LIKE` and `ILIKE`, once `CREATE EXTENSION pg_trgm` ran and for a term of three characters or more. For a word search, store a generated `tsvector`, index it with GIN, query with `@@`:
 
 ```sql
 ALTER TABLE articles ADD COLUMN search_vector tsvector GENERATED ALWAYS AS

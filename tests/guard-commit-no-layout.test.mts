@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { LAYOUT_MISSING_BRANCH } from '../stack/hooks/guard-ungated-commit-constants.mts';
 isolateHookSuite();
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
@@ -70,8 +71,8 @@ test('item 6: the refusal writes a block row under <docs root>/hook-blocks/', ()
   const dir = repoWith('trivial');
   assert.equal(runCopy(dir, 'git commit -m x').status, 2);
   const rows = fs.readdirSync(path.join(dir, '.alfred', 'docs', 'hook-blocks')).flatMap((f) => fs.readFileSync(path.join(dir, '.alfred', 'docs', 'hook-blocks', f), 'utf8').split('\n').filter(Boolean));
-  // A 'route' block's reason is its route (hook-prelude-host.mts ROUTE_LEAD); the branch names the cause.
-  assert.ok(rows.some((row) => { const r = JSON.parse(row); return r.detail?.branch === 'layout-missing' && /run \/alfred-code:update/.test(String(r.reason)); }), rows.join('\n'));
+  // A 'route' block's reason is its route (hook-prelude-constants.mts ROUTE_LEAD); the branch names the cause.
+  assert.ok(rows.some((row) => { const r = JSON.parse(row); return r.detail?.branch === LAYOUT_MISSING_BRANCH && /run \/alfred-code:update/.test(String(r.reason)); }), rows.join('\n'));
 });
 
 // A clone one commit ahead of its remote, so a push has something to publish and the gate judges it.
@@ -123,14 +124,14 @@ test('with layout.mts missing, an MCP git_commit and gh pr merge are refused wit
   assert.equal(merge.status, 2, String(merge.stderr));
   assert.match(String(merge.stderr), REFUSAL, 'the forge merge');
   // the branch that refused each is the layout one, not a receipt or a stage read that happens to fail too
-  assert.ok(blockRows(dir).some((r) => r.detail?.branch === 'layout-missing'), 'the MCP commit wrote the layout-missing block row');
-  assert.ok(blockRows(mergeDir).some((r) => r.detail?.branch === 'layout-missing'), 'the merge wrote the layout-missing block row');
+  assert.ok(blockRows(dir).some((r) => r.detail?.branch === LAYOUT_MISSING_BRANCH), 'the MCP commit wrote the layout-missing block row');
+  assert.ok(blockRows(mergeDir).some((r) => r.detail?.branch === LAYOUT_MISSING_BRANCH), 'the merge wrote the layout-missing block row');
   assert.equal(runCopyTool(dir, 'mcp__git__git_add', { repo_path: dir, files: ['a.txt'] }).status, 0, 'control: an add commits nothing and passes');
 });
 
 // Task 13 (T7-m2): a commit in a scratch place - a checkout other than the project's own, on a detached HEAD, under the temp dir -
-// needs no receipt while the install is whole (entryRun7 exits 0 there; the staged scan has already run). With no layout.mts the gate
-// refuses every commit it judges before that exit (refuseNoLayout, ahead of entryRun6/7/8), so a scratch commit is refused too: the
+// needs no receipt while the install is whole (passUnjudgedCommit exits 0 there; the staged scan has already run). With no layout.mts the gate
+// refuses every commit it judges before that exit (refuseNoLayout, ahead of loadHiddenChars, passUnjudgedCommit and measureBar), so a scratch commit is refused too: the
 // gate cannot read its receipts or ledgers, and a broken install is not told apart from a scratch run.
 test('with layout.mts missing, a scratch commit (temp dir, detached HEAD) is refused too', () => {
   const project = repoWith('trivial');
@@ -148,5 +149,19 @@ test('with layout.mts missing, a scratch commit (temp dir, detached HEAD) is ref
   const r = from(GUARD);
   assert.equal(r.status, 2, String(r.stderr));
   assert.match(String(r.stderr), REFUSAL);
-  assert.ok(blockRows(project).concat(blockRows(scratch)).some((row) => row.detail?.branch === 'layout-missing'), 'refused by the layout branch');
+  assert.ok(blockRows(project).concat(blockRows(scratch)).some((row) => row.detail?.branch === LAYOUT_MISSING_BRANCH), 'refused by the layout branch');
+});
+
+// DL-T7-m4: both refuse, and the wip refusal runs before the layout one, so the reason named is the wip one.
+test('with layout.mts missing, a wip push onto main is refused with the wip reason first', () => {
+  const dir = aheadRepo();
+  git(dir, 'switch', '-q', '-c', 'wip/x');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nwip\n');
+  git(dir, 'commit', '-qam', 'wip: x');
+  const r = runCopy(dir, 'git push origin wip/x:main');
+  assert.equal(r.status, 2, String(r.stderr));
+  assert.doesNotMatch(String(r.stderr), REFUSAL, 'the wip reason comes first');
+  assert.match(String(r.stderr), /wip/i);
+  const rows = blockRows(dir);
+  assert.ok(rows.length > 0 && rows.every((row) => row.detail?.branch !== LAYOUT_MISSING_BRANCH), JSON.stringify(rows.map((row) => row.detail)));
 });

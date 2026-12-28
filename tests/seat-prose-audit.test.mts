@@ -231,7 +231,7 @@ test('AG02: every verifier carries the direct-dispatch carve-out beside the rubr
     {
         const conv = section(body(s), 'Conventions');
         const lines = conv.split('\n');
-        const rubric = lines.findIndex((l) => l.startsWith('- When dispatched by the `loop-code-quality` skill with a stage rubric'));
+        const rubric = lines.findIndex((l) => l.startsWith('- When dispatched by the `loop-quality` skill\'s staged code run with a stage rubric'));
         assert.ok(rubric >= 0, `${s}: the rubric carve-out`);
         assert.strictEqual(lines[rubric + 1], DIRECT, `${s}: the direct-dispatch carve-out sits right after it, verbatim`);
         assert.ok(squash(body(s)).includes(DIRECT_FOOTER), `${s}: the footer names the exception`);

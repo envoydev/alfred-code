@@ -31,7 +31,8 @@
 //   corrected strings (I3, 2.1.4 audit; the 2026-10-17 usage audit). The fresh-session DENIAL this matcher used
 //   to carry is gone for good: it fired mid-response and cost the user a red block every turn.
 // PreToolUse (SubagentHandback) wiring: the output-scoring seal - the grader's report is written, sealed, into the score
-//   file it names (sealScorecard). It never decides.
+//   file it names (sealScorecard). Before that, a seat whose own transcript shows a shell still running, unnamed in its
+//   report, is held once per shell (leftoverHoldText) and nothing is sealed; the hook stops nothing.
 // exit 2 = block (stderr fed back); exit 0 = allow. Fail-open on anything unparseable.
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
@@ -40,32 +41,36 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskOption, Env, Payload } from './guard-stop-contract-types.mts';
-import { DONE_RE, THIRD_PARTY_RE, typedQuestion } from './guard-stop-contract-runs.mts';
+import { ANSWER_AGAIN, ANSWER_BEFORE_ASK, DONE_RE, THIRD_PARTY_RE, WHOLE_ANSWER } from './guard-stop-contract-pending-constants.mts';
+import { typedQuestion } from './guard-stop-contract-typed.mts';
 import { fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { LEGACY_PART, ROTATE_ASK_HEAD, ROTATE_RE, parkedClear } from './guard-stop-contract-credentials.mts';
-import { USER_STEP_REASON, fieldsStamped } from './guard-stop-contract-patterns.mts';
+import { LEGACY_PART, ROTATE_ASK_HEAD, ROTATE_RE } from './guard-stop-contract-credentials-constants.mts';
+import { USER_STEP_REASON } from './guard-stop-contract-ask-constants.mts';
+import { fieldsStamped } from './guard-stop-contract-flow.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { ledgerRow, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
-import { readOnlyTurn, userQuestion, resumePickedThisTurn, workSinceTyped } from './guard-stop-contract-steps-2.mts';
+import { leftoverHoldText, liveBackgroundWork } from './guard-stop-contract-background.mts';
+import { ledgerRow } from './guard-stop-contract-ledger.mts';
+import { proseAsk } from './guard-stop-contract-prose-ask.mts';
+import { readOnlyTurn, resumePickedThisTurn, userQuestion, workSinceTyped } from './guard-stop-contract-turn.mts';
+import { closeRead } from './guard-stop-contract-left.mts';
+import { answeredTyped, askFirst, askedFor, autoHolds, isRunStamp, newestTypedPrompt, runStoppedNow, userPresent } from './guard-stop-contract-prompts.mts';
 import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
-import { runStoppedNow } from './guard-stop-contract-steps-4.mts';
-import { endRunOnTypedStop, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
+import { endRunOnTypedStop, interruptedLast } from './guard-stop-contract-steps-5.mts';
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
-import { entryRun1, entryRun2, entryRun3, subRun1, entryRun4, stopRun1, stopRun2, stopRun3, stopRun4, stopRun5, stopRun6 } from './guard-stop-contract-stop-1.mts';
-import { stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
-import { askRun4, askRun5, askRun6, askRun7, askRun8, scoringStopText } from './guard-stop-contract-stop-3.mts';
-export { unrecordedAutoLines } from './guard-stop-contract-io.mts';
+import { setDefaults, readPayload, loadEngine, holdWaitingSeat, loadShellWrites, sweepAndScore, readClose, findExposure, logExposure, holdMissingFields, holdOpenRun } from './guard-stop-contract-stop-1.mts';
+import { passUnattended, holdResumeBlock, offerFreshSession, holdQuestionOffer, passAnsweredClose, holdDoneClose, holdProseAsk, readAutoRun, findUserStep, answerAutoRunAsk, readAskText, checkAsk } from './guard-stop-contract-stop-2.mts';
+import { fixAsk, noteFixedAsk, denyAsk, noteAsk, writeAskNotes, scoringStopText } from './guard-stop-contract-stop-3.mts';
+import { parkedClear } from './guard-stop-contract-io.mts';
+import { sessionName } from './guard-stop-contract-state.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-stop-contract.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
-
 
 declare global
 {
   // The mark that a Stop hold wrote the parked-acts list. BLOCK_VERDICT and BLOCK_DETAIL: hook-prelude.mts.
   var PARKED_WRITTEN: boolean | undefined;
 }
-
 
 // the process global a block leaves behind, typed as optional so a guard can delete it
 const hookGlobals: { BLOCK_VERDICT?: { decision?: string, reason: string } | undefined } = global;
@@ -77,9 +82,9 @@ function main(): void {
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 let envOf: (env: Env, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
-entryRun1(ctx);
+setDefaults(ctx);
 // hook-prelude.mts harnessPrompt - a row the harness wrote (a task notice, a command's output, a seat's hand-back)
-let harnessPrompt = (text: unknown): boolean => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message)\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(text || ''));
+let harnessPrompt = (text: unknown): boolean => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message|cross-session-message)\b|\[SYSTEM NOTIFICATION\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(text || ''));
 if (IS_MAIN) {
   let standsDown = false;
   try {
@@ -115,7 +120,7 @@ ctx.harnessPrompt = harnessPrompt;
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 ctx.docsRootEnv = docsRootEnv;
-entryRun2(ctx);
+readPayload(ctx);
 // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - the exit is outside the try, a caller's exit must not be swallowed.
 try { ctx.cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(ctx.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 if (ctx.cursorOff) process.exit(0);
@@ -129,8 +134,9 @@ if (ctx.cursorOff) process.exit(0);
 // telemetry never changes the verdict and never throws.
 (() => {
   let last = '';
+  let said = ''; // every word the hold writes, for stopHoldOut
   const w = process.stderr.write.bind(process.stderr) as unknown as (chunk: string | Uint8Array, ...rest: unknown[]) => boolean;
-  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => { last = String(chunk); return w(chunk, ...rest); }) as unknown as typeof process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => { last = String(chunk); said += last; return w(chunk, ...rest); }) as unknown as typeof process.stderr.write;
   const exit: typeof process.exit = process.exit.bind(process);
   process.exit = (code) => {
     // A Stop this hook holds is marked, so its own continuation stands down and a sibling's is judged (S1).
@@ -168,7 +174,11 @@ if (ctx.cursorOff) process.exit(0);
     // A main-session Stop hold that is a close also asks for the run's parked acts (parkedHoldText); written past the ledger row
     // and by the pipe's own writer, so the row's reason stays the hold's first line. The list hold wrote its own text already.
     if (code === 2 && ctx.payload.hook_event_name === 'Stop' && !global.PARKED_WRITTEN) {
-      try { const extra = parkedHoldText(ctx, ctx.payload, ctx.payload.last_assistant_message); if (extra) w(`\n${extra}\n`); } catch { /* the list waits for the next Stop */ }
+      // the hold's own text already asks for the answer, at its own place: the list adds no second ask
+      try { const owed = parkedHoldText(ctx, ctx.payload, ctx.payload.last_assistant_message); const extra = /answer again/.test(said) ? owed.replace(`${WHOLE_ANSWER} `, '') : owed; if (extra) { said += extra; w(`\n${extra}\n`); } } catch { /* the list waits for the next Stop */ }
+    }
+    if (code === 2 && /^(?:Stop|SubagentStop)$/.test(String(ctx.payload.hook_event_name))) {
+      try { process.stdout.write((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).stopHoldOut(said)); } catch { /* no prelude: the hold alone */ }
     }
     exit(code);
   };
@@ -183,8 +193,8 @@ function blockCall(input: Payload, cls: string, text: string, route?: string) {
   process.exit(code); // guard-ask: blockCall exit
 }
 
-entryRun3(ctx);
-// The one close that names a next step WITHOUT stalling: the run says so. The guided plugin walks
+loadEngine(ctx);
+// The one close that names a next step WITHOUT stalling (NOTHING_PENDING_RE, guard-stop-contract-pending-constants.mts): the run says so. The guided plugin walks
 // (init / configure / update / validate) end on a suggestion card - reload the session, re-run the
 // capabilities capture - and close it with one verbatim line (pinned in shared-rules.json):
 // 'Nothing is pending on this run - these are yours to run when you choose.'
@@ -197,6 +207,7 @@ entryRun3(ctx);
 // definition, and a close carrying one goes through the ask instead; measured: one close stated
 // 'Still owed: revoke the old token in Sentry's dashboard' and this line in the same message,
 // which is a stall wearing the finished-close sentence.
+
 // A job the session is WAITING on, and the waiter it names. Both halves must hit for the
 // done-close exemption: a run-state verb alone ('the migration is still running') can still be a
 // stall, and a waiter alone is a promise about nothing. Verbs and waiters are listed as SYNONYM
@@ -219,10 +230,10 @@ ctx.PROGRESS_RE = new RegExp(String.raw`${LABEL_HEAD}Progress${LABEL_TAIL}(\d+)\
 // TYPE IT INTO OTHER (the ask branch's check 8). A picked option returns only its LABEL (observed 3 of 3, audit 2026-10-10
 // C26, 5e550071: 'Paste ids in Other (Recommended)' came back as the bare label three times, and the ids belonged to a
 // customer nobody could reach). A typed value is asked in plain prose that ends the turn. Lint check 61 runs this same
-// literal over every ask template's options (scripts/lint-skills.mts hookOtherRe reads it from this line, so keep it one
+// literal over every ask template's options (scripts/lint-skills/effects.mts hookOtherRe reads it from this line, so keep it one
 // literal on one line): the stack's own templates taught 'say what changes in Other' and every flow paid one denied round
 // trip per run (audit 2026-10-20 C01, 5e550094, 5e550011).
-const OTHER_RE = /\b(?:in|into|via|through|using) (?:the )?['‘’]?Other\b|\btype (?:it|them|\w+) (?:in|into)\b[^.]{0,20}\bOther\b/;
+const OTHER_RE = /\b(?:in|into|via|through|using) (?:the )?['‘’]?Other\b(?! +[A-Z])|\btype (?:it|them|\w+) (?:in|into)\b[^.]{0,20}\bOther\b(?! +[A-Z])/;
 // 'above' as a pointer at earlier text: after a noun phrase ('the five groups above', 'the drafts shown above') or 'as
 // noted' - never a comparison ('above zero', 'above what the docs allow', 'above-average', 'above or below'), 'above 5' or
 // 'above the line' (the review of 2026-11-03: every 'above' had read as a pointer, a shipped template's among them).
@@ -241,13 +252,21 @@ ctx.POINTER_ABOVE_RE = POINTER_ABOVE_RE;
 //              own text could ever have caught it. The values existed only in a tool_result.
 // The token VALUE is never read into a variable, never logged and never printed - only its shape
 // is matched, and the denial names the shape alone.
-const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 ctx.SECRET_SHAPE = SECRET_SHAPE;
 ctx.SCAN = null;
 
 ctx.partOff = (hook, part) => envOf(process.env, LEGACY_PART[part] ?? '') === '0';
 try { ctx.partOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).partOff || ctx.partOff; } catch { /* an install without the prelude reads the old keys */ }
 ctx.ROTATE_ASK_ON = !ctx.partOff('guard-stop-contract', 'rotate');
+// Presence alone, at every guard level: the project ask and the time-estimate asks are no act. A call nobody can answer (unattended or
+// print mode, asked first as presenceOf asks it), a transcript that says nothing and an install without the prelude all read as away.
+ctx.askerAway = () => true;
+try
+{
+  const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+  ctx.askerAway = (input) => prelude.nobodyCanAnswer(input) || (prelude.userAway(input, Date.now(), true) && !prelude.heardLately(input));
+} catch { /* as above */ }
 
 // The list's own hold, the last of this hook's holds: holds the close once for the acts it leaves out, clears the list where it
 // names them all.
@@ -263,20 +282,24 @@ function parkedHold(input: Payload, text: unknown) {
 }
 
 if (ctx.payload.hook_event_name === 'PreToolUse' && ctx.payload.tool_name === 'SubagentHandback') {
+  // the hold first: a held hand-back seals nothing, so the report that goes out is the one sealed
+  const left = leftoverHoldText(ctx);
+  if (left) {
+    process.stderr.write(left);
+    process.exit(2); // guard-ask: Stop hold
+  }
   sealScorecard(ctx, ctx.payload.tool_input && ctx.payload.tool_input.message);
   process.exit(0);
 }
 if (ctx.payload.hook_event_name === 'SubagentStop') {
-  subRun1(ctx);
+  holdWaitingSeat(ctx);
   process.exit(2); // guard-ask: Stop hold
 }
 
-entryRun4(ctx);
-
-// --- end rationalization phrases
+loadShellWrites(ctx);
 
 if (ctx.payload.hook_event_name === 'Stop') {
-  stopRun1(ctx);
+  sweepAndScore(ctx);
   // the hold's exit stays outside the fail-open try: a runner whose exit throws (shell-guards-runner.mts runGuard) must not have it swallowed
   if (ctx.scoringHold) {
     process.stderr.write(scoringStopText(ctx));
@@ -289,32 +312,28 @@ if (ctx.payload.hook_event_name === 'Stop') {
     const again = ctx.agentCap.stopContinue(ctx.payload, process.env);
     if (again) {
       blockDetail(ctx, 'agent-cap-continue', (again.match(/\d+/) ?? [])[0]);
-      process.stderr.write(`${again}\n`);
+      process.stderr.write(`${again}\nIf you answered a question of the user's since then: ${ANSWER_AGAIN}\n`);
       process.exit(2); // guard-ask: Stop hold
     }
   }
-  stopRun2(ctx);
-  stopRun3(ctx);
+  readClose(ctx);
+  findExposure(ctx);
   // With nobody at the terminal (hook-prelude.mts unattended - print mode, never an SDK session) the ask
   // cannot be answered and only replaced the final answer (pilot 3, 2 of 12 finals): one ledger row per
   // exposure records it instead, keyed on the row that exposed it, and the close stands.
-  if (ctx.exposure && ctx.unattended(ctx.payload)) {
-    stopRun4(ctx);
+  if (ctx.exposure && (ctx.exposure.route === 'named' || ctx.unattended(ctx.payload))) {
+    logExposure(ctx);
   } else if (ctx.exposure) {
     // Which of the two routes found the credential, in the ledger row - they are tuned separately.
     blockDetail(ctx, 'rotate-ask', (ctx.prose.match(ROTATE_RE) || [])[0] || 'secret shape in a tool result or a pasted message');
     process.stderr.write(
       ROTATE_ASK_HEAD + ' - either named for rotation in this\n' +
-      'turn, matched by shape in a tool result, or pasted into the chat. Measured seven times in\n' +
-      'the audited corpus:\n' +
-      'the run states it as a closing bullet, the user reads it and does not act (19m, 1h40m,\n' +
-      'and one that quit 2m02s later with the token still live). A pasted or printed secret\n' +
-      'CANNOT be unsent - it is in the transcript on disk and in every later request - so the\n' +
-      'only open question is whether it gets rotated. Per alfred-security.md, end this turn with ONE AskUserQuestion:\n' +
-      "'Rotate it now (Recommended)' and 'Acknowledge and defer'. Name the credential by its KEY\n" +
-      'and its shape only - never repeat the value, and never pass it to a tool.\n' +
-      'This ask comes once: answered, it covers every credential already in this session, and only\n' +
-      'a new exposure asks again. guard-stop-contract:rotate in ALFRED_CODE_HOOKS_OFF turns it off.',
+      'turn, matched by shape in a tool result, or pasted into the chat. A secret that was pasted or\n' +
+      'printed cannot be unsent, so the only open question is whether it gets rotated. Per\n' +
+      "alfred-security.md, end this turn with ONE AskUserQuestion: 'Rotate it now (Recommended)' and\n" +
+      "'Acknowledge and defer'. Name the credential by its KEY and shape only - never repeat the\n" +
+      'value or pass it to a tool. This ask comes once: only a new exposure asks again.\n' +
+      `guard-stop-contract:rotate in ALFRED_CODE_HOOKS_OFF turns it off.\n${ANSWER_BEFORE_ASK}`,
     );
     process.exit(2); // guard-ask: Stop hold
   }
@@ -325,8 +344,8 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 5e550086, 5e550096).
   if (!ctx.continuation && ctx.autoLive(ctx.payload) && (DONE_RE.test(ctx.closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(ctx.closeDone))
-    && !fieldsStamped(ctx.prose) && solveTaskCycle(ctx) && (solveStepSinceTyped(flowState(ctx)) || workSinceTyped(ctx, flowState(ctx).typedAt)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
-    stopRun5(ctx);
+    && !fieldsStamped(closeRead(ctx.text)) && solveTaskCycle(ctx) && (solveStepSinceTyped(flowState(ctx)) || workSinceTyped(ctx, flowState(ctx).typedAt)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
+    holdMissingFields(ctx);
     process.exit(2); // guard-ask: Stop hold
   }
   // AUTO-RUN (stack-modes spec section 2, 2026-10-27; auto-mode, the user's ruling of 2026-10-14): the session's AUTO stamp
@@ -341,26 +360,51 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // per run marker, and the AUTO_CONTINUE_CAP-th Stop passes with one `auto-continue-cap` row (audit 2026-10-14 HK05, the
   // user's ruling: 50); a new marker counts from 0 again.
   const autoStamp = ctx.payload.agent_id ? null : ctx.stampOf(ctx.payload);
-  // a live auto-run stamp for this session, no typed stop and no plugin walk: the holds then say decide or park, never ask (D1.3)
-  const autoHolds = (): boolean => !!(autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first)) && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload);
-  const autoMarker = autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first) ? ctx.runMarkerOf(ctx.payload) : null;
+  const autoMarker = isRunStamp(autoStamp) ? ctx.runMarkerOf(ctx.payload) : null;
   let markerStat = null;
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
   // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
   parkedHold(ctx.payload, ctx.text);
-  if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.prose)) process.exit(0);
-  if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker)) process.exit(0);
-  if (markerStat) {
-    stopRun6(ctx, autoStamp, markerStat, autoMarker);
+  // A pick the run logged although the user asked to choose first is sent back once, before any close or run hold reads the turn.
+  const sendBack = askFirst(ctx);
+  if (sendBack) {
+    blockDetail(ctx, 'ask-first', 'a logged pick after a request to be asked');
+    ledgerRow(ctx,{ tool: '', mode: 'auto', kind: 'ask-first', reason: 'auto-run: the user asked to be asked before a choice - the logged pick is sent back once' });
+    process.stderr.write(`${sendBack}\n${WHOLE_ANSWER}\n`);
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun7(ctx);
+  if (markerStat && endRunOnClose(ctx, ctx.payload, ctx.text)) process.exit(0);
+  if (markerStat && endRunOnTypedStop(ctx, ctx.payload, autoMarker, markerStat.mtimeMs)) process.exit(0);
+  // a turn the user stopped is not sent back to the run
+  if (markerStat && interruptedLast(ctx)) {
+    ledgerRow(ctx, { tool: '', mode: 'auto', kind: 'auto-interrupted', reason: 'auto-run: the user stopped the turn - not held' });
+    process.exit(0);
+  }
+  // The run's own hold says 'never put as an ask', so it stands aside where the user asked to be asked and the reply asks: the
+  // marker stays, and the Stop goes on to the attended holds below. An answer to a question typed mid-run is held like any
+  // close (branch review G2): the run is still open, and no list of phrasings tells an answer that goes on from one that ends.
+  // Under the typed `present` the question is the user's too, so the attended holds send it to the question tool; an answer to a
+  // question they typed is no such ask.
+  const asks = proseAsk(ctx, ctx.tail) || ctx.endsOnQuestion;
+  const holdsRun = !!markerStat && !(asks && (askedFor(ctx) || (userPresent(ctx) && !answeredTyped(ctx))));
+  if (holdsRun) {
+    holdOpenRun(ctx, autoStamp, markerStat, autoMarker);
+    process.exit(2); // guard-ask: Stop hold
+  }
+  // read for every close now, an away one included: a failed read is no live stamp
+  const awayAuto = (() => { try { return autoHolds(ctx); } catch { return false; } })();
+  ctx.ownActWait = awayAuto && readOnlyTurn(ctx);
+  if (passUnattended(ctx, awayAuto)) {
+    if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) holdDoneClose(ctx, true);
+    else holdProseAsk(ctx, true);
+    process.exit(2); // guard-ask: Stop hold
+  }
   if ((ctx.pointsAbove || resumePickedThisTurn(ctx)) && !fencedPasteShown(ctx.text)) {
-    stopRun8(ctx);
+    holdResumeBlock(ctx);
     process.exit(2); // guard-ask: Stop hold
   }
   if (!proseAsk(ctx, ctx.tail) && !ctx.doneClose && !ctx.endsOnQuestion) {
-    stopRun9(ctx);
+    offerFreshSession(ctx);
     process.exit(2); // guard-ask: Stop hold
   }
   // Both remaining branches DEMAND an AskUserQuestion. If one was just answered - or declined with
@@ -377,28 +421,33 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // A question the user typed with no ask open is the same case (triage 6a): a read-only turn answered it.
   const answeredReadOnly = openQuestion ? readOnlyTurn(ctx, openQuestion.fromRow) : !ctx.partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx);
   if (answeredReadOnly && proseAsk(ctx, ctx.tail)) {
-    stopRun10(ctx, openQuestion);
+    holdQuestionOffer(ctx, openQuestion);
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun11(ctx, answeredReadOnly, openQuestion);
+  passAnsweredClose(ctx, answeredReadOnly, openQuestion);
   if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) {
-    stopRun12(ctx, autoHolds());
+    holdDoneClose(ctx, autoHolds(ctx));
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun13(ctx, autoHolds());
+  holdProseAsk(ctx, autoHolds(ctx));
   process.exit(2); // guard-ask: Stop hold
 }
 
-entryRun5(ctx);
+// A mode command held during the turn is applied before the ask is judged; its line rides with the ask's notes.
+let held: string[] = [];
+if (ctx.payload.tool_name === 'AskUserQuestion') {
+  try { held = (require('./mode-queue.mts') as typeof import('./mode-queue.mts')).applyQueued(ctx.payload as unknown as Record<string, unknown>); } catch { held = []; }
+}
+readAutoRun(ctx);
 // A2b runs first: the deny comes before any auto-answer. A throw while judging fails open; the denial's own exit stays outside the try.
 if (ctx.payload.tool_name === 'AskUserQuestion') {
-  askRun1(ctx);
+  findUserStep(ctx);
   if (ctx.userStepHit) {
     global.BLOCK_DETAIL = { branch: 'user-step' };
     blockCall(ctx.payload, 'route', ctx.userStepHit.reason, USER_STEP_REASON);
   }
 }
-entryRun6(ctx);
+answerAutoRunAsk(ctx);
 function reAskDeny() {
   if (ctx.payload.agent_id || ctx.partOff('guard-stop-contract', 'question') || ctx.unattended(ctx.payload) || ctx.autoLive(ctx.payload)) return;
   const qs = (ctx.payload.tool_input && Array.isArray(ctx.payload.tool_input.questions)) ? ctx.payload.tool_input.questions : [];
@@ -408,7 +457,7 @@ function reAskDeny() {
   const open = userQuestion(ctx);
   if (!open || fold(open.askText) !== first) return;
   const tag = crypto.createHash('sha1').update(`${open.askText}\n${open.text}`).digest('hex').slice(0, 12);
-  const marker = path.join(os.tmpdir(), `alfred-reask-${String(ctx.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}-${tag}`);
+  const marker = path.join(os.tmpdir(), `alfred-reask-${sessionName(ctx.payload).slice(-80)}-${tag}`);
   try { fs.closeSync(fs.openSync(marker, 'wx')); } catch { return; }   // spent (or unwritable): the ask goes out
   const why = `Blocked: the user asked a question - answer it in prose and end the turn. They met this ask with '${open.text.slice(0, 160)}', `
     + 'so it is not answered yet: answer that question, put no ask in this turn, and end it. The ask comes back when their next '
@@ -427,7 +476,7 @@ function reAskDeny() {
 }
 if (ctx.payload.tool_name === 'AskUserQuestion') { try { reAskDeny(); } catch (e) { if (ctx.reaskDenied) throw e; } }
 if (ctx.payload.tool_name === 'AskUserQuestion') {
-  const notes = [];
+  const notes = [...held];
   ctx.askFixed = null;
   // the user's answer to a waited ask is theirs: the model must not log it as an `auto:` pick (second-pass audit C4, N03)
   if (ctx.autoAskWaits) notes.push('This ask waits for the user. Their answer is their own: never report it as an auto-run pick.');
@@ -436,14 +485,14 @@ if (ctx.payload.tool_name === 'AskUserQuestion') {
   // would have the fail-open catch swallow it and run the hook on - so the catch lets that throw through.
   ctx.denied = false;
   try {
-    askRun2(ctx);
+    readAskText(ctx);
     // 8. TYPE IT INTO OTHER (OTHER_RE, above).
     // The question and header too (usage audit 2026-11-03 U11: 'write your own in Other' sat in the question).
-    const otherQ = ctx.questions.find((q) => q && (OTHER_RE.test(`${q.question || ''} ${q.header || ''}`)
-      || (Array.isArray(q.options) && q.options.some((o: AskOption | null) => o && OTHER_RE.test(`${o.label || ''} ${o.description || ''}`)))));
-    askRun3(ctx, otherQ);
+    const otherQ = ctx.questions.find((q) => q && (OTHER_RE.test(`${q.question || ''}\n${q.header || ''}`)
+      || (Array.isArray(q.options) && q.options.some((o: AskOption | null) => o && OTHER_RE.test(`${o.label || ''}\n${o.description || ''}`)))));
+    checkAsk(ctx, otherQ);
     if (ctx.voice.length || ctx.numbers || ctx.typeIntoOther || ctx.unmarked || ctx.misMarked || ctx.newCycle || ctx.blind || ctx.noReview || ctx.compactFresh || ctx.pointsAbove2 || ctx.dropHandoff) {
-      askRun4(ctx);
+      fixAsk(ctx);
       // A MECHANICAL-ONLY ask is fixed IN PLACE (the 2026-10-17 usage audit: an ask refused only for its missing
       // fresh-session numbers cost a red block and a re-sent ask, and the hook already held the corrected one). The
       // questions go out as `fixed` through `updatedInput` with no permissionDecision, so the dialog is the user's as
@@ -451,15 +500,15 @@ if (ctx.payload.tool_name === 'AskUserQuestion') {
       // the entire input object'), and one `mode: rewrite` row counts it apart from the block rate. A question the drop
       // would leave with one option, or any reason with no mechanical fix, still denies once below.
       if (ctx.fixesInPlace) {
-        askRun5(ctx, notes);
+        noteFixedAsk(ctx, notes);
       } else if (ctx.blindAgain && ctx.blind) {
         // D5.6: the re-send over a diff the chat still has not shown - the blind reason alone, its in-flight note kept
-        askRun6(ctx);
+        denyAsk(ctx);
         blockCall(ctx.payload, 'route', `Blocked: this AskUserQuestion carries ${ctx.reasons.join('; ')}, and this is its re-send.${ctx.autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
           + ` The user answers on what the chat SHOWS: put ${ctx.blind.noun ? `the ${ctx.blind.noun}` : 'what the ask names'} in your reply text first (the stages, the draft as it will be posted, the edit made), then re-send this same ask unchanged. If your reply already shows it (this hook reads a transcript that can lag the message in flight) or it sits in a file the user has open, re-send the ask unchanged now - a third send goes out.\n`,
           'show what the ask names in your reply text, then re-send the AskUserQuestion');
       } else if (ctx.first && (ctx.mechanical || ctx.typeIntoOther || ctx.unmarked || ctx.misMarked || ctx.newCycle || ctx.blind || ctx.noReview)) {
-        askRun6(ctx);
+        denyAsk(ctx);
         blockCall(ctx.payload, 'route', `Blocked: this AskUserQuestion carries ${ctx.reasons.join('; ')}.${ctx.autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
           + (ctx.voice.length ? ` The house voice (alfred-interaction.md) covers an ask's question, header, labels and descriptions, and the user reads them as written.` : '')
           + (ctx.typeIntoOther ? ` A picked option returns only its LABEL - a value the user must type goes in plain prose that ends the turn, and the ask carries what they can PICK (${ctx.pickLabels}).` : '')
@@ -477,10 +526,10 @@ if (ctx.payload.tool_name === 'AskUserQuestion') {
         + `(alfred-interaction.md) in every later ask: single dashes, single quotes.`);
     }
 
-    askRun7(ctx, notes);
+    noteAsk(ctx, notes);
   } catch (err) { if (ctx.denied) throw err; /* fail-open: an injection is never worth breaking an ask over */ }
 
-  askRun8(ctx, notes);
+  writeAskNotes(ctx, notes);
 }
 
 }

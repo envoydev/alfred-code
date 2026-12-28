@@ -9,14 +9,16 @@
 // no known verb is `unknown` (the gates ask); no forge noun is null - not a forge call, left alone.
 // The verified routes it is tested against: scripts/fixtures/forge-corpus.js (docs/forge-routes-evidence.md).
 import type { ClassifyOptions, ClassifyPayload, ForgeResult, ShellResults } from './forge-types.mts';
-import { compile, loadLexicon, rankOf } from './forge-vocab.mts';
+import { loadLexicon } from './forge-lexicon.mts';
 import { classifyMcp, localTool } from './forge-mcp.mts';
 import { classifyShell } from './forge-shell.mts';
-export { CONCEPTS, PUBLISH, PREF_HOLD, loadLexicon, tokens } from './forge-vocab.mts';
+import { compile, rankOf } from './forge-vocab.mts';
+export { CONCEPTS, PUBLISH, PREF_HOLD } from './forge-constants.mts';
+export { loadLexicon } from './forge-lexicon.mts';
+export { tokens } from './forge-vocab.mts';
 export { branchSelector, readCurlConfig } from './forge-api.mts';
 export { localTool, forgeServersOf } from './forge-mcp.mts';
 export { gitOut, remoteOf, pushDryRun, pushPlain, pushWouldMove, unseenHead } from './forge-remote.mts';
-
 
 // ---- the one entry -------------------------------------------------------------------------------------------------
 // classify(payload, { lexicon?, forgeServers? }) - a PreToolUse payload (`tool_name`, `tool_input`, `mcp_server`, `cwd`) read as one

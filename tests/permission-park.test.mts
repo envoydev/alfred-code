@@ -6,17 +6,19 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { askRuleIn, decide, readTargetOk, scriptAllowed, shellAllowed, writeTargetOk } from '../stack/hooks/permission-park-decide.mts';
+import { decide } from '../stack/hooks/permission-park-decide.mts';
 import {
     ANSWER_MODES, GIT_READS, HELPERS, HOOK, OUTWARD_WORDS, PROTECTED_DIRS, PROTECTED_FILES, READ_TOOLS, READ_VERBS, RECEIPT_TAIL, RUN_BOOK_NAMES, SCRIPT_NAMES,
     SCRIPT_PREFIXES, SHELL_TOOLS, STEP_ASIDE_MODES, WAITING_TOOLS, WRITE_TOOLS, parkMessage,
 } from '../stack/hooks/permission-park-constants.mts';
+import { readTargetOk, writeTargetOk } from '../stack/hooks/permission-park-paths.mts';
 import { runBookCommands } from '../stack/hooks/permission-park-runbook.mts';
-import { WIP_BRANCH_RE } from '../stack/hooks/plan-status-wip.mts';
+import { askRuleIn } from '../stack/hooks/permission-park-settings.mts';
+import { WIP_BRANCH_RE } from '../stack/hooks/plan-status-constants.mts';
 import { credentialByName } from '../stack/hooks/guard-secret-value-command.mts';
 import { RUN_BOOK_NAMES as AWARENESS_RUN_BOOK_NAMES } from '../stack/skills/capture-awareness/scripts/awareness-constants.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { blankNullRedirects } from '../stack/hooks/permission-park-shell.mts';
+import { blankNullRedirects, scriptAllowed, shellAllowed } from '../stack/hooks/permission-park-shell.mts';
 import { parkedHoldText } from '../stack/hooks/guard-stop-contract-steps-3.mts';
 import type { StopContractContext } from '../stack/hooks/guard-stop-contract-context.mts';
 import type { ParkFacts, ParkVerdict } from '../stack/hooks/permission-park-types.mts';
@@ -32,7 +34,7 @@ function facts(over: Partial<ParkFacts> = {}): ParkFacts
 {
     return {
         mode: 'default', tool: 'Read', input: { file_path: at('src', 'a.ts') }, cwd: R, agent: false, autoRun: true, away: true, level: 'medium', walk: false,
-        askRule: false, root: R, pluginFolder: false, dataRoot: at('.alfred'), awarenessDir: null, accountSkills: path.join(ACCOUNT, 'skills'),
+        askRule: false, root: R, pluginFolder: false, dataRoot: at('.alfred'), awarenessDir: null, settingsTargets: [], accountSkills: path.join(ACCOUNT, 'skills'),
         scripts: { test: 'node --test', lint: 'eslint .', pretest: 'tsc', release: 'npm publish' }, runBook: [], credential: credentialByName,
         real: (p) => p, localBranch: (name) => ['develop', 'wip/demo-t1'].includes(name), isDir: (p) => [R, at('src'), at('docs')].includes(p), ...over,
     };
@@ -334,7 +336,8 @@ test('constants', () =>
     assert.deepStrictEqual([...READ_VERBS], ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'diff', 'find']);
     assert.deepStrictEqual([...GIT_READS], ['status', 'diff', 'log', 'show', 'rev-parse']);
     assert.deepStrictEqual([...OUTWARD_WORDS], ['push', 'publish', 'deploy', 'release', 'install', 'curl', 'wget', 'ssh', 'scp']);
-    assert.deepStrictEqual([...HELPERS], ['.claude/hooks/plan-status.js', '.claude/hooks/handoff.js']);
+    assert.deepStrictEqual([...HELPERS], ['.claude/hooks/plan-status.js', '.claude/hooks/handoff.js', '.claude/hooks/quality-run.js']);
+    for (const command of ['node .claude/hooks/quality-run.js next 20261225-101010-abcd', "node .claude/hooks/quality-run.js plan --skill loop -- 'code src'"]) assert.strictEqual(decide(shell(command)), 'allow', command);
     assert.strictEqual(RECEIPT_TAIL, 'habits-commit-checkpoint/scripts/receipt.js');
     assert.strictEqual(parkMessage('git push'), 'alfred-code permission-park: parked for the user - git push. Do the work that does not need it, and list it under Left for you.');
     // Claude Code's 'Protected paths' (code.claude.com/docs/en/permission-modes), read 2026-12-11. The page adds `remote-settings.json`
@@ -592,6 +595,21 @@ test('fix r3-7 - a run book line gets the operand checks', () =>
         assert.deepStrictEqual(runBookCommands(`## Test\n\`\`\`\n${command}\n\`\`\`\n`), [], command);
 });
 
+test('a build configuration named Release is a build, and a release is not', () =>
+{
+    const book = (line: string): string[][] => runBookCommands(`## Build\n\`\`\`\n${line}\n\`\`\`\n`);
+    for (const line of ['dotnet build -c Release', 'dotnet test --configuration Release --no-build', 'swift build -c release', 'xcodebuild -configuration Release build', 'msbuild /p:Configuration=Release', 'dotnet build -p:Configuration=Release', 'cargo build --release', 'cargo test --workspace --release'])
+    {
+        assert.strictEqual(book(line).length, 1, line);
+        assert.strictEqual(scriptAllowed('build', { build: line }), true, line);
+    }
+    for (const line of ['dotnet publish -c Release', 'make release', 'npx release-it -c Release', 'semantic-release -c release', 'cargo release', 'cargo build --release-notes', './ship.sh --release', 'cargo build --release && cargo publish', 'cargo build && ./ship.sh --release', 'sh -c release', 'make -C release', 'dotnet build && sh -c release'])
+    {
+        assert.strictEqual(book(line).length, 0, line);
+        assert.strictEqual(scriptAllowed('build', { build: line }), false, line);
+    }
+});
+
 test('fix r3-8 - a trailing dot in any part of a name', () =>
 {
     for (const command of ["cat '.alfred/.secrets./x'", "cat '.aws./credentials'", 'cat .npmrc.', 'cat .netrc.', "cat '.alfred./.secrets'", "cat '.pgpass '", "cat '.alfred/.secrets.'", "cat 'a/.aws /credentials'"])
@@ -601,6 +619,13 @@ test('fix r3-8 - a trailing dot in any part of a name', () =>
     for (const file of ['.alfred./state/x', '.alfred /state/x', '.alfred/state./x'])
         assert.strictEqual(decide(facts({ tool: 'Write', input: { file_path: at(file) } })), 'park', `Write ${file}`);
     assert.strictEqual(readTargetOk(at('src', 'a.ts'), facts()), true);
+});
+
+test('an assignment parks wherever a command can start', () =>
+{
+    for (const command of [' PATH=/tmp/x; npm test', '\tPATH=/tmp/x\nnpm test', '! PATH=/tmp/x; npm test', '{ PATH=/tmp/x; npm test; }', 'git status && ! PATH=/tmp/x; npm test', 'PATH+=:/tmp/x; npm test', 'a[0]=x; npm test'])
+        assert.strictEqual(decide(shell(command)), 'park', JSON.stringify(command));
+    for (const command of [' git status', '! git status', 'git log --since=x', 'git status --porcelain=v1; ls']) assert.strictEqual(decide(shell(command)), 'allow', command);
 });
 
 test('fix r3-9 - an interpreter is its name and a version, nothing longer', () =>

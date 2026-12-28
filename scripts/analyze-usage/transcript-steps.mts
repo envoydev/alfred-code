@@ -1,8 +1,9 @@
-// analyzeTranscript's nested steps, lifted to module scope: each takes the context first (Rule L1).
+// the steps several row readers share: denials, human turns, compactions, stop candidates, companion skills.
 
 import { SAVE_WINDOW, STREAK_LONG, STREAK_SHORT, STREAK_TURNS } from './constants.mts';
 import { maskSecrets } from './format.mts';
 import { correctionMarker } from './text.mts';
+import { CONTINUATION_MAX_CHARS, CONTINUATION_RE, DENIAL_HOOK_RE, INJECTED_TEXT_RE, INTERRUPT_MARKER } from './transcript-constants.mts';
 import type { TranscriptContext } from './transcript-context.mts';
 import type { ModelUsage, Row } from './types.mts';
 
@@ -11,15 +12,8 @@ import type { ModelUsage, Row } from './types.mts';
 // it just lands in its own bucket - the transcript alone records which TOOL was denied, never
 // which hook, and that is the whole reason the hook-block ledger exists.
 export const attributeDenial = (ctx: TranscriptContext, text: string, ts: string | undefined): void => {
-  // The bracket the harness prints is `[node "<path>/hooks/<file>.js"]` - the interpreter, a
-  // SPACE, then the quoted path. The first shape of this pattern allowed no space before the
-  // quote and required the quote to sit right after `[`, so it matched none of the 90 real stack
-  // denials in the audit corpus and every one of them landed in `(unattributed)` - the bucket
-  // meant for the JSON permission-decision route, which made a working attribution look absent.
-  // Windows paths arrive backslashed, so both separators are accepted.
-  const m = /\[[^\]]*[\/\\]hooks[\/\\]([A-Za-z0-9._-]+\.js)/.exec(text);
+  const m = DENIAL_HOOK_RE.exec(text);
   const key = m ? m[1] ?? '' : '(unattributed)';
-  ctx.s.denialsByHook = ctx.s.denialsByHook || {};
   ctx.s.denialsByHook[key] = (ctx.s.denialsByHook[key] || 0) + 1;
   // A denial the bracket cannot name is still attributable from the OUTSIDE: every guard writes
   // its own block-ledger row within milliseconds of denying (measured: 0.3s on the case that
@@ -27,7 +21,14 @@ export const attributeDenial = (ctx: TranscriptContext, text: string, ts: string
   if (!m && ts) (ctx.s.unattributedDenials = ctx.s.unattributedDenials || []).push(ts);
 };
 
-export const continuesRun = (ctx: TranscriptContext, t: string): boolean => t.length <= 60 && ctx.CONTINUATION_RE.test(t);
+// A Stop hook's denial is a user row with no tool_result, so no error count sees it.
+export const countStopBlock = (ctx: TranscriptContext, text: string, ts: string | undefined): void => {
+  ctx.s.stopHookBlocks += 1;
+  attributeDenial(ctx, text, ts);
+};
+
+// A continuation opens no new phase, so the carried skill stamp survives it; any other human turn ends the carry.
+const continuesRun = (t: string): boolean => t.length <= CONTINUATION_MAX_CHARS && CONTINUATION_RE.test(t);
 
 export const onHumanTurn = (ctx: TranscriptContext, typed: unknown, ts: string | null | undefined): void => {
   ctx.turnHadCheck = false;
@@ -40,11 +41,11 @@ export const onHumanTurn = (ctx: TranscriptContext, typed: unknown, ts: string |
     ctx.s.efficiency.correctionsUnsaved.push(p.ts);
     return false;
   });
-  if (!continuesRun(ctx, t)) {
+  if (!continuesRun(t)) {
     if (ctx.lastSkill) ctx.s.skillTimeline.push({ ts: ts || null, skill: null });
     ctx.lastSkill = null;
   }
-  const interrupt = /^\[Request interrupted by user/.test(t);
+  const interrupt = t.startsWith(INTERRUPT_MARKER);
   ctx.turns.push({ role: 'user', len: t.length, interrupt });
   // the loose pair first: the answer before this turn, consecutive assistant rows merged
   {
@@ -80,40 +81,34 @@ export const openCompactionTracker = (ctx: TranscriptContext, ts: string | undef
 
 export const stopCandidate = (ctx: TranscriptContext, ts: string | undefined): void => { if (ctx.prevAssistantNoTool) { if (ctx.stopFlowOpen) ctx.s.unheldStopCandidates.push({ stopTs: ctx.prevAssistantNoTool, userTs: ts || null }); ctx.prevAssistantNoTool = null; } };
 
-export const bump = (ctx: TranscriptContext, o: Row, ruleFile: string, key: 'records' | 'shellNotices' | 'loaderBlocks'): void => {
+export const countRuleAttach = (ctx: TranscriptContext, o: Row, ruleFile: string, key: 'records' | 'shellNotices' | 'loaderBlocks'): void => {
   const e = ctx.s.ruleAttachments[ruleFile] || (ctx.s.ruleAttachments[ruleFile] = { records: 0, shellNotices: 0, loaderBlocks: 0, firstTs: null });
   e[key] += 1;
   if (o.timestamp && (!e.firstTs || o.timestamp < e.firstTs)) e.firstTs = o.timestamp;
 };
 
-export const sum = (ctx: TranscriptContext, o: Row, k: keyof ModelUsage): number => Object.values(o.modelUsage ?? {}).reduce((n, v) => n + ((v && v[k]) || 0), 0);
+// One field of a cost-state row, added up over its models.
+export const sumModelUsage = (o: Row, k: keyof ModelUsage): number => Object.values(o.modelUsage ?? {}).reduce((n, v) => n + ((v && v[k]) || 0), 0);
 
-export const cut = (ctx: TranscriptContext, v: unknown, n: number): string => maskSecrets(v).slice(0, n);
+// Masked before the cut: a slice through a token leaves a prefix the shape regex can no longer see.
+export const maskedCut = (v: unknown, n: number): string => maskSecrets(v).slice(0, n);
 
-// Harness-injected user turns (task notifications, system reminders) are not the
-// person typing: counting them inflated userPrompts and manufactured unheld-stop
-// candidates out of background-task completions (measured: a clean session reported
-// 1 candidate whose 'user turn' was a task-notification landing after the close).
-// The harness's own UserPromptSubmit hook already implements the right discriminator, and it
-// is a POSITIVE one: origin.kind === 'human'. Counting by exclusion list inflated the prompt
-// count by up to 500% across 12 bundles - it missed <command-name>, <local-command-stdout>,
-// isCompactSummary, and the sibling records one typed turn produces. The list stays as the
-// fallback for a transcript generation that carries no origin, and it is only as good as its
-// enumeration: <local-command-caveat> (117 occurrences in the 489-transcript audit corpus)
-// and <fork-boilerplate> were still missing, each one manufacturing a free-text user turn -
-// which is what an unheld-stop candidate is built from (285 candidates across that corpus).
-export const isInjectedText = (ctx: TranscriptContext, o: Row, txt: string): boolean => (o.origin
+// A row the harness wrote (a task notification, a system reminder, a command's marker) is no turn of the person. The
+// row's own mark answers first: `origin.kind` is 'human' for a typed turn. The tag list is the fallback for a transcript
+// whose rows carry no origin.
+export const isInjectedText = (o: Row, txt: string): boolean => (o.origin
   ? o.origin.kind !== 'human'
-  : /^\s*<(task-notification|system-reminder|teammate-message|background-task|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|fork-boilerplate)\b/.test(txt))
+  : INJECTED_TEXT_RE.test(txt))
   || o.isCompactSummary === true;
 
 // One typed turn can emit several user records sharing a parentUuid (the command marker, its
 // message, its stdout). The first one counts; the rest are the same turn.
-export const firstOfTurn = (ctx: TranscriptContext, o: Row) => {
+export const firstOfTurn = (ctx: TranscriptContext, o: Row): boolean => {
   if (!o.parentUuid) return true;
   if (ctx.promptParents.has(o.parentUuid)) return false;
   ctx.promptParents.add(o.parentUuid);
   return true;
 };
 
+// The flow a companion skill was loaded for, through any chain of them.
 export const resolveParent = (ctx: TranscriptContext, k: string): string => { const seen = new Set<string>(); while (ctx.companionOf[k] && !seen.has(k)) { seen.add(k); k = ctx.companionOf[k] ?? k; } return k; };

@@ -1,7 +1,8 @@
-// docs-sections.mts - the section text helpers that read no state: the heading and id writers, the fence reader, the stamp and sentence cutters.  Part of the docs engine, copied beside docs-command.mts (HOOK_ENGINES); docs-command.mts re-exports every name.
+// docs-sections.mts - the section text helpers that read no state: the heading and id writers, the fence reader, the stamp and sentence cutters. Part of the docs engine, copied beside docs-command.mts (HOOK_ENGINES).
 import crypto from 'node:crypto';
-import { COMMENT, ID, META_LINES_MAX, STAMP, STOP, norm } from './docs-base.mts';
-import type { AdrRecord } from './docs-base.mts';
+import { COMMENT, ID, LIST_MARKER_LEAD, LIST_MARKER_ONLY, META_LINES_MAX, QUOTE_CHARS, STAMP, STOP } from './docs-constants.mts';
+import { norm } from './docs-base.mts';
+import type { AdrRecord } from './docs-types.mts';
 
 // The comment lines directly under a heading carry its id, covers and stamp.
 export function metaUnder(lines: string[], at: number) {
@@ -18,7 +19,8 @@ export const trailingBlanks = (lines: string[]) => { let k = 0; while (k < lines
 // A section text always starts with its heading and carries its id, so the override can be found again whatever the
 // writer left out; the file name of the override is the authority on the id.
 export function ensureHeadingAndId(text: unknown, id: string, fallbackHeading: string): string[] {
-  const lines = String(text).replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
+  // a text file a Windows tool wrote can open with a byte order mark, which would hide the heading
+  const lines = String(text).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
   while (lines.length && !(lines[0] as string).trim()) lines.shift();
   if (!/^#{2,4}\s+\S/.test(lines[0] || '')) lines.unshift(fallbackHeading);
   let j = 1;
@@ -64,11 +66,6 @@ export const stripStamp = (t: unknown) => norm(t).split('\n').filter((l) => !STA
 export const sectionHash = (text: unknown) => crypto.createHash('sha1').update(stripStamp(text)).digest('hex').slice(0, 12);
 // The section's FIRST SENTENCE, capped at QUOTE_CHARS: the finish ask quotes it so there is something concrete to
 // compare a change against, and a section that grew to 6000 chars must not grow the ask with it.
-const QUOTE_CHARS = 200;
-// B17: a line holding only a list marker ('1.', '-', '*') has no text to quote: the excerpt takes the first line that does.
-const LIST_MARKER_ONLY = /^\s*(?:[-*+]|\d+[.)])\s*$/;
-// ... and a marker that leads text is no part of the sentence: '1. Refunds are processed.' quotes 'Refunds are processed.', not '1.'.
-const LIST_MARKER_LEAD = /^(?:[-*+]|\d+[.)])\s+/;
 const excerptLine = (lines: string[]) => lines.find((l) => l.trim() && !COMMENT.test(l) && !LIST_MARKER_ONLY.test(l)) || '';
 export function firstSentence(text: unknown) {
   const body = excerptLine(norm(text).split('\n').slice(1));
@@ -85,7 +82,11 @@ export function withStamp(text: unknown, stamp: string) {
   while (j < lines.length && COMMENT.test(lines[j] as string)) j++;
   return [...lines.slice(0, j), ...(stamp ? [stamp] : []), ...lines.slice(j)].join('\n');
 }
+// The cells of one table row; an escaped pipe is text of its cell.
 export const cells = (row: string) => row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
 const cellText = (s: unknown) => String(s).replace(/\|/g, '\\|');
 
 export const indexTable = (recs: AdrRecord[]) => ['| ADR | Title | Status |', '|---|---|---|', ...recs.map((r) => `| [${r.num}](${r.file}) | ${cellText(r.title)} | ${cellText(r.status)} |`)];
+// The two rows of a doc file nobody can trust, worded once for lint and for the short check a session start reads.
+export const conflictRow = (file: string): string => `merge conflict markers in ${file} - resolve them before any reader trusts this file`;
+export const duplicateRow = (file: string, id: string, first: number, second: number): string => `duplicate id ${file}#${id} (lines ${first + 1} and ${second + 1})`;

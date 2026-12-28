@@ -33,16 +33,16 @@ dotnet tool install dotnet-ef     # adds an entry, pinned to the installed versi
 }
 ```
 
-Two fields carry the reproducibility guarantee:
+`version` is the pin: `dotnet tool restore` installs that version. Two more fields matter:
 
 - `isRoot: true` - stop the manifest search at this file, so a stray manifest in a parent directory can't shadow it.
-- `rollForward: false` - use the exact pinned version, never silently a newer one. Leave it false.
+- `rollForward: false` - run the tool only on the .NET runtime it targets; `true` lets it start on a newer runtime when that one is not installed. It never changes the tool's version. Leave it false.
 
 ## The tools here
 
 - **dotnet-ef** - EF Core migrations (`dotnet ef migrations add`, `dotnet ef database update`). The migration workflow around it - preview, rollback, re-verify - is `dotnet-migrate`.
 - **csharpier** - the formatter (`dotnet csharpier format .`, `dotnet csharpier check .` in CI). Its config and how formatting is enforced as a build gate live in `dotnet-code-quality`.
-- **reportgenerator** - turns coverage output into a report (`dotnet reportgenerator -reports:**/coverage.cobertura.xml -targetdir:coverage`). Coverage collection mechanics and the exclusion catalog live in `dotnet-testing`; the % bar itself is user-set via `capture-quality`'s coverage part.
+- **reportgenerator** - turns coverage output into a report (`dotnet reportgenerator -reports:"**/coverage.cobertura*.xml" -targetdir:coverage`). Coverage collection mechanics and the exclusion catalog live in `dotnet-testing`; the % bar itself is user-set via `capture-quality`'s coverage part.
 
 ## Restore before use - locally and in CI
 
@@ -50,7 +50,7 @@ A freshly cloned repo has the manifest but not the tools; `dotnet tool restore` 
 
 ```yaml
 # GitHub Actions
-- uses: actions/setup-dotnet@v4
+- uses: actions/setup-dotnet@<commit-sha>   # full commit SHA of the current major, not a moving tag
   with:
     global-json-file: global.json   # the same SDK the tools were pinned against
 - run: dotnet tool restore

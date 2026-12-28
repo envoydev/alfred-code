@@ -1,14 +1,14 @@
 import {
     ANGULAR_JSON, CAPACITOR_CONFIG, CONFIG_FILE, DOCKERFILE, DOTNET_STACKS, EXECUTABLE_KINDS, EXTENSION_CONFIG, EXTENSION_MANIFEST,
-    EXTENSION_PACKAGE, FRAMEWORK_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, LIBRARY_KINDS, MANIFEST_VERSION, MODEL_SNAPSHOT, PACKAGE_JSON, ROOT_DIR,
+    EXTENSION_PACKAGE, FRAMEWORK_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, LIBRARY_KINDS, MANIFEST_VERSION, MODEL_SNAPSHOT, ROOT_DIR,
     STACK, TS_CONFIGS, WORKFLOWS_PREFIX,
     FOLDER_NEEDS_QUOTES, FOLDER_SEPARATOR,
 } from './constants.mts';
+import { PACKAGE_FILE } from '../core/file-names.mts';
+import { dirOf, isUnder } from './folders.mts';
 import type { DotnetProject, StackFacts, StackReport } from './types.mts';
 
 const baseName = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
-const dirOf = (rel: string): string => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ROOT_DIR);
-const isUnder = (dir: string, base: string): boolean => base === ROOT_DIR || dir === base || dir.startsWith(`${base}/`);
 const unique = (values: readonly string[]): string[] => [...new Set(values)];
 
 // One .NET project's stack, by the kind `dotnetProjects` gives it: a web, WPF, WinForms or service project, else an
@@ -62,7 +62,7 @@ function ownsTypescript(dir: string, frameworkDirs: readonly string[], facts: St
 {
     if (frameworkDirs.some((framework) => isUnder(framework, dir))) return false;
     if (!frameworkDirs.some((framework) => isUnder(dir, framework))) return true;
-    const own = facts.packageJsons.find((file) => file.rel === `${dir}/${PACKAGE_JSON}`);
+    const own = facts.packageJsons.find((file) => file.rel === `${dir}/${PACKAGE_FILE}`);
     return own !== undefined && !FRAMEWORK_PACKAGE.test(own.text);
 }
 
@@ -101,7 +101,7 @@ export function detectStacks(facts: StackFacts): StackReport
     if (!FRAMEWORK_STACKS.some((stack) => found.has(stack)))
     {
         if (tsDirs.length > 0) add(STACK.typescript, tsDirs);
-        else if (facts.files.some((rel) => baseName(rel) === PACKAGE_JSON) && hasJavaScriptSource(facts)) add(STACK.javascript, dirsOf((name) => name === PACKAGE_JSON));
+        else if (facts.files.some((rel) => baseName(rel) === PACKAGE_FILE) && hasJavaScriptSource(facts)) add(STACK.javascript, dirsOf((name) => name === PACKAGE_FILE));
     }
     else
     {

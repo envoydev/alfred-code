@@ -1,8 +1,8 @@
-// fresh-session-state.mts - the memo state of fresh-session.mts, as one cell (Rule S of the file-splits plan).
+// fresh-session-state.mts - the memo state of fresh-session.mts, as one cell.
 // The engine loads once and use(payload) starts each call afresh: use assigns every field, and the parts that read and write the fields keep no state of
 // their own, so the memos live exactly as long as they did as module lets.
 import type { Payload, Usage, IgnoredWindow, Ttl, TierKey } from './fresh-session-types.mts';
-export type FreshSessionState = {
+type FreshSessionState = {
   payload: Payload;
   _modelId: string | null | undefined;
   _knownWindow: number | null | undefined;

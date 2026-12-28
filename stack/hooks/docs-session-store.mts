@@ -15,6 +15,9 @@ export const docsOff = (part: Part) => docsSessionState.partOff('docs-session', 
 export const docsRootEnv = () => (layout && typeof layout.docsRoot === 'function' ? layout.docsRoot() : docsSessionState.envOf(process.env, 'DOCS_PATH') || '.alfred/docs');
 export const budgetLeft = () => (docsSessionState.DEADLINE === null ? Infinity : docsSessionState.DEADLINE - Date.now());
 export const gitTimeout = (own = 5000) => Math.max(0, Math.min(own, budgetLeft()));
+// Whether a git call that threw gave an answer: an exit code. One cut at its timeout, or that never started, says nothing
+// about the repository, so its caller must not read it as 'no'.
+export const gitAnswered = (error: unknown): boolean => typeof (error as { status?: unknown } | null)?.status === 'number';
 export const phase = <T,>(name: string, run: () => T): T => { const at = Date.now(); try { return run(); } finally { docsSessionState.PHASES[name] = (docsSessionState.PHASES[name] || 0) + Date.now() - at; } };
 // ONE spelling for every path this hook records, compares or matches against a source root: git answers in forward
 // slashes, and on win32 `path.relative` answers in backslashes, so an unnormalised path matches nothing git reports -
@@ -27,10 +30,10 @@ export const loadState = (s: string | undefined): State => { let v: Partial<Stat
 // This hook's own litter: one state file per session plus one per actor, in a directory its sibling scan then reads.
 // Swept opportunistically when a NEW state file appears - once per process, so a busy session pays it once and a
 // tool call that only updates an existing file pays nothing. Bounded and fail-silent throughout: a slow, unreadable
-// or undeletable temp directory must never cost this hook its 10s timeout. A file exactly at the cutoff is KEPT.
+// or undeletable temp directory must never cost this hook its row's timeout. A file exactly at the cutoff is KEPT.
 // The work is bounded by TIME rather than by a count of files: a count cap is reached first by the very litter this
 // sweep exists to clear, and a sweep that gives up before it frees anything never shrinks the directory it is
-// walking. 50ms out of the wired 10s, and whatever is left over is taken by the next run.
+// walking. 50ms out of the row's timeout, and whatever is left over is taken by the next run.
 const SWEEP_BUDGET_MS = 50;
 export function sweepOldState(now = Date.now(), dir = os.tmpdir()) {
   const deadline = Date.now() + SWEEP_BUDGET_MS;
@@ -88,6 +91,7 @@ export function gateOf(state: State, input: HookInput): Gate {
   const gate = (state.gate[key] as Gate);
   if (!Array.isArray(gate.consults)) gate.consults = [];
   if (typeof gate.holds !== 'number') gate.holds = Number(gate.holds) || 0;
+  if (!Array.isArray(gate.unmatched)) gate.unmatched = [];
   return gate;
 }
 // A /clear re-arms this actor's gate in each joined member's file of the session too (stage 6); a compaction only drops the
@@ -96,7 +100,7 @@ export function rearmMembers(input: HookInput, rearmGates: boolean) {
   const stem = `${path.basename(statePath(input.session_id), '.json')}-m-`;
   for (const f of rearmGates ? tmpEntries().filter((e) => e.startsWith(stem) && /^[0-9a-f]{12}\.json$/.test(e.slice(stem.length))) : []) {
     docsSessionState.MEMBER = f.slice(stem.length, -5); const st = loadState(input.session_id);
-    Object.assign(gateOf(st, input), { consults: [], holds: 0, candidates: false }); saveState(input.session_id, st);
+    Object.assign(gateOf(st, input), { consults: [], holds: 0, candidates: false, unmatched: [] }); saveState(input.session_id, st);
   }
   docsSessionState.MEMBER = '';
   const claims = tmpEntries().filter((e) => e.startsWith(stem) && e.endsWith(`-e-${claimKey(input)}.json`));
@@ -108,5 +112,5 @@ export const unWorktree = (p: string): string => { const m = /^\.claude\/worktre
 // The checkout an actor's writes belong to, recorded beside them so another session on the same project can tell its
 // own paths from one of another project's (both are project-relative). On win32 the case is folded, as the file system does.
 export const rootKey = (root: unknown): string => { const k = toPosix(path.resolve(String(root || '.'))); return process.platform === 'win32' ? k.toLowerCase() : k; };
-// The temp dir listed once per Stop and shared by both attribution reads below (52,840 entries cost 78ms to list twice).
+// The temp dir listed once per Stop and shared by both attribution reads of docs-session-record.mts (52,840 entries cost 78ms to list twice).
 export const tmpEntries = (): string[] => { try { return fs.readdirSync(os.tmpdir()); } catch { return []; } };

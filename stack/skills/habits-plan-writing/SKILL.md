@@ -98,6 +98,26 @@ four fields in place of `files`, `anchors`, `traps`, `test`, `acceptance` and `l
 - estimate: <N>m
 ```
 
+## What reaches outside the project
+
+A plan that needs an act outside the project names it in a line of its own, with the reason, and the approval question repeats each line word for word. Each stands on its own row, in the plan and in the question, with no backticks, bold or fence around it, and no ` - ` inside the why (the last one ends the command).
+
+- `Outside: read <absolute folder> - <why>`
+- `Outside: write <absolute folder> - <why>`: a copy, a move or an archive takes this line. It lifts the guard alone: while the user is away, a permission mode that prompts still parks the write. It also opens deletes inside the folder, never of the folder itself, and no git call: say so in the why when the plan deletes there.
+- `Act: <command> - <why>`: one run of exactly that command.
+
+One row each (the fence belongs to this example alone):
+
+```text
+Outside: read /srv/logs/other-app - the error the fix must reproduce
+Outside: write /srv/shared/dist - the build is copied there
+Act: docker stop web - the port must be free
+```
+
+`Act:` opens a short list only: `rm`, `rmdir`, `mkdir`, `touch`, `sleep`, `docker|podman start|stop|restart <names>`, `docker|podman compose stop`, with no redirect, no glob and no variable. Write it as a plain command with full paths: no `..`, no `--`, and no `rm` of a folder directly in the home folder. `rm` and `rmdir` open nothing inside the project, at the top of a disk, or on a folder in, or holding, a repository.
+
+The lines open with the user's own pick of an approval option, labelled `Approve`, `Build as planned` or exactly as the flow's ask template spells it, on a question that holds them (a label in other words opens none), or with their typed `open these lines` after a reply that shows them, during the run too: a bare `yes` or `continue` opens none. A later message closes the `Act:` lines again, unless it is a plain go-ahead, thanks, a command that turns auto-run on or a word that they are leaving. A no, a stop or `auto-run off` closes the `Outside:` lines too; so do 24 hours, a completed plan and a new session. Guard level `high` opens none. A home folder, a credential place or a settings file opens by no line.
+
 ## What the script records
 
 Everything stamped after the design goes through one script, run from the project's folder. Flags carry ids and fixed words; every sentence goes on stdin as `label: text` lines. `--plan` is the plan folder, its Markdown or the bare id, spelled out in the command - never held in a variable.

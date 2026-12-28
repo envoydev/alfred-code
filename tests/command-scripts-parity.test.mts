@@ -4,11 +4,13 @@
 // for the parts in READY, which each task adds to as it lands its script (Task 2 `env`, Task 3 `status`, Task 6 `check`
 // and `plan`, Task 7 `report`); until then they are skipped, and the checks below hold the fixtures and goldens themselves.
 import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubKey, stubListing, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
+import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, heldName, normalize, stampLine, stripCitations, stubKey, stubListing, stubRunner, type Fixture, type FixtureName, type VariableFormat } from './command-scripts-fixture.mts';
+import { cleanLog } from '../scripts/command-scripts-inputs/inputs.mts';
 import { check, parseArgs, plan, report } from '../scripts/apply-plan-command.mts';
 import { renderAreas } from '../scripts/status-tables-command.mts';
 import { envRows, formatEnv } from '../scripts/variables-env.mts';
@@ -20,16 +22,16 @@ const PARTS = [...AREAS.map((area) => `status-${area}`), 'env', 'check', 'plan',
 const groupOf = (part: string): string => part.split('-')[0] as string;
 
 const sandboxes: string[] = [];
-const built = new Map<FixtureName, { dir: string; fixture: Fixture }>();
+const built = new Map<string, { dir: string; fixture: Fixture }>();
 test.after(() => { for (const dir of sandboxes) fs.rmSync(dir, { recursive: true, force: true }); });
-function fixtureOf(name: FixtureName): { dir: string; fixture: Fixture }
+function fixtureOf(name: FixtureName, format: VariableFormat = 'dotenv'): { dir: string; fixture: Fixture }
 {
-    const have = built.get(name);
+    const have = built.get(`${name}/${format}`);
     if (have) return have;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `command-scripts-${name}-`));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `command-scripts-${name}-${format}-`));
     sandboxes.push(dir);
-    const made = { dir, fixture: buildFixture(name, dir) };
-    built.set(name, made);
+    const made = { dir, fixture: buildFixture(name, dir, format) };
+    built.set(`${name}/${format}`, made);
     return made;
 }
 
@@ -55,9 +57,9 @@ function applyPlanOutput(part: 'check' | 'plan', name: FixtureName): string
 }
 
 // What a part's script prints for a fixture, with every absolute path spelled as the goldens spell it.
-function outputOf(part: string, name: FixtureName): string
+function outputOf(part: string, name: FixtureName, format: VariableFormat = 'dotenv'): string
 {
-    const { dir, fixture } = fixtureOf(name);
+    const { dir, fixture } = fixtureOf(name, format);
     if (part === 'env')
     {
         const got = envRows({ root: fixture.root, catalog: path.join(FIXTURES_DIR, 'catalog', 'environment.json'), migrations: path.join(FIXTURES_DIR, 'catalog', 'migrations.json'),
@@ -99,6 +101,31 @@ test('stubKey: a POSIX path keeps its key, a backslash outside a root path stays
     assert.strictEqual(stubKey(['x', 'a\\b'], fixture, '/tmp/sb'), 'x a\\b');
 });
 
+test('cleanLog: the node lines of this machine go, the branch and hash of the source are placeholders, with LF and CRLF', () =>
+{
+    const made = [
+        '==> source: <plugin> (provided) @ feat/some-branch 0123456789ab',
+        "==>   node comes from nvm's current link (/h/.nvm/current/bin). Each 'nvm use' moves that link.",
+        '==>   node comes from one nvm version folder (/h/.nvm/versions/node/v26.0.0). The fix: none.',
+        '==> stamp: <root>/.claude/alfred-code.stamp @ 0123456789ab',
+        '==> report: removed 2 (claudeMdExcludes /[tT]/[xX]-9[aA]/[rR][eE][pP][oO]/.[cC]/[aA].[mM][dD], claudeMdExcludes /[tT]/[xX]-9[aA]/[rR][eE][pP][oO]/[bB].[mM][dD])',
+        '==> done',
+        '',
+    ];
+    const clean = ['==> source: <plugin> (provided) @ <branch> <hash>', '==> stamp: <root>/.claude/alfred-code.stamp @ <hash>',
+        '==> report: removed 2 (claudeMdExcludes <root-glob>/.[cC]/[aA].[mM][dD], claudeMdExcludes <root-glob>/[bB].[mM][dD])', '==> done', ''];
+    for (const end of ['\n', '\r\n']) assert.strictEqual(cleanLog(made.join(end)), clean.join(end));
+});
+
+test('command-scripts-inputs: a mistyped fixture name is a usage error that lists the fixtures, never a silent run', () =>
+{
+    const script = path.join(import.meta.dirname, '..', 'scripts', 'command-scripts-inputs.mts');
+    const typed = spawnSync(process.execPath, [script, 'copy-rout'], { encoding: 'utf8' });
+    assert.strictEqual(typed.status, 2, typed.stderr);
+    assert.match(typed.stderr, /no fixture named copy-rout\n/);
+    for (const name of FIXTURE_NAMES) assert.ok(typed.stderr.includes(name), `the usage lists ${name}`);
+});
+
 test('stubListing: a win32 root and sandbox go into the listing as JSON, which parses back to the paths', () =>
 {
     const rows = [{ id: 'alfred-code@envoydev', projectPath: '<root>', installPath: '<sandbox>/plugins/alfred-code' }];
@@ -132,7 +159,16 @@ for (const name of FIXTURE_NAMES)
     test(`fixture ${name}: no committed file names a local path`, () =>
     {
         const files = [...fs.readdirSync(fixtureInputs(name)).map((f) => path.join(fixtureInputs(name), f)), ...PARTS.map((part) => goldenPath(name, part))];
-        for (const file of files) if (fs.statSync(file).isFile()) assert.ok(!/\/(Users|private|var\/folders|home)\//.test(fs.readFileSync(file, 'utf8')), `${path.basename(file)} holds no absolute path`);
+        for (const file of files)
+        {
+            if (!fs.statSync(file).isFile()) continue;
+            const text = fs.readFileSync(file, 'utf8');
+            assert.ok(!/\/(Users|private|var\/folders|home)\//.test(text), `${path.basename(file)} holds no absolute path`);
+            assert.doesNotMatch(text, /node comes from (nvm's current link|one nvm version folder)/, `${path.basename(file)} holds no line of this machine's node`);
+            assert.doesNotMatch(text, /\(provided\) @ (?!<branch> <hash>)/, `${path.basename(file)} holds no branch or hash of the source`);
+            assert.doesNotMatch(text, /alfred-code\.stamp @ [0-9a-f]{12}/, `${path.basename(file)} holds no hash of the source`);
+            assert.doesNotMatch(text, /claudeMdExcludes [/A-Za-z]:?\/?\[/, `${path.basename(file)} holds no spelled temp folder`);
+        }
     });
 
     test(`goldens ${name}: every line cites a line of the body it follows from`, () =>
@@ -161,6 +197,18 @@ for (const name of FIXTURE_NAMES)
             const golden = stripCitations(fs.readFileSync(goldenPath(name, part), 'utf8'));
             assert.ok(golden.length > 0, 'the golden holds text');
             assert.strictEqual(outputOf(part, name).trimEnd(), golden.trimEnd());
+        });
+    }
+
+    // The json twin (3.29.0): the same fixture with its variables in a variables.json. The two rows that read the variables print the same golden, with the held
+    // file's name spelled as the fixture's format holds it.
+    for (const part of ['env', 'status-environment'])
+    {
+        test(`parity ${name} ${part} (variables.json twin)`, () =>
+        {
+            const golden = stripCitations(fs.readFileSync(goldenPath(name, part), 'utf8')).replaceAll(heldName('dotenv'), heldName('json'));
+            assert.ok(golden.length > 0, 'the golden holds text');
+            assert.strictEqual(outputOf(part, name, 'json').trimEnd(), golden.trimEnd());
         });
     }
 }

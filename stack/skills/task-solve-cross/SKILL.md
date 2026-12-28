@@ -57,7 +57,7 @@ standard, whatever the file count.
 
 ## Execution modes - the user picks: session or agents
 
-Before the verdict, load `habits-execution-strategy` (the Skill tool) - how the work runs - and carry its `Execution:` line as the ask's reason: `parallel seats` marks the seats option, unless a guardrail in `references/execution-modes.md` outranks it, and says so. When dispatch is available, the scoping verdict IS the mode ask - one atomic step, not a verdict followed by a decision you make: the message that states the verdict fires AskUserQuestion and ENDS THE TURN (an auto-run answer is the go, same turn); where the tool is absent the same message ends with plain-text options. Every ask this skill fires marks exactly one option `(Recommended)`, listed first, the reason in its description - an ask with no mark is malformed, rebuild it.
+Before the verdict, load `habits-execution-strategy` (the Skill tool) - how the work runs - and carry its `Execution:` line as the ask's reason: `parallel seats` marks the seats option, unless a guardrail in `references/execution-modes.md` outranks it, and says so. When dispatch is available and the size is standard or cross, the scoping verdict IS the mode ask - one atomic step, not a verdict followed by a decision you make: the message that states the verdict fires AskUserQuestion and ENDS THE TURN (an auto-run answer is the go, same turn); where the tool is absent the same message ends with plain-text options. Every ask this skill fires marks exactly one option `(Recommended)`, listed first, the reason in its description - an ask with no mark is malformed, rebuild it.
 
 ```ask
 Size <size> across <domains>. Run it <in this session | through the seats>: <the smallest safe mode's reason>.
@@ -66,7 +66,7 @@ Size <size> across <domains>. Run it <in this session | through the seats>: <the
 - 'Resume in a fresh session' - required past a chained-run or fresh-session trigger
 ```
 
-- **The answer is a precondition, not a formality.** Delivering a verdict and continuing into design, build, or any edit without the recorded answer is a protocol violation - record the answer in the ledger as `mode: <answer> - "<user words>"` before anything past this line runs, and a headless or CI-style invocation changes nothing: the turn still ends at the ask.
+- **The answer is a precondition, not a formality.** Delivering a standard or cross verdict and continuing into design, build, or any edit without the recorded answer is a protocol violation - record the answer in the ledger as `mode: <answer> - "<user words>"` before anything past this line runs, and a headless or CI-style invocation changes nothing: the turn still ends at the ask.
 - **A mode already named IS the answer.** An invocation that already names the mode (an agents opt-in, an explicit 'inline') is never re-asked - record it and continue. No dispatch capability is the current session without asking.
 - **Cross-domain carries its own recommendation.** The dispatched producer-first recommendation goes inside the ask; the user's pick stands.
 - **The fresh option follows the hook's verdict, not habit.** The smallest safe mode keeps the mark; past a chained-run trigger (a prior plan approval, APPROVAL stamp, or cycle/run ledger from THIS session is in context) or the install's fresh-session trigger for its context window (400,000 tokens on a window of 1M or more, 280,000 on one of 300k up to 1M, 180,000 on any other), every ask this skill fires carries the fresh-session option; `references/execution-modes.md` says when it takes the mark.
@@ -87,7 +87,7 @@ When the mode is cross_domain_light or full_cross_domain, Read `references/cross
 **Plan review stop - the user reads the plan before anything builds.** Once the plan passes the audit (and, cross-domain, the contract is recorded), the page comes next. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then present the gated plan - tasks, contracts, risks, and the seam interface where one exists - and put the review through AskUserQuestion (plain-text options where the harness lacks the tool), then END THE TURN (an auto-run answer is the go, same turn):
 
 ```ask
-The plan passed the audit<; the contract is recorded at v1>. Approve it to build.
+The plan passed the audit<; the contract is recorded at v1>. Approve it to build. Plan: `<plan path>`
 - 'Approve and build (Recommended)' - the implementers start on the gated plan
 - 'Changes needed' - edit the plan, or I ask what to change
 ```
@@ -137,5 +137,5 @@ Keep a durable ledger - a short file, not just in-context notes - so a mid-run c
 
 - Each reference named at its step is that policy's shared home - route seats to it, never restate it in a brief; `references/model-routing.md`'s per-task stamps are read again at fan-out.
 - The main session is the only orchestrator. Domain seats carry no Agent tool, so the fan-out stays flat.
-- Durable orientation is the docs under the project's docs root: `alfred-navigation.md` owns which architecture doc to open and when, `alfred-preferences.md` which preferences doc to read. Every seat orients from them instead of re-deriving the project; the handoff note on the bus is the transient inter-agent comms channel, never the durable store. The docs refresh deliberately, never inside this flow - reconciling them after a structural change is a purposeful capture run (`/capture-awareness architecture`, or the user's `/loop-architecture-quality`).
+- Durable orientation is the docs under the project's docs root: `alfred-navigation.md` owns which architecture doc to open and when, `alfred-preferences.md` which preferences doc to read. Every seat orients from them instead of re-deriving the project; the handoff note on the bus is the transient inter-agent comms channel, never the durable store. The docs refresh deliberately, never inside this flow - reconciling them after a structural change is a purposeful capture run (`/capture-awareness architecture`, or the user's `/loop-quality architecture`).
 - A causal claim about a dispatched seat's actions - to the user, or in a re-brief - is checked against the seat's `tools:` grant and its transcript first: a seat without a write tool did not mutate the tree, whatever the timeline suggests; when the real actor is unknown, say unresolved rather than assign it.

@@ -1,13 +1,13 @@
-// tools-order.mts - the order each actor is told: what the main session and a seat reach, the ranks of each job and the start line.
-import * as prefs from './preferences-command.mts';
-import * as lsp from './lsp-coverage.mts';
-import type { AdapterType, Adapters, Deny, Env, Inventory, Job, Rank, Reach, ReachServer, Registrations, ResolvedRank, Seat, Skipped, SkippedDoc, ToolsDoc, ToolsEntry } from './tools-types.mts';
-import { ACCOUNT_FILE_SKIPPED, TOOLS_CAP, TOOLS_DOC, TOOLS_LINE_CAP } from './tools-constants.mts';
-import { isOwn, readAdapters } from './tools-base.mts';
-import { findToolsDoc, lintToolsDoc, ownServer, parseToolsDoc } from './tools-prefs-doc.mts';
+// tools-order.mts - the order each actor is told: what the main session reaches, the start line and the one call the hooks make.
+import type { AdapterType, Adapters, Env, Inventory, Job, Reach, ReachServer, Registrations, Seat, Skipped, SkippedDoc, ToolsDoc } from './tools-types.mts';
+import { ACCOUNT_FILE_SKIPPED, PROBLEM_LINES, SUGGEST_LINE, TOOLS_CAP, TOOLS_DOC, TOOLS_LINE_CAP } from './tools-constants.mts';
+import { readCoverage } from './lsp-coverage.mts';
+import { readDirs } from './preferences-docs.mts';
+import { readAdapters } from './tools-base.mts';
+import { classify, prefixOf } from './tools-classify.mts';
+import { findToolsDoc, lintToolsDoc, parseToolsDoc } from './tools-prefs-doc.mts';
+import { defaultEntries, resolveOrder, seatReach } from './tools-ranks.mts';
 import { accountFileOf, accountServers, disabledMcpjsonServers, enabledPlugins, readInventory, registrationsAt, usableInventory } from './tools-registrations.mts';
-import { classify, prefixOf } from './tools-inventory.mts';
-import { SUGGEST_LINE } from './tools-suggest.mts';
 
 // ---------------------------------------------------------------- the order each actor is told
 
@@ -61,131 +61,10 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
         add(sv.type, sv.prefix, []);
     }
     // The install-time language-server check: no file yet keeps LSP, as before it existed.
-    const coverage = lsp.readCoverage(projectRoot);
+    const coverage = readCoverage(projectRoot);
     return { builtins: new Set(adapters.builtins || []), servers, load: true, lspNone: !!coverage && coverage.settled !== false && !coverage.covered.length, ...(account.overCap ? { skipped: [ACCOUNT_FILE_SKIPPED] } : {}) };
 }
 
-// A frontmatter list, as a comma line or a YAML list under the key; null when the key is absent.
-function frontmatterList(frontmatter: unknown, key: string): string[] | null
-{
-    const text = String(frontmatter || '');
-    const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-    const lines = ((block ? block[1] : text) as string).split(/\r?\n/);
-    const at = lines.findIndex((l) => l.startsWith(`${key}:`));
-    if (at < 0) return null;
-    const inline = (lines[at] as string).slice(key.length + 1).trim();
-    if (inline) return inline.replace(/^\[|\]$/g, '').split(',').map((x) => x.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-    const out: string[] = [];
-    for (const l of lines.slice(at + 1))
-    {
-        const m = /^\s+-\s+(.+?)\s*$/.exec(l);
-        if (!m) break;
-        out.push((m[1] as string).replace(/^['"]|['"]$/g, ''));
-    }
-    return out;
-}
-// What a seat reaches: what its `tools:` grants of the main reach - a whole server by its prefix, one tool by its full
-// name, a built-in by its name - less its `disallowedTools`. A seat with no `tools:` line holds every tool, its MCP ones
-// deferred, so it loads them as the main session does; a granted MCP tool is loaded already.
-export function seatReach(frontmatter: unknown, main: Reach): Reach
-{
-    const granted = frontmatterList(frontmatter, 'tools');
-    const denied = new Set(frontmatterList(frontmatter, 'disallowedTools') || []);
-    const whole = (set: Set<string>, prefix: string): boolean => set.has(prefix.slice(0, -2)) || set.has(`${prefix}*`);
-    const grant = granted ? new Set(granted) : null;
-    const builtins = new Set([...main.builtins].filter((b) => (!grant || grant.has(b)) && !denied.has(b)));
-    const servers = new Map<string, ReachServer>();
-    for (const [type, sv] of main.servers)
-    {
-        if (whole(denied, sv.prefix)) continue;
-        const tools = new Set([...sv.tools].filter((t) => (!grant || whole(grant, sv.prefix) || grant.has(sv.prefix + t)) && !denied.has(sv.prefix + t)));
-        if (tools.size) servers.set(type, { prefix: sv.prefix, tools });
-    }
-    return { builtins, servers, load: !granted, parent: main };
-}
-
-// The table's default order for each job that has one, as doc entries.
-const defaultEntries = (adapters: Adapters): ToolsEntry[] => Object.entries(adapters.jobs || {}).filter(([, j]) => Array.isArray(j.default)).map(([job, j]): ToolsEntry => ({
-    id: null, heading: job, job, hasOrder: true, purpose: '', held: [], deny: [], why: '', isDefault: true,
-    ranks: (j.default as string[]).map((x): Rank => ((adapters.builtins || []).includes(x) ? { kind: 'builtin', name: x }
-        : { kind: 'server', type: x, tools: (((adapters.types || {})[x] || {} as Partial<AdapterType>).jobs || {})[job] || [] })),
-}));
-
-// Each job's ranks this actor can call, in the doc's order, and each rank it cannot with the reason. For an agent the
-// deny list narrows the ranks, and a job left with no rank is left out whole - a seat is told only its own jobs. A job the
-// user's doc ranks with nothing this actor reaches takes the stack's order for it (spec N1, N3): a seat would otherwise
-// lose the job's line, and the main session its order.
-// No enabled plugin's language server, on PATH, maps a file type the project holds (lsp-coverage.mts).
-const NO_LSP = 'no language server covers this project';
-function resolveOrder({ entries, adapters = readAdapters(), inventory = null, reach, agent = false }: { entries: ToolsEntry[]; adapters?: Adapters; inventory?: Inventory | null; reach: Reach; agent?: boolean }): Job[]
-{
-    const types = adapters.types || {};
-    const machine = reach.parent || reach;
-    const denied: Deny[] = agent ? entries.filter((e) => e.job === 'deny').flatMap((e) => e.deny) : [];
-    const isDenied = (type: string, tool: string): boolean => denied.some((d) => d.type === type && (!d.tool || d.tool === tool));
-    const fallbacks = defaultEntries(adapters);
-    const jobs: Job[] = [];
-    const seen = new Set<string>();
-    // One entry's ranks this actor reaches, and the ones it does not with the reason.
-    const ranksOf = (e: ToolsEntry): { ranks: ResolvedRank[]; skipped: Skipped[] } =>
-    {
-        const ranks: ResolvedRank[] = [];
-        const skipped: Skipped[] = [];
-        // A default rank the actor cannot reach is the normal state since the stack ships no server (2.10.1), so it is left
-        // out silently; one the user's doc chose is named, and so is a default whose server is here but mismatched.
-        const quiet = (why: string): boolean | undefined => e.isDefault && (why === 'not on this machine' || why === 'not in your tools' || why === NO_LSP);
-        const skip = (label: string, why: string): void => { if (!quiet(why)) skipped.push({ label, why }); };
-        for (const r of e.ranks)
-        {
-            if (r.kind === 'builtin')
-            {
-                if (r.name === 'LSP' && machine.lspNone) { skip(r.name, NO_LSP); continue; }
-                // A deferred built-in is loaded through ToolSearch like a server's tools (final review B2), so its rank names it.
-                if (reach.builtins.has(r.name)) ranks.push({ label: r.name, names: (adapters.deferred || []).includes(r.name) ? [r.name] : [], builtin: true });
-                else skip(r.name, machine.builtins.has(r.name) ? 'not in your tools' : 'not on this machine');
-                continue;
-            }
-            // A rank lint rejects (an unknown type, no tools) is named by lint, not here.
-            if (!r.tools.length || (!types[r.type] && !isOwn(r.type))) continue;
-            if (isOwn(r.type) && !ownServer(inventory, r.type)) { skip(r.type, 'no inventory entry here'); continue; }
-            const at = machine.servers.get(r.type);
-            if (!at) { skip(r.type, 'not on this machine'); continue; }
-            const gone = r.tools.filter((t) => !at.tools.has(t));
-            if (gone.length) { skip(`${r.type} ${gone.join(', ')}`, `gone from ${at.prefix}`); continue; }
-            let names = r.tools;
-            if (agent)
-            {
-                names = names.filter((t) => !isDenied(r.type, t));
-                if (!names.length) { skip(r.type, 'denied to agents'); continue; }
-            }
-            const mine = reach.servers.get(r.type);
-            names = mine ? names.filter((t) => mine.tools.has(t)) : [];
-            if (!names.length) { skip(r.type, 'not in your tools'); continue; }
-            ranks.push({ label: `${r.type} ${names.join(', ')}`, names: names.map((t) => (mine as ReachServer).prefix + t) });
-        }
-        return { ranks, skipped };
-    };
-    for (const e of entries)
-    {
-        if (!e.job || e.job === 'deny' || !e.hasOrder || seen.has(e.job)) continue;
-        seen.add(e.job);
-        const job: Job = { job: e.job, purpose: e.purpose || ((adapters.jobs || {})[e.job] || {}).purpose || '', ranks: [], skipped: [], isDefault: !!e.isDefault, fellBack: false };
-        Object.assign(job, ranksOf(e));
-        const fallback = !e.isDefault && !job.ranks.length ? fallbacks.find((d) => d.job === e.job) : null;
-        const stand = fallback ? ranksOf(fallback) : null;
-        if (stand && stand.ranks.length)
-        {
-            job.ranks = stand.ranks;
-            job.fellBack = true;
-            // A seat is told the order it can use, not the user's ranks it cannot.
-            if (agent) job.skipped = [];
-        }
-        if (job.ranks.length || !agent) jobs.push(job);
-    }
-    return jobs;
-}
-
-const PROBLEM_LINES = 3;
 // The start line: one line per job that has a rank, then what was skipped, the doc's problems and the suggestion.
 export function startLine({ jobs, docRel = null, defaults = false, problems = [], suggest = false, load = true, fillNote = true, skippedDoc = null, skippedReach = [] }: { jobs: Job[]; docRel?: string | null; defaults?: boolean; problems?: string[]; suggest?: boolean; load?: boolean; fillNote?: boolean; skippedDoc?: { rel: string; why: string } | null; skippedReach?: Skipped[] }): string
 {
@@ -227,11 +106,10 @@ export function startLine({ jobs, docRel = null, defaults = false, problems = []
     return [...kept, cut].join('\n');
 }
 
-// The one call the hooks make. `seat` is null for the main session, `{ frontmatter }` for a stack seat, and 'other' for a
-// built-in seat or another plugin's, which reaches what the main session does. A valid doc keeps the defaults for the
-// jobs it does not rank; a malformed one states only the entries that resolve, never a default that could outrank the
-// user's choice. Never throws: a start line is never worth a failed start.
 // Each job's order for one actor, with the doc and its problems - what the start line states and the modes lines read.
+// `seat` is null for the main session, `{ frontmatter }` for a stack seat, and 'other' for a built-in seat or another
+// plugin's, which reaches what the main session does. A valid doc keeps the defaults for the jobs it does not rank; a
+// malformed one states only the entries that resolve, never a default that could outrank the user's choice.
 export function orderFor({ projectRoot, env = process.env, seat = null }: { projectRoot: string; env?: Env; seat?: Seat | 'other' | null }): { jobs: Job[]; doc: ToolsDoc | null; problems: string[]; reach: Reach; agent: boolean; skipped: SkippedDoc | null }
 {
     const adapters = readAdapters();
@@ -239,7 +117,7 @@ export function orderFor({ projectRoot, env = process.env, seat = null }: { proj
     const main = mainReach({ projectRoot, env, adapters, inventory });
     const reach = seat && typeof seat === 'object' ? seatReach(seat.frontmatter, main) : main;
     const agent = seat !== null && seat !== undefined;
-    const found = findToolsDoc(projectRoot, { dirs: prefs.readDirs(projectRoot, { env }) });
+    const found = findToolsDoc(projectRoot, { dirs: readDirs(projectRoot, { env }) });
     const doc = found && !found.skipped ? found : null;
     let entries = defaultEntries(adapters);
     let problems: string[] = [];
@@ -254,6 +132,7 @@ export function orderFor({ projectRoot, env = process.env, seat = null }: { proj
     return { jobs: resolveOrder({ entries, adapters, inventory, reach, agent }), doc, problems, reach, agent, skipped: found && found.skipped ? found : null };
 }
 
+// The one call the hooks make. Never throws: a start line is never worth a failed start.
 export function toolsLine({ projectRoot, env = process.env, seat = null, suggest = false }: { projectRoot: string; env?: Env; seat?: Seat | 'other' | null; suggest?: boolean }): string
 {
     try

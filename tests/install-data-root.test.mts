@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readDotenv } from '../stack/hooks/layout.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 import { resolveDocsRoot, ruleAt } from '../scripts/install/copy.mts';
 import { readDataLines, valueHash } from '../scripts/install/stamp-command.mts';
 import { POSIX_ONLY, plantOlderRoot, plantSharedInstall, seedRun, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
@@ -82,12 +82,12 @@ function twoZeroLayout(repo: string): null
     delete settings.env.ALFRED_CODE_DATA_PATH;
     settings.env.ALFRED_CODE_DOCS_PATH = '.claude/docs';
     // Before 3.0.0 the stack's variables sat in settings.json, ledgered there (workspace roles and variables, D5).
-    Object.assign(settings.env, readDotenv(path.join(repo, '.alfred', '.variables'))?.values ?? {});
+    Object.assign(settings.env, heldValues(path.join(repo, '.alfred')));
     fs.writeFileSync(path.join(claude, 'settings.json'), JSON.stringify(settings, null, 2));
     const stampFile = path.join(claude, 'alfred-code.stamp');
     const stamp = readOk(stampFile)
         .replace(/settings\.json:ALFRED_CODE_DOCS_PATH=[0-9a-f]{64}/, `settings.json:ALFRED_CODE_DOCS_PATH=${valueHash('.claude/docs')}`)
-        .replace(/(^|,)\.variables:/gm, '$1settings.json:')
+        .replace(/(^|,)(\.variables|variables\.json):/gm, '$1settings.json:')
         .split('\n').filter((l) => !/^data-/.test(l)).join('\n');
     fs.writeFileSync(stampFile, stamp);
     // A 2.0.0 install held its rules in .claude/rules (workspace stage 4c moved them into the store this removes).
@@ -148,6 +148,49 @@ for (const [label, answer] of [['no answer', []]] as [string, string[]][])
         for (const i of [1, 2]) assert.doesNotMatch(outAt(outs, i), /offers the move|next start|not moved yet|still holds data/, outAt(outs, i));
         assert.deepStrictEqual(stepAt(steps, 2), stepAt(steps, 1), 'a re-run changed settings.json or the pending lines');
         assert.doesNotMatch(outAt(outs, 2), /docs root: moved/);
+    });
+}
+
+// Task 6: the variables step judges the file the values are in (variablesFileOf), never the name an unconverted install used.
+const gitIn = (repo: string, ...args: string[]): void => { execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'ignore' }); };
+const OWN_PAIR = (name: string): string => `/.alfred/*\n!/.alfred/${name}\n`;
+// An old-state `.variables` is converted by the install (the conversion step, before the variables step), so the file the values end in is variables.json;
+// a variables.json that stands is the held file already. Either way the user's own pair is judged on that file and the values do not go to settings.local.json.
+for (const [name, text] of [['.variables', 'ALFRED_CODE_HISTORY=4\n'], ['variables.json', '{\n  "History": "4"\n}\n']] as const)
+{
+    test(`a project-scope install over a ${name} re-included by a user's own pair writes to variables.json, not to settings.local.json`, POSIX_ONLY, () =>
+    {
+        const { result: r, out } = seedRun('install', SELECTION, {
+            args: ['--scope', 'project', '--memory', 'custom'],
+            prepare: (repo) => { put(path.join(repo, '.gitignore'), OWN_PAIR(name)); put(path.join(repo, '.alfred', name), text); },
+            inspect: (repo) => ({ ...look(repo), hidden: ignored(repo, '.alfred/variables.json') }),
+        });
+        assert.strictEqual(r.hidden, false, 'variables.json is re-included (the stack\'s data-root .gitignore, the user\'s pair beside it)');
+        assert.strictEqual((JSON.parse(present(r.text('.alfred/variables.json'))) as Record<string, unknown>).Memory, 'custom', `variables.json holds the value:\n${r.text('.alfred/variables.json')}\n${out}`);
+        assert.strictEqual(r.local.ALFRED_CODE_MEMORY, undefined, 'the values are not pushed to settings.local.json');
+        assert.ok(!r.has('.alfred/.variables'), 'the old file is gone');
+        assert.strictEqual(r.has('.alfred/.variables.bak'), name === '.variables', 'the backup stands where there was an old file to move');
+    });
+}
+
+// The held file is the team's when git tracks it - at local scope, whichever name it has.
+for (const name of ['variables.json', '.variables'])
+{
+    test(`a local-scope install over a tracked ${name} (no other variables file) writes nothing there and names it`, POSIX_ONLY, () =>
+    {
+        const { result: r, out } = seedRun('install', SELECTION, {
+            args: ['--scope', 'local', '--memory', 'custom'],
+            prepare: (repo) =>
+            {
+                put(path.join(repo, '.alfred', name), name === 'variables.json' ? '{\n  "History": "4"\n}\n' : 'ALFRED_CODE_HISTORY=4\n');
+                gitIn(repo, 'add', '-f', `.alfred/${name}`);
+                gitIn(repo, 'commit', '-q', '-m', 'team');
+            },
+            inspect: look,
+        });
+        assert.strictEqual(r.text(`.alfred/${name}`), name === 'variables.json' ? '{\n  "History": "4"\n}\n' : 'ALFRED_CODE_HISTORY=4\n', `the team's file is byte for byte:\n${out}`);
+        assert.ok(!r.has(`.alfred/${name === 'variables.json' ? '.variables' : 'variables.json'}`), 'no second variables file appears');
+        assert.match(out, new RegExp(`!! variables: ALFRED_CODE_MEMORY - ${name.replace('.', '\\.')} is tracked here`), out);
     });
 }
 
@@ -585,10 +628,10 @@ test('fixed root: an update over a custom root moves it and prints the line', PO
     const { result: r, outs } = seedRun(['install', 'update', 'update'], SELECTION, {
         args: [['--scope', 'project'], UPDATE, UPDATE],
         each: (repo, i) => (i === 0 ? plantR(repo) : i === 1 ? withoutDates(snapshot(repo)) : null),
-        inspect: look,
+        inspect: (repo) => ({ ...look(repo), held: path.relative(repo, heldFile(path.join(repo, '.alfred'))).split(path.sep).join('/') }),
     });
     assert.match(outAt(outs, 1), /^==> {3}data root: moved var\/data to \.alfred$/m, outAt(outs, 1));
-    for (const rel of ['.alfred/docs/awareness/NOTES.md', '.alfred/state/approvals/a.json', '.alfred/.variables', '.alfred/.secrets', '.alfred/.gitignore'])
+    for (const rel of ['.alfred/docs/awareness/NOTES.md', '.alfred/state/approvals/a.json', r.held, '.alfred/.secrets', '.alfred/.gitignore'])
         assert.ok(r.has(rel), `${rel} under .alfred`);
     assert.ok(!r.has('var/data'), 'the old folder is gone');
     assert.notStrictEqual(r.env.ALFRED_CODE_DATA_PATH, 'var/data', 'the key no longer names the old folder');
@@ -621,7 +664,7 @@ test('fixed root: --print-plan and uninstall over a custom root move nothing and
 {
     const { result, steps, outs } = seedRun(['install', 'update', 'uninstall'], SELECTION, {
         args: [['--scope', 'project'], [...UPDATE, '--print-plan'], []],
-        each: (repo, i) => { if (i === 0) plantR(repo); return { tree: under(snapshot(repo), 'var/data'), alfred: fs.existsSync(path.join(repo, '.alfred')) }; },
+        each: (repo, i) => { if (i === 0) plantR(repo); return { tree: under(snapshot(repo), 'var/data'), alfred: fs.existsSync(path.join(repo, '.alfred')), held: path.basename(heldFile(path.join(repo, 'var', 'data'))) }; },
         inspect: (repo) => under(snapshot(repo), 'var/data'),
     });
     assert.match(outAt(outs, 1), /^==> data root: var\/data moves to \.alfred at the next update$/m, outAt(outs, 1));
@@ -630,7 +673,8 @@ test('fixed root: --print-plan and uninstall over a custom root move nothing and
     assert.match(outAt(outs, 2), /^==> data root: var\/data is left where it is - a later install uses \.alfred$/m, outAt(outs, 2));
     // The uninstall takes back the values its ledger records in .variables, under this folder as under .alfred; the rest
     // of the folder - the docs, the state, the store, the ignore file - is the user's and stays byte for byte.
-    const kept = (tree: string[]): string[] => tree.filter((row) => !row.startsWith('var/data/.variables='));
+    const held = stepAt(steps, 0).held;
+    const kept = (tree: string[]): string[] => tree.filter((row) => !row.startsWith(`var/data/${held}=`));
     assert.deepStrictEqual(kept(result), kept(stepAt(steps, 0).tree), 'the uninstall leaves the folder where it is');
     assert.ok(result.some((row) => row.startsWith('var/data/docs/awareness/NOTES.md=')));
 });

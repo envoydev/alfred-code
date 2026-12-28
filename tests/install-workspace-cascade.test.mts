@@ -9,7 +9,8 @@ import * as rt from '../scripts/install/runtime.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
 import { POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
 import { readWorkspaceValues } from './workspace-fixture.mts';
-import { CLI, OWN, ROOT_SEL, X, acct, addKey, at, cli, edit, effectiveOf, excludesOf, hasSkill, join, json, lineOf, readOr, scenario, stampOf, tree, update } from './install-workspace-fixture.mts';
+import { heldValues } from './variables-fixture.mts';
+import { CLI, OWN, ROOT_SEL, X, acct, addKey, at, cli, edit, effectiveOf, excludesOf, hasSkill, join, json, lineOf, scenario, stampOf, tree, update } from './install-workspace-fixture.mts';
 
 test('plan lists the tree top-down with projected add and drop', POSIX_ONLY, () =>
 {
@@ -135,9 +136,9 @@ test('uninstall at ws: each child keeps every item, its parent line is gone, the
         { at: '.', after: (work: string) => { join(work, 'api'); join(work, 'web'); } },
         { at: 'api', sel: `${ROOT_SEL}skill ${OWN}\n`, after: (work: string) => join(work, 'api/tool', { parent: 'api' }) },
         { at: 'api/tool' },
-        { at: 'web', after: (work: string) => ({ tool: tree(work, 'api/tool'), vars: readOr(path.join(at(work), '.alfred', '.variables')), apiReads: effectiveOf(work, 'api').ALFRED_CODE_DOCS_VERSIONING }) },
+        { at: 'web', after: (work: string) => ({ tool: tree(work, 'api/tool'), vars: heldValues(path.join(at(work), '.alfred')), apiReads: effectiveOf(work, 'api').ALFRED_CODE_DOCS_VERSIONING }) },
         { at: '.', act: 'uninstall', after: (work: string) => ({
-            apiVars: readOr(path.join(at(work, 'api'), '.alfred', '.variables')),
+            apiVars: heldValues(path.join(at(work, 'api'), '.alfred')),
             api: readWorkspaceValues(at(work, 'api')), web: readWorkspaceValues(at(work, 'web')),
             root: readWorkspaceValues(at(work)), own: lineOf(stampOf(work, 'api'), 'own-picks'),
             skills: [hasSkill(work, 'api', 'javascript'), hasSkill(work, 'api', OWN), hasSkill(work, 'web', 'javascript')],
@@ -155,14 +156,13 @@ test('uninstall at ws: each child keeps every item, its parent line is gone, the
     assert.strictEqual(got.tool, stepAt(r.steps, 3).tool, 'the grandchild kept every file');
     // D5: the root's values reach api through its own file now - its seeds included, read before the settings pass took
     // them (an empty value reads as unset, the default before and after)
-    const pairs = (text: string | null | undefined) => Object.fromEntries((text || '').split('\n').filter((l) => /^ALFRED_CODE_\w+=/.test(l)).map((l): [string, string] => { const [key = '', value = ''] = l.split(/=(.*)/s); return [key, value]; }));
-    const rootVars = pairs(stepAt(r.steps, 3).vars);
-    assert.ok(Object.keys(rootVars).length, `the root seeded no .variables:\n${stepAt(r.steps, 3).vars}`);
-    const apiVars = pairs(got.apiVars);
+    const rootVars = stepAt(r.steps, 3).vars;
+    assert.ok(Object.keys(rootVars).length, `the root seeded no variables:\n${JSON.stringify(rootVars)}`);
+    const apiVars = got.apiVars;
     // The child holds no seed of the docs mode under a valued root (D3), so leaving writes the value it read through the chain.
     assert.ok(stepAt(r.steps, 3).apiReads !== undefined, 'api read a docs versioning before the uninstall');
-    assert.strictEqual(apiVars.ALFRED_CODE_DOCS_VERSIONING, stepAt(r.steps, 3).apiReads, `api keeps the docs versioning it read:\n${got.apiVars}`);
-    for (const [key, value] of Object.entries(rootVars)) if (!layoutLib.MEMBER_NEVER.has(key) && !layoutLib.CHAIN_PRUNE_NEVER.has(key) && value !== '') assert.strictEqual(apiVars[key], value, `${key} in api after the root's uninstall:\n${got.apiVars}\n${outAt(r.outs, 4)}`);
+    assert.strictEqual(apiVars.ALFRED_CODE_DOCS_VERSIONING, stepAt(r.steps, 3).apiReads, `api keeps the docs versioning it read:\n${JSON.stringify(got.apiVars)}`);
+    for (const [key, value] of Object.entries(rootVars)) if (!layoutLib.MEMBER_NEVER.has(key) && !layoutLib.CHAIN_PRUNE_NEVER.has(key) && value !== '') assert.strictEqual(apiVars[key], value, `${key} in api after the root's uninstall:\n${JSON.stringify(got.apiVars)}\n${outAt(r.outs, 4)}`);
     assert.match(outAt(r.outs, 4), /workspace: released api - /);
     assert.match(outAt(r.outs, 4), /workspace: released web - /);
     // the next update of a released child removes its stale excludes, and keeps every item

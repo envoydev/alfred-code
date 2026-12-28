@@ -11,6 +11,7 @@ import test from 'node:test';
 import { check, final, parseArgs, plan, quoteForBash, report, type Answers } from '../scripts/apply-plan-command.mts';
 import { buildFixture, FIXTURES_DIR, fixtureEnv } from './command-scripts-fixture.mts';
 import { stampFile } from '../scripts/install/brand.mts';
+import { DOUBT_LINE, TRACKED_STAMP } from '../scripts/install/cursor-rules/constants.mts';
 import { renderStamp } from '../scripts/install/stamp-command.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -141,11 +142,13 @@ test('plan: each answer flag reaches the argv', () =>
         [{ memory: 'docs' }, '--memory docs'],
         [{ memory: 'custom', memoryCopy: true }, '--memory custom --memory-copy'],
         [{ seatsRoute: 'copy' }, '--seats-route copy'],
+        [{ agents: 'cursor' }, '--agents cursor'],
+        [{ agents: 'claude,cursor' }, '--agents claude,cursor'],
     ];
     for (const [over, flags] of cases) assert.deepStrictEqual(run(base(), over), [`${RUN_HEAD} --add 'skill b' ${flags}`], flags);
     // All together, in the template's order.
-    const all = run(base(), { keepPins: true, scopeOf: ['x=global'], docsVersioning: 'git', instructionsFile: 'agents', instructionsAt: 'claude', memory: 'default', seatsRoute: 'plugin' });
-    assert.deepStrictEqual(all, [`${RUN_HEAD} --add 'skill b' --keep-pins --scope-of x=global --docs-versioning git --instructions-file agents --instructions-at claude --memory default --seats-route plugin`]);
+    const all = run(base(), { keepPins: true, scopeOf: ['x=global'], docsVersioning: 'git', instructionsFile: 'agents', instructionsAt: 'claude', memory: 'default', seatsRoute: 'plugin', agents: 'claude' });
+    assert.deepStrictEqual(all, [`${RUN_HEAD} --add 'skill b' --keep-pins --scope-of x=global --docs-versioning git --instructions-file agents --instructions-at claude --memory default --seats-route plugin --agents claude`]);
 });
 
 test('plan: each flag alone is a change that runs the installer', () =>
@@ -154,11 +157,88 @@ test('plan: each flag alone is a change that runs the installer', () =>
         assert.ok(run(setup(['a'], ['a']), over)[0]?.startsWith('run: '), JSON.stringify(over));
 });
 
+test('plan: --agents makes the run and rides the run line', () =>
+{
+    // With no other change the run still happens, and the flag follows --seats-route on the line.
+    assert.deepStrictEqual(run(setup(['a'], ['a']), { agents: 'cursor' }), [`${RUN_HEAD} --agents cursor`]);
+    assert.deepStrictEqual(run(setup(['a'], ['a']), { seatsRoute: 'copy', agents: 'claude,cursor' }), [`${RUN_HEAD} --seats-route copy --agents claude,cursor`]);
+});
+
+test('plan: a bad --agents list is refused with the installer\'s text, one line, nothing printed', () =>
+{
+    // A value of letters, commas and spaces up to 40 characters is quoted; any other shows by its length, so no free text is echoed.
+    const shown = (bad: string): string => (/^[A-Za-z, ]{0,40}$/.test(bad) ? `'${bad}'` : `(${bad.length} chars)`);
+    for (const bad of ['Cursor', 'claude, cursor', 'cursor,claude', 'claude,', 'claude,claude', '', 'x; rm -rf ~', 'claude\ncursor'])
+    {
+        const s = setup(['a'], ['a']);
+        assert.throws(() => run(s, { agents: bad }), (err: Error) => err.message === `--agents takes claude, cursor or claude,cursor (got ${shown(bad)})` && !err.message.includes('\n'), JSON.stringify(bad));
+        assert.ok(!fs.existsSync(s.opts.deltaOut), `${JSON.stringify(bad)}: the refusal came before the delta file was written`);
+    }
+    assert.throws(() => run(setup(['a'], ['a']), { agents: 'x; rm -rf ~' }), /\(got \(11 chars\)\)$/);
+});
+
+test('plan: --agents-mine makes the run and rides the run line', () =>
+{
+    for (const value of ['claude', 'cursor', 'claude,cursor', 'team'])
+        assert.deepStrictEqual(run(setup(['a'], ['a']), { agentsMine: value }), [`${RUN_HEAD} --agents-mine ${value}`]);
+    const got = parseArgs(['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'local', '--delta-out', 'd', '--agents-mine', 'cursor']);
+    assert.ok(typeof got !== 'string' && got.mode === 'plan' && got.answers.agentsMine === 'cursor', String(got));
+});
+
+test('plan: a bad --agents-mine, or one beside --agents, is refused with the installer\'s text, nothing written', () =>
+{
+    const cases: [Partial<Answers>, string][] = [
+        [{ agentsMine: 'x' }, '--agents-mine takes claude, cursor, claude,cursor or team (got \'x\')'],
+        [{ agentsMine: '' }, '--agents-mine takes claude, cursor, claude,cursor or team (got \'\')'],
+        [{ agentsMine: 'x; rm -rf ~' }, '--agents-mine takes claude, cursor, claude,cursor or team (got (11 chars))'],
+        [{ agentsMine: 'cursor', agents: 'claude' }, '--agents-mine and --agents cannot be given together - --agents is the team\'s value, --agents-mine your own'],
+    ];
+    for (const [over, message] of cases)
+    {
+        const s = setup(['a'], ['a']);
+        assert.throws(() => run(s, over), (err: Error) => err.message === message, message);
+        assert.ok(!fs.existsSync(s.opts.deltaOut), message);
+    }
+});
+
+test('report: configure keeps the installer\'s agents refusals, which no other line of its report says', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-plan-report-'));
+    const at = (name: string, text: string): string => { const file = path.join(dir, name); fs.writeFileSync(file, text); return file; };
+    const refused = '!! agents: git does not ignore .claude/settings.local.json here - your own choice is not written; add it to .gitignore';
+    const dropped = '!! variables: ALFRED_CODE_AGENTS - variables.json is tracked here and the chain reads claude';
+    const out = report({ for: 'configure', log: at('log', `==>   ${refused}\n==>   ${dropped}\n==>   agents: claude (saved)\n`), delta: at('delta', 'none\n') });
+    fs.rmSync(dir, { recursive: true, force: true });
+    assert.deepStrictEqual(out.map((line) => line.replace(/^==>\s*/, '')), [refused, dropped]);
+});
+
+test('report: both reports keep the lines that say the Cursor rule files were left alone', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-plan-report-'));
+    const at = (name: string, text: string): string => { const file = path.join(dir, name); fs.writeFileSync(file, text); return file; };
+    const lines = [...Object.values(TRACKED_STAMP), ...Object.values(DOUBT_LINE)];
+    const log = at('log', `${lines.map((l) => `==>   ${l}`).join('\n')}\n==>   agents: claude (saved)\n`);
+    for (const kind of ['configure', 'validate'] as const)
+    {
+        const out = report({ for: kind, log, delta: at('delta', 'none\n') });
+        assert.deepStrictEqual(out.map((line) => line.replace(/^==>\s*/, '')), lines, kind);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('plan: kept-for-child removes that --drop', () =>
 {
     const s = setup(['a', 'b', 'c'], ['c']);
     assert.deepStrictEqual(run(s, { keptForChild: ['drop skill a'] }), [`${RUN_HEAD} --drop 'skill b'`]);
     assert.deepStrictEqual(run(setup(['a', 'b'], ['b', 'c']), { keptForChild: ['skill a'] }), [`${RUN_HEAD} --add 'skill c'`]);
+});
+
+test('plan: when every change is a drop kept for the child, there is nothing to apply - the installer never runs for nothing', () =>
+{
+    const s = setup(['a', 'b'], ['b']);
+    assert.deepStrictEqual(run(s, { keptForChild: ['drop skill a'] }), ['nothing to apply']);
+    assert.strictEqual(fs.readFileSync(s.opts.deltaOut, 'utf8'), 'drop skill a\n', 'the raw delta still names the drop');
+    assert.deepStrictEqual(run(setup(['a', 'b'], ['b']), { keptForChild: ['drop skill a'], docsVersioning: 'local' }), [`${RUN_HEAD} --docs-versioning local`], 'another answer still runs it, without that drop');
 });
 
 test('plan: other changes alone still run the installer', () =>
@@ -259,16 +339,28 @@ test('plan: a scope-of item with a shell character is quoted, a plain one is not
 test('parseArgs: the flags of check and plan, and a usage error for anything else', () =>
 {
     const got = parseArgs(['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--keep-pins', '--scope-of', 'a=global', '--scope-of', 'b=local',
-        '--kept-for-child', 'drop skill q', '--other-changes', '2', '--memory', 'docs', '--memory-copy', '--root', 'ro']);
+        '--kept-for-child', 'drop skill q', '--other-changes', '2', '--memory', 'docs', '--memory-copy', '--agents', 'cursor', '--root', 'ro']);
     assert.ok(typeof got !== 'string' && got.mode === 'plan');
     if (typeof got === 'string' || got.mode !== 'plan') return;
-    assert.deepStrictEqual(got.answers, answers({ keepPins: true, scopeOf: ['a=global', 'b=local'], keptForChild: ['drop skill q'], otherChanges: 2, memory: 'docs', memoryCopy: true }));
+    assert.deepStrictEqual(got.answers, answers({ keepPins: true, scopeOf: ['a=global', 'b=local'], keptForChild: ['drop skill q'], otherChanges: 2, memory: 'docs', memoryCopy: true, agents: 'cursor' }));
     assert.strictEqual(got.root, 'ro');
     for (const bad of [[], ['nope'], ['check'], ['check', '--repo', 'r', '--selection'], ['check', '--repo', 'r', '--selection', 's', '--bogus'], ['plan', '--repo', 'r'],
         ['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--other-changes', 'x']])
         assert.strictEqual(typeof parseArgs(bad), 'string', JSON.stringify(bad));
     const checked = parseArgs(['check', '--repo', 'r', '--selection', 's', '--hooks-answered', '--graph', 'g']);
     assert.deepStrictEqual(checked, { mode: 'check', repo: 'r', selection: 's', hooksAnswered: true, graph: 'g' });
+});
+
+test('parseArgs: --other-changes takes a count or none, and nothing else', () =>
+{
+    const base = ['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--other-changes'];
+    for (const [value, count] of [['none', 0], ['3', 3]] as const)
+    {
+        const got = parseArgs([...base, value]);
+        assert.ok(typeof got !== 'string' && got.mode === 'plan', value);
+        if (typeof got !== 'string' && got.mode === 'plan') assert.strictEqual(got.answers.otherChanges, count, value);
+    }
+    for (const bad of ['x', '-1', 'None']) assert.strictEqual(typeof parseArgs([...base, bad]), 'string', bad);
 });
 
 test('apply-plan.js: check and plan run as a command', () =>
@@ -339,6 +431,18 @@ test('report: validate shows the overwrite of a hand-edited copy', () =>
 {
     const line = '==>   overwriting a hand-edited copy: .claude/skills/npm/SKILL.md';
     assert.deepStrictEqual(reportOf(['==> other line', line], 'validate'), [line]);
+    assert.deepStrictEqual(reportOf(['==> other line', line], 'configure'), [line]);
+});
+
+test('report: configure keeps the line that git shows a local instruction file', () =>
+{
+    const line = '==>   instructions: git shows AGENTS.md - it is yours to commit or to exclude';
+    assert.deepStrictEqual(reportOf(['==> other line', line], 'configure'), [line]);
+});
+
+test('report: configure keeps the line that Cursor does not read the instruction file', () =>
+{
+    const line = '==>   instructions: Cursor does not read .claude/AGENTS.md - the place is the team\'s choice';
     assert.deepStrictEqual(reportOf(['==> other line', line], 'configure'), [line]);
 });
 

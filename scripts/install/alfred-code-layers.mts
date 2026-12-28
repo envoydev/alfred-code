@@ -8,47 +8,59 @@ import * as dataRoot from '../../stack/mcp/data-root.mts';
 import * as mcp from './mcp.mts';
 import * as copy from './copy.mts';
 import * as docs from './docs.mts';
-import { CORE } from '../plugin-placement.mts';
-import * as seeds from './seeds.mts';
 import * as stampLayer from './stamp-command.mts';
-import * as library from './library.mts';
+import { removePath } from './remove-path.mts';
 import * as uninstallLayer from './uninstall-command.mts';
 import * as workspace from './workspace.mts';
-import * as variables from './variables.mts';
 import * as modes from './modes.mts';
 import * as memoryDir from './memory-dir.mts';
 import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts';
-import { normaliseValue } from './versioning/rank.mts';
 import * as agentFolders from './agent-folders/effects.mts';
-import { KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
-import { readJson } from './json-file.mts';
+import { TUNING_LEFT } from './agents-step.mts';
+import { passDiffers } from './agents-mine.mts';
+import { HELD_SOURCES, KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
 import { BRAND } from './brand.mts';
 import * as layout from '../../stack/hooks/layout.mts';
+import { hasGitEntry } from '../../stack/hooks/variables-trust.mts';
 import { rewriteOwnLine } from '../git-hygiene-command.mts';
-import { findFiles } from '../agents-md-check-command.mts';
-import type { Ctx, CtxFor, EnvRow } from './alfred-code-types.mts';
+import type { Ctx, CtxFor } from './alfred-code-types.mts';
 import { dataRootLayer } from './alfred-code-secrets.mts';
-import { readOrNull, gitTracks, gitIgnores } from './alfred-code-copy.mts';
 import { installSkillsAndAgents, installPlugins } from './alfred-code-copy-2.mts';
 import { retireMcps, retiredServersStep } from './alfred-code-mcps.mts';
 import { forgeCliStep, installHooksAndRules, warnUnignoredLocal } from './alfred-code-hooks.mts';
-import { releaseVersion, ledgerPath } from './alfred-code-ledger.mts';
+import { instructionFilesStep } from './alfred-code-instructions.mts';
+import { releaseVersion } from './release-version.mts';
+import { convertVariablesStep, isLinkedChild, variablesStep } from './alfred-code-variables.mts';
+import { readTextOrNull } from '../core/disk-reads.mts';
+import { relPosix } from '../core/paths.mts';
 
-// The clone's own exclude file, when the project is a git checkout - a re-include there follows a rename too.
-function excludeFileOf(ctx: Ctx): string[]
+// Claude Code's own tuning (the modes refresh) is written only where Claude Code is served. Left out, the keys an earlier run
+// wrote stay as they are and are named once, through the `tuning-left:claude` told-tracked entry; served again, the entry goes.
+// The refresh follows what this machine is served; the entry is the team's, so a developer's own differing value neither reads nor
+// changes it, and names the tuning on each run. Over an unread team file the entry is kept too.
+function modesStep(ctx: Ctx): void
 {
-    try
+    const told = ctx.agentRecord.toldTracked;
+    const differ = passDiffers(ctx).claude;
+    const setTold = (next: string[]): void => { ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(next)].sort() }; };
+    const dropTold = (): void => { if (!differ && !ctx.agentsUnread && told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); };
+    if (ctx.agentsServed.claude)
     {
-        const rel = String(ctx.rt.execCommand('git', ['rev-parse', '--git-path', 'info/exclude'], { cwd: ctx.projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();
-        return rel ? [path.resolve(ctx.projectRoot, rel)] : [];
+        dropTold();
+        // The window triggers live in the variables file: unread, only a --auto-compact answer is applied.
+        if (!ctx.heldUnread || ctx.args.autoCompact) modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
+        return;
     }
-    catch { return []; }
+    const line = modes.tuningLeftLine(ctx.projectRoot);
+    if (line === null) { dropTold(); return; }
+    if (!differ && told.includes(TUNING_LEFT)) return;
+    ctx.plain(`  ${line}`);
+    if (!differ) setTold([...told, TUNING_LEFT]);
 }
 
 // The shell's own order. Every step depends on what the one before it left on disk.
 export function runLayers(ctx: Ctx): void
 {
-    const { args } = ctx;
     // The tracked .mcp.json as the run found it: a retired registration's removal below keeps the rest in its order.
     const mcpBefore = mcp.snapshotMcp(ctx.mcpFile);
     bootstrapSource(ctx);
@@ -64,24 +76,25 @@ export function runLayers(ctx: Ctx): void
     // Memory P3: a `--memory docs` that cannot be written here is unset before the settings pass writes the mode.
     try { memoryDir.gate(ctx as unknown as CtxFor<typeof memoryDir.gate>); }
     catch (err) { ctx.note(`docs memory could not be checked (${(err as Error).message}) - --memory docs is not applied this run`); if (ctx.args.memory === 'docs') ctx.args.memory = undefined; ctx.args.memoryCopy = false; }
+    convertVariablesStep(ctx);
     variablesStep(ctx);
     dropOldScoringState(ctx);
     installHooksAndRules(ctx);
     // D5.3: each rename a read-back met whose old file no prune said is said here, once; a pick with no old file on disk gets its line now.
     if (ctx.renaming) selection.flushOwed({ owed: ctx.renaming.owed, said: ctx.renaming.said, log: ctx.log });
     // Mode commands v2: one writeModes call refreshes Claude Code's own two keys from the mode block the settings pass left.
-    if (!ctx.args.printPlan) modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root,
-        autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
+    if (!ctx.args.printPlan) modesStep(ctx);
     if (workspace.workspaceStep(ctx as unknown as CtxFor<typeof workspace.workspaceStep>).created) warnUnignoredLocal(ctx.projectRoot, path.join(ctx.claudeDir, 'settings.local.json'), ctx);
     // Each project an older release would now misread, the records this run converted being workspace.json.
     for (const line of workspace.olderProjectLines({ conversions: workspace.takeConversions(), release: releaseVersion(ctx.source.dir), compare: compareVersions, env: ctx.env })) ctx.log(`  ${line}`);
     const docsPath = copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope);
-    const dataIgnoreBefore = readOrNull(path.join(ctx.projectRoot, ...ctx.dataInfo.root.split('/'), '.gitignore'));
+    const dataIgnoreBefore = readTextOrNull(path.join(ctx.projectRoot, ...ctx.dataInfo.root.split('/'), '.gitignore'));
     // After the settings pass, so `docsPath` is the docs root that pass wrote; the versioning is the run's one ranked answer (`ctx.versioning`).
     ignoreStep(ctx, docsPath);
     // D4: the agent folders again with the final answer; it writes only on a change, and a link-home change waits for the next run.
+    // Where git cannot say whose value `ctx.agents` holds, the folders are left as they are.
     if (!ctx.args.printPlan) ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: ctx.log, rt: ctx.rt,
-        told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant });
+        told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.agentsDoubt === 'git' ? null : ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant, cursor: ctx.agents.cursor });
     if (!ctx.args.printPlan)
     {
         try { versioningNoticeStep(ctx, dataIgnoreBefore); }
@@ -126,89 +139,7 @@ export function runLayers(ctx: Ctx): void
     }
     // The folders an older release wrote the session status to go now, not at the next session start; a root file under 25 h old stays for it.
     if (!ctx.args.printPlan) uninstallLayer.sweepSessionStatus({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, log: ctx.log, note: ctx.note });
-    // An update moves the seed an earlier release wrote as .claude/CLAUDE.md - only while it is still unedited, only while
-    // the install works with AGENTS.md (on a CLAUDE.md answer that file already has the name the user picked), and only
-    // when no name answer came this run: an answer renames through renameInstructionFiles below.
-    if (args.action === 'update' && ctx.instructionsKind === 'agents' && !args.instructionsFile)
-        ctx.stackAgentsMd = seeds.moveSeededClaudeMd({
-            projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, ledgerHash: (ctx.ledger && ctx.ledger.files && ctx.ledger.files['CLAUDE.md']) || '',
-            hash: library.hashItem, tracked: (at) => gitTracks(ctx, at),
-            gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
-            log: ctx.log, note: ctx.note,
-        }) === 'moved';
-    // The name question's answer (init's, configure's and update's --instructions-file): each file of the other name is
-    // renamed, a part's own included (seeds.mts says why), unless a root or .claude/ file already carries the answer - before
-    // the place move below, so a renamed file travels too.
-    if (args.instructionsFile)
-    {
-        const renamed = seeds.renameInstructionFiles({
-            projectRoot: ctx.projectRoot, kind: args.instructionsFile,
-            tracked: (at) => gitTracks(ctx, at), ignoreFiles: excludeFileOf(ctx), parts: instructionParts(ctx),
-            gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
-            log: ctx.log, note: ctx.note,
-        });
-        // The renamed seed stays the stack's: its ledger row follows the new name (seeds.seedRowAfterRename says why).
-        const files = ctx.ledger && ctx.ledger.files;
-        if (renamed.length && files && files['AGENTS.md'])
-            files['AGENTS.md'] = seeds.seedRowAfterRename(files['AGENTS.md'], ledgerPath(ctx, 'AGENTS.md'));
-        // A 2.1.6 seed under its CLAUDE.md row, renamed on an `agents` answer, is the seed under its new name - taken over
-        // as moveSeededClaudeMd's move takes it while unedited, so it is refreshed, ledgered and uninstalled; without this
-        // the answer skipped that move and the seed passed to the project unsaid (review 2026-10-23).
-        else if (files && files['CLAUDE.md'] && args.instructionsFile === 'agents' && renamed.includes('.claude/CLAUDE.md -> .claude/AGENTS.md'))
-        {
-            const row = seeds.seedRowAfterRename(files['CLAUDE.md'], path.join(ctx.projectRoot, '.claude', 'AGENTS.md'));
-            if (row !== files['CLAUDE.md']) { files['AGENTS.md'] = row; delete files['CLAUDE.md']; ctx.stackAgentsMd = true; }
-        }
-    }
-    // The place question's answer (init's and configure's --instructions-at): each instruction file at the other place
-    // moves - after the renames above, so a renamed seed travels too, and before a seed is laid down there.
-    if (args.instructionsAt)
-        seeds.placeInstructionFiles({
-            projectRoot: ctx.projectRoot, at: args.instructionsAt,
-            tracked: (at) => gitTracks(ctx, at), ignored: (at) => gitIgnores(ctx, at),
-            gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
-            log: ctx.log, note: ctx.note,
-        });
-    if (args.action === 'install') ctx.stackAgentsMd = seeds.seedAgentsMd({ projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, at: args.instructionsAt, kind: ctx.instructionsKind, log: ctx.log, note: ctx.note });
-    // Every move above done: where the seed the ledger records sits now, under either name (seeds.locateSeed) - read for its
-    // refresh, its re-spelling, its ledger row and nothing else.
-    ctx.seedFile = seeds.locateSeed(ctx.projectRoot, ctx.instructionsKind, (ctx.ledger && ctx.ledger.files && ctx.ledger.files['AGENTS.md']) || '');
-    // An update brings a seed the stack still owns - just moved, or held by the ledger at its hash - onto this release's
-    // template, so a template change reaches it; an edited one is the project's and only re-spelled below.
-    if (args.action === 'update')
-    {
-        const held = ctx.ledger && ctx.ledger.files && ctx.ledger.files['AGENTS.md'];
-        let unedited = false;
-        try { unedited = Boolean(held) && library.hashItem(ledgerPath(ctx, 'AGENTS.md')) === held; } catch { /* unreadable: not ours to judge */ }
-        if (ctx.stackAgentsMd || unedited)
-            ctx.stackAgentsMd = seeds.refreshSeededAgentsMd({ projectRoot: ctx.projectRoot, sourceDir: ctx.source.dir, kind: ctx.instructionsKind, file: ctx.seedFile, log: ctx.log, note: ctx.note }) || ctx.stackAgentsMd;
-    }
-    // Only a seed the ledger still holds at its hash is the stack's to re-spell; a re-spelled one keeps its ledger row. The
-    // AGENTS.md row is the seed under the install's name at the seed's place (the root on --instructions-at root), never
-    // another file; the CLAUDE.md row is the 2.1.6 seed's.
-    const seedRow = (rel: string) =>
-    {
-        const at = path.join(ctx.projectRoot, ...rel.split('/'));
-        if (at === ledgerPath(ctx, 'AGENTS.md')) return 'AGENTS.md';
-        return rel === '.claude/CLAUDE.md' && at === ledgerPath(ctx, 'CLAUDE.md') ? 'CLAUDE.md' : '';
-    };
-    ctx.respelledSeeds = new Set();
-    selection.respellRenamed({
-        // No MCP server ships since 2.10.1, so an old server spelling has no current one to take: skills and seats only.
-        projectRoot: ctx.projectRoot, renamed: { ...ctx.manifest.renamed, mcps: {} }, docsPath,
-        owned: (rel) =>
-        {
-            const row = seedRow(rel);
-            if (!row) return false;
-            if (row === 'AGENTS.md' && ctx.stackAgentsMd) return true;
-            const held = ctx.ledger && ctx.ledger.files && ctx.ledger.files[row];
-            return Boolean(held) && library.hashItem(ledgerPath(ctx, row)) === held;
-        },
-        onWrite: (rel) => ctx.respelledSeeds.add(seedRow(rel)),
-        log: ctx.log, note: ctx.note,
-    });
-    // On every route: a roster written while the core carried the seats names them `<core>:<seat>`, and none resolves there now.
-    selection.respellRosterSeats({ projectRoot: ctx.projectRoot, core: CORE, docsPath, log: ctx.log, note: ctx.note });
+    instructionFilesStep(ctx, docsPath);
     dataRootLayer(ctx, docsPath);
     // The language-server check writes into the data root, never the docs root, so a docs root still waiting on update's ask
     // skips nothing of it (final review M8): every run checks - after the data root layer, so an older root's leftovers
@@ -225,15 +156,17 @@ function versioningStep(ctx: Ctx): void
 {
     const { projectRoot, args } = ctx;
     // D3b: an answer this run is given - the flag, a carried `local` - is recorded, so no remover takes it for a seed.
-    if (args.docsVersioning || ctx.docsVersioningCarry) ctx.answeredEnv = [...new Set([...stampLayer.readAnsweredEnv(ctx.stampFile), DOCS_VERSIONING_KEY])];
+    if (args.docsVersioning || ctx.docsVersioningCarry) ctx.answeredEnv = [...new Set([...(Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile)), DOCS_VERSIONING_KEY])];
     try
     {
         ctx.versioning = effectiveVersioning({
             projectRoot, scope: args.scope, docsPath: ctx.docsRoot, dataRoot: ctx.dataInfo.root, env: ctx.env,
             flag: args.docsVersioning, carry: ctx.docsVersioningCarry, reseed: ctx.docsReseed,
-            ledgerRows: ((ctx.ledger || {}).env || {})['.variables'] || {}, answeredEnv: Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
+            ledgerRows: ((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
         });
         for (const rel of ctx.versioning.stale) ctx.log(`  ${staleSeedNotice(rel)}`);
+        // Unread, the project's own answer is unknown: only one the run holds itself stands, and no consumer takes a default.
+        if (ctx.heldUnread && !HELD_SOURCES.includes(ctx.versioning.source)) ctx.versioning = { ...ctx.versioning, value: null };
     }
     catch (err)
     {
@@ -242,24 +175,38 @@ function versioningStep(ctx: Ctx): void
     }
 }
 
-// This run's project is a child joined to a workspace (workspace.envPlan, set by variablesStep).
-export const isLinkedChild = (ctx: Ctx): boolean => Boolean(ctx.childEnv && ctx.childEnv.linked);
-
 // D6b: a linked child says what an inherited or pulled docs versioning changed; each value once, on the told-tracked record.
 function versioningNoticeStep(ctx: Ctx, dataIgnoreBefore: string | null): void
 {
     const advice = ctx.versioning.advice;
-    if (!isLinkedChild(ctx) || !advice) return;
+    if (!isLinkedChild(ctx) || !advice || ctx.versioning.value === null) return;
     const { projectRoot, versioning } = ctx;
     const told = [...ctx.agentRecord.toldTracked];
     const lines = workspace.versioningNotices(projectRoot, {
-        scope: ctx.args.scope, dataRoot: ctx.dataInfo.root, before: dataIgnoreBefore, after: readOrNull(path.join(projectRoot, ...ctx.dataInfo.root.split('/'), '.gitignore')),
-        value: versioning.value, source: versioning.source, seed: advice.value, chain: versioning.chain,
-        ownLine: ownVersioningLine({ projectRoot, dataRoot: ctx.dataInfo.root }), ledgerRow: (((ctx.ledger || {}).env || {})['.variables'] || {})[DOCS_VERSIONING_KEY],
+        scope: ctx.args.scope, dataRoot: ctx.dataInfo.root, before: dataIgnoreBefore, after: readTextOrNull(path.join(projectRoot, ...ctx.dataInfo.root.split('/'), '.gitignore')),
+        value: versioning.value as string, source: versioning.source, seed: advice.value, chain: versioning.chain,
+        ownLine: ownVersioningLine({ projectRoot, dataRoot: ctx.dataInfo.root }), ledgerRow: (((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {})[DOCS_VERSIONING_KEY],
         answered: (Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile)).includes(DOCS_VERSIONING_KEY), said: told,
     });
     for (const line of lines) ctx.log(`  ${line}`);
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(told)].sort() };
+}
+
+/** Whether what lands at `rel` stays out of git: git says 'ignored', or there is no repository. Anything else is no. */
+export function dataKeptOut(projectRoot: string, rel: string, ignores: (projectRoot: string, rel: string) => boolean | null = dataRoot.gitIgnores): boolean
+{
+    try { return !hasGitEntry(projectRoot) || ignores(projectRoot, rel) === true; }
+    catch { return false; }
+}
+
+// The unread run leaves the data root's ignore file as it is, so git says whether the credentials file may be made; a no is said.
+function secretsKeptOut({ projectRoot, dataInfo, log }: Pick<Ctx, 'projectRoot' | 'dataInfo' | 'log'>): boolean
+{
+    const rel = `${dataInfo.root}/${dataRoot.SECRETS_FILE}`;
+    if (dataKeptOut(projectRoot, rel)) return true;
+    if (!fs.existsSync(path.join(projectRoot, ...rel.split('/'))))
+        log(`  !! sensitive data: ${rel} not written - git would not ignore it, or did not say; ignore it, then run /alfred-code:update`);
+    return false;
 }
 
 // THE ONE .gitignore (the user's ruling of 2026-10-13): the data root's file carries the docs rules too
@@ -275,6 +222,8 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     const mode = ctx.versioning.value as string;
     // The docs memory's union-merge attributes follow the versioning (memory-dir.mts, R10).
     ctx.docsVersioningMode = mode;
+    // With no answer to shape them (the held file is unread), the ignore files already there stay as they are.
+    if (ctx.heldUnread && !mode && readTextOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) !== null) { ctx.dataIgnoreOk = secretsKeptOut(ctx); return; }
     let data: ReturnType<typeof docs.ensureDataIgnore> | null = null;
     try { data = docs.ensureDataIgnore({ projectRoot, root, docsPath, mode, scope: ctx.args.scope, linkedChild: isLinkedChild(ctx), log }); }
     catch (err) { note(`${root}/.gitignore could not be written (${(err as Error).message}) - add ${root}/ to the repo's own .gitignore, keeping its docs/ folder visible`); }
@@ -284,8 +233,17 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     try { own = docs.ensureDocsIgnore({ projectRoot, docsPath, mode, covered: dataCovered && Boolean(dataRoot.docsInsideRoot({ root, docsPath })), log }); }
     catch (err) { note(`${docsPath}/.gitignore could not be written (${(err as Error).message}) - add the docs root's machine state to the repo's own .gitignore`); }
     // A local install whose folder's own file now hides it whole needs no line in the clone's exclude file (git-hygiene.js).
-    if (ctx.args.scope === 'local' && dataCovered && !/^!\//m.test(readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) || '!/'))
-        for (const f of rewriteOwnLine({ projectRoot, root, drop: true })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`);
+    // The drop is a tidy-up: a file git cannot be asked about, or the exclude file unreadable, leaves the line in place and says so.
+    if (ctx.args.scope === 'local' && dataCovered && !/^!\//m.test(readTextOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) || '!/'))
+    {
+        const left = (f: string, why: string): void => note(`${relPosix(projectRoot, f)}: the data root's line was not removed (${why}) - it stays`);
+        try { for (const f of rewriteOwnLine({ projectRoot, root, drop: true, onRefused: left })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`); }
+        catch (err)
+        {
+            const file = (err as { file?: unknown }).file;
+            note(`${typeof file === 'string' ? relPosix(projectRoot, file) : 'the exclude file'}: the data root's line could not be ${(err as { op?: unknown }).op === 'read' ? 'read' : 'removed'} (${(err as Error).message}) - it stays`);
+        }
+    }
     const docsCovered = (dataCovered && Boolean(dataRoot.docsInsideRoot({ root, docsPath }))) || STACK_IGNORE.includes(own);
     try { docs.pruneNestedIgnores({ projectRoot, root, docsPath, docsCovered, dataCovered, log }); }
     catch (err) { note(`the nested .gitignore files could not be checked (${(err as Error).message}) - they stay as they are`); }
@@ -296,59 +254,9 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
 {
     const dir = path.resolve(projectRoot, dataInfo.root, 'state', 'sessions');
     let names; try { names = fs.readdirSync(dir).filter((n) => /^(?:SCORER-|\.alfred-sweep-SCORER-$|scorer$)/.test(n)); } catch { return; }
-    for (const n of names) try { fs.rmSync(path.join(dir, n), { recursive: true, force: true }); } catch (e) { note(`state: ${n} could not be removed (${(e as Error).message})`); }
+    for (const n of names) try { removePath(path.join(dir, n)); } catch (e) { note(`state: ${n} could not be removed (${(e as Error).message})`); }
     if (names.length) log(`  state: scoring session entries from before the rename removed: ${names.length}`);
 }
-// THE STACK'S VARIABLES (workspace roles and variables, D5 / D6), before the settings pass: where this run keeps them.
-// At project and user scope git must track `<data root>/.variables`: an earlier git-hygiene line becomes its pair, then
-// `git check-ignore -q` decides - ignored by any rule but the data root's own .gitignore (which ignoreStep re-includes
-// the file in), the keys stay in settings.json and one line names the rule. At local scope the file stays under the data root's ignore, and
-// one git tracks (a teammate's project-scope install committed it) is never written: its values count as set, and a flag
-// that differs is named and not written. Sets ctx.variablesFile (null: no move) and ctx.variablesHeld (values the settings
-// pass must not seed over), and the child's env plan (workspace.js envPlan).
-function variablesStep(ctx: Ctx): void
-{
-    ctx.variablesFile = null;
-    ctx.variablesHeld = null;
-    ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
-    const root = ctx.dataInfo.root;
-    const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
-    if (ctx.args.scope === 'local')
-    {
-        if (!fs.existsSync(file) || !variables.tracked(file)) { ctx.variablesFile = file; return; }
-        const held = variables.read(file).values;
-        ctx.variablesHeld = held;
-        const now = layout.variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: root }).values;
-        const catalog: EnvRow[] = readJson(path.join(ctx.source.dir, 'meta', 'environment.json')).env || [];
-        // The docs versioning is held only against the tracked file's own valid line: the file the team shares answers for a key it holds.
-        const current = (key: string) => (key === DOCS_VERSIONING_KEY
-            ? (normaliseValue(held[key]) ?? ctx.args.docsVersioning)
-            : (now[key] ?? String((catalog.find((r) => r.key === key) || {}).default ?? '')));
-        const flagged: ['memory' | 'autoCompact' | 'docsVersioning', string, string | undefined][] = [['memory', 'ALFRED_CODE_MEMORY', ctx.args.memory], ['autoCompact', 'ALFRED_CODE_AUTO_COMPACT', ctx.args.autoCompact && (ctx.args.autoCompact === 'on' ? '1' : '0')],
-            ['docsVersioning', 'ALFRED_CODE_DOCS_VERSIONING', ctx.args.docsVersioning]];
-        for (const [flag, key, value] of flagged)
-        {
-            if (!value || value === current(key)) continue;
-            ctx.log(`  !! variables: ${key} - .variables is tracked here; change it with the team (no .variables.local yet)`);
-            ctx.args[flag] = undefined;
-            if (flag === 'autoCompact') ctx.compactHeld = true;   // the mode file is left as it is (modes.mts refresh)
-        }
-        return;
-    }
-    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - /${root}/ rewritten as /${root}/* and !/${root}/.variables, so git tracks the stack's variables`); }
-    catch (err) { ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`); }
-    // The data root's own .gitignore is the stack's: the ignore pass after the settings writes re-includes the file there.
-    const verdict = variables.ignoreVerdict(ctx.projectRoot, root);
-    // Ignored by another rule, the keys stay in (or are seeded into) settings.json for the team (D6); a file already
-    // there is this machine's own and reads over them, as a local-scope run left it.
-    if (verdict.ignored && !verdict.own)
-    {
-        ctx.log(`  ${variables.ignoredLine(root, verdict)}`);
-        return;
-    }
-    ctx.variablesFile = file;
-}
-
 // THE DOCS ROOT this run leaves in effect: <data root>/docs (2.8.0, the user's ruling of 2026-10-20 - docs.docsMovePlan).
 // A leftover ALFRED_CODE_DOCS_PATH is drained: the stack's docs move from the root it names, then the key goes from both
 // settings files (applyEnv 3b); a clash or a key a local-scope run cannot write moves nothing and keeps it, so the hooks
@@ -438,12 +346,4 @@ function bootstrapSource(ctx: Ctx): void
     if (ctx.marketSeen)
         ctx.market = plugins.stackMarket({ ...ctx.marketSeen, readMarketplaces: ctx.readMarkets, cli: ctx.cli, env: ctx.env });
     plugins.refreshMarketplaces({ plugins: [`${BRAND.core}@${ctx.market}`], cli: ctx.cli, refreshed: ctx.refreshed });
-}
-
-// Each part's own instruction file (`web/AGENTS.md`) the AGENTS.md check finds - git's tracked and unignored files, or a
-// walk outside git; dependency folders and nested repositories are skipped. The root and .claude/ ones are not parts.
-function instructionParts(ctx: Ctx): string[]
-{
-    try { return findFiles(ctx.projectRoot).filter((rel) => rel.includes('/') && !rel.startsWith('.claude/')); }
-    catch { return []; }
 }

@@ -12,6 +12,8 @@ import { createRequire } from 'node:module';
 import * as seedsModule from '../scripts/install/seeds.mts';
 import * as libraryLayer from '../scripts/install/library.mts';
 import * as pins from '../scripts/install/pins.mts';
+import { seedRun } from '../scripts/seed-sandbox.mts';
+import { RULE_SEL } from './install-store-fixture.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -27,10 +29,10 @@ interface Seeds
     refreshSeededAgentsMd(options: SeedOptions & { file?: string }): boolean;
     moveSeededClaudeMd(options: { projectRoot: string; sourceDir: string; ledgerHash?: string; hash: (file: string) => string; tracked?: Tracked; gitMv?: GitMove | null; log?: Log; note?: Log }): string;
     placeInstructionFiles(options: { projectRoot: string; at?: string; tracked?: Tracked; gitMv?: GitMove | null; ignored?: Tracked; log?: Log; note?: Log }): string[];
-    renameInstructionFiles(options: { projectRoot: string; kind?: string; tracked?: Tracked; gitMv?: GitMove | null; ignoreFiles?: string[]; parts?: string[]; log?: Log; note?: Log }): string[];
+    renameInstructionFiles(options: { projectRoot: string; kind?: string; keepClaude?: boolean; seedClaude?: boolean; tracked?: Tracked; gitMv?: GitMove | null; ignoreFiles?: string[]; parts?: string[]; log?: Log; note?: Log }): string[];
     seedRowAfterRename(held: string | null, file: string): string | null;
     instructionsLine(projectRoot: string): string;
-    instructionsFileLine(projectRoot: string, answer?: string): string;
+    instructionsFileLine(projectRoot: string, answer?: string, claudeServed?: boolean): string;
 }
 const seeds = seedsModule as unknown as Seeds;
 
@@ -245,6 +247,18 @@ test('move: both .claude files present is named and left, and no CLAUDE.md at al
     assert.strictEqual(m.r, 'kept-both');
     assert.strictEqual(fs.readFileSync(path.join(both, '.claude', 'AGENTS.md'), 'utf8'), '# b\n');
     assert.strictEqual(seeds.moveSeededClaudeMd({ projectRoot: dir(), sourceDir: dir(TEMPLATE), hash: hashOf }), 'none');
+});
+
+test('move: a dangling .claude/AGENTS.md link is not replaced - the link and the seed stay, and one line says so', { skip: process.platform === 'win32' }, () =>
+{
+    const projectRoot = dir({ '.claude/CLAUDE.md': '# seed\n' });
+    const link = path.join(projectRoot, '.claude', 'AGENTS.md');
+    fs.symlinkSync('../nowhere.md', link);
+    const m = move(projectRoot);
+    assert.strictEqual(m.r, 'kept-both');
+    assert.strictEqual(fs.readlinkSync(link), '../nowhere.md');
+    assert.strictEqual(fs.readFileSync(path.join(projectRoot, '.claude', 'CLAUDE.md'), 'utf8'), '# seed\n');
+    assert.deepStrictEqual(m.logs, ['  .claude/CLAUDE.md: left in place - .claude/AGENTS.md is a link, which nothing replaces']);
 });
 
 // --- where the instruction file lives (--instructions-at) ------------------
@@ -602,4 +616,104 @@ test('canary: a project that joined a workspace loses an untouched canary and ke
     fs.appendFileSync(canaryAt(edited), '\nmy note\n');
     assert.strictEqual(seeds.seedCanary({ projectRoot: edited, sourceDir: SRC, on: false, priorHash: e }), null);
     assert.match(fs.readFileSync(canaryAt(edited), 'utf8'), /my note/, 'an edited one stays');
+});
+
+const CANARY_LINK = '  alfred-rules.md: .claude/rules/alfred-rules.md is a link - nothing seeded, nothing written through it';
+// The canary path as a link to `target`, a path beside the rules folder.
+const linkCanary = (root: string, target: string) => { fs.mkdirSync(path.dirname(canaryAt(root)), { recursive: true }); fs.symlinkSync(target, canaryAt(root)); };
+const seedLogged = (root: string, on: boolean, priorHash = '') =>
+{
+    const logs: string[] = [];
+    return { h: seeds.seedCanary({ projectRoot: root, sourceDir: SRC, on, priorHash, log: (m: string) => logs.push(m) }), logs };
+};
+
+for (const on of [true, false])
+{
+    test(`canary: a dangling link stays and its target is not made, with the switch ${on ? 'on' : 'off'}, on each run`, { skip: process.platform === 'win32' }, () =>
+    {
+        const root = dir();
+        linkCanary(root, '../mine.md');
+        for (let run = 0; run < 2; run += 1)
+        {
+            assert.deepStrictEqual(seedLogged(root, on), { h: null, logs: [CANARY_LINK] });
+            assert.strictEqual(fs.readlinkSync(canaryAt(root)), '../mine.md');
+            assert.ok(!fs.existsSync(path.join(root, '.claude', 'mine.md')), 'nothing written through it');
+        }
+    });
+
+    test(`canary: a link to a file at the ledger's hash is neither written through nor removed, with the switch ${on ? 'on' : 'off'}`, { skip: process.platform === 'win32' }, () =>
+    {
+        const root = dir();
+        fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.claude', 'mine.md'), 'an older canary text\n');
+        linkCanary(root, '../mine.md');
+        assert.deepStrictEqual(seedLogged(root, on, hashItem(canaryAt(root)) as string), { h: null, logs: [CANARY_LINK] });
+        assert.strictEqual(fs.readlinkSync(canaryAt(root)), '../mine.md');
+        assert.strictEqual(fs.readFileSync(path.join(root, '.claude', 'mine.md'), 'utf8'), 'an older canary text\n');
+        assert.deepStrictEqual(seedLogged(root, on), { h: null, logs: [] }, 'with no row left it is the user\'s file, as any other');
+    });
+}
+
+// Agent targets: with Claude Code left out Cursor reads AGENTS.md and not CLAUDE.md, so the name is no question.
+test('instructionsFileLine: Claude Code left out reads update=agents-only', () =>
+{
+    assert.match(seeds.instructionsFileLine(dir({ 'CLAUDE.md': 'x' }), '', false), / update=agents-only$/);
+    assert.match(seeds.instructionsFileLine(dir(), '', false), / update=agents-only$/);
+    assert.match(seeds.instructionsFileLine(dir({ 'CLAUDE.md': 'x' }), 'claude', false), / update=agents-only$/);
+    assert.match(seeds.instructionsFileLine(dir({ 'CLAUDE.md': 'x' }), '', true), / update=ask$/, 'Claude Code served: the ask stays');
+});
+
+test('renameInstructionFiles: keepClaude renames nothing on an agents answer and says so once', () =>
+{
+    const root = dir({ 'CLAUDE.md': '# team\n', '.claude/CLAUDE.md': 'y' });
+    const logs: string[] = [];
+    assert.deepStrictEqual(seeds.renameInstructionFiles({ projectRoot: root, kind: 'agents', keepClaude: true, log: (m: string) => logs.push(m) }), []);
+    assert.deepStrictEqual(logs, ['instructions-file: CLAUDE.md stays - Cursor reads AGENTS.md, not CLAUDE.md; rename it to AGENTS.md if Cursor should read it']);
+    assert.strictEqual(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), '# team\n');
+    assert.ok(fs.existsSync(path.join(root, '.claude', 'CLAUDE.md')));
+    const quiet: string[] = [];
+    seeds.renameInstructionFiles({ projectRoot: dir(), kind: 'agents', keepClaude: true, log: (m: string) => quiet.push(m) });
+    assert.deepStrictEqual(quiet, [], 'no CLAUDE.md, no line');
+    assert.deepStrictEqual(seeds.renameInstructionFiles({ projectRoot: dir({ 'CLAUDE.md': 'x' }), kind: 'claude', keepClaude: true }), [], 'a claude answer is no keepClaude case');
+    const moved = seeds.renameInstructionFiles({ projectRoot: dir({ 'CLAUDE.md': 'x' }), kind: 'agents' });
+    assert.deepStrictEqual(moved, ['CLAUDE.md -> AGENTS.md'], 'without keepClaude the rename still happens');
+    // A part's own CLAUDE.md is the project's too: one line, the file untouched.
+    const part = dir({ 'web/CLAUDE.md': 'x' });
+    const partLogs: string[] = [];
+    assert.deepStrictEqual(seeds.renameInstructionFiles({ projectRoot: part, kind: 'agents', keepClaude: true, parts: ['web/CLAUDE.md'], log: (m: string) => partLogs.push(m) }), []);
+    assert.strictEqual(partLogs.filter((m) => /CLAUDE\.md stays/.test(m)).length, 1, partLogs.join(' | '));
+    assert.strictEqual(fs.readFileSync(path.join(part, 'web', 'CLAUDE.md'), 'utf8'), 'x');
+    assert.ok(!fs.existsSync(path.join(part, 'web', 'AGENTS.md')));
+});
+
+test('renameInstructionFiles: keepClaude with an unedited seed moves only .claude/CLAUDE.md and leaves the others named', () =>
+{
+    const root = dir({ 'CLAUDE.md': '# team\n', '.claude/CLAUDE.md': '# seed\n', 'web/CLAUDE.md': 'x' });
+    const logs: string[] = [];
+    const moved = seeds.renameInstructionFiles({ projectRoot: root, kind: 'agents', keepClaude: true, seedClaude: true, parts: ['web/CLAUDE.md'], log: (m: string) => logs.push(m) });
+    assert.deepStrictEqual(moved, ['.claude/CLAUDE.md -> .claude/AGENTS.md']);
+    assert.strictEqual(fs.readFileSync(path.join(root, '.claude', 'AGENTS.md'), 'utf8'), '# seed\n');
+    assert.strictEqual(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), '# team\n');
+    assert.ok(fs.existsSync(path.join(root, 'web', 'CLAUDE.md')) && !fs.existsSync(path.join(root, 'web', 'AGENTS.md')));
+    assert.strictEqual(logs.filter((m) => /CLAUDE\.md stays/.test(m)).length, 1, logs.join(' | '));
+    // With the seed alone there is nothing to name.
+    const alone = dir({ '.claude/CLAUDE.md': '# seed\n' });
+    const quiet: string[] = [];
+    assert.deepStrictEqual(seeds.renameInstructionFiles({ projectRoot: alone, kind: 'agents', keepClaude: true, seedClaude: true, log: (m: string) => quiet.push(m) }), ['.claude/CLAUDE.md -> .claude/AGENTS.md']);
+    assert.deepStrictEqual(quiet.filter((m) => /stays/.test(m)), []);
+});
+
+test('install: --agents cursor --instructions-file agents keeps a CLAUDE.md and says Cursor does not read it', () =>
+{
+    const read = (p: string) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
+    const r = seedRun('install', RULE_SEL, { args: ['--agents', 'cursor', '--instructions-file', 'agents'],
+        prepare: (repo: string) => fs.writeFileSync(path.join(repo, 'CLAUDE.md'), '# team\n'),
+        inspect: (repo: string) => ({ claude: read(path.join(repo, 'CLAUDE.md')), agents: fs.existsSync(path.join(repo, 'AGENTS.md')),
+            stamp: read(path.join(repo, '.claude', 'alfred-code.stamp')) }) });
+    assert.strictEqual(r.result.claude, '# team\n');
+    assert.strictEqual(r.result.agents, false, 'no AGENTS.md is made beside the kept CLAUDE.md');
+    // Cursor is picked, so the run's one line about it is the `instructions: Cursor` one.
+    assert.match(r.out, /instructions: Cursor reads no CLAUDE\.md, so it does not read CLAUDE\.md - mv CLAUDE\.md AGENTS\.md renames it/);
+    assert.doesNotMatch(r.out, /instructions-file: CLAUDE\.md stays/);
+    assert.match(r.result.stamp, /^instructions-file: agents$/m);
 });

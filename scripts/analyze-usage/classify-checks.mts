@@ -1,14 +1,13 @@
 // classifying a shell command as a test, build, lint or CI check.
 
-import { BINDING_G, BUILD_DIR_RE, CHECK_KINDS, CHECK_RES, DEPENDENCY_TREE_RE, FAILED_AFTER_RE, GREEN_NAMED_RE, GREEN_RE, HEAD_PREFIX_RE, LOG_READ_HEAD_RE, LOOP_TEST_G, NAVIGATION_SERVERS, NODE_VAR_RE, NX_OWN_COMMANDS, NX_RE, NX_SCOPED_RE, REDIRECT_TARGET_G, SCOPED_RE, SCRIPT_EXT_RE, SEGMENT_SEP_G, SERENA_SYMBOL_TOOLS, SHELL_GREP_RE, SSH_VALUE_OPTS } from './constants.mts';
-import { maskHeredocs, maskQuoted, maskQuotedShell } from './doc-touch.mts';
+import { isShellTool } from '../../stack/hooks/shell-writes.mts';
+import { BINDING_G, BUILD_DIR_RE, CHECK_KINDS, CHECK_RES, DEPENDENCY_TREE_RE, FAILED_AFTER_RE, GREEN_NAMED_RE, GREEN_RE, LOG_READ_HEAD_RE, LOOP_TEST_G, NAVIGATION_SERVERS, NODE_VAR_RE, NX_OWN_COMMANDS, NX_RE, NX_SCOPED_RE, REDIRECT_TARGET_G, SCOPED_RE, SCRIPT_EXT_RE, SEGMENT_SEP_G, SERENA_SYMBOL_TOOLS, SHELL_GREP_RE, SSH_VALUE_OPTS, SUITE_FILE_RE } from './constants.mts';
+import { maskHeredocs, maskQuoted, maskQuotedShell, segmentHead } from './doc-touch.mts';
 import { mcpServerOf } from './text.mts';
 import type { Bindings, CheckHit, CheckKind, CommandHead, ToolInput } from './types.mts';
 
 export const isBuildDirRead = (p: string): boolean => BUILD_DIR_RE.test(p) && !(SCRIPT_EXT_RE.test(p) && !DEPENDENCY_TREE_RE.test(p));
 // The first file a dump verb names - the same read routed through the shell.
-// The shell route: Bash, PowerShell and Monitor (shell-writes.mts SHELL_TOOLS - Monitor runs its command under Bash's rules; 2.1.5 final review R8).
-export const isShellTool = (name: string): boolean => name === 'Bash' || name === 'PowerShell' || name === 'Monitor';
 // A pipe's `| tail -40` or `| head -n +5` names no file: the option itself was taken as the path, and one compaction
 // re-read row printed '7 file(s)' for 1 (audit 2026-10-10, 5e550063: `-30`, `-20`, `-40` keyed as files). An option
 // value may be signed, and a capture that is still an option is no target - the next reading verb is tried.
@@ -67,6 +66,7 @@ function nxChecks(head: string, shellHead: string): CheckHit[] | null {
   const project = words[1] && !words[1].startsWith('-') && /^[\w@./:-]+$/.test(words[1]);
   return [{ kind, scoped: kind === 'test' ? (fileScoped || !!project) : undefined }];
 }
+// Each segment's command word and what follows it, in the masked spelling and the shell's own.
 export function commandHeads(cmdCode: string, cmdShell?: string | null): CommandHead[] {
   const code = String(cmdCode);
   const shell = String(cmdShell == null ? cmdCode : cmdShell);
@@ -74,12 +74,7 @@ export function commandHeads(cmdCode: string, cmdShell?: string | null): Command
   let start = 0;
   let sep = '';
   const take = (end: number, nextSep: string): void => {
-    let off = start;
-    for (let i = 0; i < 16; i += 1) {
-      const m = HEAD_PREFIX_RE.exec(code.slice(off, end));
-      if (!m || !m[0]) break;
-      off += m[0].length;
-    }
+    const off = end - segmentHead(code.slice(start, end)).length;
     const head = code.slice(off, end).trimEnd();
     if (head) out.push({ code: head, shell: shell.slice(off, off + head.length), sepBefore: sep });
     sep = nextSep;
@@ -111,6 +106,7 @@ export function rmVerifyTail(cmd: unknown): boolean {
   }
   return targets.some((t) => tail.includes(t));
 }
+// How a call locates code: through a symbol tool, by a grep, or not at all.
 export function locateClass(name: string, input: ToolInput | null | undefined): 'symbol' | 'grep' | null {
   if (name === 'LSP') return 'symbol';
   if (name === 'Grep') return 'grep';
@@ -125,6 +121,11 @@ export function locateClass(name: string, input: ToolInput | null | undefined): 
   }
   return null;
 }
+// The remote command of an `ssh` line, or null (O4, burn-down 2026-11-04). Read as ssh's own getopt does: a value option
+// (`-p 2222`, `-p2222`, `-vp 2222`) takes the rest of its word or the next word, other letters are flags, `--` ends the
+// options, the first other word is the host, and what follows it is the remote command, a wholly quoted one unwrapped. A
+// word may hold quoted spaces (`-o 'ProxyJump a b'`). A walk, not a regex: two regexes misread an option's value as the
+// host and backtracked exponentially on a long failing line. No remote command, or a quote the line leaves open, is null.
 function sshRemote(shell: string): string | null {
   const s = String(shell);
   if (!/^ssh\s/.test(s)) return null;
@@ -154,12 +155,14 @@ function sshRemote(shell: string): string | null {
   if (quoted) return quoted[2] ?? '';
   return /^["']/.test(rest) ? null : rest;
 }
+// Every check kind one shell call ran, in the scorecard's order, each once. A test call is scoped when every test head in
+// it is. `logs` are the files a check head redirected its output into - read later, they are that check's result.
 export function classifyChecks(cmdCode: string, cmdShell?: string | null, bindings?: Bindings | null): { kinds: CheckHit[]; logs: string[] } {
   const found = new Map<CheckKind, CheckHit>();
   const logs: string[] = [];
   let checkBefore = false;
   const loopTests = new Set<string>();
-  for (const m of String(cmdShell == null ? cmdCode : cmdShell).matchAll(LOOP_TEST_G)) if (/\.test\.[cm]?js\b/.test(m[2] ?? '')) loopTests.add(m[1] ?? '');
+  for (const m of String(cmdShell == null ? cmdCode : cmdShell).matchAll(LOOP_TEST_G)) if (SUITE_FILE_RE.test(m[2] ?? '')) loopTests.add(m[1] ?? '');
   for (const h of commandHeads(cmdCode, cmdShell)) {
     const hits: CheckHit[] = [];
     const nx = nxChecks(h.code, h.shell);
@@ -190,6 +193,7 @@ export function classifyChecks(cmdCode: string, cmdShell?: string | null, bindin
     logs: logs.map(unquoteWord).filter((p) => p && p !== '/dev/null' && !p.startsWith('&')),
   };
 }
+// Whether a command reads a file an earlier check wrote its output into.
 export function readsCheckLog(cmdCode: string, cmdShell: string | null | undefined, bindings: Bindings | null | undefined, checkLogs: Set<string>): boolean {
   if (!checkLogs.size) return false;
   for (const h of commandHeads(cmdCode, cmdShell)) {
@@ -211,6 +215,7 @@ export function expandBound(text: unknown, bindings: Bindings | null | undefined
   if (!bindings || !bindings.size) return String(text);
   return String(text).replace(/\$\{?([A-Za-z_]\w*)\}?/g, (all: string, name: string) => (bindings.has(name) ? bindings.get(name) ?? all : all));
 }
+// Whether prose claims a check passed: a green phrase that is not negated, conditional or followed by a failure count.
 export function claimsGreen(prose: string): boolean {
   const negated = (m: RegExpExecArray, re: RegExp): boolean => {
     const before = prose.slice(Math.max(0, m.index - 24), m.index);

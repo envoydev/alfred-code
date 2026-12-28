@@ -152,3 +152,12 @@ Three held audit rows were settled by a live run each, a nested `claude -p` unde
 rules had to stay inside three rule-loader parts with the canary's natives line. The answer budget's reason left the rule
 for this file, word for word: on 2026-11-19, one stack session sent 23 final replies: 9 passed 900 characters, 11 led with
 over 3 sentences, 0 labeled confidence first.
+
+## 2026-12-27 - the look before an answer, and a fourth rule part
+
+`alfred-interaction.md` gained 'Before you propose ... run `history.js find`' and lost seven repeats or details a skill
+holds: the pathless rules went from 28,814 to 28,822 rendered characters. The fourth rule-loader part that check 73 then
+reported came from the packing, not the text: three parts were full to 73 characters. So the limit is 4, and `parts()`
+packs a second time where first fit leaves a rule unsent. Counted on the shipped rules beside project rules of one size
+(the Cursor route), all arriving: before the sentence 800 chars x 22, 1,500 x 12, 2,500 x 6, 4,000 x 4, 6,000 x 3; with
+the sentence and first fit alone one fewer of each; with the second packing 22, 12, 7, 4 and 3.

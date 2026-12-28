@@ -348,7 +348,7 @@ sitting at that value is reported as off, with turning it back on as the change.
 `ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`,
 `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_SCORING_END`, `ALFRED_CODE_SCORING_STALL`, `ALFRED_CODE_SCORING_FLOOR`, `ALFRED_CODE_GUARD_LEVEL` - are no
 question here: report each as a mode with its state, name its command (`/alfred-code:mode:auto-run on|off`,
-`/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line, which
+`/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line, which
 keeps it in this checkout's `.claude/settings.local.json` until its off), and write none of them - `variables.js set`
 refuses a mode key. Nothing else needs editing. Apply on consent with ONE
 `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ...` naming ONLY the chosen keys - it

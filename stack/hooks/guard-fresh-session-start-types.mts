@@ -1,4 +1,5 @@
 // guard-fresh-session-start-types.mts - the types of guard-fresh-session-start-command.mts and its parts.
+/** The data-root layout module, absent on an older copy route. */
 export type Layout = typeof import('./layout.mts');
 export type Fresh = typeof import('./fresh-session.mts');
 export type WriteResult = import('./mode-settings.mts').WriteResult;
@@ -27,7 +28,9 @@ export type Payload = {
 export type Prelude = typeof import('./hook-prelude.mts');
 export type ModeFlags = ReturnType<Prelude['modeFlags']>;
 export type ApprovalStamp = NonNullable<ReturnType<Prelude['approvalStamp']>>;
+/** The newest question the user answered, and the usage of the reply that asked it. */
 export type AnsweredAsk = { id: string, at: number, usage: Usage | null, input: unknown };
+/** One block of a transcript row's message. */
 export type ContentBlock = { type?: string, name?: string, id?: string, input?: unknown, text?: unknown, tool_use_id?: string };
 /** One open run the compact pointer names. */
 export type PointerRow = { name: string | undefined, slash: boolean, body: string | undefined, chars?: number, after?: number };
@@ -37,7 +40,8 @@ export type Flow = { name: string, route: string, at?: number, chain?: Flow[], b
 export type TickFlat = { file: string, dir?: undefined, rel?: undefined, taskId?: undefined };
 /** A folder plan's tick: the plan-status call's plan. */
 export type TickFolder = { file: string, dir: string, rel: string, taskId: string };
+/** A shell call of the plan writer script, its plan resolved. */
 export type PlanCall = { verb: string, task: string | null, dir: string, md: string, rel: string };
 /** The one-shot hold file. */
 export type Hold = { at?: string, size?: number, route?: string, via?: string, ask?: string, plan?: string, dir?: string, rel?: string, task?: string, taskId?: string, resume?: string, payback?: number, denied?: number, ctx?: number, gapMs?: number, gapH?: number };
-export type Usage = { cache_read_input_tokens?: number, cache_creation_input_tokens?: number, input_tokens?: number };
+export type Usage = import('./fresh-session-types.mts').Usage;

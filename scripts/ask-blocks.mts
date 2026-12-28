@@ -1,7 +1,7 @@
-// scripts/ask-blocks.mts - every fenced `ask` block of a text, read the way lint check 61 reads it (S2).
+// scripts/ask-blocks.mts - every fenced `ask` block of a text, read the way lint check 61 reads it.
 // The lint and the ask suites import this one parser, so a change to the template shape lands in one place.
-export interface AskOption { label: string; why: string; recommended: boolean }
-export interface AskBlock { question: string; options: AskOption[]; body: string; index: number }
+interface AskOption { label: string; why: string; recommended: boolean }
+interface AskBlock { question: string; options: AskOption[]; body: string; index: number }
 
 // A template may sit indented inside a numbered step; its lines are read without that indent.
 const ASK_FENCE = /^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm;

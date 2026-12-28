@@ -1,14 +1,16 @@
 // docs-scan.mts - the code scans (the snapshot and the changes since a commit) and the decision records. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { ADR_FILE, ADR_INDEX, INDEX_HEAD, INDEX_RULE, SHOWN_COMMITS_MAX, SNAPSHOT_DIRS_MAX, messageOf, norm, safeRead, slug } from './docs-base.mts';
-import type { AdrIndexResult, AdrNewResult, AdrRecord, Snapshot } from './docs-base.mts';
+import { ADR_FILE, ADR_INDEX, INDEX_HEAD, INDEX_RULE, SHOWN_COMMITS_MAX, SNAPSHOT_DIRS_MAX } from './docs-constants.mts';
+import { messageOf, norm, safeRead, slug } from './docs-base.mts';
+import type { AdrIndexResult, AdrNewResult, AdrRecord, Snapshot } from './docs-types.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cells, fencer, indexTable } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-import { blobsOf, porcelainPaths } from './docs-read.mts';
+import { blobsOf, porcelainPaths, repoPrefix } from './docs-read.mts';
 import { git, outOfTime } from './docs-repo.mts';
-import { docsRel, shown } from './docs-write.mts';
+import { docsRel } from './docs-versioning.mts';
+import { shown } from './docs-write.mts';
 
 // The tree as a session found it: HEAD, the blob of every file already dirty or untracked, and every folder that held
 // a file. changedSince() compares against it, so a change a script made counts as much as a tool write.
@@ -67,20 +69,22 @@ function ownCommitFiles(ctx: DocsCtx, snap: Snapshot, range: string[]): string[]
     if (log ? log.own.has(sha) || (log.replay.has(sha) && at >= snap.at) : ct >= snap.at) shas.push(sha);
   }
   if (!shas.length) return [];
-  const touched = new Set((git(ctx, ['show', '--name-only', '--format=', ...shas.slice(0, SHOWN_COMMITS_MAX)]) || '').split('\n').filter(Boolean));
+  const touched = new Set((git(ctx, ['show', '--name-only', '--relative', '--format=', ...shas.slice(0, SHOWN_COMMITS_MAX)]) || '').split('\n').filter(Boolean));
   return range.filter((f) => touched.has(f));
 }
 
 export function changedSince(ctx: DocsCtx, snap: Snapshot | null | undefined) {
   const out = new Set<string>();
   if (!snap) return { files: [], dirs: [] };
-  if (snap.head) for (const f of ownCommitFiles(ctx, snap, (git(ctx, ['diff', '--name-only', `${snap.head}..HEAD`]) || '').split('\n').filter(Boolean))) out.add(f);
+  if (snap.head) for (const f of ownCommitFiles(ctx, snap, (git(ctx, ['diff', '--name-only', '--relative', `${snap.head}..HEAD`]) || '').split('\n').filter(Boolean))) out.add(f);
   const before = snap.dirty || {};
+  const prefix = repoPrefix(ctx);
   const listed = new Set(porcelainPaths(ctx));
   // Every path is hashed ONCE: what is dirty now, plus what was dirty at snapshot time and is not listed any more
   // (committed, reverted or deleted) - those still need their blob to say whether the content moved.
   for (const [f, blob] of blobsOf(ctx, [...listed, ...Object.keys(before).filter((f) => !listed.has(f))])) {
-    if (before[f] !== blob) out.add(f);
+    // a snapshot of a release up to 3.28 names a file from the repository's top, with no blob: it was dirty before the session
+    if (before[f] !== blob && !(prefix && Object.hasOwn(before, prefix + f))) out.add(f);
   }
   const known = new Set(snap.dirs || []);
   const created = new Set<string>();
@@ -102,20 +106,20 @@ export function changedSince(ctx: DocsCtx, snap: Snapshot | null | undefined) {
 // number is one past the highest record (a gap is never refilled - a record is never deleted, so a gap is someone's
 // own numbering), and the table is regenerated from the record files, which are the source. This path CREATES a
 // record and rewrites the index; it never rewrites a record - `set` still refuses the whole domain (notOwned **.md).
-const ADR_DIR = (ctx: DocsCtx) => path.join(ctx.DOCS_ROOT, 'decisions');
+const adrDir = (ctx: DocsCtx) => path.join(ctx.DOCS_ROOT, 'decisions');
 
-function adrRecords(ctx: DocsCtx, dir: string = ADR_DIR(ctx)): AdrRecord[] {
+function adrRecords(ctx: DocsCtx, dir: string): AdrRecord[] {
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => ADR_FILE.test(n)); } catch { return []; }
   return names.map((file) => {
-    const lines = norm(safeRead(path.join(dir, file))).split('\n');
+    const lines = norm(safeRead(path.join(dir, file))).replace(/^\uFEFF/, '').split('\n');
     const h1 = lines.find((l) => /^#\s+\S/.test(l)) || '';
-    const title = h1.replace(/^#\s+/, '').replace(/^ADR[-\s]?\d+\s*[:.-]\s*/i, '').trim() || file.replace(/^\d+-|\.md$/g, '').replace(/-/g, ' ');
+    const title = h1.replace(/^#\s+/, '').replace(/^ADR[-\s]?\d+\s*[:.-]\s*|^\d+\.\s+/i, '').trim() || file.replace(/^\d+-|\.md$/g, '').replace(/-/g, ' ');
     // Nygard keeps the status under its own heading; MADR in front matter.
     const fm = lines[0] === '---' ? lines.slice(1, lines.indexOf('---', 1)).find((l) => /^status:/i.test(l)) : '';
     const at = lines.findIndex((l) => /^##\s+Status\s*$/i.test(l));
     const under = at >= 0 ? lines.slice(at + 1).find((l) => l.trim()) || '' : '';
-    const status = (fm ? fm.replace(/^status:\s*/i, '') : /^#/.test(under) ? '' : under).trim().replace(/^[*_]+|[*_]+$/g, '');
+    const status = (fm ? fm.replace(/^status:\s*/i, '') : /^#/.test(under) ? '' : under).trim().replace(/^[*_"']+|(?<![*_"'])[*_"']+$/g, '');
     const num = ((ADR_FILE.exec(file) as RegExpExecArray)[1] as string);
     return { n: Number(num), num, file, title, status: status || '-' };
   }).sort((a, b) => a.n - b.n || a.file.localeCompare(b.file));
@@ -125,7 +129,7 @@ function adrRecords(ctx: DocsCtx, dir: string = ADR_DIR(ctx)): AdrRecord[] {
 // record files is left untouched and reported - a rewrite that silently dropped a row it did not write would lose
 // what a person put there.
 export function adrIndex(ctx: DocsCtx): AdrIndexResult {
-  const dir = ADR_DIR(ctx);
+  const dir = adrDir(ctx);
   const file = path.join(dir, ADR_INDEX);
   const recs = adrRecords(ctx, dir);
   const table = indexTable(recs);
@@ -173,7 +177,7 @@ export function adrIndex(ctx: DocsCtx): AdrIndexResult {
 export function adrNew(ctx: DocsCtx, title: unknown): AdrNewResult {
   const t = String(title || '').replace(/\s+/g, ' ').trim();
   if (!t) return { error: "adr new needs a title: docs.js adr new '<title>'" };
-  const dir = ADR_DIR(ctx);
+  const dir = adrDir(ctx);
   fs.mkdirSync(dir, { recursive: true });
   // Without a watch.json the folder is no domain, and without the catch-all a record's sections would be linted and
   // writable through `set` - the shape the decisions domain is documented to carry.

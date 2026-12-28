@@ -1,12 +1,12 @@
 // One run's report: the items the run's writers added, updated, removed or kept as the user's own. The writers feed one
 // collector; `line` renders it. Nothing here reads the disk.
 import { EVENT, SESSION_KINDS, NAME_CAP, NAME_JOIN, NAME_OVERFLOW, DENY_KIND, DENY_ITEM, REPORT_PREFIX } from './report-constants.mts';
-
-type EventName = (typeof EVENT)[keyof typeof EVENT];
+import type { EventName } from './report-types.mts';
 
 // A seat is named without its `.md`; any other name is as the writer gave it (an exclude glob ends in `.md` and keeps it).
-export const itemName = (kind: string, name: unknown): string => `${kind} ${kind === 'agent' ? String(name).replace(/\.md$/, '') : name}`;
+const itemName = (kind: string, name: unknown): string => `${kind} ${kind === 'agent' ? String(name).replace(/\.md$/, '') : name}`;
 
+// One run's collector: the writers' `add`, `update`, `remove`, `keep` and `unkeep`, and the readers a close asks.
 export function createReport()
 {
     const events = Object.fromEntries(Object.values(EVENT).map((event) => [event, new Set<string>()])) as Record<EventName, Set<string>>;
@@ -35,6 +35,12 @@ export function createReport()
         // An own copy the run moved aside is no longer kept as the user's: the stack's copy took its place.
         unkeep: (kind: string, name: unknown): void => { events[EVENT.kept].delete(itemName(kind, name)); },
         names,
+        // True when the run changed at least one item a session loads and every such item is of `kind`.
+        changedOnly: (kind: string): boolean =>
+        {
+            const kinds = [EVENT.added, EVENT.updated, EVENT.removed].flatMap((event) => [...events[event]].map((item) => item.split(' ')[0] ?? '')).filter((k) => SESSION_KINDS.includes(k));
+            return kinds.length > 0 && kinds.every((k) => k === kind);
+        },
         // True when the run added, updated or removed an item a session loads at its start (a rule or an agent).
         changedSessionItems: (): boolean => [EVENT.added, EVENT.updated, EVENT.removed].some((event) => [...events[event]].some((item) => SESSION_KINDS.includes(item.split(' ')[0] ?? ''))),
         // `rel` is the level's path below the run's top, `.` for the top itself.

@@ -3,7 +3,7 @@
 import assert from 'node:assert';
 import path from 'node:path';
 import test from 'node:test';
-import { read, exists, flat, body, skill, section, shared, copiesOf, part } from './flow-skill-prose-fixture.mts';
+import { read, exists, flat, body, skill, section, part } from './flow-skill-prose-fixture.mts';
 
 // ---- M77: the CI signatures skill counts the gatherer triggers its reference lists ------------------------------
 test('M77: signatures-ci leaves the dispatch triggers to its fan-out reference, which lists four', () => {
@@ -110,6 +110,22 @@ test('W2: run-mechanics carries the per-project collect, the --bundles gate and 
     assert.match(mech, /`node <snapshot>\/scripts\/analyze-usage\.js` with no path, run in the start project/);
 });
 
+test('the usage batch writes the dump and the full report of each session, and the report closes on a heading of its own', () => {
+    const mech = read('stack/skills/capture-usage-report/references/run-mechanics.md');
+    const batches = [...mech.matchAll(/cat > "<tmp>\/run\.sh" <<'EOF'\n([\s\S]*?)\nEOF\n/g)].map((m) => m[1] ?? '');
+    assert.strictEqual(batches.length, 2, 'the consent shape and the no-consent shape');
+    const count = (text: string, part: string): number => text.split(part).length - 1;
+    for (const batch of batches)
+    {
+        const skeletons = count(batch, '--out "$out/$sid/report-usage.md"');
+        assert.ok(skeletons > 0, 'the batch writes the skeleton');
+        assert.strictEqual(count(batch, '--out "$out/$sid/usage-$sid.json"'), skeletons, 'a dump beside each skeleton');
+        assert.strictEqual(count(batch, '--out "<tmp>/$sid-full.txt"'), skeletons, 'a full report for each skeleton');
+    }
+    assert.match(read('stack/skills/capture-usage-report/references/bundle-brief.md'), /usage-<sid>\.json/, 'the brief names the file the batch writes');
+    assert.match(flat(skill('capture-usage-report')), /`<tmp>\/<sid>-full\.txt` \([^)]*\), verbatim at the end under `## Full analyzer report`\./, 'the appended text has its own heading');
+});
+
 test('W2: SUMMARY.md carries the rollup, a Per project section and the three-level judgment', () => {
     const text = flat(skill('capture-usage-report'));
     assert.match(text, /a `## Per project` section/);
@@ -117,12 +133,10 @@ test('W2: SUMMARY.md carries the rollup, a Per project section and the three-lev
 });
 
 // ---- M86: the coverage loop keeps a declined set like its two siblings ----------------------------------------
-test('M86: loop-test-coverage-quality keeps an in-run declined set, pinned with the other loops', () => {
-    const text = flat(skill('loop-test-coverage-quality'));
-    assert.match(text, /\*\*decline or defer adds the gap to this run's declined set\*\* - an in-context list only, never written to a file/);
-    const declined = shared()['loop-declined-set'];
-    assert.ok(declined, 'pinned in shared-rules.json');
-    assert.ok(copiesOf(declined).includes('stack/skills/loop-test-coverage-quality/SKILL.md'), 'registered as a site');
+test('M86: the quality loop keeps an in-run declined set', () => {
+    // One loop holds the rule now, so no registry entry: its own words.
+    const text = flat(read('stack/skills/loop-quality/references/substantial-tier.md'));
+    assert.match(text, /\*\*decline or defer adds the entry to this run's declined set\*\*, .* - an in-context list only, never written to a file/);
 });
 
 // ---- M87: no trigger text in a body, no When-to-use repeating the description ---------------------------------
@@ -156,8 +170,8 @@ test('M89: the coverage capture, the coverage loop and the checkpoint keep their
             evidence: 'test-coverage-quality-evidence.md', pointer: 'references/test-coverage-quality.md',
             stories: [/half its cost idling/, /Docker-handling/, /41GB/, /951 lines/, /24 serial edits/],
         },
-        'loop-test-coverage-quality': {
-            run: ['SKILL.md'],
+        'loop-quality': {
+            run: ['SKILL.md', 'references/test-coverage-quality.md'], pointer: 'references/staged-mode.md',
             stories: [/1 in 20/, /79\.3M/, /0 purges/, /16 -> 23/, /15-16k/, /convention-copying/, /dominates session cost/],
         },
         'habits-commit-checkpoint': {

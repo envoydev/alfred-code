@@ -1,12 +1,6 @@
-// The hook timeout, async and failure tables, and the folded dispatcher rows.
+// The hook timeout, async and failure tables. settings-hook-rows.mts reads them.
 import * as shellGuards from '../../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../../stack/hooks/file-guards-command.mts';
-import * as historySession from '../../stack/hooks/history-session-command.mts';
-import type { HookSpecRow, HookCommand } from './settings-types.mts';
-
-// Both dispatchers fold their guards' rows into one row each (R11 for the shell tools, 2.1.5 M3 for the file tools).
-// The turn check's Stop row rides history-session's Stop process too (the user's ruling of 2026-10-16).
-export const foldDispatchers = (rows: HookSpecRow[], opts?: { listGuards?: boolean }): HookSpecRow[] => historySession.wiringRows(fileGuards.wiringRows(shellGuards.wiringRows(rows, opts), opts));
 
 // A hook's run is mostly its node spawn (audit 2026-10-14, cold p50 of 10 runs: a bare `node -e 0` 23.8ms, a single hook
 // 26-52ms, the stop contract's Stop 181.8ms on a 19MB transcript, the shell dispatcher 58.7-209.9ms with a commit's git
@@ -23,25 +17,27 @@ export const EVENT_TIMEOUTS: Readonly<Record<string, number>> = { SessionStart: 
 // seconds of real work, not a 25ms spawn - and it keeps its checks inside 50s of this. Keyed by EVENT:
 // the same file's PostToolUse half only appends a path, and a stall there must die at 10s like any
 // other hook. The plugin entry's generator reads the same table (build-marketplace.mts).
-// The shell-guard dispatcher runs every shell guard in one process, so its budget is theirs summed:
-// each guard keeps the 10s it had as its own hook.
+// A dispatcher runs its guards in one process, so its budget is theirs summed, at 20s each: at 10s a starved machine had
+// 32 calls refused by the row running out (its own clock stands at half).
 // history-session's Stop carries the turn check (history-session-command.mts wiringRows), so it takes the check's 60s.
 // guard-stop-contract.js's PreToolUse rows (AskUserQuestion, SubagentHandback) take 20 s: a would-be blind-approval denial waits up to 4 s
 // (ASK_ROW_WAIT_MS) for the ask's message to reach the transcript, and a load that makes a start take 20-27 s would time out the 10 s row. Its Stop row stays on the event's 30 s.
 // The commit gate's own `^mcp__.*` row fails closed (BLOCK_ON_FAILURE), so a cold start that outlasts 10 s would refuse an MCP call
-// the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged.
-export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-stop-contract.js': { PreToolUse: 20 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
-    [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
-export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event]
-    || (onFailureFor(file, event) !== 'block' && EVENT_TIMEOUTS[event]) || HOOK_TIMEOUT;
+// the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged. The write guard's and the config
+// guard's `^mcp__.*` rows fail closed too, and take the same 30 s for the same reason.
+export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-stop-contract.js': { PreToolUse: 20 }, 'guard-ungated-commit.js': { PreToolUse: 30 },
+    'guard-cross-project-write.js': { PreToolUse: 30 }, 'guard-config-protection.js': { PreToolUse: 30 }, 'guard-data-class.js': { PreToolUse: 30 }, 'guard-unapproved-dispatch.js': { PreToolUse: 30 },
+    [`${shellGuards.SELF}.js`]: { PreToolUse: 20 * shellGuards.GUARDS.length }, [`${fileGuards.SELF}.js`]: { PreToolUse: 20 * fileGuards.GUARDS.length } };
+// The line the spinner shows while a hook runs (`statusMessage`, code.claude.com/docs/en/hooks). Keyed by file and EVENT.
+export const STATUS_MESSAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = { [`${shellGuards.SELF}.js`]: { PreToolUse: 'Checking the command' },
+    [`${fileGuards.SELF}.js`]: { PreToolUse: 'Checking the file call' } };
 // A hook whose only work is a side effect runs with `async: true`: the call never waits on its node spawn, and an async
 // hook can neither block nor decide ('Async hooks can't block or control Claude's behavior', code.claude.com/docs/en/hooks,
 // 'Run hooks in the background'). Keyed by file and EVENT, `*` for every event: the tool-usage log (23.9ms on every tool
 // call, audit 2026-10-08 row 28). The stop contract's PostToolUse / PostToolUseFailure probe rode here until the deep
 // hooks review 2026-10-16 dropped it (27,380 runs for 250 rows nobody read). The plugin entry's generator reads the same
 // table.
-const ASYNC_HOOKS: Record<string, string | string[]> = { 'instrument-tool-usage.js': '*' };
-export const asyncFor = (file: string, event: string): boolean => { const on = ASYNC_HOOKS[file]; return on === '*' || (Array.isArray(on) && on.includes(event)); };
+export const ASYNC_HOOKS: Readonly<Record<string, string | readonly string[]>> = { 'instrument-tool-usage.js': '*' };
 // A hook that FAILS - cannot start, times out, exits other than 0 / 2, prints invalid output - lets the call through by
 // default; `onFailure: "block"` blocks it instead, as an exit 2 would (code.claude.com/docs/en/hooks, 'Block the action
 // when a hook fails', Claude Code 2.1.295+). The two dispatchers carry it: the shell one (audit 2026-10-14 HK07, the user's
@@ -57,11 +53,11 @@ export const asyncFor = (file: string, event: string): boolean => { const on = A
 // gate's own `^mcp__.*` row (the user's pick, 2026-12-09): a forge server's merge or push that the gate could not judge
 // would pass otherwise; its shell half already rides the dispatcher. So does the web-command guard's PreToolUse screen row: a
 // crash or a timeout would let a terminal paste through (its shell row rides the dispatcher; its record row is PostToolUse and
-// stays fail-open, since a crash there loses one record). The plugin entry's two setup gates (run-dir-gate and
-// guard-layer-table, on their Bash rows only) set the key in `build-marketplace.mts`: they are no copy-route hooks.
-const BLOCK_ON_FAILURE: Record<string, string[]> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'], 'guard-web-command.js': ['PreToolUse'] };
-export const onFailureFor = (file: string, event: string): 'block' | undefined => ((BLOCK_ON_FAILURE[file] || []).includes(event) ? 'block' : undefined);
-export const hookEntry = (command: string, timeout: number, file: string, event: string): HookCommand => ({ type: 'command', command, timeout, ...(asyncFor(file, event) ? { async: true } : {}),
-    ...(onFailureFor(file, event) ? { onFailure: onFailureFor(file, event) } : {}) });
-// The `attribution` keys the seed writes when absent (code.claude.com settings reference).
-export const ATTRIBUTION_OFF: [string, string | boolean][] = [['commit', ''], ['pr', ''], ['sessionUrl', false]];
+// stays fail-open, since a crash there loses one record). So do the write guard's and the config guard's `^mcp__.*` file-tool
+// rows: a filesystem server's write that could not be judged would land (their shell and file-tool calls ride the dispatchers).
+// So do the data-class guard and the dispatch guard: nothing else matches a WebSearch, a WebFetch or a Task call, so a crash
+// or a Node under the floor let it through. Both take 30 s, so a cold start does not refuse a call the guard never judged.
+// The plugin entry's two setup gates (run-dir-gate and
+// guard-layer-table, on their Bash rows only) set the key in `build-marketplace/core-entry.mts`: they are no copy-route hooks.
+export const BLOCK_ON_FAILURE: Readonly<Record<string, readonly string[]>> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'], 'guard-web-command.js': ['PreToolUse'],
+    'guard-cross-project-write.js': ['PreToolUse'], 'guard-config-protection.js': ['PreToolUse'], 'guard-data-class.js': ['PreToolUse'], 'guard-unapproved-dispatch.js': ['PreToolUse'] };

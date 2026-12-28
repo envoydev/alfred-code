@@ -74,7 +74,7 @@ test('AC9: each sibling merges its own seam entry; the run book merges by its pr
 
 test('AC9: the quality loop names the seat skip', () =>
 {
-    const s = squash(read('stack/skills/loop-architecture-quality/references/loop-mechanics.md'));
+    const s = squash(read('stack/skills/loop-quality/references/architecture-quality.md'));
     assert.match(s, /asks no loop seat about the assessment/);
     assert.match(s, /skips[^.]*recompute/);
 });

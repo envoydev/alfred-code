@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { stampFile } from './brand.mts';
 import { parseJson } from './json-file.mts';
-import type { Manifest } from './manifest.mts';
+import type { Manifest } from './manifest-types.mts';
+import { DEFAULT_SCOPE, INIT_LINE, INIT_PENDING, INSTALL_SCOPES, LEGACY_NAMES, LEGACY_SIGNS, STACK_ENV_KEY } from './stamp-constants.mts';
 import { stampText } from './stamp-text.mts';
 import type { StackNamesShape } from './stamp-types.mts';
 import { readStampScope } from './stamp-read.mts';
@@ -37,7 +38,6 @@ export function markHooksRoute(file: string, route: string)
 }
 
 // --- initialised (Task 18a I1) -------------------------------------------------------------------
-const INIT_LINE = /^initialised: *(.*)$/m;
 export const isoSeconds = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 // The raw value of the stamp's `initialised:` line, or null (no stamp, or one from before the line).
@@ -49,13 +49,13 @@ export function readInitialised(file: string | null)
     return m ? (m[1] ?? '').trim() || null : null;
 }
 
-const isInitialised = (value: unknown) => Boolean(value) && value !== 'pending';
+const isInitialised = (value: unknown) => Boolean(value) && value !== INIT_PENDING;
 
 // What this run's stamp records: the line carried, else `pending`.
 export function initialisedValue({ claudeDir }: { claudeDir: string })
 {
     const { read } = stampFile(claudeDir);
-    return (read && readInitialised(read)) || 'pending';
+    return (read && readInitialised(read)) || INIT_PENDING;
 }
 
 // The account dir - the installer's own rule (alfred-code-command.mts): CLAUDE_CONFIG_DIR, else ~/.claude.
@@ -113,7 +113,6 @@ export function worktreeMain(projectRoot: string)
 // not plausibly have it of its own (manifest.mts stackOwnName) - `typescript`, `npm`, `markdown-docs` are a
 // project's as often as the stack's, and a tree an uninstall left (a changed env key kept) beside them is no
 // install to take over.
-const STACK_ENV_KEY = /^ALFRED_CODE_/;
 export function legacySignature(root: string, { manifest }: { manifest?: Manifest | undefined } = {})
 {
     let names: StackNamesShape;
@@ -140,7 +139,7 @@ export function legacySignature(root: string, { manifest }: { manifest?: Manifes
     const items = list('skills', (d) => d.isDirectory() || d.isSymbolicLink()).filter(own('skills')).length
         + list('agents', (d) => (d.isFile() || d.isSymbolicLink()) && d.name.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).filter(own('agents')).length
         + list('rules', (d) => d.isFile() && d.name.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).filter(own('rules')).length;
-    return [hooks, envKeys, items >= 3].filter(Boolean).length >= 2;
+    return [hooks, envKeys, items >= LEGACY_NAMES].filter(Boolean).length >= LEGACY_SIGNS;
 }
 
 // No install record in this directory's checkouts, and the legacy signature in the dir or its git top level
@@ -168,14 +167,13 @@ export function installState(projectRoot: string)
 // installer - a `global` line as `user` (args.mts reads the flag the same way), and anything else -
 // no stamp, no line, a hand-edited value - as `project`, the floor every scope always had. Read in the
 // tree the command runs in, never a worktree's main checkout (R95 stops those before this read).
-const SCOPES = ['project', 'user', 'local'];
 export function installScope(projectRoot: string)
 {
     const own = ownCheckouts(projectRoot);
     const read = stampFile(path.join(own[own.length - 1] ?? path.resolve(projectRoot), '.claude')).read;
     const raw = read ? readStampScope(read).toLowerCase() : '';
     const scope = raw === 'global' ? 'user' : raw;
-    return SCOPES.includes(scope) ? scope : 'project';
+    return INSTALL_SCOPES.includes(scope) ? scope : DEFAULT_SCOPE;
 }
 
 // init's mark, in place: the line replaced, or added. No stamp, nothing written (false).

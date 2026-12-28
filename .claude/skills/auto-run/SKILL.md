@@ -79,10 +79,10 @@ not a stop. Its work is kept apart, so the user finds it in the morning, and the
 - A push, a merge, a version bump, a billed run (named with its cost), anything irreversible or outward-facing (a
   publish, a deletion outside the scratchpad and the docs root with no backup, a message to another person), and a
   security-sensitive action - unless the user's own words in this session already authorised that exact act.
-  - A merge can be refused even then: Claude Code's auto permission mode denied a `gh pr merge` the user had asked
-    for (2026-11-04). When the run will end in a merge, ask for it before the user leaves - they merge it themselves
-    (`! gh pr merge <n> --merge`) or add a permission rule for it. Never route around a denial; what depends on the
-    merge, such as tags or a marketplace move, waits with it.
+  - A merge can be refused even then: Claude Code's auto permission mode denied a `gh pr merge` the user had asked for
+    (2026-11-04). When the run will end in a merge, ask for it before the user leaves, and name the permission rule
+    that allows it. Never hand them a `!` command: from a phone they cannot type one. Never route around a denial;
+    what depends on the merge, such as tags or a marketplace move, waits with it.
   - A thing this run made and recorded that holds no work, and that
     the `cleanup` rule removes is not such a deletion: it is removed by its recorded identity alone (the user's
     go-ahead, 2026-11-19).

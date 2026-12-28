@@ -1,13 +1,28 @@
 // awareness-layers.mts - the layers the inventory counts: skills, seats and rules, and what a plugin covers.
-import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import type { ManifestEntry, PluginRow, RuleRow, SettingsFile, SkillRow } from './awareness-types.mts';
 import { CORE_PLUGIN, MODEL_INVOCABLE_BY_DESIGN, SEAT_ROLES } from './awareness-constants.mts';
-import { collapse, readDir, readText } from './awareness-io.mts';
+import { collapse } from './awareness-doc-text.mts';
+import { readDir, readJson, readText } from './awareness-io.mts';
 import { firstClause, parseFrontmatter } from './awareness-frontmatter.mts';
 
 // ---------------------------------------------------------------- the layers
+
+// One skill's row, from the text of its SKILL.md; `folder` names a skill whose frontmatter does not.
+function skillRow(text: string, folder: string): SkillRow
+{
+    const fm = parseFrontmatter(text);
+    const keys: Record<string, string> = fm.ok ? fm.keys : {};
+    const name = collapse(keys.name || folder);
+    return {
+        name,
+        slashOnly: /^true$/i.test(collapse(keys['disable-model-invocation'] || '')),
+        byDesign: MODEL_INVOCABLE_BY_DESIGN.has(name),
+        clause: firstClause(keys.description),
+        unreadable: fm.ok ? null : fm.error,
+    };
+}
 
 export function scanSkills(dir: string): SkillRow[]
 {
@@ -17,16 +32,7 @@ export function scanSkills(dir: string): SkillRow[]
         if (!e.isDirectory()) continue;
         const text = readText(path.join(dir, e.name, 'SKILL.md'));
         if (text === null) continue;
-        const fm = parseFrontmatter(text);
-        const keys: Record<string, string> = fm.ok ? fm.keys : {};
-        const name = collapse(keys.name || e.name);
-        out.push({
-            name,
-            slashOnly: /^true$/i.test(collapse(keys['disable-model-invocation'] || '')),
-            byDesign: MODEL_INVOCABLE_BY_DESIGN.has(name),
-            clause: firstClause(keys.description),
-            unreadable: fm.ok ? null : fm.error,
-        });
+        out.push(skillRow(text, e.name));
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -77,44 +83,30 @@ export function scanRules(dir: string): RuleRow[]
 // does not know - and the caller falls back to scanning the directory.
 function entryItems(installPath: string, pluginName: string): { skills: SkillRow[]; agents: string[] } | null
 {
-    let entry: ManifestEntry | undefined;
+    const manifest = (file: string) => readJson(path.join(installPath, '.claude-plugin', file));
     // The plugin's own manifest when it names the plugin and lists its items (the core since the catalog left its repo,
     // 2026-11-14), else a marketplace manifest shipped at the root (an older core).
-    try
-    {
-        const own = JSON.parse(fs.readFileSync(path.join(installPath, '.claude-plugin', 'plugin.json'), 'utf8'));
-        if (own && own.name === pluginName && (own.skills || own.agents || own.commands)) entry = own;
-    }
-    catch { /* none of its own: the marketplace manifest below */ }
-    if (!entry) try
-    {
-        const mk = JSON.parse(fs.readFileSync(path.join(installPath, '.claude-plugin', 'marketplace.json'), 'utf8'));
-        entry = (mk.plugins || []).find((x: ManifestEntry | null) => x && x.name === pluginName);
-    }
-    catch { return null; }
+    const named = manifest('plugin.json') as ManifestEntry | null;
+    const own = named && named.name === pluginName && (named.skills || named.agents || named.commands) ? named : null;
+    const listed = own ? null : (manifest('marketplace.json') as { plugins?: unknown } | null)?.plugins;
+    const entry = own || (Array.isArray(listed) ? (listed as (ManifestEntry | null)[]).find((x) => x && x.name === pluginName) : null);
     // An entry that exists and lists nothing ships nothing - an MCP entry, or the 1.x hooks alias.
     // Returning null there sent it to the directory scan, which handed back all 43 of the shared
     // root's seats under its name (measured: 85 seats where the truth is 42 plus one local extra).
     if (!entry) return null;
-    const abs = (rel: unknown) => path.join(installPath, String(rel).replace(/^\.\//, ''));
-    const skills: SkillRow[] = [];
-    for (const rel of entry.skills || [])
+    // A path key is one path or an array of them, and a skills path one skill's folder or a folder of them
+    // (https://code.claude.com/docs/en/plugins-reference). The plugin's own `skills` adds to its skills/ folder and its
+    // `agents` replaces agents/; a marketplace entry at a shared root ships what it lists alone.
+    const paths = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).map((rel) => String(rel).replace(/^\.\//, ''));
+    const skills = own ? scanSkills(path.join(installPath, 'skills')) : [];
+    for (const rel of paths(entry.skills))
     {
-        const dir = abs(rel);
+        const dir = path.join(installPath, rel);
         const text = readText(path.join(dir, 'SKILL.md'));
-        if (text === null) continue;
-        const fm = parseFrontmatter(text);
-        const keys: Record<string, string> = fm.ok ? fm.keys : {};
-        const name = collapse(keys.name || path.basename(dir));
-        skills.push({
-            name,
-            slashOnly: /^true$/i.test(collapse(keys['disable-model-invocation'] || '')),
-            byDesign: MODEL_INVOCABLE_BY_DESIGN.has(name),
-            clause: firstClause(keys.description),
-            unreadable: fm.ok ? null : fm.error,
-        });
+        if (text === null) skills.push(...scanSkills(dir));
+        else skills.push(skillRow(text, path.basename(dir)));
     }
-    const agents = (entry.agents || []).map((rel: unknown) => path.basename(String(rel)).replace(/\.md$/, ''));
+    const agents = own && !entry.agents ? scanAgents(path.join(installPath, 'agents')) : paths(entry.agents).map((rel) => path.basename(rel).replace(/\.md$/, ''));
     return { skills: skills.sort((a, b) => a.name.localeCompare(b.name)), agents: agents.sort((a, b) => a.localeCompare(b)) };
 }
 
@@ -160,8 +152,7 @@ export function deniedSeats(projectRoot: string): Set<string>
     const out = new Set<string>();
     for (const file of [path.join(account, 'settings.json'), path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json')])
     {
-        let data: SettingsFile | null = null;
-        try { data = JSON.parse(readText(file) || 'null'); } catch { data = null; }
+        const data = readJson(file) as SettingsFile | null;
         const deny = data && data.permissions && Array.isArray(data.permissions.deny) ? data.permissions.deny : [];
         for (const rule of deny)
         {

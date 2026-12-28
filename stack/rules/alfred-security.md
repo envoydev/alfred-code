@@ -6,7 +6,7 @@ description: House baseline - security. Always-on (no paths), installer-managed 
 
 ## Reviewing a security-relevant diff
 
-- Crypto / secret / auth / payment / data-access work: review the FULL change set, untracked files included, for vulnerabilities - the FIRST action is the `habits-commit-checkpoint` Skill call, before the change is presented; its security half is the method, and on these paths the `COMMIT-GATE` receipt (habits-commit-checkpoint) is written `VERIFIED` only after the review ran.
+- Crypto / secret / auth / payment / data-access work: review the FULL change set, untracked files included, for vulnerabilities - the FIRST action is the `habits-commit-checkpoint` Skill call, before the change is presented; its security half is the method, and on these paths the `COMMIT-GATE` receipt is written `VERIFIED` only after the review ran.
 - The receipt's `security:` row and a test-only skip follow `habits-commit-checkpoint`: a verdict per category, never a one-line 'no issues'.
 - A user override of a security recommendation: proceed, and record it with the risk named and their words quoted, in the close and any receipt.
 - A check a server enforces (a version or revision match, auth, a rate limit) is never patched around client-side to run other code against it - build what it accepts, or ask.
@@ -18,7 +18,7 @@ description: House baseline - security. Always-on (no paths), installer-managed 
 
 ## Past the workspace
 
-- A read or a write past the workspace - another project's files or its database included - needs the user's yes first. Under auto-run, unless the user's request names the step, skip it and list it for the user in the close.
+- A read or a write past the workspace - another project's files or its database included - needs the user's yes first, unless AllowWriteOutside lists the folder. Under auto-run, ask a user who typed `on present`; after a typed `on away` do a plain read and name it in the close, never one of a credential place; else, unless their request names the step or an approved plan line opens it, skip it and list it for the user in the close.
 
 ## Credentials
 

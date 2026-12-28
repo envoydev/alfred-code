@@ -1,7 +1,7 @@
 # Workspace source - stage 0 evidence
 
 What Claude Code does with the host behaviours the workspace-source stages 1 to 4 lean on, measured before any of
-them is built. Nothing here ships: the rows were run with `meta/probes/hook-delivery.js`, which starts Claude Code in
+them is built. Nothing here ships: the rows were run with `meta/probes/hook-delivery.mts`, which starts Claude Code in
 print mode against a stand-in Messages API on 127.0.0.1, records every request and answers from a script.
 
 - Date: 2026-11-12.
@@ -62,8 +62,8 @@ The Linux half of P13 is `NOT RUN - no Claude Code binary in the gate's Linux im
 ## Re-running a row
 
 ```text
-node meta/probes/hook-delivery.js <project> <label> --approve --inject -- SESSION-INJECT-MARK
-node meta/probes/hook-delivery.js <project> <label> --approve --inject --inject-size 9999 -- SESSION-INJECT-MARK
+node meta/probes/hook-delivery.mts <project> <label> --approve --inject -- SESSION-INJECT-MARK
+node meta/probes/hook-delivery.mts <project> <label> --approve --inject --inject-size 9999 -- SESSION-INJECT-MARK
 ```
 
 Each prints `SESSION-INJECT-MARK: main-1` while the stand-in still drives the installed release and the cap has not
@@ -231,7 +231,7 @@ What Claude Code itself sends when a session or an agent touches a file under a 
 stand-in ($0). Claude Code 2.1.322, macOS, 2026-11-13. Two hand-made fixtures: `own/ws` (the child `api` its own
 repository, ignored by the root's `.gitignore`) and `one/ws` (`api` a plain sub-folder). Each `api` holds
 `.claude/rules/r1.md` (`R1-RULE-MARK`), `CLAUDE.md` (`R1-CLAUDE-MARK`), `AGENTS.md` (`R1-AGENTS-MARK`) and `src/a.txt`.
-The command is `node meta/probes/hook-delivery.js <ws> <label> --approve <flags> -- <marks>`.
+The command is `node meta/probes/hook-delivery.mts <ws> <label> --approve <flags> -- <marks>`.
 
 | Row | Flags | Result | What was read |
 | --- | --- | --- | --- |
@@ -304,7 +304,7 @@ markers, which nothing reads. `rm -f .alfred/state/sessions/rules-*-m-??????????
 ## Stage 6 - R6
 
 What Claude Code sends after a PreToolUse hook answers, the read stage 6's member holds stand on. Claude Code 2.1.323,
-macOS, the local stand-in Messages API (`meta/probes/hook-delivery.js`, $0), a plain git fixture, a stand-in hook on
+macOS, the local stand-in Messages API (`meta/probes/hook-delivery.mts`, $0), a plain git fixture, a stand-in hook on
 `Read` that prints its text as `additionalContext` (or, for the denial, as a `deny` reason), one cell per run:
 
 | Cell | Settings | Result |

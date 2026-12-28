@@ -1,6 +1,6 @@
 // awareness-frontmatter.mts - a skill's frontmatter parsed by Node, and the first clause of its description.
 import type { Frontmatter } from './awareness-types.mts';
-import { collapse } from './awareness-io.mts';
+import { collapse } from './awareness-doc-text.mts';
 
 // ---------------------------------------------------------------- frontmatter, parsed by NODE
 

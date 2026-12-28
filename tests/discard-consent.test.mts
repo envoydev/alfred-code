@@ -8,11 +8,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, verdictOf, blockText } from '../scripts/hook-test-env.mts';
 import * as consent from '../stack/hooks/discard-consent.mts';
+import * as ownLines from '../stack/hooks/own-lines.mts';
 import { realLong } from '../scripts/test-paths.mts';
 isolateHookSuite({ ownTmp: true });
 
 type Row = Record<string, unknown>;
-type OwnEditRows = Parameters<typeof consent.ownEditsOf>[0];
+type OwnEditRows = Parameters<typeof ownLines.ownEditsOf>[0];
 type ToolUseRow = { type: string; message: { role: string; content: [{ type: string; id: string; name: string; input: Row }] } };
 type ToolResultRow = { type: string; message: { role: string; content: [{ type: string; tool_use_id: string; content: string; is_error: boolean }] }; toolUseResult: Row };
 interface CallOptions { isError?: boolean; result?: Row }
@@ -76,15 +77,34 @@ test('a row counts as proposed only on a line naming it exactly beside a discard
 });
 
 test('an edit adds what its new text has more of, counted', () => {
-  assert.deepEqual(consent.editLines('a\nb', 'a\nb\nconsole.log(1)'), { added: ['console.log(1)'], removed: [] });
-  assert.deepEqual(consent.editLines('a\nold', 'a\nnew'), { added: ['new'], removed: ['old'] });
-  assert.deepEqual(consent.editLines('}', '}\n}'), { added: ['}'], removed: [] });
+  assert.deepEqual(ownLines.editLines('a\nb', 'a\nb\nconsole.log(1)'), { added: ['console.log(1)'], removed: [] });
+  assert.deepEqual(ownLines.editLines('a\nold', 'a\nnew'), { added: ['new'], removed: ['old'] });
+  assert.deepEqual(ownLines.editLines('}', '}\n}'), { added: ['}'], removed: [] });
 });
 
 test('diff lines are read by hunk state; a header the reader cannot read is no diff', () => {
   const d = 'diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1 +1,2 @@\n x\n+-- user comment\n+++i;\n';
-  assert.deepEqual(consent.diffLines(d)?.get('q.sql')?.added, ['-- user comment', '++i;'], 'review F7');
-  assert.equal(consent.diffLines('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n@@ -1 +1 @@\n+x\n'), null, 'review F8');
+  assert.deepEqual(ownLines.diffLines(d)?.get('q.sql')?.added, ['-- user comment', '++i;'], 'review F7');
+  assert.equal(ownLines.diffLines('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n@@ -1 +1 @@\n+x\n'), null, 'review F8');
+});
+
+// Audit 2026-12-25 B7-4: a header with a space read as no diff, so a revert of the session's own line in such a folder asked.
+test('a path with a space is read where both sides of the header name it', () => {
+  const read = (head: string) => [...ownLines.diffLines(`diff --git ${head}\n@@ -1 +1,2 @@\n x\n+y\n`)?.keys() ?? ['none']];
+  assert.deepEqual(read('a/my dir/app.js b/my dir/app.js'), ['my dir/app.js']);
+  assert.deepEqual(read('a/x b/y b/x b/y'), ['x b/y'], 'a path that holds the separator');
+  assert.deepEqual(read('a/old.js b/new.js'), ['new.js'], 'a plain rename as before');
+  assert.deepEqual(read('a/my old.js b/my new.js'), ['none'], 'a rename with a space cannot be cut');
+  const { dir, git } = repo();
+  const file = path.join(dir, 'my dir', 'app.js');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, 'const a = 1;\n');
+  git('add', '-A'); git('commit', '-qm', 'spaced');
+  fs.writeFileSync(file, 'const a = 1;\nconsole.log("PROBE");\n');
+  const own = transcript(dir, [typed('fix it'), edit(file, 'const a = 1;', 'const a = 1;\nconsole.log("PROBE");')]);
+  assert.equal(runRm(dir, 'git checkout -- "my dir/app.js"', own).status, 0, "only the run's own line is lost");
+  fs.writeFileSync(file, 'const a = 1;\nconsole.log("PROBE");\nconst userLine = 9;\n');
+  assert.equal(runRm(dir, 'git checkout -- "my dir/app.js"', own).status, 'ask', 'a line the user wrote is in the loss');
 });
 
 test('the typed word clears a stash drop only after the model proposed that entry', () => {
@@ -244,7 +264,7 @@ test('the own route stops at 40 lines', () => {
 
 test("a seat row and a sidechain edit are not the session's own", () => {
   const rows = edit('/x/a.js', '', 'probe').map((r) => ({ ...r, isSidechain: true }));
-  assert.equal(consent.ownEditsOf(rows as OwnEditRows).size, 0);
+  assert.equal(ownLines.ownEditsOf(rows as OwnEditRows).size, 0);
 });
 
 test("S21: the stash ask says what 'drop' does - the entry is deleted and its changes are gone", () => {

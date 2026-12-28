@@ -13,7 +13,7 @@ Layers onto a clean layout or across vsa slices when the domain has real invaria
 
 - **Value object over primitive** - `Money`, `EmailAddress`, `OrderNumber` carry validation + equality, not `string`. Immutable, defined by attributes not identity (a value object with an `Id` is secretly an entity). Mechanics: `readonly record struct` / `sealed record` - see `csharp`.
 - **Strongly-typed IDs** stop cross-entity GUID mix-ups - always for root IDs that cross boundaries, optional for child IDs. Map with an EF value converter.
-- **Domain events** decouple side effects - raise on something meaningful (`OrderPlaced`); subscribers handle email / read-model / notifications. Never use events for logic inside the same aggregate - just call the private method.
+- **Domain events** decouple side effects - raise on something meaningful (`OrderPlaced`); a subscriber that updates a read model commits in the same transaction, and one whose effect leaves the database (email, a notification) goes through the outbox, so a save that fails sends nothing. Never use events for logic inside the same aggregate - just call the private method.
 - **Domain vs integration events**: domain events stay within the bounded context in the same transaction; integration events cross contexts via a message bus - the .NET messaging skill's territory (broker, outbox, versioned contracts).
 
 ```csharp
@@ -28,7 +28,7 @@ public abstract class AggregateRoot : Entity
     public void ClearDomainEvents() => _events.Clear();
 }
 // EF converter: builder.Property(o => o.CustomerId).HasConversion(id => id.Value, v => new CustomerId(v));
-// Dispatch: in SaveChangesAsync, collect events off tracked AggregateRoots, base.SaveChangesAsync, publish, then Clear.
+// Dispatch: in SaveChangesAsync, collect events off tracked AggregateRoots, Clear, publish in process, then base.SaveChangesAsync - the handlers' changes commit in the same transaction.
 ```
 
 ## Repositories

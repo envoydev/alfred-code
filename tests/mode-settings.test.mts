@@ -11,6 +11,7 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 isolateHookSuite();
 
 const require = createRequire(import.meta.url);
+const { putWorkspace } = require('./workspace-fixture.mts') as typeof import('./workspace-fixture.mts');
 const M = require('../stack/hooks/mode-settings.mts') as typeof import('../stack/hooks/mode-settings.mts');
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-settings-')));
@@ -152,6 +153,62 @@ test('the table of 3.4', () =>
     assert.strictEqual(obj(root).modelSettings[K1M].autoCompactWindow, 400000);
     M.writeModes(root, { [K('AUTO_COMPACT')]: null }, ENV);
     assert.deepStrictEqual(obj(root), {});
+});
+test('writeModes: with Claude Code left out the mode keys are written and Claude Code\'s two keys are not', () =>
+{
+    const root = P();
+    setVars(root, 'ALFRED_CODE_AGENTS=cursor\n');
+    const r = M.writeModes(root, { [K('AUTO_RUN')]: '1', [K('AUTO_COMPACT')]: '1' }, ENV);
+    assert.deepStrictEqual({ changed: r.changed, why: r.why, windows: r.windows }, { changed: true, why: '', windows: {} });
+    assert.deepStrictEqual(obj(root), { env: { [K('AUTO_RUN')]: '1', [K('AUTO_COMPACT')]: '1' } });
+});
+test('writeModes: Claude Code left out leaves the tuning an earlier run wrote as it is on a 0, and a removal still takes it out', () =>
+{
+    const root = P();
+    M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, ENV);
+    const tuned = obj(root);
+    assert.strictEqual(tuned.autoCompactEnabled, true);
+    setVars(root, 'ALFRED_CODE_AGENTS=cursor\n');
+    M.writeModes(root, { [K('AUTO_COMPACT')]: '0' }, ENV);
+    assert.deepStrictEqual({ ...obj(root), env: {} }, { ...tuned, env: {} });
+    assert.strictEqual(obj(root).env[K('AUTO_COMPACT')], '0');
+    M.writeModes(root, { [K('AUTO_COMPACT')]: null }, ENV);
+    assert.ok(!('autoCompactEnabled' in obj(root)));
+    assert.ok(!('modelSettings' in obj(root)));
+    assert.ok(!(K('AUTO_COMPACT') in (obj(root).env || {})));
+});
+test('claudeServed: claude and both serve, cursor alone does not; absent, empty and malformed read as both; an exported value is no saved choice', () =>
+{
+    const cases: [string | null, boolean][] = [[null, true], ['', true], ['claude', true], ['claude,cursor', true], ['cursor', false],
+        ['Cursor', true], ['cursor,claude', true], ['claude,', true], ['banana', true]];
+    for (const [value, served] of cases)
+    {
+        const root = P();
+        if (value !== null) setVars(root, `ALFRED_CODE_AGENTS=${value}\n`);
+        assert.strictEqual(M.claudeServed(root, ENV), served, String(value));
+    }
+    assert.strictEqual(M.claudeServed(P(), { ...ENV, ALFRED_CODE_AGENTS: 'cursor' }), true, 'AT-F-1: an exported cursor with nothing saved serves');
+    const saved = P();
+    setVars(saved, 'ALFRED_CODE_AGENTS=cursor\n');
+    assert.strictEqual(M.claudeServed(saved, { ...ENV, ALFRED_CODE_AGENTS: 'claude' }), false, 'a saved cursor holds over an exported claude');
+});
+test('claudeServed: a reader that throws reads as served', () =>
+{
+    assert.strictEqual(M.claudeServed(undefined as unknown as string, ENV), true);
+    assert.strictEqual(layout.claudeServed(undefined as unknown as string, {}), true);
+});
+test('writeModes with Cursor alone names why the compact rows were not written (AT-T7-4)', () =>
+{
+    const root = P();
+    setVars(root, 'ALFRED_CODE_AGENTS=cursor\n');
+    const r = M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, ENV);
+    assert.deepStrictEqual(r.left, [layout.CLAUDE_NOT_SERVED]);
+    assert.match(M.said(r), / - Claude Code is not served here \(ALFRED_CODE_AGENTS\)/);
+    assert.deepStrictEqual(obj(root), { env: { [K('AUTO_COMPACT')]: '1' } });
+    const other = M.writeModes(root, { [K('SCORING')]: '1' }, ENV);
+    assert.deepStrictEqual(other.left, [], 'no compact update pending, nothing to name');
+    const served = P();
+    assert.deepStrictEqual(M.writeModes(served, { [K('AUTO_COMPACT')]: '1' }, ENV).left, [], 'a served project says nothing');
 });
 test('a 0 nobody typed switches nothing: no update, a scoring update and an auto-run off all leave both keys alone', () =>
 {
@@ -418,4 +475,75 @@ test('the read asks git for every index shape it cannot read', { skip: !GIT }, (
     holdingOne(tracked);
     git(tracked, ['add', '-f', '.claude/settings.local.json']);
     assert.strictEqual(M.autoRunHeld(tracked), 'tracked', 'a tracked 1 is still said, never taken');
+});
+
+// ---- who answers under auto-run: the typed present or away beside the vouched 1 --------------------------------------
+const RUN_KEY = K('AUTO_RUN');
+const WHO_KEY = K('AUTO_RUN_PRESENCE');
+const withMode = (env: Record<string, unknown>, root: string = gitInit()): string => { put(root, { env }); return root; };
+test('presenceHeld: an untracked 1 with present or away reads that word; every other value or switch reads none', { skip: !GIT }, () =>
+{
+    const held = (env: Record<string, unknown>): string => M.presenceHeld(withMode(env), ENV);
+    assert.strictEqual(held({ [RUN_KEY]: '1', [WHO_KEY]: 'away' }), 'away');
+    assert.strictEqual(held({ [RUN_KEY]: '1', [WHO_KEY]: 'present' }), 'present');
+    for (const word of ['Away', 'yes', '']) assert.strictEqual(held({ [RUN_KEY]: '1', [WHO_KEY]: word }), '', word);
+    assert.strictEqual(held({ [RUN_KEY]: '1' }), '');
+    assert.strictEqual(held({ [RUN_KEY]: '0', [WHO_KEY]: 'away' }), '');
+});
+test('presenceHeld: a tracked file, the environment and variables.json give no word', { skip: !GIT }, () =>
+{
+    const tracked = withMode({ [RUN_KEY]: '1', [WHO_KEY]: 'away' });
+    git(tracked, ['add', '-f', '.claude/settings.local.json']);
+    assert.strictEqual(M.presenceHeld(tracked, ENV), '');
+    const fromEnv = withMode({ [RUN_KEY]: '1' });
+    assert.strictEqual(withEnv({ [WHO_KEY]: 'away' }, () => M.presenceHeld(fromEnv)), '', 'the process environment');
+    const fromVars = withMode({ [RUN_KEY]: '1' });
+    write(path.join(fromVars, '.alfred', 'variables.json'), JSON.stringify({ AutoRunPresence: 'away' }));
+    assert.strictEqual(M.presenceHeld(fromVars, { ...ENV }), '', 'variables.json');
+    assert.strictEqual(M.presenceHeld(withMode({ [RUN_KEY]: '1', [WHO_KEY]: 'away' }, tree()), ENV), 'away', 'no repository: the file is its owner\'s');
+});
+// A joined child of a workspace member, each with the env of its own mode file.
+function joined(member: Record<string, unknown>, child?: Record<string, unknown>): { member: string; child: string }
+{
+    const top = gitInit();
+    const below = path.join(top, 'child');
+    fs.mkdirSync(below);
+    git(below, ['init', '-q']);
+    const members: Array<[string, { children?: string[]; parent?: string }]> = [[top, { children: ['child'] }], [below, { parent: '..' }]];
+    for (const [dir, record] of members)
+    {
+        write(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
+        putWorkspace(dir, record, { dataRoot: '.alfred' });
+    }
+    put(top, { env: member });
+    if (child) put(below, { env: child });
+    return { member: fs.realpathSync.native(top), child: fs.realpathSync.native(below) };
+}
+test('presenceHeld: a child inherits the word only with the member\'s vouched 1, never its own without one', { skip: !GIT }, () =>
+{
+    const held = (member: Record<string, unknown>, child?: Record<string, unknown>): string => M.presenceHeld(joined(member, child).child, { CLAUDE_CONFIG_DIR: ENV.CLAUDE_CONFIG_DIR });
+    assert.strictEqual(held({ [RUN_KEY]: '1' }, { [WHO_KEY]: 'away' }), '', 'the child\'s own word is vouched by nobody');
+    assert.strictEqual(held({ [RUN_KEY]: '1', [WHO_KEY]: 'present' }), 'present');
+    const tracked = joined({ [RUN_KEY]: '1', [WHO_KEY]: 'present' });
+    git(tracked.member, ['add', '-f', '.claude/settings.local.json']);
+    assert.strictEqual(M.presenceHeld(tracked.child, { CLAUDE_CONFIG_DIR: ENV.CLAUDE_CONFIG_DIR }), '');
+});
+test('presenceHeld: malformed JSON and a folder in the file\'s place give none, and do not throw', () =>
+{
+    const bad = P();
+    putRaw(bad, '{ bad');
+    assert.strictEqual(M.presenceHeld(bad, ENV), '');
+    const folder = P();
+    fs.mkdirSync(modeFileOf(folder), { recursive: true });
+    assert.strictEqual(M.presenceHeld(folder, ENV), '');
+});
+test('writeModes writes the presence word as typed, and null removes it alone, the file\'s shape kept', () =>
+{
+    const root = P();
+    putRaw(root, '{\r\n    "mine": true,\r\n    "env": {\r\n        "MY_KEY": "keep"\r\n    }\r\n}\r\n');
+    const before = raw(root);
+    M.writeModes(root, { [WHO_KEY]: 'away' }, ENV);
+    assert.deepStrictEqual(obj(root), { mine: true, env: { MY_KEY: 'keep', [WHO_KEY]: 'away' } });
+    M.writeModes(root, { [WHO_KEY]: null }, ENV);
+    assert.strictEqual(raw(root), before);
 });

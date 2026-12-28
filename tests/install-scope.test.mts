@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
-import { readDotenv } from '../stack/hooks/layout.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 import { ruleAt } from '../scripts/install/copy.mts';
 import { loadManifest } from '../scripts/install/manifest.mts';
 import { readBackSettings } from '../scripts/install/settings.mts';
@@ -571,8 +571,8 @@ test('install-scope: a move off local removes an older shipped seed and the docs
             const file = path.join(repo, '.claude', 'settings.local.json');
             const local = JSON.parse(fs.readFileSync(file, 'utf8'));
             // An older local install kept the stack's variables in settings.local.json (3.0.0 moved them to .variables).
-            const vars = path.join(repo, '.alfred', '.variables');
-            Object.assign(local.env, (readDotenv(vars) || {}).values || {});
+            const vars = heldFile(path.join(repo, '.alfred'));
+            Object.assign(local.env, heldValues(path.join(repo, '.alfred')));
             fs.rmSync(vars);
             assert.strictEqual(local.env.ALFRED_CODE_DOCS_VERSIONING, 'local', 'the rule answered local for docs git ignores');
             local.env.ALFRED_CODE_CONTEXT_WINDOW_FOR_200K = '150000';
@@ -773,6 +773,8 @@ const ROWS = /^managed-(env|deny|hooks|settings):.*settings\.json:(?!ALFRED_CODE
 const SHARED_FILE = path.join('.claude', 'settings.json');
 const stampOf = (repo: string) => fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8');
 const read = (repo: string, rel: string) => (fs.existsSync(path.join(repo, rel)) ? fs.readFileSync(path.join(repo, rel), 'utf8') : null);
+// The project-relative path of the file the data root's values live in, whichever it is.
+const heldRel = (repo: string): string => path.relative(repo, heldFile(path.join(repo, '.alfred'))).split(path.sep).join('/');
 const UPDATE = ['--scope', 'project', '--installed-only'];
 const PROJECT_PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.10.0', scope: 'project', enabled: true }]);
 const snap = (repo: string): Snap => ({ shared: read(repo, SHARED_FILE), local: read(repo, LOCAL_FILE), stamp: stampOf(repo) });
@@ -947,10 +949,10 @@ test('install-scope: a personal ALFRED_CODE_HISTORY in settings.local.json stays
             const s = json(repo, LOCAL_FILE);
             s.env.ALFRED_CODE_HISTORY = '7';
             fs.writeFileSync(path.join(repo, LOCAL_FILE), JSON.stringify(s, null, 2));
-            vars = read(repo, path.join('.alfred', '.variables'));
+            vars = read(repo, heldRel(repo));
             return null;
         },
-        inspect: (repo) => ({ local: json(repo, LOCAL_FILE), vars: read(repo, path.join('.alfred', '.variables')), stamp: stampOf(repo) }),
+        inspect: (repo) => ({ local: json(repo, LOCAL_FILE), vars: read(repo, heldRel(repo)), stamp: stampOf(repo) }),
     });
     assert.strictEqual(result.local.env.ALFRED_CODE_HISTORY, '7');
     assert.strictEqual(result.vars, vars);
@@ -1012,10 +1014,10 @@ test('install-scope: a stack variable typed into settings.json at project scope 
         {
             if (i !== 0) return null;
             fs.writeFileSync(path.join(repo, SHARED_FILE), JSON.stringify({ env: { ALFRED_CODE_HISTORY: '9' } }, null, 2));
-            before = { shared: read(repo, SHARED_FILE), vars: read(repo, path.join('.alfred', '.variables')) };
+            before = { shared: read(repo, SHARED_FILE), vars: read(repo, heldRel(repo)) };
             return null;
         },
-        inspect: (repo) => ({ shared: read(repo, SHARED_FILE), vars: read(repo, path.join('.alfred', '.variables')) }),
+        inspect: (repo) => ({ shared: read(repo, SHARED_FILE), vars: read(repo, heldRel(repo)) }),
     });
     assert.deepStrictEqual(result, before);
 });
@@ -1025,7 +1027,7 @@ test('install-scope: a stack variable typed into settings.json at project scope 
 // docs out), with one line; a value the user typed, a --docs-versioning answer and a project ignore rule each keep local.
 const DOCS_KEY = 'ALFRED_CODE_DOCS_VERSIONING';
 const docsState = (repo: string): DocsState => ({
-    vars: (readDotenv(path.join(repo, '.alfred', '.variables')) || { values: {} }).values,
+    vars: heldValues(path.join(repo, '.alfred')),
     local: (JSON.parse(read(repo, LOCAL_FILE) || '{}').env || {}),
     ignore: read(repo, path.join('.alfred', '.gitignore')) || '',
 });

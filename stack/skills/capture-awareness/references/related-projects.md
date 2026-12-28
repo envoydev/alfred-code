@@ -7,7 +7,7 @@ author.
 
 ## Contents
 
-- **The modes** - siblings passed, a doc kept, or the ask for them
+- **The modes** - siblings passed, a re-read of the recorded ones, a doc kept, or the ask for them
 - **Args-driven, never a scan** - the user names the siblings
 - **Execution modes** - one seat per sibling, or in-session
 - **The run** - validate, characterize, merge
@@ -20,7 +20,12 @@ author.
 The mode comes from the arguments and disk:
 
 - **Siblings passed** - map them (The run, below; its mode ask first when dispatch is available).
-- **None passed, and `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` exists** - keep it: one report line, no ask.
+- **None passed, the doc holds an entry, and a re-read is due** - the argument is `refresh`, or the router's chain runs
+  this part on a `stale` or `unstamped` line: map the siblings the doc already names (The run, below; its mode ask first
+  when dispatch is available), each entry's `location:` taken as passed. On a `stale` line with no `refresh`, take only
+  the entries `node .claude/hooks/docs.js stale` names.
+- **None passed, and `<docs-path>/awareness/RELATED-PROJECTS-AWARENESS.md` exists, no re-read due** - keep it: one
+  report line, no ask.
 - **None passed, and no doc** - ask for them as typed text, never options scraped from a filesystem scan (a
   plain-text ask where the harness lacks the tool); the mode question joins this call when dispatch is available:
 

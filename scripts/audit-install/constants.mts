@@ -3,8 +3,9 @@
 // The files it reads, from the project root: the server list, the settings files the hooks and permissions live in,
 // and the files a credential can be pasted into.
 export const MCP_FILE = '.mcp.json';
-export const SETTINGS_FILES: readonly string[] = ['.claude/settings.json', '.claude/settings.local.json'];
-export const SECRET_SCAN_FILES: readonly string[] = ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', '.mcp.json', '.claude/settings.json'];
+const SHARED_SETTINGS = '.claude/settings.json';
+export const SETTINGS_FILES: readonly string[] = [SHARED_SETTINGS, '.claude/settings.local.json'];
+export const SECRET_SCAN_FILES: readonly string[] = ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', MCP_FILE, SHARED_SETTINGS];
 
 export const SEVERITY = { high: 'high', medium: 'medium' } as const;
 
@@ -39,7 +40,7 @@ export const COMMAND_HOOK = 'command';
 export const FLAG = { json: '--json', prefix: '--' } as const;
 export const DEFAULT_ROOT = '.';
 export const JSON_INDENT = 2;
-// scripts/layer-table/rows.mts (LAST_LINE_REPORTS, the layer-table gate) reads this line as the audit's empty answer.
+// scripts/layer-table/constants.mts (LAST_LINE_REPORTS, the layer-table gate) reads this line as the audit's empty answer.
 export const NOTHING_TO_REPORT = 'install audit: nothing to report';
 export const TABLE_HEAD = '| Severity | Where | Finding | Fix |\n|---|---|---|---|';
 // A pipe inside a cell would split the markdown row.

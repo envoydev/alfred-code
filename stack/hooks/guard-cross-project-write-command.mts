@@ -26,7 +26,8 @@
 // Everything else is asked about, through Claude Code's own permission prompt (hook-prelude.mts askOrBlock): a yes
 // runs that one call, a no refuses it and the model writes the task card here or drops the change. Where nobody can
 // answer (dontAsk, bypassPermissions, a print run, Cursor) the block is a deny with the same reason. A chat yes and a
-// path the user typed open nothing; ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the lever for a tree the project owns.
+// path the user typed open nothing; `AllowWriteOutside` in an untracked variables.json, or `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`
+// in settings.local.json, is the lever for a tree the project owns.
 // On Bash the write-shaped verbs are judged where they actually land: a `cd`/`pushd` earlier in
 // the same command moves the anchor for every relative path and every bare `git <mutating>` after
 // it (`cd ../other && git commit` is the same write as `git -C ../other commit` - reproduced
@@ -42,7 +43,9 @@
 // command assigned and `$(echo ...)`; and the write verbs include `curl -o`, `wget -O` / `-P`, `tar -C` / `tar cf`,
 // `unzip -d`, `dd of=`, `patch`, `git init` / `clone` / `apply --directory` and .NET's `[IO.File]::` writes (HK-14).
 // Out of model (audit 2026-10-20 refreshed this list): a path the shell COMPUTES (`$(...)`, a loop
-// variable), `xargs rm` fed a listing and `find ... -delete` - the rm guard judges the last two for what they destroy.
+// variable) and `xargs rm` fed a listing - the rm guard judges what it destroys. A `find`'s own `-delete`, the `{}` of its
+// exec actions (past a wrapper such as `sudo`) and the writes of a `sh -c` script they run on a `{}` or a variable are
+// judged under each start point (shell-writes-find.mts). A link of the project's that leads outside takes a write with it.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -51,11 +54,11 @@ import { fileURLToPath } from 'node:url';
 import { crossRead, fold, hasReadHits, layout, real, resolveTarget } from './guard-cross-project-write-base.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { Prelude } from './guard-cross-project-write-types.mts';
-import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
+import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget, writesContent } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
-import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath } from './guard-cross-project-write-reads.mts';
-import { inside, memberMemory, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
-
+import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterDenyWords, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
+import { envAllow, lazyAllowances, pluginFacts } from './guard-cross-project-write-allow.mts';
+import { inside, memberMemory, memoryOf, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
@@ -162,7 +165,12 @@ guardCrossProjectWriteState.readHits = null;
 })();
 
 const cwd0 = guardCrossProjectWriteState.payload.cwd || process.cwd();
-const root = process.env.CLAUDE_PROJECT_DIR || nearestRepoRoot(cwd0) || cwd0;
+// The root is layout.sessionRoot's. The config guard keeps `CLAUDE_PROJECT_DIR || cwd` as its own root and also watches this root's files in settingsAt,
+// so the guard that opens the allow list and the guard that watches it never name different files.
+const root = (() => {
+  try { if (layout) return layout.sessionRoot(cwd0); } catch { /* the fallback below */ }
+  return process.env.CLAUDE_PROJECT_DIR || nearestRepoRoot(cwd0) || cwd0;
+})();
 if (!root || !fs.existsSync(root)) process.exit(0); // no resolvable root - nothing to compare against
 // Compare REAL paths on both sides or the gate misfires: on macOS /tmp is a symlink to
 // /private/tmp and os.tmpdir() reports the /var/folders form of an already-/private path, so a
@@ -188,15 +196,29 @@ guardCrossProjectWriteState.realishSeen = new Map();
 guardCrossProjectWriteState.linkHere = new Map(); // a link-only target's own place, for that target's judgement alone
 guardCrossProjectWriteState.realExisting = new Map(); // a folder -> its real path, or null when it does not exist
 guardCrossProjectWriteState.ROOT = real(root);
+// THE INSTALLED PLUGINS' OWN CODE (the ~/.claude gap; the user's design of 2026-11-03): the account dir is an allowance
+// because memory lands there - and so did `<account>/plugins/`, whose cache holds the very guards that judge this session,
+// beside the install and marketplace registries; an Edit of `.../stack/hooks/guard-catastrophic-rm.js` switched that guard
+// off unjudged. So `plugins/` under `~/.claude`, `CLAUDE_CONFIG_DIR` and every `~/.claude-<name>` - minus `plugins/data/`,
+// where a plugin keeps its own state (`${CLAUDE_PLUGIN_DATA}`) - and the running plugin's own root (`CLAUDE_PLUGIN_ROOT`,
+// wherever a `--plugin-dir` puts it) count as outside: a write there, or a removal of a folder holding one, is asked
+// (`pluginBlock`) - in EVERY project, under every stand-down (PLUGIN_ONLY, at the top), since every project runs the one
+// installed copy, and minus a plugin's own folder (`pluginsOwnFolder`, below). The project's own files pass first, so a
+// plugin developed in this project is untouched. What opens it:
+// an ALFRED_CODE_ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is
+// the allowance this carve-out narrows). Set here, before the allowances below: the AllowWriteOutside key's refusal rule
+// (guard-cross-project-write-allow.mts) reads both, and the key's entries never open a tree held here.
+({ trees: guardCrossProjectWriteState.PLUGIN_TREES, root: guardCrossProjectWriteState.PLUGIN_ROOT } = pluginFacts());
 
 // Anything under one of these may be written even though it is outside the project: the
 // session's own scratch, the account-level Claude config (memory writes land here - blocking
-// them breaks the memory system), the hook log dir, and device files. ALFRED_CODE_ALLOW_WRITE_OUTSIDE
-// is the deliberate escape hatch: a list of extra roots (colon-separated, semicolon on Windows; a
-// leading ~ expands) for the rare project that really does own a second tree (a generated-output
-// dir, a deploy checkout). Each resolves with realish, not real: an allowance for a tree not created yet
-// resolves through its existing ancestor exactly as a target does - real() kept a missing path as written, so an
-// 8.3 short name or a link never met its target (measured on windows-latest).
+// them breaks the memory system), the hook log dir, and device files. This list holds only those built-in roots.
+// The user's own folders are not here: ALFRED_CODE_ALLOW_WRITE_OUTSIDE (colon-separated, semicolon on Windows; a
+// leading ~ expands) and the AllowWriteOutside key join them lazily, merged by guard-cross-project-write-allow.mts
+// into effectiveAllow and OWN_ALLOW (below), for the rare project that really does own a second tree (a
+// generated-output dir, a deploy checkout). Each entry resolves with realish, not real: an allowance for a tree not
+// created yet resolves through its existing ancestor exactly as a target does - real() kept a missing path as written,
+// so an 8.3 short name or a link never met its target (measured on windows-latest).
 // A relocated account dir (CLAUDE_CONFIG_DIR outside ~/.claude*) holds the same memory writes, and the harness's own
 // scratch root (/tmp/claude-<uid>) is listed on its own so a project kept under /tmp, which drops /tmp itself by the
 // containment rule below, can still write it (audit 2026-10-08 row 37).
@@ -207,21 +229,25 @@ const allowRoots = ([
   envOf(process.env, 'HOOK_LOG_DIR'),
   ...(HOME ? [path.join(HOME, '.claude')] : []),
   process.env.CLAUDE_CONFIG_DIR || '',
-  ...(envOf(process.env, 'ALLOW_WRITE_OUTSIDE') || '').split(path.delimiter).map((s) => s.trim()),
 ].filter(Boolean) as string[]).map(expandTilde).map(realish);
 
 // An allowance that CONTAINS the project root would swallow the whole gate - every sibling
 // repo would sit inside it too. On macOS os.tmpdir() is under /var/folders, so a project
 // worked on from a temp dir is exactly that case (it is how this hook's own tests run).
-guardCrossProjectWriteState.effectiveAllow = allowRoots.filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
+// The user's own folders (ALLOW_WRITE_OUTSIDE, then the AllowWriteOutside key of variables.json) join this list on its first read - the first target
+// outside the project - through lazyAllowances; a call that stays in the project reads no variables.json and asks git nothing.
+const builtInAllow = allowRoots.filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
+const ENV_ALLOW = envAllow(envOf(process.env, 'ALLOW_WRITE_OUTSIDE')).filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
+lazyAllowances(builtInAllow, envOf(process.env, 'ALLOW_WRITE_OUTSIDE'));
 // F14 (the 2026-10-28 workspace run): a project kept under the harness's scratch root drops that whole root by the rule
 // above, and with it this session's own scratchpad. Only <scratch root>/<one segment>/<session id> comes back - never
 // another session's folder, and never a folder that holds the project itself.
 guardCrossProjectWriteState.SESSION_ID = typeof guardCrossProjectWriteState.payload.session_id === 'string' && /^[\w-]+$/.test(guardCrossProjectWriteState.payload.session_id) ? guardCrossProjectWriteState.payload.session_id : null;
 guardCrossProjectWriteState.droppedScratch = UID == null ? [] : [`/tmp/claude-${UID}`, `/private/tmp/claude-${UID}`].map(realish)
-  .filter((s) => !guardCrossProjectWriteState.effectiveAllow.some((d) => fold(d) === fold(s)));
-// ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the permanent lever for a tree the project owns. A block asks the user through the
-// permission prompt each time it fires (hook-prelude.mts askOrBlock); nothing the user typed or answered opens it.
+  .filter((s) => ![...builtInAllow, ...ENV_ALLOW].some((d) => fold(d) === fold(s)));
+// `AllowWriteOutside` in an untracked variables.json, or `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in settings.local.json, is the permanent
+// lever for a tree the project owns. A block asks the user through the permission prompt each time it fires (hook-prelude.mts
+// askOrBlock); nothing the user typed or answered opens it.
 // ~/.claude-<name> account dirs (a second account's CLAUDE_CONFIG_DIR) are siblings of ~/.claude, matched by prefix.
 // The prefix is dropped only when the project itself sits under such a dir (the containment rule above) -
 // checking whether the project sat under HOME instead disabled it for every real project, and a
@@ -243,21 +269,6 @@ guardCrossProjectWriteState.SEAT = Boolean(guardCrossProjectWriteState.payload.a
 // The memory folder the user's own settings name (real path), asked once: the write half's ownMemory and the read half's
 // trustedReadMemory both read it, and each ask can start git.
 guardCrossProjectWriteState.memoryFolder = undefined;
-// THE INSTALLED PLUGINS' OWN CODE (the ~/.claude gap; the user's design of 2026-11-03): the account dir is an allowance
-// because memory lands there - and so did `<account>/plugins/`, whose cache holds the very guards that judge this session,
-// beside the install and marketplace registries; an Edit of `.../stack/hooks/guard-catastrophic-rm.js` switched that guard
-// off unjudged. So `plugins/` under `~/.claude`, `CLAUDE_CONFIG_DIR` and every `~/.claude-<name>` - minus `plugins/data/`,
-// where a plugin keeps its own state (`${CLAUDE_PLUGIN_DATA}`) - and the running plugin's own root (`CLAUDE_PLUGIN_ROOT`,
-// wherever a `--plugin-dir` puts it) count as outside: a write there, or a removal of a folder holding one, is asked
-// (`pluginBlock`) - in EVERY project, under every stand-down (PLUGIN_ONLY, at the top), since every project runs the one
-// installed copy, and minus a plugin's own folder (`pluginsOwnFolder`, below). The project's own files pass first, so a
-// plugin developed in this project is untouched. What opens it:
-// an ALLOW_WRITE_OUTSIDE entry naming the tree or a folder in it - never a broader one (the whole account dir is the allowance this carve-out narrows).
-guardCrossProjectWriteState.PLUGIN_TREES = [...new Set([HOME ? path.join(HOME, '.claude') : '', process.env.CLAUDE_CONFIG_DIR || '']
-  .filter(Boolean).map((d) => realish(path.join(expandTilde(d), 'plugins'))))];
-guardCrossProjectWriteState.PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT ? realish(guardCrossProjectWriteState.nativePath(expandTilde(process.env.CLAUDE_PLUGIN_ROOT))) : null;
-guardCrossProjectWriteState.OWN_ALLOW = (envOf(process.env, 'ALLOW_WRITE_OUTSIDE') || '').split(path.delimiter).map((s) => s.trim()).filter(Boolean)
-  .map(expandTilde).map(realish).filter((d) => !inside(guardCrossProjectWriteState.ROOT, d));
 // A PLUGIN'S OWN FOLDER passes (the user's ruling of 2026-11-03, 'Let a plugin's own folder pass'): a folder right under
 // `plugins/` named after a plugin that account's installed_plugins.json lists - claude-hud keeps its config in
 // `plugins/claude-hud/`, and its setup and /claude-hud:configure asked once per session. Never the core's own name, never
@@ -292,12 +303,20 @@ const docsRoot = docsRootEnv();
 // Name the other PROJECT, not the file: its repo root when one is findable (the nearest
 // ancestor holding a .git), else the first path segment that diverges from this project.
 guardCrossProjectWriteState.gitAt = new Map(); // a folder -> whether it holds a .git, for the run
-function block(what: string, shown: string, abs: string = shown) {
+// A module that is missing or broken passes nothing.
+function goesOnAlone(abs: string): boolean {
+  try {
+    return (require('./run-made.mts') as typeof import('./run-made.mts')).runMadeWrite(guardCrossProjectWriteState.payload, abs);
+  } catch { return false; }
+}
+function block(what: string, shown: string, abs: string = shown, verb?: string) {
   staleLocalBlock(what, shown, abs);
   const hit = memberMemory(realish(abs));
-  if (hit) memoryBlock(what, shown, hit);
+  if (hit) memoryBlock(what, shown, hit, verb);
   const tree = pluginTree(realish(abs));
   if (tree) pluginBlock(what, shown, tree);
+  // Under auto-run a create or an edit goes on alone where the run made the folder or the user's prompt asked for it.
+  if (writesContent(what, verb) && goesOnAlone(abs)) return;
   const other = otherProjectName(abs);
   // The main block names its branch like the unread one below (audit 2026-10-20, the hooks track's minor list: every
   // other row of this guard carried none, so the ledger could not split a file-tool write from a shell one).
@@ -314,7 +333,7 @@ function block(what: string, shown: string, abs: string = shown) {
     `repo needs is handed off, not applied here.\n` +
     `Write the task card at ${card} instead: per task what changes where (file + symbol), why, the shared contract,\n` +
     `how ${other} verifies it; then finish your side, or say what is blocked until it lands.\n` +
-    `Reading ${other} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in ALFRED_CODE_ALLOW_WRITE_OUTSIDE.`,
+    `Reading ${other} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code's own prompt; \`/add-dir\` does not open this guard.`,
   );
 }
 
@@ -327,8 +346,8 @@ guardCrossProjectWriteState.tool = guardCrossProjectWriteState.payload.tool_name
 // `Library` / `AppData` and not a toolchain folder, or another project's Claude Code memory folder under the account
 // dir's `projects/`. A search root that is HOME or an ancestor of it (`/Users`, `/`) reaches every project at once, so
 // it asks too. No project file opens a read - a sibling is inside only through a workspace join or
-// ALFRED_CODE_ALLOW_WRITE_OUTSIDE, both the user's. `guard-cross-project-write:read` in ALFRED_CODE_HOOKS_OFF turns
-// this half off alone; every stand-down of the guard turns it off too.
+// `AllowWriteOutside` in an untracked variables.json or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json, all the user's.
+// `guard-cross-project-write:read` in ALFRED_CODE_HOOKS_OFF turns this half off alone; every stand-down of the guard turns it off too.
 // The pure parts - the named values, the glob prefix, the first-segment test and the prompt text - are `cross-read.mts`
 // (HOOK_MODULES); a copy without it reads nothing past the boundary, as an older copy route did.
 // HOME as a real path; a filesystem root (HOME=/) is no home, since every system path would be in the zone.
@@ -407,7 +426,7 @@ if (!guardCrossProjectWriteState.shell.isShellTool(guardCrossProjectWriteState.t
 const rawCommand = /^PowerShell$/i.test(String(guardCrossProjectWriteState.tool || '')) ? String(guardCrossProjectWriteState.input.command || '').replace(/\\/g, '/') : String(guardCrossProjectWriteState.input.command || '');
 // A script FILE a shell runs is read from disk against the shell's cwd, and a git alias is expanded to what it runs
 // (2.1.6 re-verify 2 R2-M5, R2-m1); an alias that cannot be read is not judged, like an unexpanded variable.
-guardCrossProjectWriteState.scan = guardCrossProjectWriteState.shell.scanShell(rawCommand, { cwd: guardCrossProjectWriteState.SHELL_CWD, aliases: true });
+guardCrossProjectWriteState.scan = guardCrossProjectWriteState.shell.scanShell(rawCommand, { cwd: guardCrossProjectWriteState.SHELL_CWD, aliases: true, finds: true });
 const command = guardCrossProjectWriteState.scan.command;
 if (!command.trim()) process.exit(0);
 
@@ -417,6 +436,15 @@ guardCrossProjectWriteState.anchorNorm = (t: string): string => guardCrossProjec
 guardCrossProjectWriteState.anchorAt = (index: number) => guardCrossProjectWriteState.shell.anchorAt(guardCrossProjectWriteState.scan.cds, index, guardCrossProjectWriteState.SHELL_CWD, guardCrossProjectWriteState.anchorNorm);
 if (!readHalfOff()) {
   try { const found = shellReadHits(); if (found.length) guardCrossProjectWriteState.readHits = found; } catch { /* the read half fails open */ }
+}
+// The deny-rule match folds case on darwin too: its default volume folds case, and realish fixes the case only of a folder that exists, so a rule's
+// absent folder spelled in another case would pass. Used for this ask alone - more asks, never fewer; the allow checks keep base.mts's win32-only fold.
+// Function declarations: the filesystem-server route above calls denyAsk while this module loads.
+function foldedForAsk(p: string): string { return process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p); }
+function insideFolded(target: string, dir: string): boolean {
+  const t = foldedForAsk(realish(target));
+  const d = foldedForAsk(dir);
+  return t === d || t.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
 }
 // ITEM 9: a shell or filesystem-server write into a folder an `Edit(...)` deny rule names ASKS. The rule stops only Claude's edit
 // tools, and under acceptEdits a shell `cp` or `mv` runs unasked; the guard lets a joined child write in the workspace by design.
@@ -432,7 +460,7 @@ function denyAsk(abs: string, what: string, covers = false): void {
   guardCrossProjectWriteState.denyRead ??= denyRoots(guardCrossProjectWriteState.ROOT, CONFIG_DIR);
   const { roots, granted, unreadable } = guardCrossProjectWriteState.denyRead;
   // `covers`: a git path (`restore .`) writes everything under it, so a folder it holds that a rule names is written too
-  const hit = roots.find((r) => inside(t, r.dir) || (covers && inside(r.dir, t)));
+  const hit = roots.find((r) => insideFolded(t, r.dir) || (covers && insideFolded(r.dir, t)));
   if (hit) {
     global.BLOCK_DETAIL = { branch: 'deny-rule' };
     blockCall(guardCrossProjectWriteState.payload, 'critical',
@@ -460,9 +488,39 @@ function seedLinkAt(abs: string): void {
   let link = false;
   try { link = fs.lstatSync(abs).isSymbolicLink(); } catch { link = false; }
   if (!link) return;
+  // Fill the run-wide values first: each is cached for the whole command and reads paths through realish, so one read while the place is seeded
+  // would keep this link's own place (a rule naming the link by its path would then mean the link, and miss a later write into the folder it leads to).
+  if (!guardCrossProjectWriteState.PLUGIN_ONLY) {
+    guardCrossProjectWriteState.denyRead ??= denyRoots(guardCrossProjectWriteState.ROOT, CONFIG_DIR);
+    workspaceRoots(); memoryOf(); workspaceTop();
+  }
   const at = path.join(realish(path.dirname(abs)), path.basename(abs));
   guardCrossProjectWriteState.linkHere.set(abs, at);
   guardCrossProjectWriteState.linkHere.set(at, at);
+}
+// A link to nothing yet has no real path, and a write through it creates the file it names: seeded as `abs`'s real path.
+function seedDangling(abs: string): void {
+  if (fs.existsSync(abs)) return;
+  try { guardCrossProjectWriteState.linkHere.set(abs, realish(path.resolve(path.dirname(abs), fs.readlinkSync(abs)))); } catch { /* no link: the path as it stands */ }
+}
+// What acts on a link itself: a removal; the source of a move; a git path, which git replaces; a link or a move put over a
+// link to anything but a folder; and `rm lnk && ln -s build lnk`, whose `ln` runs only once the link is gone.
+const removedAt = new Map<string, number>();
+function isFolder(abs: string): boolean {
+  // only a path that is not there is no folder: any other error keeps the doubt
+  try { return fs.statSync(abs).isDirectory(); } catch (e) { return (e as { code?: string }).code !== 'ENOENT'; }
+}
+function replacesLink(abs: string, index: number, what: string, verb?: string, argv?: string[], covers = false): boolean {
+  if (linkOnly(verb, argv)) { if (verb !== 'ln') removedAt.set(abs, index); return true; }
+  if (verb === 'git') return covers;
+  // `rm lnk && ln -s build lnk`, `mv lnk old && mkdir lnk`: what runs only once the link is gone makes its own
+  const gone = removedAt.get(abs);
+  const freed = gone !== undefined && /^[^;&|\n]*&&[ \t]*$/.test(guardCrossProjectWriteState.scan.command.slice(gone, index));
+  if (verb === 'mkdir') return freed;
+  if (verb !== 'mv' && verb !== 'ln') return false;
+  if (what !== 'a copy/move destination') { if (verb === 'mv') removedAt.set(abs, index); return verb === 'mv'; }
+  if (verb === 'ln' && freed) return true;
+  return !isFolder(abs);
 }
 function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
   try { judgeTarget(rawIn, index, what, verb, argv, covers); } finally { guardCrossProjectWriteState.linkHere.clear(); }
@@ -478,14 +536,25 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   const WIN_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
   const explicit = /^([~/]|\.\.[/\\])/.test(raw) || (process.platform === 'win32' && WIN_ABS.test(raw))
     || raw.includes('/../') || raw === '..';
-  if (!explicit && base === guardCrossProjectWriteState.ROOT) {
+  // A link of the project's that leads out of it takes the write with it. What replaces the link itself (`replacesLink`)
+  // counts its folder alone (`rm lnk`, `rm lnk/a.txt`); a trailing slash, or any other write, follows it.
+  const onLink = (abs: string): boolean => !TRAILING_SLASH.test(raw) && replacesLink(abs, index, what, verb, argv, covers);
+  const leavesByLink = (): boolean => {
+    const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
+    if (target === guardCrossProjectWriteState.ROOT) return false;
+    const itself = onLink(target);
+    if (!itself) seedDangling(target);
+    const lands = realish(itself ? path.dirname(target) : target);
+    return !inside(lands, realish(guardCrossProjectWriteState.ROOT));
+  };
+  if (!explicit && base === guardCrossProjectWriteState.ROOT && !leavesByLink()) {
     // this project's own file - unless a transcript sits in the project, or the project in the config dir's records
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && RECORDS_NEAR_ROOT && recordAt(resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT), recordKind(what, verb))) recordBlock(what, raw);
     // ...but a link of the project's own can lead into a member's store or memory: judged by its real path (a plain file in the project reads no file).
     const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
-    if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(target);
+    if (onLink(target)) seedLinkAt(target);
     denyAsk(target, what, covers);
-    if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target);
+    if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target, verb);
     return;
   }
   const expanded = guardCrossProjectWriteState.nativePath(expandTilde(raw));
@@ -495,7 +564,8 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   // of the session's own scratch link to a sibling repo was blocked as a write into that repo, and the denial offered to
   // open the sibling). The link is judged where it LIVES - its folder resolved, its own name kept - unless a trailing
   // slash makes the shell follow it. Seeded into realish's cache, so the verdict and a denial's names read the same path.
-  if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(abs);
+  if (onLink(abs)) seedLinkAt(abs);
+  else seedDangling(abs);
   // A target whose own leading segment is a GLOB names no project, and the denial then built its
   // remedy out of the fabricated name - 'finish YOUR side against the current behaviour of `*`'.
   // Nothing can be handed off to a repo that cannot be named, so this passes rather than blocks. Asked only of a write
@@ -508,7 +578,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   // ...unless the glob can reach a member's memory (R072), which block() names.
   if (/[*?\[]/.test(otherProjectName(abs)) && !memberMemory(realish(abs))) return;
   // name the token the session wrote unless a cd moved it - then the resolved path says where it lands
-  block(what, explicit ? raw : abs, abs);
+  block(what, explicit ? raw : abs, abs, verb);
 }
 // A tool's own folder is no project: a system folder, and a dot-folder or toolchain folder under the home folder (the read
 // half's zone test says which folders under HOME hold projects).
@@ -530,15 +600,39 @@ function judgeDatabaseAndInterpreterCalls() {
         continue;
       }
       const base = guardCrossProjectWriteState.anchorAt(index);
+      const valueOptions = INTERPRETER_VALUE_OPTIONS[interpreterFamily(cand.name)];
+      const paths = base ? interpreterPaths(argv, base, valueOptions) : Object.assign([] as string[], { script: undefined as string | undefined });
+      // The deny-rule ask also judges every word whether or not its path exists (a script creates its output); the loop below keeps the existing ones. With no anchor
+      // (`cd "$UNSET"`) only an absolute or ~-rooted word is judged, as a `cp` there is. The first word is the script: the plugin's own runner skips the ask, as below.
+      // after `-m <module>` the word is an argument of the module, never the script
+      const scriptWord = interpreterPaths(argv, base || guardCrossProjectWriteState.ROOT, valueOptions, () => false).script;
+      // (python's `-m<name>` too; perl's and ruby's attached -m loads a module and the script still follows)
+      const attachedModule = interpreterFamily(cand.name) === 'python';
+      const moduleAt = argv.findIndex((a) => a === '-m' || (attachedModule && /^-m\w/.test(a)));
+      const script = scriptWord !== undefined && moduleAt >= 0 && moduleAt < argv.indexOf(scriptWord) ? undefined : scriptWord;
+      for (const word of interpreterDenyWords(argv, valueOptions)) {
+        const tilded = expandTilde(word);
+        if (paths.includes(word) || (!base && !path.isAbsolute(tilded))) continue;
+        const abs = resolveTarget(guardCrossProjectWriteState.nativePath(tilded), base || guardCrossProjectWriteState.ROOT);
+        // the plugin's own runner is an EXISTING file of the guards' folder: a new file there is no runner, whatever its place in the call
+        if (word === script && inside(realish(abs), HOOKS_DIR) && fs.existsSync(abs)) continue;
+        denyAsk(abs, `a ${cand.name} ${INTERPRETER_PATH_WHAT}`);
+      }
       if (!base) continue;
-      const paths = interpreterPaths(argv, base, INTERPRETER_VALUE_OPTIONS[interpreterFamily(cand.name)]);
       for (const word of paths) {
         const abs = resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base);
-        if (allowed(abs) || toolOwnedPath(abs) || readAsked(word, index)) continue;
         // the script the interpreter runs from the guards' own folder (the sensitive-data runner) runs plugin code and writes
         // nothing, wherever the plugin lives; a hook file passed as an ARGUMENT is still judged
-        if (word === paths.script && inside(realish(abs), HOOKS_DIR)) continue;
-        judge(word, index, `a ${cand.name} ${INTERPRETER_PATH_WHAT}`, cand.name);
+        const ownScript = word === script && inside(realish(abs), HOOKS_DIR);
+        const what = `a ${cand.name} ${INTERPRETER_PATH_WHAT}`;
+        // The own script skips the deny-rule ask on purpose: it is the plugin's runner, it writes nothing, and a project that denies Edit on its installed
+        // hooks folder would otherwise be asked for every run of it (CI Windows leg, 2026-11-28, asked for the same call). A path ARGUMENT into that folder,
+        // and a script of any other denied folder, still ask - pinned in guard-cross-write-deny-rules.test.mts.
+        // a path in a folder an `Edit(...)` deny rule names asks first, before the allowed-path skip, as a `cp` there does (the rule stops only Claude's edit tools)
+        if (!ownScript) denyAsk(abs, what);
+        if (allowed(abs) || toolOwnedPath(abs) || readAsked(word, index)) continue;
+        if (ownScript) continue;
+        judge(word, index, what, cand.name);
       }
     }
   }
@@ -560,12 +654,19 @@ for (const index of guardCrossProjectWriteState.scan.gitWrites) {
 // alias it could not read - may write anywhere, so it is asked about, never allowed: the verdict
 // flipped to allowed on size alone (a 1.1MB script writing outside passed, the same text at 0.99MB was denied - 2.1.6
 // re-verify 3 R3-m4).
-// plugin-only mode asks nothing of a script it cannot read: that ask covers every write, which the stand-down switched off
-if (guardCrossProjectWriteState.PLUGIN_ONLY) process.exit(0);
+// plugin-only mode asks nothing of a script it cannot read: that ask covers every write, which the stand-down switched off.
+// Targets past the cap are the exception: they were read and left unjudged, a write into the plugins' code among them.
+if (guardCrossProjectWriteState.PLUGIN_ONLY && !guardCrossProjectWriteState.scan.unread.some((u) => u.why === guardCrossProjectWriteState.shell.TOO_MANY_TARGETS)) process.exit(0);
 const unread = guardCrossProjectWriteState.scan.unread.slice();
 if (guardCrossProjectWriteState.scan.aliasUnreadAt >= 0) unread.push({ at: guardCrossProjectWriteState.scan.aliasUnreadAt, why: 'a git alias it could not read', path: null });
 for (const u of unread) {
   const shown = u.path || 'this command';
+  // A `find` that follows links and writes was read whole: where it walks is what nothing here can list, so it is asked.
+  if (u.why === guardCrossProjectWriteState.shell.FOLLOWS_AND_WRITES) {
+    global.BLOCK_DETAIL = { branch: 'find-follows' };
+    blockCall(guardCrossProjectWriteState.payload, 'critical',
+      `Asking: ${u.why}, past this workspace too - approve only if you meant what it can reach, or drop -L / -follow.`);
+  }
   global.BLOCK_DETAIL = { branch: 'unread', why: u.why };
   // a subagent: refused whatever the session was allowed - an unread script may write past the boundary
   if (guardCrossProjectWriteState.SEAT) {

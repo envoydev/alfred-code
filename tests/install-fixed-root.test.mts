@@ -249,6 +249,16 @@ test('fixed root move: a source holding both store names moves both', () =>
     unchanged(open, snapshot(open), run(open), new RegExp(`!! data root: \\.alfred/\\.gitignore does not keep \\${OLDER} out of git`));
 });
 
+test('fixed root move: the move carries variables.json and .variables.bak', () =>
+{
+    const p = project({ files: OLD('var/data', { 'var/data/variables.json': '{"Memory": "custom"}\n', 'var/data/.variables.bak': 'K=v\n' }) });
+    const r = run(p);
+    assert.strictEqual(r.ok, true, r.out);
+    assert.strictEqual(read(p, '.alfred/variables.json'), '{"Memory": "custom"}\n');
+    assert.strictEqual(read(p, '.alfred/.variables.bak'), 'K=v\n');
+    assert.ok(!has(p, 'var/data'), 'nothing is left behind: both entries are the stack\'s by name');
+});
+
 test('fixed root move: two sources, K first; an entry both hold is a clash unless it merges', () =>
 {
     const files = { 'var/a/docs/a.md': 'doc\n', 'var/a/state/x.json': 'ax\n', 'var/b/.variables': 'K=v\n', 'var/b/state/y.json': 'by\n', 'var/b/state/x.json': 'bx\n' };

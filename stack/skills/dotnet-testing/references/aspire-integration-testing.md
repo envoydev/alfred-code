@@ -16,9 +16,7 @@ Container-backed, end-to-end tests that boot the real Aspire AppHost in-process 
 
 ```xml
 <PackageReference Include="Aspire.Hosting.Testing" />
-<PackageReference Include="xunit.v3" />
-<PackageReference Include="xunit.runner.visualstudio" />   <!-- with Microsoft.NET.Test.Sdk, the VSTest mode only - references/library-routing.md -->
-<PackageReference Include="Microsoft.NET.Test.Sdk" />
+<PackageReference Include="xunit.v3" />   <!-- for `dotnet test`, global.json also needs "test": { "runner": "Microsoft.Testing.Platform" }; the VSTest set is in references/library-routing.md -->
 <PackageReference Include="Npgsql" />      <!-- the Respawn reset below opens a real connection -->
 <PackageReference Include="Respawn" />
 ```

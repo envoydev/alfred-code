@@ -95,6 +95,17 @@ test('a cleared line, a part off and the whole hook off keep a read silent', () 
   for (const off of ['guard-data-class:dumps', 'guard-data-class']) silent(run(other, payload, { ALFRED_CODE_HOOKS_OFF: off }));
 });
 
+// git cannot take a file back out of a folder the list excludes, and neither does this list: a `!` folder line clears the
+// listed line that names the same folder, never a part of a wider one.
+test('a ! folder line undoes its own listed line alone', () => {
+  const dir = project({ 'hr/docs/x.txt': 'x\n' });
+  const verdict = (list: string) => { put(dir, '.alfred/.sensitive-paths', list); return verdictOf(read(dir, 'hr/docs/x.txt')); };
+  const listed = verdict('hr/**\n');
+  assert.notEqual(listed, 0, 'the list stops the read');
+  for (const list of ['hr/**\n!docs\n', 'hr/**\n!hr/\n', 'hr/\n!hr/docs/\n']) assert.equal(verdict(list), listed, list);
+  for (const list of ['hr/\n!hr/\n', 'hr/**\n!hr/**\n']) assert.equal(verdict(list), 0, list);
+});
+
 test('an untracked xlsx gets one ask from route 2, the documents part off leaves the dump ask', () => {
   const dir = csvProject();
   const both = decision(read(dir, 'data/prices.xlsx')).permissionDecisionReason;
@@ -254,6 +265,52 @@ test('a file outside the project asks without the clear-line sentence', () => {
   assert.ok(!reason.includes('clears it') && !reason.includes('.sensitive-paths'));
 });
 
+const readAt = (dir: string, file: string) => run(dir, { tool_name: 'Read', tool_input: { file_path: file } });
+const asked = (dir: string, file: string, why: string) => assert.equal(verdictOf(readAt(dir, file)), 'ask', why);
+const dumpIn = (folder: string) => path.join(folder, 'orders.csv');
+
+test('an absolute folder line of the clear list clears the outside files that really lie in that folder', () => {
+  const dir = project();
+  const base = outside({ 'lab/orders.csv': Buffer.alloc(BIG, 'a'), 'lab/deep/orders.csv': Buffer.alloc(BIG, 'a') });
+  asked(dir, dumpIn(path.join(base, 'lab')), 'no line yet');
+  put(dir, '.alfred/.sensitive-paths', `!${path.join(base, 'lab')}${path.sep}\n`);
+  silent(readAt(dir, dumpIn(path.join(base, 'lab'))));
+  silent(readAt(dir, dumpIn(path.join(base, 'lab', 'deep'))));
+});
+
+test('the folder line counts on the real path, through a link to the folder', { skip: process.platform === 'win32' }, () => {
+  const dir = project();
+  const base = outside({ 'lab/orders.csv': Buffer.alloc(BIG, 'a') });
+  fs.symlinkSync(path.join(base, 'lab'), path.join(base, 'short'), 'dir');
+  put(dir, '.alfred/.sensitive-paths', `!${base}/short/\n`);
+  silent(readAt(dir, dumpIn(path.join(base, 'lab'))));
+  silent(readAt(dir, dumpIn(path.join(base, 'short'))));
+});
+
+test('a folder line clears nothing beside, above or linked out of its folder', () => {
+  const dir = project();
+  const base = outside({ 'lab/x.txt': 'x', 'lab-old/orders.csv': Buffer.alloc(BIG, 'a'), 'orders.csv': Buffer.alloc(BIG, 'a'), 'real/orders.csv': Buffer.alloc(BIG, 'a') });
+  put(dir, '.alfred/.sensitive-paths', `!${path.join(base, 'lab')}${path.sep}\n`);
+  asked(dir, dumpIn(path.join(base, 'lab-old')), 'a folder that only starts with the name');
+  asked(dir, dumpIn(base), 'the folder above');
+  asked(dir, dumpIn(path.join(base, 'real')), 'a folder beside');
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(dumpIn(path.join(base, 'real')), path.join(base, 'lab', 'linked.csv'));
+    asked(dir, path.join(base, 'lab', 'linked.csv'), 'a link in the folder that leads out of it');
+  }
+});
+
+test('only an absolute folder line clears an outside file', () => {
+  const dir = project();
+  const base = outside({ 'lab/orders.csv': Buffer.alloc(BIG, 'a') });
+  const lab = path.join(base, 'lab');
+  const root = path.parse(base).root;
+  for (const line of [`!${lab}`, `!${dumpIn(lab)}`, `!${lab}${path.sep}**`, `!${base}${path.sep}*${path.sep}`, '!lab/', '!**', `!${root}`, `${lab}${path.sep}`]) {
+    put(dir, '.alfred/.sensitive-paths', `${line}\n`);
+    asked(dir, dumpIn(lab), line);
+  }
+});
+
 test('a session started in a subfolder judges the whole repo for names and paths', () => {
   const dir = codeProject();
   put(dir, 'docs/readme.md', 'notes');
@@ -307,6 +364,47 @@ test('E2: an async arrow held in an object key is a project name, a type annotat
   assert.equal(verdictOf(r), 'ask');
   assert.ok(blockText(r).includes('Remove: otherThing.'), r.stderr);
   silent(search(dir, 'react onChange event typescript type'));
+});
+
+test('B10-2: a path or a name is refused through the punctuation around it, a public question still passes', () => {
+  const dir = codeProject();
+  for (const query of ['why does it throw in src/pricing.js?', `${'.'.repeat(120000)}x applyDiscount`, 'src/pricing.js:42: boom', 'src\\pricing.js throws', 'why applyDiscount?', 'Book::applyDiscount rounds wrong'])
+    assert.equal(verdictOf(search(dir, query)), 'ask', query);
+  for (const query of ['why does fs.rmSync throw EBUSY?', 'next.js getServerSideProps: when?', 'List<OrderLine> in C#?']) silent(search(dir, query));
+});
+
+test('B10-1: a name the repository holds and never declares passes, one beside it that it declares is named alone', () => {
+  const dir = codeProject();
+  silent(search(dir, 'node maxRetries option'));
+  const reason = decision(search(dir, 'maxRetries applyDiscount clampPercent')).additionalContext;
+  assert.ok(reason.includes('Remove: applyDiscount, clampPercent.'), reason);
+});
+
+test('B10-6: a cwd in no repository, or one that is gone, is judged from the project root', () => {
+  const dir = codeProject();
+  const outside = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'data-class-out-')));
+  made.push(outside);
+  for (const cwd of [outside, path.join(outside, 'gone')])
+    assert.equal(verdictOf(run(dir, { cwd, tool_name: 'WebSearch', tool_input: { query: 'why does applyDiscount round' } })), 'ask', cwd);
+});
+
+test('B10-3: a UTF-16 export with 25 emails asks as its UTF-8 copy does', () => {
+  const text = Array.from({ length: 25 }, (_, i) => `Person ${i}\tperson${i}@acme-corp.io`).join('\r\n');
+  const dir = project({ 'people.txt': text, 'people16.txt': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]) });
+  for (const file of ['people.txt', 'people16.txt']) assert.ok(decision(read(dir, file)).permissionDecisionReason.includes('25 emails'), file);
+});
+
+test('B10-4: a seat is denied with no word of the line that clears a file', () => {
+  const dir = csvProject();
+  const r = read(dir, 'docs/contract.pdf', { agent_id: 'seat-1' });
+  assert.equal(verdictOf(r), 'deny');
+  assert.ok(!blockText(r).includes('.sensitive-paths') && !blockText(r).includes("'!"), blockText(r));
+});
+
+test('B10-13: the prompt names the whole file, a full stop in its name included', () => {
+  const dir = project({ 'docs/Contract No. 12.pdf': 'pdf' });
+  const said = decision(read(dir, 'docs/Contract No. 12.pdf')).permissionDecisionReason;
+  assert.ok(said.includes('Read of docs/Contract No. 12.pdf: it is a business document'), said);
 });
 
 test('E2: the project\'s own code under public/ is searched, its vendored copies are not', () => {

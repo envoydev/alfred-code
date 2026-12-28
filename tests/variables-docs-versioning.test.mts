@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dataIgnoreText } from '../stack/mcp/data-root.mts';
+import { heldValues, heldFile } from './variables-fixture.mts';
 
 const CLI = path.join(import.meta.dirname, '..', 'scripts', 'variables.js');
 const KEY = 'ALFRED_CODE_DOCS_VERSIONING';
@@ -26,7 +27,8 @@ function repo(t: TestContext, { scope = 'project', rootIgnore, dataIgnore, varia
     if (dataIgnore !== undefined) fs.writeFileSync(path.join(dir, '.alfred', '.gitignore'), dataIgnore);
     return dir;
 }
-const shape = (mode: string, scope = 'project', docsPath = '.alfred/docs') => dataIgnoreText({ root: '.alfred', docsPath, mode, scope });
+// The fixtures hold a `.variables` (an unconverted project), so the root's own file re-includes both names.
+const shape = (mode: string, scope = 'project', docsPath = '.alfred/docs') => dataIgnoreText({ root: '.alfred', docsPath, mode, scope, reinclude: ['variables.json', '.variables'] });
 const read = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const set = (dir: string, ...args: string[]) =>
 {
@@ -37,11 +39,11 @@ const ignored = (dir: string, rel: string): boolean => spawnSync('git', ['check-
 // A rule with no leading slash matches the folder at every depth, so it stays and the top folder alone is re-included.
 const UNANCHORED_EDIT = '.alfred/\n!/.alfred/\n/.alfred/*\n!/.alfred/docs/\n';
 const vars = (dir: string) => read(path.join(dir, '.alfred', '.variables'));
-// git ignores `.variables` under a root `.alfred/` rule, so a set lands in settings.local.json (D6): read either home.
+// git ignores the variables file under a root `.alfred/` rule, so a set lands in settings.local.json (D6): read either home.
 const valueOf = (dir: string): string | undefined =>
 {
     const local = JSON.parse(read(path.join(dir, '.claude', 'settings.local.json')) ?? '{}') as { env?: Record<string, string> };
-    return /^ALFRED_CODE_DOCS_VERSIONING=(.*)$/m.exec(vars(dir) ?? '')?.[1] ?? local.env?.ALFRED_CODE_DOCS_VERSIONING;
+    return heldValues(path.join(dir, '.alfred')).ALFRED_CODE_DOCS_VERSIONING ?? local.env?.ALFRED_CODE_DOCS_VERSIONING;
 };
 
 test('set git with the docs root ignored prints the line and writes nothing', (t) =>
@@ -69,7 +71,7 @@ test('set git with the docs tracked writes as today', (t) =>
     const dir = repo(t, { dataIgnore: shape('git') });
     const got = set(dir, `${KEY}=git`);
     assert.strictEqual(got.status, 0, got.out);
-    assert.match(vars(dir) ?? '', new RegExp(`^${KEY}=git$`, 'm'));
+    assert.strictEqual(heldValues(path.join(dir, '.alfred'))[KEY], 'git');
 });
 
 test('set local never meets the gate', (t) =>
@@ -88,7 +90,7 @@ test('--track-docs leaves the rest of the data root ignored', (t) =>
     assert.strictEqual(read(path.join(dir, '.gitignore')), UNANCHORED_EDIT);
     assert.strictEqual(ignored(dir, '.alfred/docs/a.md'), false);
     assert.strictEqual(ignored(dir, '.alfred/state/x'), true);
-    assert.match(vars(dir) ?? '', new RegExp(`^${KEY}=git$`, 'm'));
+    assert.strictEqual(heldValues(path.join(dir, '.alfred'))[KEY], 'git');
     const again = set(dir, '--track-docs', `${KEY}=git`);
     assert.strictEqual(again.status, 0, again.out);
     assert.strictEqual(read(path.join(dir, '.gitignore')), UNANCHORED_EDIT, 'a re-run changes nothing');
@@ -128,16 +130,16 @@ test('--track-docs over the stack\'s own data-root ignore sets git and reports s
     assert.strictEqual(read(path.join(dir, '.gitignore')), null, 'no root rule exists, none is made');
     assert.strictEqual(ignored(dir, '.alfred/docs/a.md'), false);
     assert.strictEqual(ignored(dir, '.alfred/state/x'), true);
-    assert.match(vars(dir) ?? '', new RegExp(`^${KEY}=git$`, 'm'));
+    assert.strictEqual(heldValues(path.join(dir, '.alfred'))[KEY], 'git');
 });
 
 test('--track-docs keeps a linked child\'s overlay line', (t) =>
 {
-    const child = `${dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'local', scope: 'project' })}/docs/.branches/\n`;
+    const child = `${dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'local', scope: 'project', reinclude: ['variables.json', '.variables'] })}/docs/.branches/\n`;
     const dir = repo(t, { dataIgnore: child });
     const got = set(dir, '--track-docs', `${KEY}=git`);
     assert.strictEqual(got.status, 0, got.out);
-    assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', linkedChild: true }));
+    assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', linkedChild: true, reinclude: ['variables.json', '.variables'] }));
 });
 
 test('--track-docs from a local-scope install adds no !/.variables line', (t) =>
@@ -314,7 +316,7 @@ test('no .git anywhere up the tree: git cannot ignore anything, so the call sets
     fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
     const got = set(dir, `${KEY}=git`);
     assert.strictEqual(got.status, 0, got.out);
-    assert.match(vars(dir) ?? '', new RegExp(`^${KEY}=git$`, 'm'));
+    assert.strictEqual(heldValues(path.join(dir, '.alfred'))[KEY], 'git');
 });
 
 test('a root that is a link into a repository git refuses is no verdict either', (t) =>
@@ -334,6 +336,6 @@ test('a root that is a link into a repository git refuses is no verdict either',
     const got = spawnSync(process.execPath, [CLI, 'set', '--root', link, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: outside, CLAUDE_CONFIG_DIR: path.join(outside, 'acct'), GIT_CONFIG_NOSYSTEM: '1', GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
     assert.strictEqual(got.status, 3, `${got.stdout}${got.stderr}`);
     assert.match(got.stderr, /git could not tell whether/);
-    assert.strictEqual(fs.existsSync(path.join(sub, '.alfred', '.variables')), false, 'nothing is written');
+    assert.strictEqual(fs.existsSync(heldFile(path.join(sub, '.alfred'))), false, 'nothing is written');
     assert.strictEqual(fs.readFileSync(path.join(sub, '.claude', 'alfred-code.stamp'), 'utf8'), before, 'the stamp is unchanged');
 });

@@ -7,11 +7,9 @@ argument-hint: "<the task, feature or bug>"
 
 # Solve Task - the gated single-chat vertical
 
-One task/feature/bug, six steps, the user holds each gate.
-
 ## When to use
 
-- One task in this chat - not the dispatched multi-agent flow (task-solve-cross), not greenfield, not a one-line edit.
+- One task in this chat - not the dispatched multi-agent flow (task-solve-cross), not greenfield.
 
 ## State - the plan folder is truth and cursor
 
@@ -46,10 +44,13 @@ Leftovers: <what this run started and did not finish | none>
 
 `none` is an answer, an omitted line is not.
 
+These fields go with a flow stop and with the close. An answer to a side question carries none of them. A step
+that waits is named: `Progress: 3 of 4 steps - step 4 waits for your OK: commit`.
+
 **Every ask marks exactly one option `(Recommended)`, listed first** - the move this stop's rule
-recommends, the reason in its description. An unmarked ask is malformed: rebuild it. A multi-select question marks one option too - or asks each judgment item as its own yes/no
+recommends, the reason in its description. A multi-select question marks one option too - or asks each judgment item as its own yes/no
 question; every option marked reads as a blanket approval. The templates mark the usual pick;
-a stop's rule may move the mark, never add a second. A step-done stop:
+a stop's rule may move the mark. A step-done stop:
 
 ```ask
 <Step> done - <artifact path>. Continue to <next step>: <the one reason it is next>.
@@ -57,8 +58,8 @@ a stop's rule may move the mark, never add a second. A step-done stop:
 - 'Route back to <step>' - <the gap>
 - 'Resume in a fresh session' - required past the fresh-session trigger below
 ```
-A reply that ASKS is no pick: answer it and end the turn - the stop stays open. Options are
-concrete; free text comes through the built-in Other. Without such a tool, list the same options in plain
+A reply that ASKS is no pick: answer it and end the turn - the stop stays open. Any
+free text comes through the built-in Other. Without such a tool, list the same options in plain
 text and END THE TURN.
 
 **The fresh-session resume.** A fresh session (`/clear`) resumes from the plan folder alone. Once the cycle has crossed the install's
@@ -110,17 +111,17 @@ On `standard`, the same check decides this step - `references/full-spec.md` hold
 
 Its `path: gated` is final. Its `path: merged` you may raise to gated, never lower.
 
-On `path: merged`, steps 1 and 2 are ONE step, run by `references/full-spec.md`. Step 3's read and its `habits-execution-strategy` load come first (`mechanics: read` in `Result:`), then the audit's eight-field block printed as recorded through `gate` - never the bare verdict. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then ONE approval ask in place of step 3's:
+On `path: merged`, steps 1 and 2 are ONE step, run by `references/full-spec.md`. Step 3's read and its `habits-execution-strategy` load come first (`mechanics: read` in `Result:`), then the audit's eight-field block printed as recorded through `gate` - never the bare verdict. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then ONE ask in place of step 3's:
 
 ```ask
-Full spec - designed and audited in one step (<the Passes: line>; <the Gated: verdict>). Build it as planned <in this session | through the seats>: <the mode-fit reason>.
+Full spec - designed and audited in one step (<the Passes: line>; <the Gated: verdict>). Build it as planned <in this session | through the seats>: <the mode-fit reason>. Plan: `<plan path>`
 - 'Build as planned - in this session (Recommended)' - <why the tasks fit one chat>
 - 'Build as planned - dispatch the agent seats' - <independent tasks that build in parallel>
 - 'Build as planned - dispatch the seats one at a time' - <4+ serial cards in one tree>
 - 'Not yet - changes needed' - edit the plan, or I ask what to change
 ```
 
-The stamps are step 2's and 3's (`gate`, `approve --mode <session|agents|serial>`), and the mark follows step 3's mode-fit rule.
+Stamps as steps 2 and 3 (`gate`, `approve --mode <session|agents|serial>`), and the mark follows step 3's mode-fit rule.
 
 ## The steps
 
@@ -128,7 +129,7 @@ Each step that names a skill INVOKES it via the Skill tool, again on every new c
 line names: a POINTER for the user to type, never a call.
 
 1. **DESIGN** - run `task-design`, with `habits-clarify` loaded first, once the `Size:` and `Spec:` lines
-   are printed. It writes and syncs `<feature>.md`, design rules settled IN it. Copy each number, period, count or list in the request verbatim into the plan's task line; an open point in the request is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed. *Stop* -
+   are printed. It writes and syncs `<feature>.md`, design rules settled IN it. Copy each number, period, count or list in the request verbatim into the plan's task line; an open point in the request is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed. After `auto-run on present`, ask them all in ONE first ask. *Stop* -
    none on a full spec (above).
 2. **GATE** - run `task-verify-plan` over the plan in the mode step 1 ran - no mode ask. It
    records its eight-field block through `gate`: `Gated: passed`; `passed - <N> fixes applied` for the
@@ -151,7 +152,7 @@ line names: a POINTER for the user to type, never a call.
    options each NAMING the mode:
 
    ```ask
-   The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>.
+   The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>. Plan: `<plan path>`
    - 'Approve - build in this session (Recommended)' - <why the tasks fit one chat>
    - 'Approve - dispatch the agent seats' - <independent tasks that build in parallel>
    - 'Approve - dispatch the seats one at a time' - <4+ serial cards in one tree>
@@ -162,7 +163,7 @@ line names: a POINTER for the user to type, never a call.
    The mark moves to the seats option when the mode-fit rule picks it for THIS plan, and to the fresh option where the resume rule above marks it. Approval and mode arrive as one answer; an Other answer
    with no mode is re-asked, never defaulted (a mode the invocation named leaves approve / not-yet).
    Record it with `approve --mode <session|agents|serial>` after the answer, quoting the pick as the approval
-   words - nothing builds without it.
+   words.
 4. **BUILD** - per the approved mode:
    - *session*: run `task-implement` (it ticks tasks via the script).
    - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
@@ -180,7 +181,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Wait for the blocker to clear' - stop until you say go
    ```
 
-   Auto-run: no ask (`## Failed work under auto-run`).
+   Auto-run: see `## Failed work under auto-run`.
 
    The harness compacting the context mid-build is a stop too (under AUTO, one line, then continue):
 
@@ -234,7 +235,7 @@ line names: a POINTER for the user to type, never a call.
 
    ```ask
    Next: <the deferred item or follow-up>. It opens a NEW cycle in a NEW plan folder.
-   - 'Start it here (Recommended)' - a new cycle in this chat, from step 1
+   - 'Start it here (Recommended)' - a new cycle from step 1, no Skill call
    - 'Leave it for later' - named in Leftovers
    - 'Start it in a fresh session' - the resume block ends this turn; this context stays behind
    ```
@@ -259,9 +260,8 @@ line names: a POINTER for the user to type, never a call.
 
 ## Do not
 
-- Never pass a stop without the user's explicit word, and never approve the plan yourself - the
-  APPROVE stamp records the user's decision, not yours; an answer that names no build mode
-  approves nothing.
+- Never pass a stop without the user's explicit word, and never approve the plan yourself; an answer
+  that names no build mode approves nothing.
 - Never dispatch a seat the user did not choose at a stop - dispatch is explicit-only house-wide.
 
 Flat plans (until 4.0.0) are stamped in the file.

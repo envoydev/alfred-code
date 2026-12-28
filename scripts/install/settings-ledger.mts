@@ -1,9 +1,9 @@
 // The ledger half of a write: the wirings and env rows the run manages.
 import { valueHash } from './stamp-command.mts';
-import { plain } from './settings-shape.mts';
 import { fileOf, hookCommand } from './settings-hooks.mts';
 import type { HookSpecRow, HookSpecParts, Settings, Env, Migrations, Rows, Log } from './settings-types.mts';
 import { isStackKey } from './settings-env.mts';
+import { isPlainObject } from '../core/values.mts';
 
 // --- R10 THE LEDGER ------------------------------------------------------------------------------
 // What this run MANAGES in the settings files, recorded in the stamp (`managed-env`, `managed-deny`,
@@ -18,7 +18,7 @@ const wiringId = (event: string, matcher: string, command: string): string => va
 export function wiringsOf(hooks: unknown): { event: string, hook: string, id: string }[]
 {
     const out = [];
-    for (const [event, entries] of Object.entries(plain(hooks) ? hooks : {}))
+    for (const [event, entries] of Object.entries(isPlainObject(hooks) ? hooks : {}))
         for (const entry of Array.isArray(entries) ? entries : [])
             for (const h of entry && Array.isArray(entry.hooks) ? entry.hooks : [])
                 if (h && typeof h.command === 'string')
@@ -49,7 +49,7 @@ export function releaseWirings(specs: HookSpecRow[] | null | undefined): Set<str
 export function unwireIds(data: Settings, ids: Set<string>): { event: string, hook: string }[]
 {
     const gone: { event: string, hook: string }[] = [];
-    if (!ids.size || !plain(data.hooks)) return gone;
+    if (!ids.size || !isPlainObject(data.hooks)) return gone;
     for (const [event, entries] of Object.entries(data.hooks))
     {
         if (!Array.isArray(entries)) continue;
@@ -80,7 +80,7 @@ function renamedFrom(key: string, value: unknown, before: Env, migrations: Migra
 // The env half, for one file: the drop, then the managed map. `release` is every key the catalog ships;
 // `seedsOf(key)` what the stack ever seeded it with (the fallback's evidence); `written` the keys this
 // run overwrites by contract, with the value it wrote.
-export function ledgerEnv({ name, env, before, prior, release, seedsOf, written, kept = [], migrations, log }: { name: string, env: Env, before: Env, prior: Rows | null, release: Set<string>, seedsOf: (key: string) => string[], written: Env, kept?: string[], migrations: Migrations, log: Log }): { managed: Rows, changed: boolean }
+export function ledgerEnv({ name, env, before, prior, release, seedsOf, written, kept = [], migrations, log, labelOf = () => name }: { name: string, env: Env, before: Env, prior: Rows | null, release: Set<string>, seedsOf: (key: string) => string[], written: Env, kept?: string[], migrations: Migrations, log: Log, labelOf?: (key: string) => string }): { managed: Rows, changed: boolean }
 {
     let changed = false;
     if (prior)
@@ -111,7 +111,7 @@ export function ledgerEnv({ name, env, before, prior, release, seedsOf, written,
         const was = from || key;
         if (!prior) { if (seedsOf(key).includes(String(v))) managed[key] = hash; continue; }
         if (prior[was] === hash) managed[key] = hash;
-        else if (Object.hasOwn(prior, was)) log(`  ${name} env: ${key} changed since the stack wrote it - yours from here on, kept (${String(v).length} chars)`);
+        else if (Object.hasOwn(prior, was)) log(`  ${labelOf(key)} env: ${key} changed since the stack wrote it - yours from here on, kept (${String(v).length} chars)`);
     }
     return { managed, changed };
 }

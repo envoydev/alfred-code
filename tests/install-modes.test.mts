@@ -4,10 +4,13 @@
 // reads the files the run left.
 import assert from 'node:assert';
 import fs from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import * as layoutModule from '../stack/hooks/layout.mts';
+import { jsonNameOf, LIST_KEYS, splitList } from '../stack/hooks/layout-variables.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 import modelWindows from '../stack/hooks/model-windows.json' with { type: 'json' };
 import * as rt from '../scripts/install/runtime.mts';
 import { endOf, stallOf } from '../stack/skills/mode-output-scoring/scripts/scorecard-effects.mts';
@@ -44,15 +47,50 @@ const readOr = (file: string): string | null => { try { return fs.readFileSync(f
 const localFile = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
 const local = (repo: string): LocalData => json(localFile(repo)) || {};
 const envIn = (repo: string, name: string): Record<string, string> => ((json(path.join(repo, '.claude', name)) || {}).env || {});
-const varsFile = (repo: string): string => path.join(repo, '.alfred', '.variables');
-const varsOf = (repo: string): Record<string, string> => ((layout.readDotenv(varsFile(repo)) || {}).values || {});
+// An older install's file: a `prepare` plants it on purpose, so the run under test starts from the unconverted state.
+const oldVarsFile = (repo: string): string => path.join(repo, '.alfred', '.variables');
+const dataOf = (repo: string): string => path.join(repo, '.alfred');
+// What the run left: the values and the text of whichever file holds them.
+const varsOf = (repo: string): Record<string, string> => heldValues(dataOf(repo));
+const varsText = (repo: string): string | null => readOr(heldFile(dataOf(repo)));
 const ledgerText = (repo: string): string => readOr(path.join(repo, '.claude', 'alfred-code.stamp')) || '';
 const modeBlock = (env: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(env).filter(([k]) => layout.MODE_KEYS.includes(k)));
 const putLocal = (repo: string, obj: unknown): void => { fs.mkdirSync(path.join(repo, '.claude'), { recursive: true }); fs.writeFileSync(localFile(repo), `${JSON.stringify(obj, null, 2)}\n`); };
-const putVars = (repo: string, lines: string[]): void => { fs.mkdirSync(path.dirname(varsFile(repo)), { recursive: true }); fs.writeFileSync(varsFile(repo), `${lines.join('\n')}\n`); };
+const putVars = (repo: string, lines: string[]): void => { fs.mkdirSync(dataOf(repo), { recursive: true }); fs.writeFileSync(oldVarsFile(repo), `${lines.join('\n')}\n`); };
+// A team edit between two runs: the held file's values, changed, written back to that same file in its own format.
+const editVars = (repo: string, edit: (values: Record<string, string>) => Record<string, string>): void =>
+{
+    const file = heldFile(dataOf(repo));
+    const was = varsOf(repo);
+    const next = edit({ ...was });
+    fs.mkdirSync(dataOf(repo), { recursive: true });
+    if (!file.endsWith('.json'))
+    {
+        // The raw lines stay as they are (comments, order): a changed key is replaced in place, a gone key's line leaves, a new key is appended.
+        const kept = (readOr(file) ?? '').split('\n').filter(Boolean).filter((l) => { const k = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/.exec(l)?.[1]; return !k || !(k in was) || k in next; })
+            .map((l) => { const m = /^(\s*(?:export\s+)?)([A-Za-z_]\w*)(\s*=\s*)/.exec(l); return m && m[2]! in next && next[m[2]!] !== was[m[2]!] ? `${m[1]}${m[2]}${m[3]}${next[m[2]!]}` : l; });
+        const added = Object.entries(next).filter(([k]) => !(k in was)).map(([k, v]) => `${k}=${v}`);
+        fs.writeFileSync(file, `${[...kept, ...added].join('\n')}\n`);
+        return;
+    }
+    const body = Object.fromEntries(Object.entries(next).map(([k, v]) => [jsonNameOf(k), LIST_KEYS.includes(k) ? splitList(v) : v]));
+    fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`);
+};
 const ignoreLocal = (repo: string): void => fs.writeFileSync(path.join(repo, '.gitignore'), '.claude/settings.local.json\n');
 const windows = (repo: string) => Object.fromEntries(Object.entries(local(repo).modelSettings || {}).map(([id, v]): [string, number | undefined] => [id, v.autoCompactWindow]).filter(([, v]) => v !== undefined));
 const scopeArgs = (scope: string, more: string[] = []): string[] => ['--scope', scope, ...more];
+
+test('editVars keeps a dotenv file\'s comments and line order: a changed key in place, a gone key\'s line out, a new key last', () =>
+{
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-editvars-'));
+    try
+    {
+        putVars(repo, ['# team notes', 'ALFRED_CODE_HISTORY=5', 'NOT A LINE', COMPACT + '=1', 'ALFRED_CODE_MEMORY=custom']);
+        editVars(repo, (values) => { const { [COMPACT]: _gone, ...rest } = values; return { ...rest, ALFRED_CODE_HISTORY: '7', ALFRED_CODE_SCORING: '1' }; });
+        assert.strictEqual(fs.readFileSync(oldVarsFile(repo), 'utf8'), '# team notes\nALFRED_CODE_HISTORY=7\nNOT A LINE\nALFRED_CODE_MEMORY=custom\nALFRED_CODE_SCORING=1\n');
+    }
+    finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
 
 test('setAside: the block leaves the env and comes back in place; a 3.10 name is held under its new one; a pass\'s mode key goes', () =>
 {
@@ -113,11 +151,12 @@ for (const scope of ['local', 'project', 'user'])
             const { outs, steps } = seedRun(['install', 'update', 'update'], SEL, {
                 plugins: PLUGINS, args: [scopeArgs(scope), scopeArgs(scope, ['--installed-only']), scopeArgs(scope, ['--installed-only'])],
                 prepare: (repo: string) => { ignoreLocal(repo); putLocal(repo, { env: { MY_KEY: 'a', ...block } }); if (vars.length) putVars(repo, vars); },
-                each: (repo) => ({ block: modeBlock(envIn(repo, 'settings.local.json')), vars: readOr(varsFile(repo)), local: readOr(localFile(repo)), stamp: ledgerText(repo) }),
+                each: (repo) => ({ block: modeBlock(envIn(repo, 'settings.local.json')), vars: varsOf(repo), text: varsText(repo), local: readOr(localFile(repo)), stamp: ledgerText(repo) }),
             });
             for (const [i, s] of steps.entries()) assert.deepStrictEqual(s.block, block, `step ${i} (${vars.length ? 'team lines' : 'no lines'})\n${outs[i]}`);
-            assert.strictEqual(stepAt(steps, 2).vars, stepAt(steps, 1).vars, '.variables unchanged by the update');
-            if (vars.length) for (const line of vars) assert.ok(stepAt(steps, 2).vars?.includes(line), `the team's line stays: ${line}`);
+            assert.deepStrictEqual(stepAt(steps, 2).vars, stepAt(steps, 1).vars, 'the variables file unchanged by the update');
+            assert.strictEqual(stepAt(steps, 2).text, stepAt(steps, 1).text, 'the variables file keeps its bytes through the update');
+            if (vars.length) for (const line of vars) assert.strictEqual(stepAt(steps, 2).vars[line.split('=')[0]!], line.split('=')[1], `the team's line stays: ${line}`);
             for (const s of steps) assert.doesNotMatch(s.stamp, /managed-env:[^\n]*settings\.local\.json:ALFRED_CODE_(AUTO_RUN|AUTO_COMPACT|SCORING|SCORING_LEVEL)=/, 'no local-file ledger row names a mode key');
             assert.strictEqual(stepAt(steps, 2).local, stepAt(steps, 1).local, 'a re-run changes the local file in no byte');
         }
@@ -150,7 +189,7 @@ test('the migration: a .variables 0 leaves, a 1 stays, the mode file\'s 0 stays'
         const { outs, result } = seedRun(['install', 'update'], SEL, {
             plugins: PLUGINS, args: [scopeArgs('project'), scopeArgs('project', ['--installed-only'])],
             prepare: (repo) => { ignoreLocal(repo); putLocal(repo, { env: { [COMPACT]: '0' } }); },
-            each: (repo, i) => { if (i === 0) putVars(repo, [...(readOr(varsFile(repo)) || '').split('\n').filter(Boolean), line]); return null; },
+            each: (repo, i) => { if (i === 0) editVars(repo, (values) => ({ ...values, [COMPACT]: line.split('=')[1]! })); return null; },
             inspect: (repo) => ({ vars: varsOf(repo), env: envIn(repo, 'settings.local.json') }),
         });
         assert.strictEqual(Object.hasOwn(result.vars, COMPACT), kept, `${line}\n${nth(outs, 1)}`);
@@ -192,7 +231,7 @@ test('--auto-compact off at local scope over a tracked .variables holding 1: ref
     const { outs, steps } = seedRun(['install', 'update'], SEL, {
         plugins: PLUGINS, args: [scopeArgs('local'), scopeArgs('local', ['--installed-only', '--auto-compact', 'off'])],
         prepare: (repo) => { ignoreLocal(repo); putVars(repo, ['ALFRED_CODE_AUTO_COMPACT=1']); rt.execCommand('git', ['-C', repo, 'add', '-f', '.alfred/.variables']); },
-        each: (repo) => ({ vars: readOr(varsFile(repo)), local: readOr(localFile(repo)) }),
+        each: (repo) => ({ vars: varsText(repo), local: readOr(localFile(repo)) }),
     });
     assert.match(nth(outs, 1), /!! variables: ALFRED_CODE_AUTO_COMPACT - \.variables is tracked here/, nth(outs, 1));
     assert.strictEqual(stepAt(steps, 1).vars, stepAt(steps, 0).vars);
@@ -206,8 +245,8 @@ test('the team\'s 1 is copied into the mode file once; then the mode file is the
         prepare: ignoreLocal,
         each: (repo, i) =>
         {
-            if (i === 0) putVars(repo, [...(readOr(varsFile(repo)) || '').split('\n').filter((l) => l && !l.startsWith(COMPACT)), 'ALFRED_CODE_AUTO_COMPACT=1']);
-            if (i === 1) putVars(repo, (readOr(varsFile(repo)) || '').split('\n').filter((l) => l && !l.startsWith(COMPACT)));
+            if (i === 0) editVars(repo, (values) => ({ ...values, [COMPACT]: '1' }));
+            if (i === 1) editVars(repo, (values) => Object.fromEntries(Object.entries(values).filter(([k]) => k !== COMPACT)));
             return { env: envIn(repo, 'settings.local.json'), data: local(repo), text: readOr(localFile(repo)) };
         },
     });
@@ -220,7 +259,7 @@ test('the team\'s 1 is copied into the mode file once; then the mode file is the
     const { result } = seedRun(['install', 'update'], SEL, {
         plugins: PLUGINS, args: [scopeArgs('project'), scopeArgs('project', ['--installed-only'])],
         prepare: (repo) => { ignoreLocal(repo); putLocal(repo, { env: { [COMPACT]: '0' } }); },
-        each: (repo, i) => { if (i === 0) putVars(repo, ['ALFRED_CODE_AUTO_COMPACT=1']); return null; },
+        each: (repo, i) => { if (i === 0) editVars(repo, () => ({ [COMPACT]: '1' })); return null; },
         inspect: (repo) => ({ env: envIn(repo, 'settings.local.json'), data: local(repo) }),
     });
     assert.strictEqual(result.env[COMPACT], '0');
@@ -400,3 +439,75 @@ test('uninstall takes both keys out and keeps the user\'s own', POSIX_ONLY, () =
     assert.strictEqual((after.env || {}).MY_KEY, 'a');
 });
 const pick = (o: Record<string, string>, keys: string[]): Record<string, string> => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k] as string]));
+
+// Agent targets, Task 6: with Claude Code left out the refresh writes nothing, and the tuning an earlier run wrote is named once.
+const stampLine = (repo: string, key: string): string => ledgerText(repo).split('\n').find((l) => l.startsWith(`${key}:`)) || '';
+// A project root whose settings.local.json holds `data`. `git init` makes the folder its own repository, so the mode file
+// resolves to the folder itself whatever TMPDIR is (ownsModeFile true). Each folder is recorded and removed by the case's `t.after`.
+const made: string[] = [];
+const withLocal = (data: unknown): string =>
+{
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'tuning-left-'));
+    made.push(repo);
+    rt.execCommand('git', ['init', '-q', repo]);
+    putLocal(repo, data);
+    return repo;
+};
+test('modes: with Claude Code left out the refresh writes nothing and names the tuning once', POSIX_ONLY, () =>
+{
+    const r = seedRun(['install', 'update', 'update'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('project', ['--auto-compact', 'on']), scopeArgs('project', ['--installed-only', '--agents', 'cursor']), scopeArgs('project', ['--installed-only'])],
+        prepare: ignoreLocal, each: (repo) => ({ local: readOr(localFile(repo)) || '', told: stampLine(repo, 'told-tracked') }),
+    });
+    const steps = r.steps as { local: string; told: string }[];
+    assert.strictEqual(JSON.parse(stepAt(steps, 0).local).autoCompactEnabled, true);
+    assert.strictEqual(stepAt(steps, 1).local, stepAt(steps, 0).local, 'byte-identical');
+    assert.match(nth(r.outs, 1), /^ {2}modes: Claude Code is not served here \(ALFRED_CODE_AGENTS\) - autoCompactEnabled and \d+ autoCompactWindow rows in \.claude\/settings\.local\.json stay as they are/m);
+    assert.match(stepAt(steps, 1).told, /\btuning-left:claude\b/);
+    assert.doesNotMatch(nth(r.outs, 2), /modes: Claude Code is not served/);
+    assert.match(stepAt(steps, 2).told, /\btuning-left:claude\b/, 'the entry persists');
+    assert.strictEqual(stepAt(steps, 2).local, stepAt(steps, 0).local);
+});
+test('modes: adding Claude Code back refreshes as today and drops the told entry', POSIX_ONLY, () =>
+{
+    const r = seedRun(['install', 'update', 'update'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('project', ['--auto-compact', 'on']), scopeArgs('project', ['--installed-only', '--agents', 'cursor']),
+            // Before the third run one window row is taken out of the file, so the refresh has a row to write back.
+            (repo: string) =>
+            {
+                const data = local(repo);
+                const rows = Object.keys(data.modelSettings || {});
+                delete (data.modelSettings as Record<string, unknown>)[rows[0] as string];
+                putLocal(repo, data);
+                return scopeArgs('project', ['--installed-only', '--agents', 'claude,cursor']);
+            }],
+        prepare: ignoreLocal, each: (repo) => ({ told: stampLine(repo, 'told-tracked'), rows: Object.keys(local(repo).modelSettings || {}).length }),
+    });
+    const steps = r.steps as { told: string; rows: number }[];
+    assert.match(stepAt(steps, 1).told, /tuning-left:claude/);
+    assert.doesNotMatch(stepAt(steps, 2).told, /tuning-left:claude/);
+    assert.ok(stepAt(steps, 0).rows > 0, 'the first run wrote window rows');
+    assert.strictEqual(stepAt(steps, 2).rows, stepAt(steps, 0).rows, 'the refresh wrote the removed row back');
+    assert.match(nth(r.outs, 2), new RegExp(`^==> {3}modes: ${stepAt(steps, 0).rows} window rows, autoCompactEnabled`, 'm'));
+});
+test('modes: with Claude Code left out and no tuning keys there is nothing to name', POSIX_ONLY, () =>
+{
+    const r = seedRun(['install', 'update'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('project', ['--agents', 'cursor']), scopeArgs('project', ['--installed-only'])],
+        prepare: ignoreLocal, each: (repo) => ({ told: stampLine(repo, 'told-tracked') }),
+    });
+    for (const out of r.outs) assert.doesNotMatch(out, /modes: Claude Code is not served/);
+    assert.doesNotMatch((stepAt(r.steps as { told: string }[], 1)).told, /tuning-left/);
+});
+test('tuningLeftLine: none, enabled only, windows only, both', (t) =>
+{
+    t.after(() => { for (const repo of made.splice(0)) fs.rmSync(repo, { recursive: true, force: true }); });
+    const { tuningLeftLine, ownsModeFile } = require('../scripts/install/modes.mts') as typeof import('../scripts/install/modes.mts');
+    assert.ok(ownsModeFile(withLocal({})), 'the folder is its own repository, so the mode file is its own whatever TMPDIR is');
+    assert.strictEqual(tuningLeftLine(withLocal({})), null);
+    assert.strictEqual(tuningLeftLine(withLocal({ env: { MY_KEY: 'a' }, modelSettings: { a: { other: 1 } } })), null);
+    assert.match(String(tuningLeftLine(withLocal({ autoCompactEnabled: true }))), / - autoCompactEnabled in /);
+    assert.match(String(tuningLeftLine(withLocal({ modelSettings: { a: { autoCompactWindow: 1 }, b: { autoCompactWindow: 2 } } }))), / - 2 autoCompactWindow rows in /);
+    assert.match(String(tuningLeftLine(withLocal({ autoCompactEnabled: false, modelSettings: { a: { autoCompactWindow: 1 } } }))), / - autoCompactEnabled and 1 autoCompactWindow rows in /);
+    assert.strictEqual(tuningLeftLine(path.join(os.tmpdir(), 'no-such-project-for-tuning-left')), null);
+});

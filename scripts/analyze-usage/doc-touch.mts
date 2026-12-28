@@ -2,7 +2,7 @@
 
 import path from 'node:path';
 import { loadManifest } from '../install/manifest.mts';
-import { DOC_READ_VERB, DOCS_PROMOTE_ROW, DOCS_SEED_ROW, DOCS_WHERE_ROW, docsPrefixes, GREP_HEAD_RE, GREP_VALUE_LONG, GREP_VALUE_SHORT, HEAD_PREFIX_RE, INTERP_RE } from './constants.mts';
+import { DOC_READ_VERB, DOCS_PROMOTE_ROW, DOCS_SEED_ROW, DOCS_WHERE_ROW, docsPrefixes, GREP_HEAD_RE, GREP_VALUE_LONG, GREP_VALUE_SHORT, HEAD_PREFIX_RE, HEAD_PREFIX_ROUNDS, INTERP_RE } from './constants.mts';
 import type { Block } from './types.mts';
 
 // ---------- generated-docs consumption ----------
@@ -24,17 +24,12 @@ export function styleMarkersOf(): { rule: string[]; inject: string[] } {
   }
   return styleMarkers;
 }
-// The same roots, spelled for the BASH route: no leading separator, because a command names the
-// path relative or absolute and the match anchors on a shell boundary instead. `--docs-root` used
-// to reach only the Read/Write route, so a project with a remapped docs root had its heredocs,
-// redirects and `rm`s invisible in the same table that showed its Read/Write touches - one table
-// answering two ways.
+// The same roots, `--docs-root` included, spelled for the BASH route: no leading separator, because a command names the
+// path relative or absolute and the match anchors on a shell boundary instead.
 export const bashDocRoots = () => docsPrefixes.map((p) => p.replace(/^\//, ''));
 
-// The prefix is spelled with forward slashes while a Windows session writes a backslash path,
-// so the generated-docs table scored 0 writes for every document a Windows run demonstrably wrote
-// (measured: five Write calls, three docs, all reported as untouched). Normalize the separator
-// before matching - the prefix list stays in one spelling.
+// A path under a docs root, relative to that root, else null. The prefix list is in one spelling, forward slashes, and a
+// Windows session writes backslashes, so the separator is normalized before the match.
 export function docRelPath(filePath: unknown): string | null {
   const norm = String(filePath).replace(/\\/g, '/');
   for (const p of docsPrefixes) {
@@ -81,7 +76,7 @@ export function projectRelPath(p: unknown, cwd: unknown): string | null {
 // The command word of one segment, past the same env assignments, keywords and wrappers the check classifier strips.
 export function segmentHead(seg: unknown): string {
   let s = String(seg);
-  for (let i = 0; i < 16; i += 1) {
+  for (let i = 0; i < HEAD_PREFIX_ROUNDS; i += 1) {
     const m = HEAD_PREFIX_RE.exec(s);
     if (!m || !m[0]) break;
     s = s.slice(m[0].length);
@@ -99,6 +94,9 @@ export function loopOnlyProbes(seg: string, cmd: string): boolean {
   const v = m[1];
   return !new RegExp(`\\b${DOC_READ_VERB}\\b[^;&|\\n]*\\$\\{?${v}\\b`).test(body);
 }
+// Where a grep-family command's PATTERN operands sit in its text, as [start, end) offsets: every `-e` / `--regexp`
+// value, else the first operand that is no option and no option's value. A `-f FILE` value is a file the command reads,
+// so it is no pattern. Words are read quote-aware, up to the first unquoted pipe or separator.
 export function grepPatternSpans(head: unknown): [number, number][] {
   const h = String(head || '');
   const hm = GREP_HEAD_RE.exec(h);
@@ -195,6 +193,10 @@ export function resolveAt(anchor: string | null | undefined, p: unknown): string
   if (/^[A-Za-z]:\//.test(anchor)) return path.win32.resolve(anchor, q).replace(/\\/g, '/');
   return anchor.startsWith('/') ? path.posix.resolve(anchor, q) : null;
 }
+// What a docs.js call read or wrote, from its own output: `show` / `toc` print `<docs path>.md line N` (or a branch
+// version's path) above each section, `set` prints `wrote <ref> into <path>` or `wrote <path> (base kept ...)`, and
+// `where` lists the covering sections - one orientation lookup row. A show of a ref that resolves to nothing prints no
+// path and counts nothing, as docs-session.js reads it.
 export function docsJsTouches(text: unknown, verbs: Set<string>): [string, 'bashReads' | 'bashWrites'][] {
   const out: [string, 'bashReads' | 'bashWrites'][] = [];
   const seen = new Set<string>();
@@ -226,6 +228,10 @@ export function docsJsTouches(text: unknown, verbs: Set<string>): [string, 'bash
   if (verbs.has('promote') && /^\S+#\S+: (?:added|merged)\b/m.test(String(text))) write(DOCS_PROMOTE_ROW);
   return out;
 }
+// A literal inside PROSE - a heredoc body, a quoted string - is no invocation: read as one, it made `git commits 12` for a
+// session that made none, and phantom doc writes. A heredoc body is DATA when it goes to `cat > file` and CODE when it is
+// fed to an interpreter, so only the first kind is masked - blanking both would erase the python doc writes that reach a
+// file from inside a heredoc.
 export function maskHeredocs(cmd: unknown): string {
   return String(cmd).replace(
     /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[\s\S]*?^[ \t]*\2[ \t\r]*$/gm,

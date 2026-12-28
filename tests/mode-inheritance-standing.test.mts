@@ -49,11 +49,19 @@ const rootAndChild = (root: TreeEntry = {}, child: TreeEntry = {}): ((rel?: stri
     'root/child': { git: true, ws: { parent: '..' }, ...child },
 });
 const RUN = (value: unknown): TreeEntry => ({ local: { [K('AUTO_RUN')]: value } });
-const inheritedFor = (at: (rel?: string) => string, env: NodeJS.ProcessEnv = freshEnv()) => M.autoRunInherited(at('root/child'), env);
+// The verdict without the file it came from, which its own row pins.
+const verdictOf = (found: ReturnType<typeof M.autoRunInherited>) => found && { held: found.held, from: found.from };
+const inheritedFor = (at: (rel?: string) => string, env: NodeJS.ProcessEnv = freshEnv()) => verdictOf(M.autoRunInherited(at('root/child'), env));
 
 test('a root 1 its git does not track is an own, inherited auto-run named by the root\'s rel', { skip: SKIP_GIT }, () =>
 {
     assert.deepStrictEqual(inheritedFor(rootAndChild(RUN('1'))), { held: 'own', from: '..' });
+});
+
+test('the verdict names the file it was read from', { skip: SKIP_GIT }, () =>
+{
+    const at = rootAndChild(RUN('1'));
+    assert.strictEqual(M.autoRunInherited(at('root/child'), freshEnv())?.file, modeFileOf(at('root')));
 });
 
 test('a root 1 that git tracks is said as tracked, never taken', { skip: SKIP_GIT }, () =>
@@ -74,6 +82,31 @@ test('a root 1 in a linked .claude folder is unvouched', { skip: SKIP_LINK }, ()
     assert.deepStrictEqual(inheritedFor(at), { held: 'unvouched', from: '..' });
 });
 
+test('an off typed in the child is the child\'s own: written, said by the status reading, and nothing older turns it on', { skip: SKIP_GIT }, () =>
+{
+    const at = rootAndChild(RUN('1'));
+    const child = at('root/child');
+    const script = `const fs = require('fs'); const p = require(${JSON.stringify(PRELUDE)});
+        const apply = require(${JSON.stringify(path.join(path.dirname(PRELUDE), 'mode-apply.mts'))});
+        const root = ${JSON.stringify(child)};
+        fs.writeFileSync(root + '/t.jsonl', '');
+        const host = (prompt) => ({ payload: { session_id: 'own-off', cwd: root, prompt, transcript_path: root + '/t.jsonl' }, root, prelude: p, ledgerRow() {}, sessionModelId: () => null, stamp: null, markerFile: null });
+        const word = (w) => p.modeFlags('auto-run ' + w);
+        const out = { before: p.autoRunStanding(root) };
+        const off = apply.applySwitch(host('auto-run off'), word('off'), Date.now() - 1000, 'prompt');
+        out.off = off.outcome;
+        out.typed = typeof apply.readQueue(root, 'own-off').typed['auto-run'];
+        out.after = p.autoRunStanding(root);
+        out.older = apply.applySwitch(host('auto-run on away'), word('on away'), Date.now() - 5000, 'queue', { offset: 1, rowAt: 0, text: 'auto-run on away' }).outcome;
+        out.end = p.autoRunStanding(root);
+        process.stdout.write(JSON.stringify(out));`;
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: ACCT };
+    for (const key of Object.keys(env)) if (/^ALFRED_CODE_/.test(key) || key === 'CLAUDE_PROJECT_DIR') delete env[key];
+    const r = spawnSync(process.execPath, ['-e', script], { cwd: child, env: { ...env, CLAUDE_PROJECT_DIR: child }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout), { before: true, off: 'written', typed: 'number', after: false, older: 'older', end: false });
+});
+
 test('a root value that is the number 1 is held 0: the own file\'s bar is the string 1', { skip: SKIP_GIT }, () =>
 {
     const at = rootAndChild(RUN(1));
@@ -86,13 +119,13 @@ test('a sub-folder of a joined child reads its checkout\'s inherited auto-run', 
     const at = rootAndChild(RUN('1'));
     const sub = path.join(at('root/child'), 'src', 'deep');
     fs.mkdirSync(sub, { recursive: true });
-    assert.deepStrictEqual(M.autoRunInherited(sub, freshEnv()), { held: 'own', from: '..' }, 'an env never applied');
+    assert.deepStrictEqual(verdictOf(M.autoRunInherited(sub, freshEnv())), { held: 'own', from: '..' }, 'an env never applied');
     const again = rootAndChild(RUN('1'));
     const env = freshEnv();
     layout.applyVariables(again('root/child'), env);
     const subAgain = path.join(again('root/child'), 'src');
     fs.mkdirSync(subAgain, { recursive: true });
-    assert.deepStrictEqual(M.autoRunInherited(subAgain, env), { held: 'own', from: '..' }, 'an env applied for the checkout');
+    assert.deepStrictEqual(verdictOf(M.autoRunInherited(subAgain, env)), { held: 'own', from: '..' }, 'an env applied for the checkout');
 });
 
 test('a root 0 is held 0', () => assert.deepStrictEqual(inheritedFor(rootAndChild(RUN('0'))), { held: '0', from: '..' }));
@@ -118,7 +151,7 @@ test('a middle member\'s 0 before the root\'s 1 is held 0, never own', { skip: S
         'root/mid': { git: true, ws: { parent: '..', children: ['leaf'] }, ...RUN('0') },
         'root/mid/leaf': { git: true, ws: { parent: '..' } },
     });
-    assert.deepStrictEqual(M.autoRunInherited(at('root/mid/leaf'), freshEnv()), { held: '0', from: '..' });
+    assert.deepStrictEqual(verdictOf(M.autoRunInherited(at('root/mid/leaf'), freshEnv())), { held: '0', from: '..' });
 });
 
 test('an env the loader never ran on resolves from the launch env and is left unchanged', { skip: SKIP_GIT }, () =>
@@ -126,7 +159,7 @@ test('an env the loader never ran on resolves from the launch env and is left un
     const at = rootAndChild({ local: { [K('AUTO_RUN')]: '1', [K('SCORING')]: '1' } });
     const env = freshEnv();
     assert.deepStrictEqual(layout.inheritedModes(env), { root: null, modes: {} });
-    assert.deepStrictEqual(M.autoRunInherited(at('root/child'), env), { held: 'own', from: '..' });
+    assert.deepStrictEqual(verdictOf(M.autoRunInherited(at('root/child'), env)), { held: 'own', from: '..' });
     assert.deepStrictEqual(env, freshEnv(), 'the caller\'s env got no winner written (the loader would set the scoring key)');
     assert.deepStrictEqual(layout.inheritedModes(env), { root: null, modes: {} }, 'and no record either');
 });
@@ -138,7 +171,7 @@ test('an env the loader ran for another root is resolved again for this one, on 
     layout.applyVariables(first('alone'), env);
     assert.strictEqual(env[K('WORKSPACE')], '0', 'the first root\'s switch 0 was applied to env');
     const at = rootAndChild(RUN('1'));
-    assert.deepStrictEqual(M.autoRunInherited(at('root/child'), env), { held: 'own', from: '..' });
+    assert.deepStrictEqual(verdictOf(M.autoRunInherited(at('root/child'), env)), { held: 'own', from: '..' });
 });
 
 test('an env applied for this very root is read as it stands', { skip: SKIP_GIT }, () =>
@@ -146,7 +179,7 @@ test('an env applied for this very root is read as it stands', { skip: SKIP_GIT 
     const at = rootAndChild(RUN('1'));
     const env = freshEnv();
     layout.applyVariables(at('root/child'), env);
-    assert.deepStrictEqual(M.autoRunInherited(at('root/child'), env), { held: 'own', from: '..' });
+    assert.deepStrictEqual(verdictOf(M.autoRunInherited(at('root/child'), env)), { held: 'own', from: '..' });
 });
 
 test('the verdict is memoised per root for the process', { skip: SKIP_GIT }, () =>

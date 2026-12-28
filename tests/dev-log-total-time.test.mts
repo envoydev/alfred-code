@@ -17,6 +17,23 @@ function run(lines: string[])
     return { status: r.status, stdout: r.stdout, stderr: r.stderr, total: total && total[1], minutes: total && Number(total[2]) };
 }
 
+test('the notes of an estimate: every ticket line is read, and the closing line of the notes adds nothing', () =>
+{
+    const lines = ['1 ABC-101 (2h 30m) - Added the import service.', '2 ABC-102 (45m) - Documented the import.', 'Times are estimates: without AI assistance, one record per ticket, one day: 27.12.2026'];
+    const r = run(lines);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.minutes, 195, r.stdout);
+});
+
+test('dev-log-convert takes the notes of an estimate without its split ask or its granularity ask, and makes no estimate itself', () =>
+{
+    const skill = fs.readFileSync(path.join(path.dirname(SCRIPT), '..', 'SKILL.md'), 'utf8').replace(/\s*\n\s*/g, ' ');
+    assert.match(skill, /## Notes from an estimate Notes that hold a line `Times are estimates: <variant>, one record per ticket, one day: <date>`/);
+    assert.match(skill, /No split is asked for.*The granularity ask is skipped.*Every record stands under that one day/);
+    assert.match(skill, /Asked for estimated times: `habits-dev-time` first/);
+    assert.doesNotMatch(skill, /or an effort estimate/);
+});
+
 test('a duration in the summary text is not the task time', () =>
 {
     const r = run([

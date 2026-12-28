@@ -8,7 +8,7 @@ ALFRED_CODE_HISTORY	introduced	3	default	-	how many earlier sessions the start b
 ALFRED_CODE_HOOKS_OFF	ok		settings.local.json	-	a csv of hook names this project switches off  # validate.md:360-361
 ALFRED_CODE_WORKSPACE	no-seed	1	default	-	workspace layering switch  # validate.md:347-348
 ALFRED_CODE_AUTO_RUN	mode /alfred-code:mode:auto-run		default	-	the auto-run mode, typed by its command  # validate.md:362-366
-ALFRED_CODE_ALLOW_WRITE_OUTSIDE	other	1	settings.local.json	-	-  # validate.md:355
+ALFRED_CODE_ALLOW_WRITE_OUTSIDE	other	1	settings.local.json	-	folders outside the workspace opened without an ask - merged with AllowWriteOutside in variables.json  # validate.md:355
 ALFRED_CODE_DOCS_PATH	leftover /alfred-code:update	.alfred/docs	settings.local.json	-	-  # validate.md:342-346
 ALFRED_CODE_MONITOR	retired the monitor-session hook is gone, nothing reads the key	log	settings.local.json	-	-  # validate.md:352-355
 ALFRED_CODE_PUSH_GATE	retired the on/off keys folded into ALFRED_CODE_HOOKS_OFF; fold ALFRED_CODE_HOOKS_OFF=guard-ungated-commit:push	0	settings.local.json	-	-  # validate.md:352-355

@@ -27,10 +27,10 @@ Plus [Recommendations](#recommendations) and the [dialect cheat-sheet](#cheat-sh
 The prevailing position among traditional/analytics style guides is **UPPERCASE reserved words**:
 - **Simon Holywell's sqlstyle.guide**: 'Always use uppercase for the reserved keywords like `SELECT` and `WHERE`.'
 - **Mozilla SQL Style Guide**: 'Always use uppercase for reserved keywords like SELECT, WHERE, or AS.'
-- **GitLab SQL Style Guide**: 'Keywords should be UPPERCASE'; 'Function names should be UPPERCASE'; 'Field names should all be lowercase.' (Enforced by SQLFluff.) Note this is often confused with the separate lowercase-keyword guides - GitLab is firmly in the uppercase camp.
+- **GitLab SQL Style Guide**: its SQLFluff configuration sets 'Key words, Data Types and Functions to always be upper case'. Note this is often confused with the separate lowercase-keyword guides - GitLab is firmly in the uppercase camp.
 
 The dissenting (and increasingly popular in analytics/ELT) position is **lowercase keywords**:
-- **dbt Labs style guide**: 'Use lowercase keywords.'
+- **dbt Labs style guide**: 'Field names, keywords, and function names should all be lowercase.'
 - **mattm/Matt Mazur SQL Style Guide**: `select * from users` is 'Good'; uppercase is 'Bad' - argument is 'It is just as readable as uppercase SQL and you will not have to constantly be holding down a shift key.'
 
 **Tradeoff**: Uppercase visually separates keywords from identifiers in editors without syntax highlighting and is the historical convention (Joe Celko's *SQL Programming Style*). Lowercase is faster to type and, with modern syntax highlighting, the structural distinction is arguably redundant. **Recommended default: UPPERCASE keywords** for hand-written DDL/DML and stored routines (matches the majority of authoritative guides and reads well in migration files and code review), but lowercase is fully defensible for analytics teams standardized on dbt. The only real rule, stated by every guide: never mix them in one codebase.
@@ -47,7 +47,7 @@ The dissenting (and increasingly popular in analytics/ELT) position is **lowerca
 - Mozilla: 'Use lower case names with underscores... Do not use camelCase.'
 - GitLab: 'All field names should be snake-cased.'
 
-`PascalCase` is common in the SQL Server / .NET ecosystem (e.g., `dbo.CustomerOrders`), and works there because SQL Server preserves and case-insensitively compares. But for portability and to survive PostgreSQL's lowercase folding, **`snake_case` unquoted is the safest universal default.**
+`PascalCase` is common in the SQL Server / .NET ecosystem (e.g., `dbo.CustomerOrders`), and works there because SQL Server preserves and case-insensitively compares. On a SQL Server-only schema it is the default unless the project says otherwise; everywhere else, for portability and to survive PostgreSQL's lowercase folding, **`snake_case` unquoted is the safest default.**
 
 ### 2. Naming conventions
 
@@ -66,7 +66,7 @@ The dissenting (and increasingly popular in analytics/ELT) position is **lowerca
 #### Uniform suffixes (sqlstyle.guide) and semantic naming (GitLab)
 - sqlstyle.guide suffixes: `_id`, `_status`, `_total`, `_num`, `_name`, `_seq`, `_date`, `_tally`, `_size`, `_addr`.
 - GitLab booleans: 'Boolean field names should start with `has_`, `is_`, or `does_`' (e.g., `is_deleted`).
-- GitLab timestamps/dates: 'Timestamps should end with `_at`... and should always be in UTC'; 'Dates should end with `_date`.' GitLab also warns: 'Always avoid key words like `date` or `month` as a column name.'
+- GitLab timestamps/dates: 'Timestamps should end with `_at`... and should always be in UTC'; 'Dates should end with `_date`.' GitLab also warns: 'Avoid key words like `date` or `month` as a column name.'
 
 #### Constraints and indexes - prefix conventions
 There are **two schools**. The widely used prefix convention (SQL Server community, SQLAlchemy default, most tutorials):
@@ -86,7 +86,7 @@ The **competing school** (emergentsoftware's sp_Develop for SQL Server) argues *
 
 #### Reserved words and prefixes to avoid
 - Never use reserved words as identifiers (all guides). If unavoidable, quote them - but better to rename.
-- **Do not use `sp_` prefix for SQL Server stored procedures.** This prefix is reserved by SQL Server for system procedures in `master`; per Microsoft, SQL Server 'always looks for a stored procedure beginning with sp_' in the `master` database *first*, causing a measurable performance penalty (Aaron Bertrand's benchmarks with SQL Sentry Plan Explorer showed 'the sp_ prefix has a significant impact on average duration in almost all cases') and the risk that a name collision silently runs the system proc instead of yours. As Bertrand notes in 'Is the sp_ prefix still a no-no?' (SQLPerformance.com, Oct 2012): 'The sp_ prefix does not mean what you think it does: most people think sp stands for stored procedure when in fact it means special.' Use `usp_` or a verb-based name.
+- **Do not use `sp_` prefix for SQL Server stored procedures.** This prefix is reserved by SQL Server for system procedures in `master`; per Microsoft, 'Using the prefix can cause application code to break if there is a system procedure with the same name', and the check of `master` for that name adds a measurable performance penalty (Aaron Bertrand's benchmarks with SQL Sentry Plan Explorer showed 'the sp_ prefix has a significant impact on average duration in almost all cases') and the risk that a name collision silently runs the system proc instead of yours. As Bertrand notes in 'Is the sp_ prefix still a no-no?' (SQLPerformance.com, Oct 2012): 'The sp_ prefix does not mean what you think it does: most people think sp stands for stored procedure when in fact it means special.' Use `usp_` or a verb-based name.
 - Avoid Hungarian/`tbl_`/`vw_` prefixes (sqlstyle.guide; Celko §1.2.3 'Avoid Descriptive Prefixes').
 - Stored procedure names 'must contain a verb' (sqlstyle.guide).
 
@@ -119,19 +119,19 @@ WHERE a.title = 'Charcoal Lane'
 Mozilla explicitly overrides Holywell here: 'Root keywords should all start on the same character boundary... This is counter to the common rivers pattern.' **Recommended default: left-aligned/modern.** The river style is elegant but breaks down on editing (re-aligning multi-line predicates on every change) and produces noisy diffs - a common critique is that it puts too much burden on the query writer whenever you modify and re-align a query. Left-alignment is what most modern formatters (sqlfmt, most SQLFluff configs) produce.
 
 #### One column per line
-Near-universal for multi-column SELECTs. mattm: 'always put each column name on its own line.' GitLab: 'When `SELECT`ing, always give each column its own row, with the exception of `SELECT *`.' Rationale: cleaner diffs and easier to add/remove columns.
+Near-universal for multi-column SELECTs. mattm: 'always put each column name on its own line.' Rationale: cleaner diffs and easier to add/remove columns.
 
 #### Leading vs trailing commas - the second big debate
-- **Trailing commas (dominant)**: sqlstyle.guide, GitLab ('Commas should be at the end-of-line (EOL) as a right comma'), dbt, Mozilla, mattm. Argument: matches English reading conventions (Holywell: 'In the English language, a comma separated list always places the comma immediately after a term').
-- **Leading commas (minority, has real merit)**: easier to comment out the last column without a dangling-comma parse error, and produces cleaner diffs when adding columns. dbt notes it has 'a small but passionate contingent of leading comma enthusiasts.'
+- **Trailing commas (dominant)**: sqlstyle.guide, GitLab (in its samples), dbt ('Use trailing commas.'), Mozilla, mattm. Argument: matches English reading conventions.
+- **Leading commas (minority, has real merit)**: easier to comment out the last column without a dangling-comma parse error, and produces cleaner diffs when adding columns.
 
 **Tradeoff**: Trailing is more readable and is the majority. Leading is more edit-friendly and diff-friendly. **Recommended default: trailing commas** (majority + reads naturally), unless your team values the comment-out convenience more.
 
 #### Indentation
-4 spaces (GitLab: 'Within a CTE, the entire SQL statement should be indented 4 spaces'; sqlstyle.guide: 'Indent column definitions by four (4) spaces' in CREATE) or 2 spaces (many dbt setups). Never tabs (GitLab: 'No tabs should be used - only spaces'). Line length typically capped at 80 characters (GitLab: 'Lines of SQL should be no longer than 80 characters') or up to 120.
+4 spaces (dbt: 'Indents should be four spaces.'; sqlstyle.guide: 'Indent column definitions by four (4) spaces' in CREATE) or 2 spaces (GitLab's SQLFluff configuration). Never tabs (GitLab: 'No tabs should be used - only spaces'). Line length typically capped at 80 characters (dbt: 'Lines of SQL should be no longer than 80 characters'), at 100 (GitLab wraps 'between 80 and 100') or up to 120.
 
 #### CTEs
-- Place all CTEs at the top; leave a blank line above and below the final query (GitLab).
+- Place all CTEs at the top (GitLab: 'CTEs should be placed at the top of the query.'); leave a blank line above and below the final query.
 - Indent the CTE body 4 spaces.
 - Name CTEs concisely but clearly (GitLab: 'CTE names should be as concise as possible while still being clear'); comment non-obvious ones.
 
@@ -140,10 +140,10 @@ sqlstyle.guide: subqueries align to the right of the river, closing paren on its
 
 ### 4. Query construction best practices
 - **Explicit column lists, not `SELECT *`**: universal for production/persistent code. `SELECT *` is acceptable only for ad-hoc exploration and (per dbt/GitLab) in the final `SELECT * FROM final` line of a staged model. Reasons: stable result shape, avoids breaking on schema change, avoids fetching unused columns.
-- **ANSI `JOIN` syntax, never comma joins**: Mozilla: 'Always include the JOIN type rather than relying on the default join.' Explicit `INNER`/`LEFT`/etc. `JOIN ... ON ...` beats the old comma-join + WHERE style, which hides join conditions among filters and invites accidental cross joins. (GitLab-specific: 'Never use `USING` in joins because it produces inaccurate results in Snowflake' - a warehouse-specific caveat, but a reminder that `ON` is the safe, explicit choice.)
+- **ANSI `JOIN` syntax, never comma joins**: Mozilla: 'Always include the JOIN type rather than relying on the default join.' Explicit `INNER`/`LEFT`/etc. `JOIN ... ON ...` beats the old comma-join + WHERE style, which hides join conditions among filters and invites accidental cross joins. (GitLab-specific: 'Do not use the USING command in joins because it produces inaccurate results in Snowflake' - a warehouse-specific caveat, but a reminder that `ON` is the safe, explicit choice.)
 - **Always use `AS` for aliases**: sqlstyle.guide, Mozilla, GitLab all require it. Note: SQL Server accepts `AS` for column aliases and also accepts table aliases with or without `AS` (`FROM Orders AS o` and `FROM Orders o` both work). PostgreSQL and SQLite accept `AS` for both columns and tables.
-- **Meaningful aliases, not single letters**: sqlstyle.guide: 'the correlation name should be the first letter of each word.' GitLab goes further: 'strongly prefer to reference the full table name instead of an alias'; single-letter aliases (`a`, `b`, `c`) are discouraged. **Recommended default: short but meaningful aliases** (`cust`, `ord`) or full table names; reserve single letters for throwaway queries.
-- **Qualify all columns when >1 table is in scope**: prevents ambiguity and breakage when a column is later added to another table (the GitLab/Rails `user_id` example shows how an unqualified column can silently change meaning after a migration adds the same column to another joined table).
+- **Meaningful aliases, not single letters**: sqlstyle.guide: 'the correlation name should be the first letter of each word.' GitLab goes further: 'reference the full table name instead of an alias when the table name is shorter', and its SQLFluff configuration requires aliases of at least four characters; single-letter aliases (`a`, `b`, `c`) are discouraged. **Recommended default: short but meaningful aliases** (`cust`, `ord`) or full table names; reserve single letters for throwaway queries.
+- **Qualify all columns when >1 table is in scope**: prevents ambiguity and breakage when a column is later added to another table (an unqualified column can silently change meaning after a migration adds the same column to another joined table).
 - **Clause ordering** is fixed by SQL: `SELECT` -> `FROM` -> `JOIN` -> `WHERE` -> `GROUP BY` -> `HAVING` -> `ORDER BY` -> `LIMIT/OFFSET`. Understand the logical execution order (FROM/JOIN -> WHERE -> GROUP BY -> HAVING -> SELECT -> ORDER BY -> LIMIT) to reason about aliases and aggregates. (GitLab/dbt convention: `GROUP BY 1, 2` positional grouping is preferred by some analytics teams; others insist on explicit column names - this is itself a minor debate.)
 
 ### 5. Data type conventions
@@ -197,7 +197,7 @@ sqlstyle.guide: 'Where possible do not use vendor-specific data types.' Prefer `
 | `IFNULL` | no | no | yes |
 | `NULLIF` (returns NULL if equal) | yes | yes | yes |
 
-**Recommendation**: prefer **`COALESCE`** everywhere (ANSI, portable, n-ary). dbt: 'Use coalesce instead of ifnull or nvl.' Note SQL Server's `ISNULL` and `COALESCE` differ subtly in return-type determination and NULL-ability of the result - another reason to standardize on `COALESCE`.
+**Recommendation**: prefer **`COALESCE`** everywhere (ANSI, portable, n-ary). GitLab: 'Prefer COALESCE to IFNULL and NVL.' Note SQL Server's `ISNULL` and `COALESCE` differ subtly in return-type determination and NULL-ability of the result - another reason to standardize on `COALESCE`.
 
 - **NULL ordering in `ORDER BY`**:
 
@@ -213,12 +213,12 @@ This is a portability trap: the *default* placement differs between PostgreSQL a
 - **Both styles are portable**: `--` single-line (to end of line) and `/* ... */` block comments work in all three engines.
 - sqlstyle.guide: 'Use the C style opening `/*` and closing `*/` where possible otherwise precede comments with `--`.'
 - **Header comment for stored procedures/functions**: document purpose, parameters, author/date, and change history. This is standard practice for T-SQL and PL/pgSQL routines.
-- Comment *why*, not *what*; annotate complex CTEs and non-obvious business logic (GitLab, dbt). dbt: a comment signals the SQL below is important/complex enough to warrant attention.
+- Comment *why*, not *what*; annotate complex CTEs and non-obvious business logic (GitLab: 'CTEs with confusing or notable logic should be commented in file').
 - PostgreSQL also supports the `COMMENT ON` statement to attach persistent documentation to objects in the catalog.
 
 ### 8. CTEs and subqueries
 - **When to use which**:
-  - **CTE**: multi-step logic, readability, referencing the same intermediate set multiple times, recursion. GitLab: 'CTEs make SQL more readable and are more performant'; 'Use CTEs to reference other tables. Think of these as import statements.' dbt/GitLab: each CTE should 'perform a single, logical unit of work.'
+  - **CTE**: multi-step logic, readability, referencing the same intermediate set multiple times, recursion. GitLab: 'CTEs make SQL more readable and are more performant'; 'Use CTEs to reference other tables.' dbt/GitLab: each CTE should 'perform a single, logical unit of work.'
   - **Subquery**: simple, single-use, e.g. `WHERE id IN (SELECT ...)`. If nesting exceeds one level, refactor to CTEs.
   - **Temp table**: when an intermediate result is large, reused across statements, or benefits from its own index/statistics; or to break up a query the optimizer handles poorly. Note sqlstyle.guide's caution: 'Avoid the use of `UNION` clauses and temporary tables where possible' if the schema can be optimized instead.
 - **Materialization caveat**: In PostgreSQL before v12, CTEs were an optimization fence (always materialized); v12+ can inline them (use `MATERIALIZED`/`NOT MATERIALIZED` to control). SQL Server and SQLite generally inline/optimize CTEs.
@@ -272,10 +272,10 @@ SQL Server has no row-value comparison - expand to `created_at < :ts OR (created
 | Engine | Operator/function |
 |---|---|
 | PostgreSQL | `\|\|` (ANSI; NULL propagates -> NULL); `CONCAT()` (NULLs treated as empty string) |
-| SQL Server | `+` (NULL propagates unless `CONCAT_NULL_YIELDS_NULL` off); `CONCAT()` since 2012 (NULLs -> empty) |
+| SQL Server | `+` (NULL propagates unless `CONCAT_NULL_YIELDS_NULL` off); `\|\|` from SQL Server 2025 and in Azure SQL Database (NULL always propagates); `CONCAT()` since 2012 (NULLs -> empty) |
 | SQLite | `\|\|` only (no `+` for strings; `+` is numeric) |
 
-`||` is portable between PostgreSQL and SQLite but **not** SQL Server (where `||` is not string concat). `CONCAT()` works in PostgreSQL and SQL Server (2012+) but not older SQLite builds. Most portable within a pair: `CONCAT()` for PG/SQL Server; `||` for PG/SQLite.
+`||` is portable between PostgreSQL and SQLite, and reaches Azure SQL Database and, from 2025 only, SQL Server - **not** 2022 and older. `CONCAT()` works in PostgreSQL and SQL Server (2012+) but not older SQLite builds. Most portable within a pair: `CONCAT()` for PG/SQL Server; `||` for PG/SQLite.
 
 #### Identifier quoting
 | Engine | Quote character |
@@ -314,7 +314,7 @@ Current timestamp: PostgreSQL `now()` / `CURRENT_TIMESTAMP`; SQL Server `GETDATE
 - **`EXISTS` vs `IN`**: prefer `EXISTS`/`NOT EXISTS` for correlated existence checks, especially where the subquery can return NULLs (`NOT IN` + NULL = wrong results). Modern optimizers often treat `IN`/`EXISTS` similarly for simple cases, but `NOT EXISTS` is the safe, correct default.
 - **Leading-wildcard `LIKE '%x'`** is non-SARGable (cannot use a B-tree index); trailing-wildcard `LIKE 'x%'` is SARGable.
 - **`LIKE` case-sensitivity**: PostgreSQL `LIKE` is case-sensitive - use `ILIKE` for case-insensitive (GitLab prefers `LOWER(col) LIKE '%match%'` to reduce stray-capital surprises). SQL Server `LIKE` case-sensitivity follows collation. SQLite `LIKE` is case-insensitive for ASCII by default.
-- **`UNION ALL` over `UNION`** unless you specifically need dedup - `UNION` adds a sort/distinct pass (dbt, GitLab: 'Prefer `UNION ALL` to `UNION`. This is because a `UNION` could indicate upstream data integrity issues that are better solved elsewhere').
+- **`UNION ALL` over `UNION`** unless you specifically need dedup - `UNION` adds a sort/distinct pass (dbt: 'Prefer `union all` to `union` unless you explicitly want to remove duplicates.').
 
 ### 12. Security conventions
 - **Always parameterize user-supplied values; never build SQL by string concatenation of untrusted input.** This is the single most important defense against SQL injection. Use bound parameters/prepared statements (`$1`, `?`, `@param` depending on driver/engine) rather than interpolating values into the SQL text.
@@ -323,7 +323,7 @@ Current timestamp: PostgreSQL `now()` / `CURRENT_TIMESTAMP`; SQL Server `GETDATE
 ## Recommendations
 
 **Stage 1 - Adopt a baseline house style (do this first).** Choose and document, in a `SQL_STYLE.md` co-located with your code:
-- Identifiers: lowercase `snake_case`, unquoted, non-reserved. (Sidesteps all three engines' folding/casing differences.)
+- Identifiers: lowercase `snake_case`, unquoted, non-reserved. (Sidesteps all three engines' folding/casing differences.) A SQL Server-only schema takes `PascalCase` unless the project says otherwise.
 - Keywords: UPPERCASE (or lowercase if you are a dbt shop - just be consistent).
 - One column per line; trailing commas; left-aligned root keywords; 4-space indent; ~100-char lines.
 - Explicit column lists; ANSI JOINs; `AS` for aliases; qualify all columns in multi-table queries.
@@ -341,7 +341,7 @@ Current timestamp: PostgreSQL `now()` / `CURRENT_TIMESTAMP`; SQL Server `GETDATE
 | Unquoted identifier case | folds to lowercase | preserves, compares case-insensitively (default) | case-insensitive (ASCII) |
 | Identifier case style | `snake_case` unquoted | `PascalCase` is the engine idiom (`dbo.CustomerOrders`); it wins on SQL Server unless the project says otherwise | `snake_case` |
 | Identifier quoting | `"x"` | `[x]` or `"x"` | `"x"`, `` `x` ``, `[x]` |
-| String concat | `\|\|`, `CONCAT()` | `+`, `CONCAT()` | `\|\|` |
+| String concat | `\|\|`, `CONCAT()` | `+`, `CONCAT()`; `\|\|` from 2025 | `\|\|` |
 | Top N | `LIMIT n` | `TOP (n)` | `LIMIT n` |
 | Pagination | `LIMIT/OFFSET` | `OFFSET/FETCH` (needs ORDER BY) | `LIMIT/OFFSET` |
 | UPSERT | `ON CONFLICT` / `MERGE` (15+) | `MERGE` (+HOLDLOCK) | `ON CONFLICT` / `INSERT OR REPLACE` |

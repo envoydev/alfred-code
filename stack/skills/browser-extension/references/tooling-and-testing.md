@@ -2,13 +2,13 @@
 
 Loaded from the `browser-extension` skill when scaffolding, choosing tooling, or wiring tests and publishing.
 
-## Toolkits - honest state (mid-2026)
+## Toolkits - honest state (late 2026)
 
 | Tool | State | Pick it when |
 |---|---|---|
-| **WXT** (default) | Vite-based framework: file-based entrypoints, generated manifest, cross-browser builds (Chrome/Firefox/Safari/Edge, MV2+MV3), best HMR. Pre-1.0 but actively maintained and production-used | almost always - the only actively-maintained cross-browser-first option |
-| CRXJS | a Vite *plugin*, minimal abstraction; nearly archived in 2025, revived - current releases with Vite 8 + MAIN-world HMR support | full Vite-config control, Chromium-only scope, no cross-browser need |
-| Plasmo | stalled: CLI and sub-packages ~a year without releases, still self-described alpha, Parcel-based with dependency-vuln reports | never for new projects |
+| **WXT** (default) | Vite-based framework: file-based entrypoints, generated manifest, cross-browser builds (Chrome/Firefox/Safari/Edge, MV2+MV3), best HMR. Pre-1.0 but actively maintained and production-used | almost always - cross-browser first: one codebase builds for Chrome, Firefox, Safari and Edge |
+| CRXJS | a Vite *plugin*, minimal abstraction; nearly archived in 2025, revived - current releases with Vite 8 + MAIN-world HMR support and a Firefox target beside Chromium | full Vite-config control, and no Safari build needed |
+| Plasmo | stalled: no release since May 2025, still self-described alpha, Parcel-based with dependency-vuln reports | never for new projects |
 | raw Vite/esbuild | hand-rolled manifest, HMR, per-browser builds | very simple extensions or unusual constraints |
 
 Scaffold: `npx wxt@latest init` with TypeScript. Types: `@types/chrome` or `chrome-types` (generated from Chromium source, more current) + the polyfill's or WXT's bundled types. Typed messaging helpers: `@webext-core/messaging` or WXT's own.

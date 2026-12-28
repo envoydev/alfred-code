@@ -4,7 +4,7 @@ export type TextFile = { rel: string; text: string };
 /** One .NET project: `kind` is `dotnetProjects`' word for it, the two flags are read from its own files. */
 export type DotnetProject = { rel: string; dir: string; kind: string; efCore: boolean; windowsService: boolean };
 
-/** What `dotnetProjects` (scan-evidence-command.mts) says of a csproj; the stack facts add the marker flags. */
+/** What `dotnetProjects` (scan-evidence/dotnet-projects.mts) says of a csproj; the stack facts add the marker flags. */
 export type DotnetRow = { rel: string; dir: string; kind: string };
 
 /**

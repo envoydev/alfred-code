@@ -4,7 +4,6 @@ export type Env = NodeJS.ProcessEnv;
 export type Prelude = typeof import('./hook-prelude.mts');
 export type Fresh = typeof import('./fresh-session.mts');
 export type ModeFlagsView = Partial<ReturnType<Prelude['modeFlags']>> & { request: string };
-export type JsonValue = Record<string, unknown>;
 export type ToolInput = { command?: unknown, file_path?: unknown, [key: string]: unknown };
 export type Payload = {
   session_id?: string,
@@ -29,7 +28,7 @@ export type Launch = { ids: Set<string>, monitor: boolean, name: string, input: 
 export type LaunchScan = { live: Launch[], truncated: boolean | undefined, inherited: boolean };
 /** one transcript row: the members this hook reads, each checked where it is used */
 export type Row = { type?: string, subtype?: string, uuid?: string, timestamp?: string, isCompactSummary?: boolean, isSidechain?: boolean, isMeta?: boolean, content?: unknown, operation?: string,
-  attachment?: { type?: string, prompt?: unknown } | null, message?: { id?: string, role?: string, model?: string, content?: unknown, usage?: unknown } | null, toolUseResult?: unknown, [key: string]: unknown };
+  attachment?: { type?: string, prompt?: unknown, origin?: { kind?: unknown } | null } | null, message?: { id?: string, role?: string, model?: string, content?: unknown, usage?: unknown } | null, toolUseResult?: unknown, [key: string]: unknown };
 export type ShellWrites = typeof import('./shell-writes.mts');
 export type ScoringState = ReturnType<Prelude['scoringState']>;
 /** what a model reply counts against the context window */
@@ -37,13 +36,14 @@ export type Usage = { cache_read_input_tokens?: number, cache_creation_input_tok
 /** a model reply read from the transcript: its message blocks merged, and the usage of its last piece */
 export type AssistantRow = MessageRow & { message: { content: Block[] }, contextUsage?: Usage | null };
 export type Subject = { noun: string | null, at: number, pointer?: boolean };
-export type AskQuestion = { question?: unknown, header?: unknown, options?: unknown, multiSelect?: unknown };
 /** the first credential shape a transcript shows in a user row or a tool result (credentialScan) */
 export type Exposure = { at: number, key: string, id: string | null };
 export type ScanInto = { user: Exposure | null, any: number, block: number, answer: number };
-export type ScanState = ScanInto & { v: number, path: string, ino: number, scanned: number, lines: number };
+export type ScanState = ScanInto & { v: number, path: string, ino: number, scanned: number, tail: string, lines: number, whole: boolean, parsed: boolean, seen: boolean };
 /** a transcript row that carries a message (turnWork and execLineMissed keep only those) */
 export type MessageRow = Row & { message: NonNullable<Row['message']> };
+/** an approval ask over nothing shown: what it asks over (approvalOverNothingShown, waitForOwnMessage) */
+export type BlindVerdict = { noun: string | null; shown: number; pointer: boolean };
 export type ParkedState = { acts: boolean, unnamed: Array<Record<string, unknown>> };
 export type ShellStep = { index: number, run: string, file?: undefined, make?: undefined, del?: undefined, mkdir?: undefined }
   | { index: number, run?: undefined, file: string, make: boolean, del: boolean, mkdir: boolean };
@@ -53,8 +53,8 @@ export type Edit = { at: number, rel: string, file: string, make?: boolean | und
 export type Run = { at: number, kind: string };
 export type StrategyFacts = { noStrategyLogged?: unknown, editFiles?: unknown, strategyAt: number, firstEditAt: number, approvedReadAt: number };
 export type AskOption = { label?: unknown, description?: unknown };
-/** why an auto-run ask is not answered: the reason text, and the route (park: the act waits for the user; decide: the run takes the pick itself) */
-export type Why = { text?: string, route?: 'park' | 'decide' };
+/** why an auto-run ask is not answered: the reason text, the route (park: the act waits for the user; decide: the run takes the pick itself), and a note the deny adds after the park text */
+export type Why = { text?: string, route?: 'park' | 'decide' | 'hold', note?: string };
 /** an AskUserQuestion payload as the hook reads it: each question and option checked where it is used */
 export type AskQ = { question?: unknown, header?: unknown, options?: Array<AskOption | null>, multiSelect?: unknown };
 /** what the solve-task flow reader keeps for a transcript (flowState): each field is a time (a byte offset) or a flag */

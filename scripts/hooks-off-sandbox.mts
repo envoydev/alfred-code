@@ -2,9 +2,11 @@
 // stack ships, and a selection text that wires all of them but the ones a case leaves out.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BY_STACK_KEY, HOOKS_OFF_KEY } from './install/hooks-off-constants.mts';
+import { readJsonOrNull } from './core/disk-reads.mts';
+import { BY_STACK_KEY } from './install/hooks-off-constants.mts';
 import { hookName, loadManifest } from './install/manifest.mts';
 import { run, sandbox } from './default-selection-sandbox.mts';
+import { HOOKS_OFF_KEY } from '../stack/hooks/layout-variables-constants.mts';
 
 export const OFF_KEY = HOOKS_OFF_KEY;
 export const BY_KEY = BY_STACK_KEY;
@@ -22,7 +24,7 @@ const ROOT = path.join(import.meta.dirname, '..');
 // A settings file: the keys the suites read.
 export interface SettingsFile { env?: Record<string, string>; hooks?: unknown; permissions?: { allow?: string[] }; [key: string]: unknown }
 
-export const readJson = (file: string): SettingsFile | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile; } catch { return null; } };
+export const readJson = (file: string): SettingsFile | null => readJsonOrNull(file) as SettingsFile | null;
 export const localFile = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
 export const sharedFile = (repo: string): string => path.join(repo, '.claude', 'settings.json');
 export const hookFile = (repo: string, name: string): string => path.join(repo, '.claude', 'hooks', `${name}.js`);
@@ -41,7 +43,7 @@ export const keyAt = (file: string, key: string = OFF_KEY): string | undefined =
 export const hasKey = (file: string, key: string): boolean => Object.hasOwn((readJson(file) || {}).env || {}, key);
 
 // The bare names of the hooks the release ships.
-export const shippedHooks = (): string[] => loadManifest(ROOT).catalogs.hooks.map(hookName);
+const shippedHooks = (): string[] => loadManifest(ROOT).catalogs.hooks.map(hookName);
 
 // `base` plus one `hook <name>` line for each shipped hook not in `leaveOut`.
 export const selectionWiring = (base: string, leaveOut: string[]): string =>

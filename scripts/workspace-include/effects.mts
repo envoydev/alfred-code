@@ -2,12 +2,13 @@
 // output. It gathers what the pure rules in select.mts and keep.mts need, and writes what they decide.
 
 import path from 'node:path';
+import { isUnattended } from '../core/unattended.mts';
 import * as ws from '../install/workspace.mts';
-import * as stamp from '../install/stamp-command.mts';
 import * as recordFile from '../../stack/hooks/workspace-file.mts';
 import * as select from './select.mts';
 import * as keep from './keep.mts';
 import { FLAG, EXIT, READ, WRITE_WHY, ERROR_PREFIX, LINE, TOP_RELS, MIN_BELOW_DEPTH } from './constants.mts';
+import { ownPicksOf } from '../install/child-keep.mts';
 
 type Env = NodeJS.ProcessEnv;
 type Log = (line: string) => void;
@@ -26,7 +27,6 @@ const childRoot = (root: string, rel: string): string => path.join(root, ...rel.
 const writeCode = (why: string): number => (why === WRITE_WHY.locked ? EXIT.locked : EXIT.failed);
 const ignoreLinesOf = (root: string, rel: string, env: Env): string[] => ws.readWorkspace(childRoot(root, rel), { env }).view.ignores.map((entry) => `${entry.category} ${entry.name}`);
 const ignoresOf = (root: string, rels: string[], env: Env): Record<string, string[]> => Object.fromEntries(rels.map((rel) => [rel, ignoreLinesOf(root, rel, env)]));
-const ownPicksOf = (root: string): string[] => { const file = stamp.stampFiles({ projectRoot: root }).read; return (file && stamp.readOwnPicks(file)) || []; };
 
 // The root's joined children with their states, and each project below them: { state, rows, below, file }.
 function readInclude(root: string, { env, log = quiet }: Options): IncludeRead
@@ -99,22 +99,20 @@ const usage = (text: string | null | undefined): Outcome => ({ code: EXIT.usage,
 const writeFailure = (result: { code: number; why?: string | undefined }): Outcome => (result.why === WRITE_WHY.garbage ? { code: result.code }
     : { code: result.code, line: `${ERROR_PREFIX}this project's workspace file could not be written (${result.why})` });
 
-async function runRead(read: IncludeRead, { env, out }: { env: Env; out: Log }): Promise<Outcome>
+function runRead(read: IncludeRead, { env, out }: { env: Env; out: Log }): Outcome
 {
     if (read.state === READ.notRoot) out(LINE.notRoot);
     else if (read.state === READ.noChildren) out(LINE.noChildren);
     else
     {
         for (const line of select.lines(read.rows, read.below)) out(line);
-        // init-plan-command.mts loads the installer's whole tree, so it is read only here, after every record this run needs.
-        const { isUnattended } = await import('../init-plan-command.mts');
         if (isUnattended(env)) out(LINE.unattended);
     }
     return { code: EXIT.ok };
 }
 
 // The verb: `values` maps each flag the command line named to its value. Returns { code, line } - a line is an error to print last.
-export async function runInclude({ root, values }: { root: string; values: Record<string, string | undefined> }, { env, out }: { env: Env; out: Log }): Promise<Outcome>
+export function runInclude({ root, values }: { root: string; values: Record<string, string | undefined> }, { env, out }: { env: Env; out: Log }): Outcome
 {
     const faulty = select.flagError(values);
     if (faulty) return usage(faulty);

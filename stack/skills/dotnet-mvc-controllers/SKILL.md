@@ -85,10 +85,10 @@ Do not assemble the error body here (see ProblemDetails below) - this section on
 
 Make the source explicit the moment it is ambiguous or load-bearing: `[FromBody]`, `[FromRoute]`, `[FromQuery]`, `[FromHeader]`, `[FromForm]`, `[FromServices]`, `[FromKeyedServices("name")]` (.NET 8). An explicit attribute documents intent and stops a refactor from silently moving where a value comes from. To turn off a particular inference globally there are escape hatches - `SuppressInferBindingSourcesForParameters` and `DisableImplicitFromServicesParameters` on `ApiBehaviorOptions` - but prefer an explicit attribute on the one parameter over flipping a global switch.
 
-When an action's parameter list grows long, collect the inputs into one complex-type parameter and mark it with the source - `[FromQuery]` for a query model - so MVC binds every property from it. That is MVC's own recursive model binding, not the minimal-API `[AsParameters]` attribute: that one belongs to the minimal-API surface and MVC model binding ignores it. A `readonly record struct` is the allocation-light, immutable carrier:
+When an action's parameter list grows long, collect the inputs into one complex-type parameter and mark it with the source - `[FromQuery]` for a query model - so MVC binds every property from it. That is MVC's own recursive model binding, not the minimal-API `[AsParameters]` attribute: that one belongs to the minimal-API surface and MVC model binding ignores it. Declare that type as a class or a `sealed record`, never a struct: MVC cannot create a struct as a complex-type target, so a `record struct` throws `InvalidOperationException` on every request:
 
 ```csharp
-public readonly record struct ListTodosQuery(int Page, int Size, string? Filter);
+public sealed record ListTodosQuery(int Page, int Size, string? Filter);
 
 [HttpGet]
 public async Task<ActionResult<IReadOnlyList<TodoDto>>> List(

@@ -305,15 +305,78 @@ test('SKD-14: dotnet-security findings label the OWASP edition', () =>
 });
 
 // audit 2026-10-14 SKS11 - Capacitor 6 left support 2026-01-20 and Ionic 7 2025-04-17; Ionic 9 supports Capacitor 7+
-// (capacitorjs.com support policy; ionicframework.com/docs/reference/support).
-test('SKS11: the mobile floors are Capacitor 7 / Ionic 8, a v6 project upgrading first', () =>
+// (capacitorjs.com support policy; ionicframework.com/docs/reference/support). Capacitor 7 left support 2026-12-08, so the floor is 8 (audit 2026-12-24).
+test('SKS11: the mobile floors are Capacitor 8 / Ionic 8, an older project upgrading first', () =>
 {
     const versions = squash(read('stack/skills/ionic/references/versions.md'));
     assert.match(versions, /Floor: Ionic 8/);
-    assert.match(versions, /Floor: Capacitor 7/);
-    assert.match(versions, /A v6 project: upgrade first, `npx cap migrate`/);
-    assert.match(read('stack/skills/capacitor-release/SKILL.md'), /Floored at Capacitor 7, current on 8/);
-    assert.match(read('stack/skills/ionic-security/SKILL.md'), /Targets Capacitor 7\+\./);
+    assert.match(versions, /Floor: Capacitor 8/);
+    assert.match(versions, /A v6 or v7 project: upgrade first, `npx cap migrate`/);
+    assert.match(read('stack/skills/capacitor-release/SKILL.md'), /Floored at Capacitor 8, current on 9/);
+    assert.match(read('stack/skills/ionic-security/SKILL.md'), /Targets Capacitor 8\+\./);
     for (const rel of ['stack/skills/capacitor-release/SKILL.md', 'stack/skills/ionic/references/versions.md', 'stack/skills/ionic-security/SKILL.md'])
         assert.doesNotMatch(read(rel), /Capacitor 6\+|Floor(ed)?:? (at )?Capacitor 6|Floor: Ionic 7/, rel);
+});
+
+// a log read off a repository holds the user's own work: the survey prints each commit's author, and no diff of the whole branch counts a teammate's commit
+test('dev-log: the survey of a repository prints the author of each commit, and only the user\'s work counts', () =>
+{
+    const repoPart = section(read('stack/skills/dev-log-convert/SKILL.md'), 'When the raw material is a repo, not notes');
+    assert.doesNotMatch(repoPart, /git diff <base>\.\.\.HEAD --stat/);
+    assert.match(repoPart, /git config user\.name/);
+    assert.match(repoPart, /git log <base>\.\.HEAD [^\n]*\[%an <%ae>\] \[%aN <%aE>\]/);
+    const text = squash(repoPart);
+    for (const said of [/only the user's commits count/, /same name and another address counts, and is named/, /The author decides, never the committer/,
+        /A merge commit .* counts only for the conflicts/, /`Co-authored-by` line that names the user/, /Never print an address/])
+        assert.match(text, said);
+});
+
+// a user-only skill cannot be loaded with the Skill tool, so an option that starts a new cycle goes by this file
+test('task-solve: a new cycle started here is read from the file, never loaded as a skill', () =>
+{
+    assert.match(squash(read('stack/skills/task-solve/SKILL.md')), /'Start it here \(Recommended\)' - a new cycle from step 1, no Skill call/);
+});
+
+test('mode-auto-run: what Claude Code refused stays refused, a found weakness is fixed, and no typed command is Recommended', () =>
+{
+    const text = squash(read('stack/skills/mode-auto-run/SKILL.md'));
+    assert.match(text, /The same holds for an act Claude Code itself refused: never send it again in another spelling/);
+    assert.match(text, /On a code change, a weakness found inside the asked scope is fixed, not deferred/);
+    assert.match(text, /Never mark Recommended an option that needs the user to type a command/);
+});
+
+// docs.npmjs.com/cli/v12/using-npm/config: replace-registry-host defaults to npmjs; allow-remote takes all, none, root
+test('npm 12: the lockfile host fix comes before allow-remote=all', () =>
+{
+    const text = squash(read('stack/skills/npm/SKILL.md'));
+    assert.match(text, /A `resolved` on registry\.npmjs\.org is not stopped: `replace-registry-host` defaults to `npmjs`, which rewrites it to your registry/);
+    assert.match(text, /For another host, set `replace-registry-host=<that host>` or fix the lockfile\. `allow-remote=all` comes last: it opens every remote dependency, so say why/);
+});
+
+// the user who types a level is told once that it is a target, and the word that makes it a minimum
+test('mode:scoring: a level typed without floor is said to be a target', () =>
+{
+    assert.match(squash(read('setup-plugin/commands/mode/scoring.md')), /with a level and without `floor` - then say 'The level is a target: auto-run may release under it\. End the line with floor to make it a minimum\.'/);
+});
+
+// an update asks for the children only where a child would change, ignores are asked once, and the two files left for the commit are named
+test('update: no cascade ask where no child row changes or the join was just answered, and one git ignore ask for all', () =>
+{
+    const workspace = squash(read('setup-plugin/references/update-workspace.md'));
+    assert.match(workspace, /no child row changes: each has one version on both sides of its `->`, `add=-`, `drop=-`, no indented ask, and the plan names no `rescan:` row/);
+    assert.match(workspace, /join ask \(`workspace-include\.md`\) was just answered, that ask named every child row of the plan, each has `drop=-`, none carries an indented ask, and the plan names no `rescan:` row/);
+    assert.match(workspace, /Else ask\./);
+    const close = squash(read('setup-plugin/references/update-close.md'));
+    assert.match(close, /ONE ask names them all[^.]*never one ask per child/);
+    assert.match(close, /`<data root>\/variables\.json` as untracked, say once that both are for the project's commit/);
+});
+
+// the lines that answer 'is it live', 'give me the whole text' and 'is the fault there' before an hour of grading
+test('a status answer names its look, a text to copy is whole, and the fault is said before a grade', () =>
+{
+    const rule = read('stack/rules/alfred-interaction.md');
+    assert.match(rule, /A status answer - 'live', 'done', 'correct', 'what is open' - names the look made this turn, else says 'from the notes'/);
+    assert.match(rule, /lists this project's items only/);
+    assert.match(rule, /A text the user will copy is printed whole in a code block, after an edit too/);
+    assert.match(squash(read('stack/skills/mode-output-scoring/SKILL.md')), /answers whether a fault is there, say that in one line before `start` - present, not present or not proven/);
 });

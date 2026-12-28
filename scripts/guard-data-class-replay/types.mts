@@ -28,4 +28,4 @@ export interface GitResult { kind: GitKind; stdout: string }
 export interface ToolItem { id?: unknown; name: string; input?: Record<string, unknown> }
 export interface TranscriptRow { cwd?: unknown; message?: { content?: unknown } }
 export interface ToolUses { cwd: string; items: ToolItem[] }
-export interface RunOptions { root?: string | undefined; samplesFile?: string | undefined; sampleLimit?: number | undefined }
+export interface RunOptions { root: string | undefined; samplesFile: string | undefined; sampleLimit: number }

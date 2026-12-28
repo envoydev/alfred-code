@@ -1,6 +1,6 @@
 // R106: the five method skills the superpowers pack used to carry are each loaded by a FIXED
 // trigger - a one-line baseline pointer, a seat's `skills:` preload, a flow's Skill call, or a hook
-// (guard-stop-method.test.mts pins the two hook branches) - never by a description alone. This pins
+// (guard-stop-method-*.test.mts pins the two hook branches) - never by a description alone. This pins
 // every trigger that lives in shipped text, and that the method left the baselines for the skills.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -70,6 +70,21 @@ test('the flows load their method skills by name, at the step that needs them', 
     assert.match(squash(read('stack/skills/task-solve/SKILL.md')), /1\. \*\*DESIGN\*\* - run `task-design`, with `habits-clarify` loaded first/);
     assert.match(squash(read('stack/skills/task-solve-cross/SKILL.md')), /## Clarify before you design \(feature family\) Before you scope a feature or dispatch any designer, load `habits-clarify`/);
     assert.match(squash(read('stack/skills/task-build-from-scratch/SKILL.md')), /### 1\. DESIGN - in-session Load `habits-clarify` first/);
+});
+
+test('task-solve: a waiting step is named in Progress, and a side answer carries none of the stop fields', () => {
+    const solve = squash(read('stack/skills/task-solve/SKILL.md'));
+    const section = solve.slice(solve.indexOf('## The stop contract'), solve.indexOf('**Every ask marks exactly one option'));
+    assert.ok(section.includes('These fields go with a flow stop and with the close. An answer to a side question carries none of them.'), section);
+    assert.ok(section.includes('A step that waits is named: `Progress: 3 of 4 steps - step 4 waits for your OK: commit`.'), section);
+});
+
+test('architecture quality: the Known ceilings paragraph says how a met row is closed', () => {
+    const lines = read('stack/skills/capture-quality/references/architecture-quality.md').split('\n');
+    const paragraph = lines.find((line) => line.startsWith('**Known ceilings.**')) ?? '';
+    assert.ok(paragraph.includes('A row whose shortcut is gone from the code is closed, not left: open its "revisit when" cell with `closed`, then run `node .claude/hooks/docs.js ceilings --prune`. A met row stays until a build lifts it.'), paragraph);
+    assert.doesNotMatch(paragraph, /\/capture-awareness|met or no longer true/);
+    assert.ok(lines.some((line) => line.includes('never the map but for closing a ceilings row, never source')), 'the write step allows the one map edit');
 });
 
 test('the clarify discipline and the plan format each have one home', () => {
@@ -340,16 +355,16 @@ test('audit 2026-10-08: the checkpoint carries the test-only carve-out, a templa
     assert.ok(commitAsk, 'the commit consent is an ask template');
     // the git baseline: no commit until the user says so (a pick is that word); the local commit recommended, the diff offered
     assert.match(squash(read('stack/skills/capture-preferences/references/git-seed.md')), /a picked ask option is that word\. A commit ask recommends the local commit/);
-    // 2026-11-27: under auto-run a local commit ask was put with no mark and waited (session 5e550002, 4 asks)
-    assert.match(squash(read('stack/skills/capture-preferences/references/git-seed.md')), /A commit ask always marks one option, under auto-run too: there the run's pick of the local commit is that word for the local commit alone, and a push or publish still waits for the user\./);
+    // 2026-12-19: the ask hook parks a commit consent under auto-run and the commit gate takes no hook's own answer, so the line claims no pick of the run's
+    assert.match(squash(read('stack/skills/capture-preferences/references/git-seed.md')), /A commit ask always marks one option\. Under auto-run no pick of the run's is that word: a commit the user's typed words did not ask for is parked under `Left for you:`, and so is a push or publish\./);
     assert.match(commitAsk[0], /- 'Commit now \(Recommended\)'[^\n]*\n\s*- 'Show the diff first'/, 'the local commit is recommended, the diff offered next');
     assert.match(cp, /when the question names anything still owed, 'Show the diff first' takes the mark instead/, 'an owed gate keeps the commit unrecommended');
     assert.ok(cp.includes('a picked option is the receipt\'s `answered:` line'), 'a pick is the answered: line');
     assert.ok(cp.includes('read `git log -1 --stat` back into the close'), 'the commit is read back');
     assert.doesNotMatch(raw, /## Discarding uncommitted work/, 'the discard section is gone');
     assert.doesNotMatch(read('stack/hooks/guard-catastrophic-rm-command.mts'), /write the receipt|DISCARD-ALLOW/, 'the rm guard asks for itself since guards ask (D3): its denial names no receipt route');
-    assert.doesNotMatch(cp, /STAGED-SCAN-ALLOW/, 'the staged-scan receipt is gone: the scan asks the user (guards ask, D3)');
-    assert.ok(cp.includes('The scan asks the user through the permission prompt'), 'the checkpoint says the scan asks');
+    assert.doesNotMatch(cp, /STAGED-SCAN-ALLOW/, 'the staged-scan receipt is gone: no receipt opens the scan (guards ask, D3)');
+    assert.ok(cp.includes('The scan refuses the commit with that route') && cp.includes('At guard level `high` the scan asks the user instead'), 'the checkpoint says what the scan does at each level');
     assert.ok(!('discard-allow-receipt' in JSON.parse(read('meta/shared-rules.json')).rules), 'the registry holds no discard receipt: the rm guard reads none since guards ask (D3)');
 });
 
@@ -407,10 +422,11 @@ test('skills S5: the judging captures and their loops run on the session model a
     // capture-quality's parts and capture-awareness's architecture part are references beside their routers (2026-10-29)
     const body = (n: string): string => squash(read(`stack/skills/${n.includes('/') ? n : `${n}/SKILL.md`}`));
     const PARTS = ['capture-quality/references/architecture-quality.md', 'capture-quality/references/code-quality.md'];
-    for (const n of ['capture-awareness/references/architecture.md', ...PARTS, 'loop-architecture-quality', 'loop-code-quality', 'task-version-upgrade', 'task-build-from-scratch']) {
+    for (const n of ['capture-awareness/references/architecture.md', ...PARTS, 'loop-quality/references/architecture-quality.md', 'task-version-upgrade', 'task-build-from-scratch']) {
         const text = body(n);
         assert.doesNotMatch(text, /Opus with `\/model`|not on Opus|switch to `\/model` Opus|on Opus \(checked|in-session, on Opus/, `${n} still asks for Opus`);
-        assert.match(text, /no `model` pin/i, `${n} keeps the no-pin reason`);
+        const reason = n.startsWith('loop-quality/') ? /This part asks for no model switch: a skill-level pin lasts only for the turn it activates in, and Sonnet at xhigh matched Opus on a capture at the same cost\./ : /no `model` pin/i;
+        assert.match(text, reason, `${n} keeps the no-pin reason`);
     }
     for (const n of PARTS)
         assert.match(body(n), /`<model> - the judgment above ran on it`, or `raised for this run - run \/model <prior model> to drop back`/, `${n}: the Model: row`);
@@ -482,4 +498,11 @@ test('the interaction rule names that skill as the first action', () =>
 {
     const interaction = squash(read('stack/rules/alfred-interaction.md'));
     assert.match(interaction, /the FIRST action is the `habits-evaluate-proposal` Skill call, before /);
+});
+
+test('the auto-run close opens with the product choices auto-run made', () =>
+{
+    const body = read('stack/skills/mode-auto-run/SKILL.md');
+    const close = squash(body.slice(body.indexOf('## The close')));
+    assert.ok(close.includes('Where auto-run made a product choice, the first line of the close names it'), 'the close names a product choice first');
 });

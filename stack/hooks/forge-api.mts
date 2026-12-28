@@ -2,13 +2,29 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ApiCall, Compiled, CurlConfig, ForgeResult, Transport } from './forge-types.mts';
-import { ANNOTATE, MERGE, METHODS, READ, armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
+import { ANNOTATE, BRANCH, BUILT_WORD, MERGE, METHODS, READ, RELEASE } from './forge-constants.mts';
+import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 
 
 // ---- the API route -------------------------------------------------------------------------------------------------
 // One HTTP call: its method, its path (lower-cased, no host or query), the body when it is visible on the call, and
 // whether a body comes from a file or stdin the hook cannot read.
-export function classifyApi(c: Compiled, { method, url, body, bodyHidden }: ApiCall, transport: Transport): ForgeResult | null {
+export function classifyApi(c: Compiled, call: ApiCall, transport: Transport): ForgeResult | null {
+  const r = readApi(c, call, transport);
+  // every URL the call names has to be on this machine, not only the first
+  return r && [String(call.url || ''), ...call.others || []].every(onThisMachine) && (r.strength === 'unknown' || r.concept === BRANCH || r.concept === RELEASE) ? null : r;
+}
+// A server on this machine is a program under work unless its path is a forge's: its tags, branches and releases are its own
+// data, and only a change-request act that reads as known still counts there.
+const LOOPBACK = /^https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:[/?#]|$)/i;
+const FORGE_PATH = /\/(?:repos|repositories|projects|_apis)\//i;
+const onThisMachine = (url: string): boolean => LOOPBACK.test(url) && !FORGE_PATH.test(url);
+// The other words of a call that may be a URL: with a scheme, a dotted host, or text the shell builds.
+const URL_LIKE = /^(?:--url=)?(?:[a-z][a-z0-9+.-]*:\/\/|[$`]|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/|$))/i;
+function otherUrls(argv: string[], url: string): string[] {
+  return argv.filter((a, i) => a !== url && URL_LIKE.test(a) && !CURL_BODY.test(argv[i - 1] ?? ''));
+}
+function readApi(c: Compiled, { method, url, body, bodyHidden }: ApiCall, transport: Transport): ForgeResult | null {
   const m = String(method || 'GET').toUpperCase();
   let p = String(url || '').replace(/^[a-z]+:\/\/[^/]+/i, '').replace(/[?#].*$/, '').toLowerCase();
   if (p && !p.startsWith('/')) p = `/${p}`;
@@ -119,12 +135,71 @@ export function readCurlConfig(file: string | null | undefined, dir?: string): C
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     if (n > CURL_CONFIG_MAX) return { why: `${path.basename(where)} is over 64KB` };
     return { words: curlConfigWords(buf.subarray(0, n).toString('utf8')) };
-  } catch (err) { return { why: `${path.basename(where)}: ${(err as NodeJS.ErrnoException).code || (err as Error).name}` }; }
+  } catch (err)
+  {
+    const code = (err as NodeJS.ErrnoException).code;
+    return { why: `${path.basename(where)}: ${code || (err as Error).name}`, isUnmade: code === 'ENOENT' };
+  }
   finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ } }
+}
+// The short options of curl that take a value (curl --help all). One closes a cluster: its value is the rest of the word, else the next word.
+const CURL_VALUED = 'AbCcDdEeFHKmoPQrTtUuwXxYyz';
+const CURL_FORM = /^(?:-F|--form|--form-string)$/; // a form is a POST under -G too
+const CURL_BODY = /^(?:-d|--data|--data-ascii|--data-raw|--data-binary|--data-urlencode|--json|-F|--form|--form-string)$/;
+const CURL_LONG_VALUED = /^--(?:request|config|url|upload-file)$/;
+const CURL_LONG_SKIPPED = /^--(?:url-query|proxy|preproxy|referer)$/; // the value may be a URL, and is not the call's
+const CURL_CONFIG = /^(?:-K|--config(?:=.*)?)$/;
+// What a command line says for itself that it sends, or where: a method, a body, an upload, a URL.
+const CURL_SENDS = /^(?:-X|--request(?:=.*)?|-d|--data(?:-ascii|-raw|-binary|-urlencode)?|--json|-F|--form(?:-string)?|-T|--upload-file(?:=.*)?|--url(?:=.*)?|https?:\/\/.*)$/i;
+// Whether curl's words hold one that no option takes as its value: a URL, spelled with its scheme or without.
+function hasOperand(argv: string[]): boolean {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (!a.startsWith('-')) return true;
+    if (CURL_BODY.test(a) || CURL_LONG_VALUED.test(a) || CURL_LONG_SKIPPED.test(a) || a === '--output' || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) i++;
+  }
+  return false;
+}
+// curl's argv with each short option, and a value joined to one, as a word of its own ('-sXPUT', '-d<body>').
+function curlWords(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (CURL_BODY.test(a) || CURL_LONG_VALUED.test(a) || CURL_LONG_SKIPPED.test(a)) { out.push(a, ...argv.slice(++i, i + 1)); continue; }
+    if (!/^-[^-]/.test(a)) { out.push(a); continue; }
+    for (let k = 1; k < a.length; k++) {
+      out.push(`-${a[k]}`);
+      if (!CURL_VALUED.includes(a[k] as string)) continue;
+      if (k + 1 < a.length) out.push(a.slice(k + 1)); else out.push(...argv.slice(++i, i + 1));
+      break;
+    }
+  }
+  return out;
+}
+// The flags of a forge CLI's api call that take a value, and its argv with a joined value ('--method=PUT', '-XPUT', '-X=PUT',
+// '-iXPUT') as a word of its own.
+const API_VALUED = new Set(['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '--preview', '-p', '--form']);
+function cliApiWords(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (API_VALUED.has(a)) { out.push(a, ...argv.slice(++i, i + 1)); continue; }
+    const long = /^(--[\w-]+)=([\s\S]*)$/.exec(a);
+    if (long && API_VALUED.has(long[1] as string)) { out.push(long[1] as string, long[2] as string); continue; }
+    if (!/^-[^-]/.test(a)) { out.push(a); continue; }
+    for (let k = 1; k < a.length; k++) {
+      out.push(`-${a[k]}`);
+      if (!API_VALUED.has(`-${a[k]}`)) continue;
+      if (k + 1 < a.length) out.push(a.slice(k + 1).replace(/^=/, '')); else out.push(...argv.slice(++i, i + 1));
+      break;
+    }
+  }
+  return out;
 }
 // One HTTP call read off an API-capable command word, or null when the word is not one. A curl config the hook cannot read
 // comes back as { unread: <why> }.
-export function apiCallOf(c: Compiled, name: string, argv: string[], dir: string, depth = 0): ApiCall | null {
+export function apiCallOf(c: Compiled, name: string, typed: string[], dir: string, depth = 0): ApiCall | null {
+  const argv = name === 'curl' ? curlWords(typed) : typed;
   if (name === 'curl') {
     const own: string[] = [], extra: string[] = [];
     for (let i = 0; i < argv.length; i++) {
@@ -132,38 +207,42 @@ export function apiCallOf(c: Compiled, name: string, argv: string[], dir: string
       let file: string | null | undefined = null;
       if (a === '-K' || a === '--config') { file = argv[i + 1]; i++; }
       else if (a.startsWith('--config=')) file = a.slice(9);
-      else if (/^-K./.test(a)) file = a.slice(2);
-      else { own.push(a); continue; }
+      else { own.push(a); if (CURL_BODY.test(a) || CURL_LONG_SKIPPED.test(a) || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) own.push(...argv.slice(++i, i + 1)); continue; }
       if (depth >= 2) return { unread: 'a curl config nested past two levels' };
       const read = readCurlConfig(file, dir);
-      if (!read.words) return { unread: `curl's config file (${read.why})` };
-      extra.push(...read.words);
+      if (!read.words)
+      {
+        const isAlone = !!read.isUnmade && !BUILT_WORD.test(file || '') && !extra.length && !hasOperand(argv)
+          && !argv.some((w) => CURL_SENDS.test(w)) && argv.filter((w) => CURL_CONFIG.test(w)).length === 1;
+        return { unread: `curl's config file (${read.why})`, ...(isAlone && file ? { unmadeFile: file } : {}) };
+      }
+      for (const word of read.words) extra.push(word);
     }
     if (extra.length) return apiCallOf(c, name, [...own, ...extra], dir, depth + 1);
-    let method: string | null | undefined = null, url: string | null | undefined = null, body = '', bodyHidden = false, upload = false;
+    let method: string | null | undefined = null, url: string | null | undefined = null, body = '', bodyHidden = false, upload = false, get = false, form = false;
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i] as string, next = argv[i + 1];
       if (a === '-X' || a === '--request') { method = next; i++; }
-      else if (/^-[A-Za-z]*X$/.test(a) && !a.startsWith('--')) { method = next; i++; }
-      else if (/^-[A-Za-z]*X[A-Z]+$/.test(a) && !a.startsWith('--')) method = a.replace(/^-[A-Za-z]*X/, '');
       else if (a.startsWith('--request=')) method = a.slice(10);
-      else if (/^(?:-d|--data|--data-raw|--data-binary|--data-urlencode|--json|-F|--form|--form-string)$/.test(a)) {
+      else if (CURL_BODY.test(a)) {
+        form ||= CURL_FORM.test(a);
         if (String(next || '').startsWith('@')) bodyHidden = true; else body += ` ${next || ''}`;
         i++;
       } else if (a === '-T' || a === '--upload-file') { upload = true; i++; }
-      else if (a === '-G' || a === '--get') method = 'GET';
+      else if (a === '-G' || a === '--get') get = true;
       else if (a === '--url') { url = next; i++; }
+      else if (CURL_LONG_SKIPPED.test(a) || (/^-[^-]$/.test(a) && CURL_VALUED.includes(a[1] as string))) i++;
       else if (/^https?:\/\//i.test(a)) url = url || a;
     }
     if (!url) return null;
-    return { method: method || (upload ? 'PUT' : body || bodyHidden ? 'POST' : 'GET'), url, body, bodyHidden };
+    return { method: method || (upload ? 'PUT' : (body || bodyHidden) && (form || !get) ? 'POST' : 'GET'), url, body, bodyHidden, others: otherUrls(argv, url) };
   }
   if (name === 'wget') {
     const url = argv.find((a) => /^https?:\/\//i.test(a));
     if (!url) return null;
     const post = flagValue(argv, ['--post-data', '--body-data']);
     const file = flagValue(argv, ['--post-file', '--body-file']);
-    return { method: flagValue(argv, ['--method']) || (post || file ? 'POST' : 'GET'), url, body: post || '', bodyHidden: !!file };
+    return { method: flagValue(argv, ['--method']) || (post || file ? 'POST' : 'GET'), url, body: post || '', bodyHidden: !!file, others: otherUrls(argv, url) };
   }
   if (name === 'http' || name === 'https' || name === 'xh') {
     const pos = argv.filter((a) => !isFlag(a));
@@ -175,23 +254,24 @@ export function apiCallOf(c: Compiled, name: string, argv: string[], dir: string
     return { method: method || (items.length ? 'POST' : 'GET'), url, body: items.join(' '), bodyHidden: false };
   }
   if (/^(?:invoke-restmethod|invoke-webrequest|irm|iwr)$/.test(name)) {
-    const lower = argv.map((a) => (isFlag(a) ? a.toLowerCase() : a));
+    // PowerShell takes a value behind a colon too: '-Method:Put'.
+    const split = argv.flatMap((a) => { const m = /^(-[A-Za-z]+):(.+)$/.exec(a); return m ? [m[1] as string, m[2] as string] : [a]; });
+    const lower = split.map((a) => (isFlag(a) ? a.toLowerCase() : a));
     const url = flagValue(lower, ['-uri']) || argv.find((a) => /^https?:\/\//i.test(a));
     if (!url) return null;
     return { method: flagValue(lower, ['-method']) || 'GET', url, body: flagValue(lower, ['-body']) || '', bodyHidden: !!flagValue(lower, ['-infile']) };
   }
   if ((name === 'gh' || name === 'glab' || name === 'tea') && argv[0] === 'api') {
-    const VALUED = new Set(['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '--preview', '-p', '--form']);
+    const words = cliApiWords(argv.slice(1));
     let method: string | null | undefined = null, url: string | null = null, body = '', bodyHidden = false, fields = false;
-    for (let i = 1; i < argv.length; i++) {
-      const a = argv[i] as string, next = argv[i + 1];
+    for (let i = 0; i < words.length; i++) {
+      const a = words[i] as string, next = words[i + 1];
       if (a === '-X' || a === '--method') { method = next; i++; continue; }
       // -F / --field reads a value opening with @ from a file (E-batch fn-10a); -f / --raw-field takes it as text.
-      const fieldValue = /^(?:-F|--field)$/.test(a) ? next : a.startsWith('--field=') ? a.slice(8) : /^-F./.test(a) ? a.slice(2) : null;
-      if (fieldValue !== null) { fields = true; if (/^[^=]*=@/.test(String(fieldValue || ''))) bodyHidden = true; else body += ` ${fieldValue || ''}`; if (fieldValue === next) i++; continue; }
+      if (a === '-F' || a === '--field') { fields = true; if (/^[^=]*=@/.test(String(next || ''))) bodyHidden = true; else body += ` ${next || ''}`; i++; continue; }
       if (/^(?:-f|--raw-field|--form)$/.test(a)) { fields = true; body += ` ${next || ''}`; i++; continue; }
       if (a === '--input') { fields = true; bodyHidden = true; i++; continue; }
-      if (VALUED.has(a)) { i++; continue; }
+      if (API_VALUED.has(a)) { i++; continue; }
       if (!isFlag(a) && !url) url = a;
     }
     if (!url) return null;

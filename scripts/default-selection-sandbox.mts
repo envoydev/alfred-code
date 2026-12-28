@@ -5,20 +5,22 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from './core/paths.mts';
 import * as rt from './install/runtime.mts';
 import { computeClosure } from './stack-select-command.mts';
 import type { Graph, Picks } from './stack-select-command.mts';
-import { layStubs, scrubStackEnv } from './seed-sandbox.mts';
+import { layStubs } from './seed-sandbox/stubs.mts';
+import { scrubStackEnv } from './seed-sandbox/run.mts';
+import { SEED } from './seed-sandbox/constants.mts';
 
-export const ROOT = path.join(import.meta.dirname, '..');
-export const SEED = path.join(ROOT, 'scripts', 'install', 'alfred-code.js');
+const ROOT = path.join(import.meta.dirname, '..');
 export const recs = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'recommendations.json'), 'utf8')) as { always: Picks; stacks: Record<string, Picks> };
-export const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-graph.json'), 'utf8')) as Graph;
+const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-graph.json'), 'utf8')) as Graph;
 export const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-manifest.json'), 'utf8')) as { skills: string[]; agents: string[] };
 export const OLD_TAGS = ['v3.21.1', 'v3.22.0'];
 const SKIPPED = /(^|\/)(state|statistics)(\/|$)|\.stamp$|\.lock$/;
 
-export const TSCONFIG = '{ "compilerOptions": { "strict": true } }\n';
+const TSCONFIG = '{ "compilerOptions": { "strict": true } }\n';
 export const TS_PROJECT = { 'package.json': '{ "name": "demo" }\n', 'tsconfig.json': TSCONFIG, 'src/index.ts': 'export const answer = 42;\n' };
 
 // What init's walk would keep for the baseline and the given stacks, closed over the graph: the expected set of a default install.
@@ -31,7 +33,7 @@ export function expected(stacks: string[], extra: Picks = {}): { skills: string[
     return { skills: closure.skills, agents: closure.agents };
 }
 
-export interface Sandbox { work: string; repo: string; env: NodeJS.ProcessEnv }
+interface Sandbox { work: string; repo: string; env: NodeJS.ProcessEnv }
 
 export function sandbox(files: Record<string, string>): Sandbox
 {
@@ -75,7 +77,7 @@ export function snapshot(repo: string): Map<string, string>
         for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
         {
             const at = path.join(dir, entry.name);
-            const rel = path.relative(repo, at).split(path.sep).join('/');
+            const rel = relPosix(repo, at);
             if (SKIPPED.test(rel)) continue;
             if (entry.isSymbolicLink()) files.set(rel, `link ${fs.readlinkSync(at)}`);
             else if (entry.isDirectory()) walk(at);
@@ -87,4 +89,3 @@ export function snapshot(repo: string): Map<string, string>
 }
 
 export const cleanup = (box: Sandbox): void => fs.rmSync(box.work, { recursive: true, force: true });
-

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { isolateHookSuite, scrubbed } from '../scripts/hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -9,6 +9,9 @@ import * as LAYOUT from '../stack/hooks/layout.mts';
 import * as rulesSession from '../stack/hooks/rules-session-command.mts';
 import { injectedRuleText } from '../scripts/always-on-surface.mts';
 import { MARKER as NATIVE_MARKER } from '../scripts/install/native-rules-constants.mts';
+import { mdcText } from '../scripts/install/cursor-rules/text.mts';
+import { pathToFileURL } from 'node:url';
+import { cursorCopyHeld, mdFiles } from '../stack/hooks/rules-session-files.mts';
 
 // No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
 isolateHookSuite();
@@ -187,12 +190,12 @@ test('parts: every part ends with its closing line and counts it', () =>
     });
 });
 
-test('parts: the six shipped rules fit three parts', () =>
+test('parts: the six shipped rules fit four parts', () =>
 {
     const rules = shippedPathless();
     assert.strictEqual(rules.length, 6, rules.map((r) => r.name).join());
     const { parts: out, unsent } = loader().parts(rules, { natives: ['alfred-rules'] });   // an install's part 1 carries the canary's line
-    assert.strictEqual(out.length, 3);
+    assert.strictEqual(out.length, 4);
     assert.deepStrictEqual(unsent, []);
     for (const r of rules) assert.strictEqual(out.join('\n').split(`${heading(r)}\n`).length - 1, 1, r.name);
 });
@@ -1218,6 +1221,9 @@ test('parts: with a limit of one part a rule too long for it is left out whole, 
     assert.deepStrictEqual(out.unsent, [long.rel]);
     assert.ok(nth(out.parts, 0).includes(`Not sent - past part 1: ${long.rel}`) && !nth(out.parts, 0).includes(heading(long)), nth(out.parts, 0).slice(-200));
     assert.ok(nth(out.parts, 0).includes(heading(rule('a', 1))) && nth(out.parts, 0).includes(heading(rule('b', 1))));
+    // a rule the one part leaves out is named with what to do about it: a name alone was read past
+    assert.ok(nth(out.parts, 0).includes(`Not sent - past part 1: ${long.rel} - read each of these files now, their rules bind too`), nth(out.parts, 0).slice(-200));
+    assert.ok(!nth(loader().parts([1, 2, 3, 4, 5, 6].map((k) => rule(`z${k}`, 9000)), { limit: 5 }).parts, 4).includes('read each of these files'), 'the five-part line keeps its text');
     assert.deepStrictEqual(loader().parts([long], { limit: 5 }).unsent, [], 'five parts still cut it across parts');
 });
 
@@ -1273,4 +1279,358 @@ test('part 1 at its room: at the room it fits, one over leaves the rule out whol
         else assert.ok(!text.includes('xxx') && text.includes('Not sent - past part 1: .alfred/stack/rules/a.md') && text.length <= 9900, `${n}: ${text.slice(0, 200)}`);
         assert.ok(text.length <= 9900, String(text.length));
     }
+});
+
+// Task 8 of the cursor-rules plan: the Cursor start stands down for a rule whose marked .mdc copy is in the project.
+const copyOf = (dir: string, name: string, text: string) => put(path.join(dir, '.cursor', 'rules', `${name}.mdc`), text);
+const mdc = (name: string, raw: string): string => { const text = mdcText(raw, name); assert.ok(text !== null, name); return text; };
+
+test('hook: a marked .mdc copy stands the Cursor text of that rule down', () =>
+{
+    const p = project({ kept: 'M-KEPT', copied: 'M-COPIED' });
+    copyOf(p, 'copied', mdc('copied', 'M-COPIED'));
+    const text = part(p, 1, CURSOR_START);
+    assert.ok(text.includes('## kept (.alfred/stack/rules/kept.md)\nM-KEPT'), text);
+    assert.ok(!text.includes('copied') && !text.includes('M-COPIED'), text);
+});
+
+// Review C1: the copy stands the text down only in the folder the session opened, the one Cursor loads .cursor/rules from.
+test('hook: a linked worktree or a subfolder with no copy of its own gets the text, the checkout with the copy does not', () =>
+{
+    const p = project({ a: 'M-A' });
+    copyOf(p, 'a', mdc('a', 'M-A'));
+    const gitdir = path.join(p, '.git', 'worktrees', 'wt');
+    fs.mkdirSync(gitdir, { recursive: true });
+    fs.writeFileSync(path.join(gitdir, 'commondir'), '../..');
+    const wt = path.join(path.dirname(p), 'wt');
+    put(path.join(wt, '.git'), `gitdir: ${gitdir}\n`);
+    const sub = path.join(p, 'sub');
+    fs.mkdirSync(sub);
+    assert.ok(!part(p, 1, CURSOR_START).includes('M-A'), 'the checkout with the copy stands down');
+    for (const dir of [wt, sub]) assert.ok(part(dir, 1, CURSOR_START).endsWith('/stack/rules/a.md)\nM-A\n\nEnd of project rules, part 1 of 1'), dir);
+});
+
+test('hook: an unmarked .mdc keeps the text', () =>
+{
+    const p = project({ kept: 'M-KEPT', mine: 'M-MINE' });
+    copyOf(p, 'mine', '---\nalwaysApply: true\n---\nmy own rule\n');
+    assert.ok(part(p, 1, CURSOR_START).includes('## mine (.alfred/stack/rules/mine.md)\nM-MINE'));
+});
+
+test('hook: no .cursor folder keeps every rule', () =>
+{
+    const p = project({ a: 'M-A', b: 'M-B' });
+    const text = part(p, 1, CURSOR_START);
+    assert.ok(text.includes('M-A') && text.includes('M-B'), text);
+});
+
+test('hook: a link at .cursor, .cursor/rules or the file keeps the text', { skip: process.platform === 'win32' }, () =>
+{
+    const copy = mdc('a', 'M-A');
+    const elsewhere = fs.mkdtempSync(path.join(TMP, 'elsewhere-'));
+    put(path.join(elsewhere, 'rules', 'a.mdc'), copy);
+    put(path.join(elsewhere, 'a.mdc'), copy);
+    const folder = project({ a: 'M-A' });
+    fs.symlinkSync(elsewhere, path.join(folder, '.cursor'));
+    const rules = project({ a: 'M-A' });
+    fs.mkdirSync(path.join(rules, '.cursor'));
+    fs.symlinkSync(path.join(elsewhere, 'rules'), path.join(rules, '.cursor', 'rules'));
+    const file = project({ a: 'M-A' });
+    fs.mkdirSync(path.join(file, '.cursor', 'rules'), { recursive: true });
+    fs.symlinkSync(path.join(elsewhere, 'a.mdc'), path.join(file, '.cursor', 'rules', 'a.mdc'));
+    for (const p of [folder, rules, file]) assert.ok(part(p, 1, CURSOR_START).includes('## a (.alfred/stack/rules/a.md)\nM-A'), p);
+});
+
+test('hook: an unreadable .mdc keeps the text', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+{
+    const p = project({ a: 'M-A' });
+    const file = path.join(p, '.cursor', 'rules', 'a.mdc');
+    copyOf(p, 'a', mdc('a', 'M-A'));
+    fs.chmodSync(file, 0o000);
+    try { assert.ok(part(p, 1, CURSOR_START).includes('M-A')); }
+    finally { fs.chmodSync(file, 0o600); }
+});
+
+test('hook: an .mdc of 65536 bytes stands the text down, one of 65537 keeps it', () =>
+{
+    const base = mdc('a', 'M-A');
+    const sized = (bytes: number) => `${base}${'x'.repeat(bytes - Buffer.byteLength(base))}`;
+    for (const [bytes, stands] of [[65536, true], [65537, false]] as const)
+    {
+        const p = project({ a: 'M-A' });
+        copyOf(p, 'a', sized(bytes));
+        assert.strictEqual(fs.statSync(path.join(p, '.cursor', 'rules', 'a.mdc')).size, bytes);
+        assert.strictEqual(part(p, 1, CURSOR_START).includes('## a (.alfred/stack/rules/a.md)\nM-A'), !stands, `${bytes} bytes`);
+    }
+});
+
+// The file is opened once and the open descriptor judged, so a swap after the lstat reads as no copy.
+test('cursorCopyHeld: a file swapped for a link, or grown past the cap, after the lstat keeps the text', { skip: process.platform === 'win32' }, () =>
+{
+    const lstat = fs.lstatSync;
+    const lie = (file: string, size: number) => mock.method(fs, 'lstatSync', (p: fs.PathLike, o?: fs.StatSyncOptions) =>
+    {
+        const real = lstat(p, o as fs.StatSyncOptions & { throwIfNoEntry: false });
+        return String(p) === file && real ? { ...real, isFile: () => true, isSymbolicLink: () => false, size } : real;
+    });
+    const linked = project({ a: 'M-A' });
+    put(path.join(linked, 'behind', 'a.mdc'), mdc('a', 'M-A'));
+    fs.mkdirSync(path.join(linked, '.cursor', 'rules'), { recursive: true });
+    const link = path.join(linked, '.cursor', 'rules', 'a.mdc');
+    fs.symlinkSync(path.join(linked, 'behind', 'a.mdc'), link);
+    const grown = project({ a: 'M-A' });
+    copyOf(grown, 'a', `${mdc('a', 'M-A')}${'x'.repeat(70000)}`);
+    for (const [dir, file] of [[linked, link], [grown, path.join(grown, '.cursor', 'rules', 'a.mdc')]] as const)
+    {
+        const spy = lie(file, 10);
+        try { assert.strictEqual(cursorCopyHeld(dir, 'a'), false, file); }
+        finally { spy.mock.restore(); }
+    }
+});
+
+// A FIFO swapped in after the lstat must not block the open: it runs in a child with a timeout, so a regression fails and does not hang.
+test('cursorCopyHeld: a FIFO swapped in after the lstat does not block the hook', { skip: process.platform === 'win32' }, () =>
+{
+    const p = project({ a: 'M-A' });
+    const rules = path.join(p, '.cursor', 'rules');
+    fs.mkdirSync(rules, { recursive: true });
+    const fifo = path.join(rules, 'a.mdc');
+    execFileSync('mkfifo', [fifo]);
+    const script = [
+        `import fs from 'node:fs';`,
+        `import { cursorCopyHeld } from ${JSON.stringify(path.join(ROOT, 'stack', 'hooks', 'rules-session-files.mts'))};`,
+        `const lstat = fs.lstatSync;`,
+        `fs.lstatSync = (p, o) => { const real = lstat(p, o); return String(p) === ${JSON.stringify(fifo)} && real ? { ...real, isFile: () => true, isSymbolicLink: () => false, size: 10 } : real; };`,
+        `console.log(String(cursorCopyHeld(${JSON.stringify(p)}, 'a')));`,
+    ].join('\n');
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 8000 });
+    assert.strictEqual(run.error, undefined, `the open blocked: ${String(run.error)}`);
+    assert.strictEqual(run.stdout.trim(), 'false', run.stderr);
+});
+
+test('hook: a Claude Code start is unchanged by a marked .mdc', () =>
+{
+    const p = project({ a: 'M-A' });
+    const before = part(p, 1, START());
+    copyOf(p, 'a', mdc('a', 'M-A'));
+    assert.strictEqual(part(p, 1, START()), before);
+    assert.ok(before.includes('M-A'));
+});
+
+test('hook: a child\'s marked copies stand the child down, the root\'s member text stays', () =>
+{
+    const t = W();
+    store(t.root, 'same', 'M-ROOT-SAME');
+    store(t.api, 'own', 'M-API-OWN');
+    copyOf(t.api, 'same', mdc('same', 'M-ROOT-SAME'));
+    copyOf(t.api, 'own', mdc('own', 'M-API-OWN'));
+    const child = part(t.api, 1, CURSOR_START);
+    assert.ok(!child.includes('M-ROOT-SAME') && !child.includes('M-API-OWN'), child);
+    const root = part(t.root, 1, CURSOR_START);
+    assert.ok(root.includes('M-ROOT-SAME') && root.includes('M-API-OWN'), root);
+});
+
+// Hooks audit 2026-12-25 batch 9: a user's own rule file is read here too, in each form the memory page gives.
+test('pathsOf: a comma-separated string, comments, blank lines and a list over several lines', () =>
+{
+    const { pathsOf } = loader();
+    const of = (paths: string): string[] => pathsOf(`---\n${paths}\n---\nx`);
+    assert.deepStrictEqual(of('paths: src/**, tests/**'), ['src/**', 'tests/**']);
+    assert.deepStrictEqual(of('paths: "src/**/*.{ts,tsx}, lib/{a,{b,c}}/**"'), ['src/**/*.{ts,tsx}', 'lib/{a,{b,c}}/**'], 'a comma in braces stays');
+    assert.deepStrictEqual(of('paths:\n  - "src/**"  # api\n  # more\n\n  - tests/** # t\nother: x\n'), ['src/**', 'tests/**']);
+    assert.deepStrictEqual(of('paths: ["src/a/**", "src/**/*.{ts,tsx}"] # both'), ['src/a/**', 'src/**/*.{ts,tsx}']);
+    assert.deepStrictEqual(of('paths: [\n  "src/**",\n  \'src/[ab].ts\'\n]\nother: [x]'), ['src/**', 'src/[ab].ts']);
+    assert.deepStrictEqual(pathsOf('---\r\npaths:\r\n  - src/** # api\r\n\r\n  - "b/**"\r\n---\r\nx'), ['src/**', 'b/**'], 'CRLF');
+    assert.deepStrictEqual(of('paths:\ndescription: x - y'), []);
+});
+
+test('pathGlob: a pattern with no slash matches in any folder, a leading slash keeps it at the top', () =>
+{
+    const { pathGlob } = loader();
+    const m = (glob: string, file: string) => pathGlob(glob)?.test(file);
+    assert.ok(m('*.md', 'a.md') && m('*.md', 'docs/x/a.md') && m('package.json', 'apps/api/package.json'));
+    assert.ok(m('/*.md', 'a.md') && !m('/*.md', 'docs/a.md'));
+    assert.ok(!m('package.json', 'apps/my-package.json') && !m('src/*.ts', 'x/src/a.ts'));
+});
+
+test('mdFiles: a rule in a subfolder of .claude/rules counts, as Claude Code loads it, and a folder named x.md does not', () =>
+{
+    const dir = path.join(tree({ '.claude/rules/a.md': 'a', '.claude/rules/web/b.md': 'b', '.claude/rules/web/note.txt': 'n' }), '.claude', 'rules');
+    fs.mkdirSync(path.join(dir, 'x.md'));
+    assert.deepStrictEqual(mdFiles(dir), ['a.md', 'web/b.md']);
+    assert.deepStrictEqual(mdFiles(path.join(dir, 'none')), []);
+});
+
+test('mdFiles: links that lead back to the folder end, and a linked folder is read', () =>
+{
+    const root = tree({ '.claude/rules/a.md': 'a', 'shared/b.md': 'b', 'shared/deep/c.md': 'c' });
+    const dir = path.join(root, '.claude', 'rules');
+    for (const [name, to] of [['one', dir], ['two', dir], ['shared', path.join(root, 'shared')]] as const) fs.symlinkSync(to, path.join(dir, name), 'junction');
+    // in a process of its own: a walk that does not end holds no test run
+    const file = pathToFileURL(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'rules-session-files.mts')).href;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { mdFiles } from ${JSON.stringify(file)}; console.log(JSON.stringify(mdFiles(process.argv[1])));`, dir], { encoding: 'utf8', timeout: 10_000 });
+    assert.strictEqual(r.signal, null, 'the walk ends');
+    assert.deepStrictEqual(JSON.parse(r.stdout), ['a.md', 'shared/b.md', 'shared/deep/c.md']);
+});
+
+test('mdFiles: each real folder is read once, the project\'s own before a linked one, and the walk has an end', () =>
+{
+    const root = tree({ '.claude/rules/a/one.md': '1', '.claude/rules/zz/real.md': 'r', 'shared/b.md': 'b' });
+    const dir = path.join(root, '.claude', 'rules');
+    for (let k = 0; k < 30; k++) fs.symlinkSync(path.join(dir, 'a'), path.join(dir, `l${k}`), 'junction');
+    assert.deepStrictEqual(mdFiles(dir), ['a/one.md', 'zz/real.md'], 'a folder behind many links');
+    // a link into a tree of more folders than the walk reads hides neither the project's own rules nor the link beside it
+    for (let k = 0; k < 510; k++) fs.mkdirSync(path.join(root, 'big', `d${k}`), { recursive: true });
+    fs.symlinkSync(path.join(root, 'big'), path.join(dir, 'aa'), 'junction');
+    fs.symlinkSync(path.join(root, 'shared'), path.join(dir, 'team'), 'junction');
+    assert.deepStrictEqual(mdFiles(dir), ['a/one.md', 'team/b.md', 'zz/real.md'], 'a link into a large tree');
+    fs.mkdirSync(path.join(root, 'many'));
+    for (let k = 0; k < 2010; k++) fs.writeFileSync(path.join(root, 'many', `f${k}.md`), 'x');
+    assert.strictEqual(mdFiles(path.join(root, 'many')).length, 2000, 'the end on files');
+});
+
+// 2026-12-27 (no project rule pays for the stack's growth, the user's ruling): where first fit leaves a rule unsent, the
+// rules are packed once more in name order, a block cut at a line end where a part is full.
+const projectRules = (count: number, size: number) => Array.from({ length: count }, (_, i) => rule(`p${String(i).padStart(2, '0')}`, size));
+const bodyOf = (out: string[], name: string): string => out.flatMap((p) => p.split(/\n{2,}/))   // a chunk cut at a blank line ends in one
+    .filter((block) => block.startsWith(`## ${name} (`)).map((block) => block.slice(block.indexOf('\n') + 1)).join('\n');
+
+// The counts that arrived whole before the look-before-answer sentence joined the shipped rules.
+for (const [size, count] of [[800, 22], [1500, 12], [2500, 6], [4000, 4], [6000, 3]] as const)
+{
+    test(`parts: beside the shipped rules ${count} project rules of ${size} characters all arrive`, () =>
+    {
+        const mine = projectRules(count, size);
+        const { parts: out, unsent } = loader().parts([...shippedPathless(), ...mine]);   // as a Cursor start sends them
+        assert.deepStrictEqual(unsent, []);
+        assert.ok(out.length <= 5);
+        for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+        for (const r of mine) assert.strictEqual(bodyOf(out, r.name), r.text, r.name);
+    });
+}
+
+test('parts: a rule cut over two parts has its heading in both, the second marked as continued', () =>
+{
+    const mine = projectRules(22, 800);
+    const { parts: out } = loader().parts([...shippedPathless(), ...mine]);
+    const split = mine.filter((r) => out.filter((p) => p.includes(`## ${r.name} (${r.rel})`)).length > 1);
+    assert.ok(split.length > 0, 'at least one rule is cut');
+    for (const r of split)
+    {
+        const held = out.filter((p) => p.includes(`## ${r.name} (${r.rel})`));
+        assert.strictEqual(held.filter((p) => p.includes(`## ${r.name} (${r.rel}) - continued\n`)).length, held.length - 1, r.name);
+        assert.ok(held[0]?.includes(`## ${r.name} (${r.rel})\n`), r.name);
+    }
+});
+
+test('parts: past the room a rule is named on the unsent line and none arrives in half, index and natives line included', () =>
+{
+    const mine = projectRules(30, 2500);
+    const index = `Members:\n${'- child\n'.repeat(40)}`.trimEnd();
+    const { parts: out, unsent } = loader().parts([...shippedPathless(), ...mine], { natives: ['alfred-rules'], index });
+    assert.strictEqual(out.length, 5);
+    assert.ok(nth(out, 0).includes('loaded natively: alfred-rules') && nth(out, 0).includes(index));
+    assert.ok(unsent.length > 0);
+    assert.ok(nth(out, 4).includes(`Not sent - past part 5: ${unsent.join(', ')}`), nth(out, 4).slice(-300));
+    for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+    for (const r of mine) assert.strictEqual(bodyOf(out, r.name), unsent.includes(r.rel) ? '' : r.text, r.name);
+});
+
+test('parts: where first fit sends everything the bytes are first fit\'s', () =>
+{
+    const [a, b, c] = [rule('a', 5000), rule('b', 5000), rule('c', 3000)] as const;
+    const block = (r: RuleText) => `${heading(r)}\n${r.text}`;
+    assert.deepStrictEqual(loader().parts([b, c, a], { natives: ['n'], index: 'I' }).parts, [
+        [OPEN(1, 2), 'loaded natively: n', 'I', block(a), block(c), CLOSE(1, 2)].join('\n\n'),
+        [OPEN(2, 2), block(b), CLOSE(2, 2)].join('\n\n'),
+    ]);
+});
+
+// Claude Code takes one part, and reads a cut rule nowhere else.
+test('parts: a start with limit 1 is not packed a second time', () =>
+{
+    const { parts: out, unsent } = loader().parts([rule('a', 6000), rule('b', 6000)], { limit: 1 });
+    assert.strictEqual(out.length, 1);
+    assert.deepStrictEqual(unsent, ['.alfred/stack/rules/b.md']);
+});
+
+// 2026-12-27: a cut inside a code fence, and a rule of which only a part arrives.
+const fenced = (name: string, lines: number): RuleText =>
+    ({ name, rel: `.alfred/stack/rules/${name}.md`, text: `intro\n\`\`\`bash\n${`${'y'.repeat(79)}\n`.repeat(lines)}\`\`\`\noutro` });
+
+test('parts: a cut inside a code fence closes it and opens it again in the next chunk', () =>
+{
+    for (const rules of [[fenced('long', 200)], [...projectRules(22, 800), ...shippedPathless(), fenced('mid', 60)]])
+    {
+        const { parts: out } = loader().parts(rules);
+        for (const p of out)
+        {
+            assert.ok(p.length <= 9900, String(p.length));
+            assert.strictEqual(p.split('\n').filter((line) => line.startsWith('```')).length % 2, 0, p.slice(0, 400));
+        }
+        assert.ok(out.join('\n').includes('```bash\n'));
+    }
+    const chunks = loader().parts([fenced('long', 200)]).parts;
+    assert.ok(chunks.length > 1);
+    assert.match(nth(chunks, 1), /## long [^\n]* - continued\n```bash\n/);
+});
+
+test('parts: a rule of which only a part arrives is named as cut, never as unsent', () =>
+{
+    const { parts: out, unsent } = loader().parts([rule('huge', 60000)]);
+    const all = out.join('\n');
+    assert.strictEqual(out.length, 5);
+    assert.ok(all.includes('## huge ('));
+    assert.deepStrictEqual(unsent, []);
+    assert.ok(nth(out, 4).includes('Cut off at part 5: .alfred/stack/rules/huge.md'), nth(out, 4).slice(-200));
+    assert.ok(!all.includes('Not sent'));
+    for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+});
+
+// 2026-12-27: a fence line is read as Markdown reads it, and a cut inside one always moves on.
+const openAfter = (text: string): boolean =>
+{
+    let open = '';
+    for (const line of text.split('\n'))
+    {
+        const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        const mark = m?.[1] ?? '';
+        if (!mark) continue;
+        if (!open) { if (mark[0] === '~' || !(m?.[2] ?? '').includes('`')) open = mark; }
+        else if (mark[0] === open[0] && mark.length >= open.length && !(m?.[2] ?? '').trim()) open = '';
+    }
+    return open !== '';
+};
+const ruleOf = (name: string, text: string): RuleText => ({ name, rel: `.alfred/stack/rules/${name}.md`, text });
+
+test('parts: a long fence line, a line with no break and a rule of fences alone all end', () =>
+{
+    for (const text of [`\`\`\`${'x'.repeat(9800)}\n${'y\n'.repeat(9000)}`, `\`\`\` ${'a b '.repeat(3000)}\nz`, 'q'.repeat(60000), '```\n'.repeat(15000), `~~~${'~'.repeat(9800)}`, `\`\`\`js\n${'w'.repeat(30000)}`])
+    {
+        const { parts: out } = loader().parts([ruleOf('odd', text)]);
+        assert.ok(out.length >= 1 && out.length <= 5);
+        for (const p of out) assert.ok(p.length <= 9900, String(p.length));
+    }
+    const long = loader().parts([ruleOf('odd', `\`\`\`bash ${'-x '.repeat(400)}\n${`${'y'.repeat(79)}\n`.repeat(200)}\`\`\``)]).parts;
+    assert.match(nth(long, 1), /- continued\n```bash\n/);
+});
+
+test('parts: a fence closes on its own character, at least as long, with no words after it', () =>
+{
+    const body = `${'y'.repeat(79)}\n`.repeat(200);
+    for (const text of [`\`\`\`\`\n\`\`\`\n${body}\`\`\`\``, `~~~\n\`\`\`\n${body}~~~`, `\`\`\`\n\`\`\`js\n${body}\`\`\``])
+    {
+        const { parts: out } = loader().parts([ruleOf('nested', text)]);
+        assert.ok(out.length > 1);
+        for (const p of out) assert.ok(!openAfter(p), p.slice(0, 300));
+    }
+});
+
+test('parts: a rule longer than all parts together is sent cut beside a small one', () =>
+{
+    const { parts: out, unsent } = loader().parts([ruleOf('huge', `${'h'.repeat(79)}\n`.repeat(800)), rule('small', 300)]);
+    const all = out.join('\n');
+    assert.strictEqual(out.length, 5);
+    assert.deepStrictEqual(unsent, []);
+    assert.ok(all.includes('## small (') && all.includes('## huge (') && all.includes('Cut off at part 5: .alfred/stack/rules/huge.md'));
 });

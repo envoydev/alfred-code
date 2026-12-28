@@ -22,7 +22,7 @@ type Hook = HookGroups[number]['hooks'][number];
 interface SettingsFile { hooks: Record<string, { matcher?: string; hooks: { command?: string; onFailure?: string; timeout?: number }[] }[]> }
 const wirings = parseHookWirings();
 const block = hooksBlock(wirings);
-// A hook's launch line - exec form's command and args (build-marketplace.mts launch) - and the script it names under stack/hooks/.
+// A hook's launch line - exec form's command and args (build-marketplace/hooks-block.mts launch) - and the script it names under stack/hooks/.
 const launchLine = (h: Hook): string => [h.command, ...(h.args || [])].join(' ');
 const scriptOf = (h: Hook): string => launchLine(h).replace(/^node \$\{CLAUDE_PLUGIN_ROOT\}\/stack\/hooks\//, '');
 
@@ -33,8 +33,8 @@ test('the wirings come from the installer table, not a second list', () => {
         : w.file === `${fileDispatcher.SELF}.js` ? fileDispatcher.NAMES.map(g => `${g}.js`)
         // The turn build check rides history-session's Stop process (2026-10-16): a hook, though it starts no process of its own.
         : w.file === 'history-session.js' && w.event === 'Stop' ? [w.file, ...historySession.RIDERS.map(g => `${g}.js`)] : [w.file])));
-    // Seventeen since complexity stage 1 B12 retired guard-desktop-exec; eighteen since the rule loader joined (workspace stage 4a); nineteen with guard-data-class; twenty with guard-web-command; twenty-one with permission-park.
-    assert.strictEqual(files.size, 21, 'twenty-one hooks, however many wirings they take');
+    // Seventeen since complexity stage 1 B12 retired guard-desktop-exec; eighteen since the rule loader joined (workspace stage 4a); nineteen with guard-data-class; twenty with guard-web-command; twenty-one with permission-park; twenty-two with guard-layout-edit.
+    assert.strictEqual(files.size, 22, 'twenty-two hooks, however many wirings they take');
     for (const w of wirings) assert.ok(/^[a-z-]+\.js$/.test(w.file), `odd file name: ${w.file}`);
 });
 
@@ -91,14 +91,14 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (30 fo
             {
                 assert.strictEqual(h.type, 'command');
                 // check-turn-build.js runs a real build at Stop - the one wiring allowed past 10s - and since 2026-10-16
-                // it rides history-session's Stop process, which takes its 60 (history-session.js wiringRows).
-                // Each dispatcher runs its guards in one process: their 10s each, summed.
+                // it rides history-session's Stop process, which takes its 60 (history-session-command.mts wiringRows).
+                // Each dispatcher runs its guards in one process: 20s for each, summed.
                 const script = scriptOf(h).split(' ')[0] ?? '';
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
-                    : event === 'PreToolUse' && script === 'guard-ungated-commit.js' ? 30   // the fail-closed MCP row (final review, 2026-12-09)
+                    : event === 'PreToolUse' && /^guard-(ungated-commit|cross-project-write|config-protection|data-class|unapproved-dispatch)\.js$/.test(script) ? 30   // the fail-closed rows
                     : event === 'PreToolUse' && script === 'guard-stop-contract.js' ? 20   // room for the 4 s blind-approval wait (ASK_ROW_WAIT_MS)
-                    : script === 'shell-guards.js' ? 10 * dispatcher.GUARDS.length
-                    : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length
+                    : script === 'shell-guards.js' ? 20 * dispatcher.GUARDS.length
+                    : script === 'file-guards.js' ? 20 * fileDispatcher.GUARDS.length
                     : ['SessionStart', 'SubagentStart', 'UserPromptSubmit', 'Stop'].includes(event) ? 30 : 10;   // W1.1: a loaded machine killed the start hooks at 10
                 assert.strictEqual(h.timeout, expected, `${event} wiring must carry timeout ${expected}: ${launchLine(h)}`);
                 // Exec form (2026-11-05, reversing 2.1.6 M3): no shell starts the hook, so Windows runs node alone, not Git
@@ -304,9 +304,10 @@ test('the hooks audit\'s currency rows follow the hooks reference: DirectoryAdde
 // call through unless it sets `onFailure: "block"` (code.claude.com/docs/en/hooks, 'Block the action when a hook fails',
 // 2.1.295+). Both dispatchers carry it: the shell-guard dispatcher on both routes - its rm, force-push and secret guards are the
 // ones a crashed or stalled dispatcher would silently pass - and the file dispatcher, whose Read, Edit, Write and Grep guards
-// (the credential read among them) a crash would pass the same way. The secret guard's read row, the MCP commit gate and the
-// setup gates' Bash rows carry it since (below), and no other hook does. The copy route backfills it onto an older entry once, touches no hook of the user's, and a re-run changes nothing.
-test('only the two dispatchers, the secret guard\'s read row, the MCP commit gate, the web-command screen row and the setup gates\' Bash rows block the call when they fail - backfilled once (HK07)', () => {
+// (the credential read among them) a crash would pass the same way. The secret guard's read row, the MCP commit gate, the
+// MCP file-tool rows of the write guard and the config guard, and the setup gates' Bash rows carry it since (below), and no other
+// hook does. The copy route backfills it onto an older entry once, touches no hook of the user's, and a re-run changes nothing.
+test('only the two dispatchers, the secret guard\'s read row, the MCP commit, write and config gates, the web-command screen row and the setup gates\' Bash rows block the call when they fail - backfilled once (HK07)', () => {
     const flagged = Object.entries(block).flatMap(([event, groups]) => groups.flatMap((b) => b.hooks.filter((h) => h.onFailure !== undefined)
         .map((h) => `${event} ${b.matcher} ${h.onFailure} ${scriptOf(h)}`)));
     // audit 2026-10-30 HK-21: the file dispatcher carries it too; hooks audit 2026-11-19 B6-S3: so does the secret guard's own
@@ -320,30 +321,38 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit gat
     const webRows = (block.PreToolUse ?? []).filter((b) => b.hooks.some((h) => scriptOf(h) === 'guard-web-command.js'));
     const webMcpShell = webRows.find((b) => /PowerShell\|Shell/.test(b.matcher ?? ''));
     const webScreen = webRows.find((b) => b !== webMcpShell);
-    assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
+    // the write guard's and the config guard's own MCP file-tool rows: a filesystem server's write that could not be judged would land
+    const mcpRow = (file: string) => (block.PreToolUse ?? []).find((b) => b.matcher?.startsWith('^mcp__') && b.hooks.some((h) => scriptOf(h) === file));
+    const [crossWrite, configGate] = [mcpRow('guard-cross-project-write.js'), mcpRow('guard-config-protection.js')];
+    // the data-class and dispatch guards: no other hook matched a web call or a Task call, so a crash let it through
+    const fellOpen = (block.PreToolUse ?? []).flatMap((b) => b.hooks.map(scriptOf).filter((s) => s === 'guard-data-class.js' || s === 'guard-unapproved-dispatch.js').map((s) => `PreToolUse ${b.matcher} ${s}`));
+    assert.strictEqual(fellOpen.length, 3, fellOpen.join(' | '));
+    assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${crossWrite?.matcher} block guard-cross-project-write.js`, `PreToolUse ${configGate?.matcher} block guard-config-protection.js`,`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
         `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`,
-        `PreToolUse ${webScreen?.matcher} block guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} block guard-web-command.js`].sort());
+        `PreToolUse ${webScreen?.matcher} block guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} block guard-web-command.js`, ...fellOpen.map((row) => row.replace(' guard', ' block guard'))].sort());
     const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
-    // The generated entry carries it on nine rows: the two dispatchers, the secret guard's read row and its ReadMcpResourceTool row, the commit gate's MCP row, the
-    // web-command guard's screen row and MCP shell row, and the two Bash rows of the setup-plugin gates (run-dir-gate, guard-layer-table). The
-    // layer-table's AskUserQuestion rows keep none.
-    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 9, 'the generated entry carries it on nine rows');
+    // The generated entry carries it on fourteen rows: the data-class and dispatch rows, the two dispatchers, the secret guard's read row and its ReadMcpResourceTool row, the MCP rows of the
+    // commit gate, the write guard and the config guard, the web-command guard's screen row and MCP shell row, and the two Bash rows of the setup-plugin
+    // gates (run-dir-gate, guard-layer-table). The layer-table's AskUserQuestion rows keep none.
+    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 14, 'the generated entry carries it on fourteen rows');
     const entry = (JSON.parse(core) as { entries: { hooks: Record<string, { matcher?: string; hooks: { args?: string[]; onFailure?: string; timeout?: number }[] }[]> }[] }).entries[0];
     const blocking = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
         .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')}`)));
-    assert.deepStrictEqual(blocking.sort(), [`PreToolUse ${dispatcher.MATCHER} shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} file-guards.js`,
+    assert.deepStrictEqual(blocking.sort(), [`PreToolUse ${crossWrite?.matcher} guard-cross-project-write.js`, `PreToolUse ${configGate?.matcher} guard-config-protection.js`,
+        `PreToolUse ${dispatcher.MATCHER} shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} file-guards.js`,
         `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js',
-        `PreToolUse ${webScreen?.matcher} guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} guard-web-command.js`].sort());
+        `PreToolUse ${webScreen?.matcher} guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} guard-web-command.js`, ...fellOpen].sort());
     const askRows = (entry?.hooks.PreToolUse ?? []).filter((g) => g.matcher === 'AskUserQuestion').flatMap((g) => g.hooks);
     assert.ok(askRows.length > 0 && askRows.every((h) => h.onFailure === undefined), 'the layer-table AskUserQuestion rows keep the default');
-    // A fail-closed row's bound is its host's: the setup gates' Bash rows take the shell dispatcher's (they run beside it on every Bash call) and the
-    // MCP commit gate 30 s, so a slow cold start refuses no call the dispatcher would have let through (final review, 2026-12-09).
+    // A fail-closed row's bound is its own: the setup gates' Bash rows keep 110 s and the
+    // MCP rows of the commit gate, the write guard and the config guard 30 s, so a slow cold start refuses no call the dispatcher would have let through.
     const timeouts = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
         .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')} ${h.timeout}`)));
-    const shellBound = (require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts')).timeoutFor('shell-guards.js', 'PreToolUse');
-    assert.ok(timeouts.includes(`PreToolUse Bash run-dir-gate.js ${shellBound}`), `run-dir-gate takes the dispatcher's ${shellBound} s: ${timeouts.join(' | ')}`);
-    assert.ok(timeouts.includes(`PreToolUse Bash guard-layer-table.js ${shellBound}`), `guard-layer-table's Bash row takes the dispatcher's ${shellBound} s: ${timeouts.join(' | ')}`);
+    for (const gate of ['run-dir-gate.js', 'guard-layer-table.js'])
+        assert.ok(timeouts.includes(`PreToolUse Bash ${gate} 110`), `${gate} keeps 110 s: ${timeouts.join(' | ')}`);
     assert.ok(timeouts.includes('PreToolUse ^mcp__.* guard-ungated-commit.js 30'), `the MCP commit gate takes 30 s: ${timeouts.join(' | ')}`);
+    for (const row of [`${crossWrite?.matcher} guard-cross-project-write.js`, `${configGate?.matcher} guard-config-protection.js`])
+        assert.ok(timeouts.includes(`PreToolUse ${row} 30`), `${row} takes 30 s: ${timeouts.join(' | ')}`);
     assert.match(core, /shell-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the dispatcher');
     assert.match(core, /file-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the file dispatcher');
     assert.match(core, /guard-secret-value\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the secret guard\'s read row');
@@ -411,6 +420,35 @@ test('the update run backfills onFailure onto an older commit-gate row and leave
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// The write guard's and the config guard's MCP file-tool rows: a 3.28.0 copy-route install holds them at 10 s with no key, so
+// a guard that crashed or stalled let a filesystem server's write through. The update run puts both on, once.
+test('the update run puts onFailure and 30 s on a 3.28.0 install\'s MCP write and config rows and leaves the user\'s hook alone', () => {
+    const { writeSettings, hookCommand } = require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts');
+    const MATCHERS: [string, string][] = [['guard-cross-project-write.js', '^mcp__.+__(write_file|edit_file|move_file|create_directory|append_file|copy_file)$'],
+        ['guard-config-protection.js', '^mcp__.+__(write_file|edit_file|move_file|append_file|copy_file)$']];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-entry-mcp-write-'));
+    try {
+        const file = path.join(dir, '.claude', 'settings.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const mine = { type: 'command', command: 'node my-own-mcp-hook.js', timeout: 5 };
+        fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: MATCHERS.map(([script, matcher]) =>
+            ({ matcher, hooks: [{ type: 'command', command: hookCommand(script, '').command, timeout: 10 }, mine] })) } }));
+        const opts = { file, catalog: JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env, migrations: {}, log: () => {}, note: () => {},
+            hookSpecs: MATCHERS.map(([script, matcher]) => ({ file: script, matcher })) };
+        writeSettings(opts);
+        const rows = (JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile).hooks.PreToolUse ?? [];
+        for (const [script, matcher] of MATCHERS) {
+            const hooks = rows.filter((e) => e.matcher === matcher).flatMap((e) => e.hooks);
+            const ours = hooks.filter((h) => h.command === hookCommand(script, '').command);
+            assert.deepStrictEqual(ours.map((h) => [h.onFailure, h.timeout]), [['block', 30]], `${script}: once, not doubled`);
+            assert.deepStrictEqual(hooks.filter((h) => h.command === mine.command), [mine], `${script}: the user's own hook is untouched`);
+        }
+        const before = fs.readFileSync(file, 'utf8');
+        writeSettings(opts);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'a re-run changes nothing');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // Audit 2026-10-30 HK-21 (the plan's ruling): the file dispatcher carries `onFailure: "block"` too, so a crashed or stalled
 // file-guards.js no longer lets a Read of a credential file through. Claude Code counts a failure as: cannot start, an exit
 // other than 0 / 2, unparseable JSON on stdout, or the timeout - plain text on exit 0 is no failure (code.claude.com/docs/en/
@@ -472,22 +510,32 @@ test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fai
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const fileCmd = hookCommand('file-guards.js', '').command;
         const dispatchCmd = hookCommand('guard-unapproved-dispatch.js', '').command;
-        const mine = { type: 'command', command: 'node my-own-read-hook.js', timeout: 5, onFailure: 'block' };
+        const stopCmd = hookCommand('guard-stop-contract.js', '').command;
+        const mine ={ type: 'command', command: 'node my-own-read-hook.js', timeout: 5, onFailure: 'block' };
         fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [
             { matcher: fileDispatcher.MATCHER, hooks: [{ type: 'command', command: fileCmd, timeout: 80 }] },
-            { matcher: 'Task|Agent|SendMessage', hooks: [{ type: 'command', command: dispatchCmd, timeout: 10, onFailure: 'block' }] },
+            { matcher: 'Task|Agent|SendMessage', hooks: [{ type: 'command', command: dispatchCmd, timeout: 10 }] },
+            { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: stopCmd, timeout: 20, onFailure: 'block' }] },
             { matcher: 'Read', hooks: [mine] }] } }));
         const specs = [...fileDispatcher.GUARDS.map(([g, tools]) => ({ file: `${g}.js`, matcher: tools.join('|') })),
-            { file: 'guard-unapproved-dispatch.js', matcher: 'Task|Agent|SendMessage' }];
+            { file: 'guard-unapproved-dispatch.js', matcher: 'Task|Agent|SendMessage' }, { file: 'guard-stop-contract.js', matcher: 'AskUserQuestion' }];
         const opts = { file, catalog: JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs };
         writeSettings(opts);
         const data: SettingsFile = JSON.parse(fs.readFileSync(file, 'utf8'));
         const entries = (data.hooks.PreToolUse ?? []).flatMap((e) => e.hooks);
         assert.deepStrictEqual(entries.filter((h) => h.command === fileCmd).map((h) => h.onFailure), ['block'], 'backfilled onto the file dispatcher');
-        assert.deepStrictEqual(entries.filter((h) => h.command === dispatchCmd).map((h) => h.onFailure), [undefined], 'taken off an entry the table no longer names');
+        assert.deepStrictEqual(entries.filter((h) => h.command === dispatchCmd).map((h) => [h.onFailure, h.timeout]), [['block', 30]], 'an older install\'s dispatch guard takes it, with 30 s');
+        assert.deepStrictEqual(entries.filter((h) => h.command === stopCmd).map((h) => h.onFailure), [undefined], 'taken off an entry the table no longer names');
         assert.deepStrictEqual(data.hooks.PreToolUse?.find((e) => e.matcher === 'Read')?.hooks, [mine], 'the user\'s own hook keeps its key');
         const before = fs.readFileSync(file, 'utf8');
         writeSettings(opts);
         assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'a re-run changes nothing');
     } finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
+
+test('the lint names the two lists a stray hook module is missing from', (t) => {
+    const { lintHooksEntry } = require('../scripts/lint-skills.mts') as typeof import('../scripts/lint-skills.mts');
+    const real = fs.readdirSync;
+    t.mock.method(fs, 'readdirSync', ((dir: string, ...rest: []) => (String(dir).endsWith(path.join('stack', 'hooks')) ? [...real(dir, ...rest), 'stray.mts'] : real(dir, ...rest))) as typeof fs.readdirSync);
+    assert.match(lintHooksEntry().join('\n'), /^stack\/hooks\/stray\.mts is wired by nothing .* HOOK_ENGINES or HOOK_MODULES/);
 });

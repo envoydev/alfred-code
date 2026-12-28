@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { realLong } from '../scripts/test-paths.mts';
-import { readAnswers, rowKey, storeFile, today } from '../scripts/walk-answers/store.mts';
+import { readAnswers, rowKey, storeFile, today, writeAnswers } from '../scripts/walk-answers/store.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'walk-answers.js');
 const SID = '0a1b2c3d-1111-4222-8333-444455556666';
@@ -180,4 +180,12 @@ test('usage errors exit 2: no command, no root, two answers, an unknown flag, a 
     assert.strictEqual(bad(['record', '--root', root, '--nope', f]), 2, 'unknown flag');
     assert.strictEqual(bad(['check', '--root', root, '--found', path.join(root, 'absent.json')]), 2, 'a missing file');
     assert.strictEqual(bad(['check', '--root', root, '--rows', path.join(root, 'absent.out')]), 2, 'a missing rows file');
+});
+
+test('a record that cannot be written leaves no temp file beside it', () =>
+{
+    const root = project();
+    fs.mkdirSync(path.join(STORE(root), 'held'), { recursive: true });
+    assert.throws(() => writeAnswers(root, readAnswers(root, {}), {}));
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(STORE(root))), ['walk-answers.json']);
 });

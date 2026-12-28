@@ -1,19 +1,19 @@
 // docs-write.mts - the section writers: the base meta, the in-place write and the overlay write. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { COMMENT, COVERS, MAX_SECTION_CHARS, STAMP, globList, key, matches, messageOf, norm, overlayOwner, overrideFiles, readMetaAt, safe, shownFrom } from './docs-base.mts';
-import type { Meta, Section, SetResult } from './docs-base.mts';
+import { COMMENT, COVERS, MAX_SECTION_CHARS, STAMP } from './docs-constants.mts';
+import { docLines, globList, keepEol, key, matches, messageOf, norm, overlayOwner, overrideFiles, readMetaAt, safe, shownFrom } from './docs-base.mts';
+import type { Meta, Section, SetResult } from './docs-types.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureHeadingAndId, sectionHash, sectionId, spliceSection } from './docs-sections.mts';
 import type { DocsCtx } from './docs-ctx.mts';
-import { branch, branchFiles, branchTip, git, gitVersioned, hasGit, inMainline, isMainline, mainlineRefs } from './docs-repo.mts';
-import { docFiles, fileDomain, findFile, overlayDir, parseRef, relKey } from './docs-versioning.mts';
-import { notOwnedMatch, notOwnedOf, recomputed } from './docs-watch.mts';
+import { branch, branchFiles, branchTip, git, hasGit, inMainline, isMainline, mainlineRefs, outOfTime } from './docs-repo.mts';
+import { fileDomain, findFile, gitVersioned, notOwnedOf, overlayDir, overlayParts, parseRef, recomputed } from './docs-versioning.mts';
+import { notOwnedMatch } from './docs-watch.mts';
 import { parse, sectionOverrides, sections } from './docs-read.mts';
 import { captureStamp } from './docs-files.mts';
 
 export const shown = (ctx: DocsCtx, p: string) => shownFrom(ctx.ROOT, p);
-export const docsRel = (ctx: DocsCtx) => shown(ctx, ctx.DOCS_ROOT);
 
 // What a branch holds, measured from one ref: its fork point (the nearest mainline merge-base), its tip, and the
 // files it committed since. Sound only while the branch has NOT reached mainline - once it has, the merge-base
@@ -32,7 +32,10 @@ export function metaFor(ctx: DocsCtx, b: string | null, ref: string, head: strin
 function writeBaseMeta(ctx: DocsCtx, dir: string, b: string | null, ref: string = 'HEAD') {
   const head = git(ctx, ['rev-parse', ref]);
   if (head && inMainline(ctx, head) && readMetaAt(dir)) return;
-  fs.writeFileSync(path.join(dir, 'BASE.json'), `${JSON.stringify(metaFor(ctx, b, ref, head), null, 2)}\n`);
+  const meta = metaFor(ctx, b, ref, head);
+  // A git call the time budget skipped or cut measured nothing: the snapshot on disk stays, and a later start takes it.
+  if (outOfTime(ctx)) return;
+  fs.writeFileSync(path.join(dir, 'BASE.json'), `${JSON.stringify(meta, null, 2)}\n`);
 }
 // Every live overlay is refreshed here, not just this branch's: a branch is only checked out again when someone works
 // on it, so a branch that committed after its sections were written would otherwise carry a snapshot from before
@@ -51,11 +54,6 @@ export function refreshBaseMeta(ctx: DocsCtx) {
   }
 }
 export const readMeta = (ctx: DocsCtx, name: string) => readMetaAt(path.join(ctx.BRANCHES, name));
-
-// The domain goes first: two domains can hold the same relKey (every domain owns a references/ folder, and a
-// shared topic name there is ordinary), so without it their overrides, bases and conflict markers would land on
-// the same path and the second write would silently erase the first.
-export const overlayParts = (ctx: DocsCtx, file: string, id: string) => [fileDomain(ctx, file), ...relKey(ctx, file).split('/'), `${id}.md`];
 
 // `expect` is the hash of the text the writer was SHOWN (the finish ask hands it over). Two agents that both rewrite
 // one section used to race: the second `set` won silently and the first's text was gone. A mismatch refuses the write
@@ -106,7 +104,7 @@ export function set(ctx: DocsCtx, ref: unknown, newText: unknown, expect?: strin
   const meta: string[] = [];
   while (j < lines.length && COMMENT.test(lines[j] as string)) meta.push(lines[j++] as string);
   const kept = meta.filter((m) => !STAMP.test(m));
-  if (hit && hit.declared && !kept.some((m) => COVERS.test(m))) kept.unshift(`<!-- covers: ${hit.covers.join(', ')} -->`);
+  if (hit && hit.declared && !kept.some((m) => COVERS.test(m))) kept.unshift(`<!-- covers: ${(COVERS.exec(hit.text) || [])[1]} -->`);
   const own = globList((COVERS.exec(kept.join('\n')) || [])[1] || '');
   const stampLine = gitRepo ? captureStamp(ctx, own.length ? own : (hit ? hit.covers : [])) : '';
   const text = [lines[0], lines[1], ...kept, ...(stampLine ? [stampLine] : []), ...lines.slice(j)].join('\n');
@@ -123,8 +121,8 @@ export function set(ctx: DocsCtx, ref: unknown, newText: unknown, expect?: strin
 function writeInPlace(ctx: DocsCtx, file: string, sec: string, text: string): SetResult {
   const raw = fs.readFileSync(file, 'utf8');
   const own = parse(ctx, file, raw).find((s) => s.id === `${key(file)}#${sec}`);
-  const next = own ? spliceSection(raw.split('\n'), own, text).join('\n') : `${norm(raw)}\n\n${norm(text)}\n`;
-  fs.writeFileSync(file, next);
+  const next = own ? spliceSection(docLines(raw), own, text).join('\n') : `${norm(raw)}\n\n${norm(text)}\n`;
+  fs.writeFileSync(file, keepEol(raw, next));
   const resolved = [];
   if (hasGit(ctx) && !gitVersioned(ctx) && isMainline(ctx, branch(ctx))) {
     const parts = overlayParts(ctx, file, sec);
@@ -184,10 +182,6 @@ function writeOverride(ctx: DocsCtx, file: string, sec: string, text: string, b:
   fs.writeFileSync(target, `${norm(text)}\n`);
   writeBaseMeta(ctx, dir, b);
   return { wrote: shown(ctx, target), base: shown(ctx, base) };
-}
-
-export function allSections(ctx: DocsCtx): Section[] {
-  return docFiles(ctx).flatMap((f) => sections(ctx, f));
 }
 
 export const overlayNames = (ctx: DocsCtx): string[] => (fs.existsSync(ctx.BRANCHES) ? fs.readdirSync(ctx.BRANCHES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : []);

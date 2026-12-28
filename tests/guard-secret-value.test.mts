@@ -8,9 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
 import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPick, verdictOf } from '../scripts/hook-test-env.mts';
-import { maskText } from '../stack/hooks/guard-secret-value-collect.mts';
+import { maskText, valuesOf } from '../stack/hooks/guard-secret-value-collect.mts';
 import { grepWalkRefusal, walkCredentialFile } from '../stack/hooks/guard-secret-value-scan.mts';
 import { secretIn } from '../stack/hooks/guard-secret-value-text.mts';
+import { cpuMs } from './cpu-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
 
@@ -256,6 +257,32 @@ test('guard-secret-value: .variables passes a Read and a cat, .secrets stays den
   fs.appendFileSync(vars, `ALFRED_CODE_X_TOKEN=${FAKE_TOKEN}\n`);
   assert.equal(read(vars, env), 2, 'a credential key makes .variables a credential file');
   assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
+});
+
+// The D7 twin for `variables.json` (variables-json, 3.29.0): the update copies a hand-added key into the JSON file as it was
+// written, so a credential key there makes the file a credential file by content, as it did in `.variables`.
+test('guard-secret-value: variables.json passes a Read and a cat, and a hand-added credential key makes it a credential file (D7 twin)', () => {
+  const root = fs.mkdtempSync(path.join(TMP, 'varsjson-'));
+  fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+  const vars = path.join(root, '.alfred', 'variables.json');
+  const values: Record<string, string> = { ScoringLevel: '90', CorrectionNudge: 'inject', DocsVersioning: 'git' };
+  fs.writeFileSync(vars, `${JSON.stringify(values, null, 2)}\n`);
+  const env = { CLAUDE_PROJECT_DIR: root };
+  assert.equal(read(vars, env), 0, 'a Read of variables.json');
+  assert.equal(bash(`cat ${vars}`, env), 0, 'a cat of variables.json');
+  fs.writeFileSync(vars, `${JSON.stringify({ ...values, DEPLOY_API_TOKEN: FAKE_TOKEN }, null, 2)}\n`);
+  assert.equal(read(vars, env), 2, 'a credential key makes variables.json a credential file');
+  assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
+  fs.writeFileSync(vars, `${JSON.stringify({ ...values, DEPLOY_API_TOKEN: FAKE_TOKEN }, null, 2)}\n  "broken": `);
+  assert.equal(read(vars, env), 2, 'fail-closed: a variables.json that no longer parses is still denied');
+  // The same verdicts as the old dotenv file gave for each shape (checked against `.variables`: a short value and a placeholder are denied, an empty value passes).
+  const verdict = (text: string) => { fs.writeFileSync(vars, text); return [read(vars, env), bash(`cat ${vars}`, env)]; };
+  assert.deepEqual(verdict(`{"A":"b","DEPLOY_API_TOKEN":"${FAKE_TOKEN}"}`), [2, REFUSED], 'a one-line file, no newline at all');
+  assert.deepEqual(verdict(`{"A":"b","DEPLOY_API_TOKEN":"${FAKE_TOKEN}"}\n`), [2, REFUSED], 'a one-line file with its final newline');
+  assert.deepEqual(verdict('{"A":"b","DEPLOY_API_TOKEN":"hunter2"}'), [2, REFUSED], 'a value that is not token-shaped');
+  assert.deepEqual(verdict('{\n  "DEPLOY_PASSWORD": "hunter2"\n}\n'), [2, REFUSED], 'a password key with a short value');
+  assert.deepEqual(verdict('{"Nested":{"DEPLOY_API_TOKEN":"hunter2"}}'), [2, REFUSED], 'a credential key one level down');
+  assert.deepEqual(verdict('{"A":"b","DEPLOY_API_TOKEN":""}'), [0, 0], 'control: an empty credential value holds nothing, as in the dotenv file');
 });
 
 test('guard-secret-value: a label, a template value and a public key are not live credentials', () => {
@@ -1235,7 +1262,7 @@ const SUB_VAL = 'sb-' + 'f8'.repeat(6);
 const PLANTED = new Map<string, string>([['GITHUB_TOKEN', GH], ['DB_PASSWORD', PW], ['apiToken', GH2], ['STORE_KEY', STORE_VAL], ['MY_API_TOKEN', ENV_VAL],
   ['SUB_TOKEN', SUB_VAL], ...NESTED.map((v, i): [string, string] => [`nested ${i + 1}`, v])]);
 const SET = (v: unknown) => `<set (${String(v).length} chars)>`;
-const WITHHELD = 'output withheld: the masker ran out of time';
+const WITHHELD = 'The command ran. Check the files it changed before you run it again. output withheld: the masker ran out of time';
 const noPlanted = (text: unknown, what: string) => { for (const [k, v] of PLANTED) assert.ok(!String(text).includes(v), `${what}: ${k} is masked`); };
 const have = (bin: string) => spawnSync(bin, ['--version'], { encoding: 'utf8' }).status === 0;
 const NO_SH = process.platform === 'win32' && 'sh pipeline';
@@ -1290,7 +1317,7 @@ function masked(command: string, opts: MaskedOpts = {}) {
   const session = `mask-${++maskSeq}`;
   const payload: Payload = { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_response: response, session_id: session, cwd, ...opts.payload };
   if (response === null && !(opts.payload && 'tool_response' in opts.payload)) delete payload.tool_response;
-  const r = spawnSync(process.execPath, [...(opts.pre ? ['-r', opts.pre] : []), HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [...(opts.pre ? ['-r', opts.pre] : []), HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
   let rows: HookRow[] = [];
   try { rows = fs.readFileSync(path.join(fx.project, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { /* no row */ }
   return { status: r.status, out: r.stdout, err: r.stderr, rows, response };
@@ -1605,7 +1632,7 @@ test('swap 1 review fix: a PuTTY key printed by cat comes back with its private 
   assert.ok(one.out && !answer(one).updatedToolOutput.stdout.includes(priv[0]), 'a lone private line');
 });
 
-test('swap 1 masker: the 200-fragment cap', () => {
+test('swap 1 masker: every named file is read, past 200 of them', () => {
   const fx = maskFixture();
   const value = (n: number) => `capval-${String(n).padStart(3, '0')}`;
   for (let n = 1; n <= 201; n++) fx.w(`cap/f${n}/.env`, `WORD=${value(n)}\n`);
@@ -1613,7 +1640,7 @@ test('swap 1 masker: the 200-fragment cap', () => {
   const stdout = Array.from({ length: 201 }, (_, i) => `x ${value(i + 1)}`).join('\n') + '\n';
   const out = answer(masked(command, { response: said(stdout) })).updatedToolOutput.stdout.split('\n');
   assert.strictEqual(out[199], `x ${SET(value(200))}`, 'the 200th named file is read');
-  assert.strictEqual(out[200], `x ${value(201)}`, 'the 201st is past the cap (source 1 stops at 200, stated)');
+  assert.strictEqual(out[200], `x ${SET(value(201))}`, 'and so is the 201st');
 });
 
 test('swap 1: a dotenv reached through a cd is masked whole', () => {
@@ -1803,10 +1830,10 @@ test('swap 1 core: an input redirect names its file', () => {
   statuses(['cat < .env'], {}, 0);
 });
 
-test('swap 1 core: the 64-word cap', () => {
+test('swap 1 core: every word is read, past 64 of them', () => {
   const filler = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
   assert.strictEqual(pre(`echo ${filler(63)} config/creds.json`, CORE).status, 2, 'the 64th word is read');
-  assert.strictEqual(pre(`echo ${filler(64)} config/creds.json`, CORE).status, 0, 'the 65th is past the stated cap');
+  assert.strictEqual(pre(`echo ${filler(64)} config/creds.json`, CORE).status, 2, 'and so is the 65th');
 });
 
 test('swap 1 core: the store, the key file and an engine are names the core refuses', () => {
@@ -2488,4 +2515,838 @@ test('W1.3: a deadline that passes after the first listing refuses before the fi
   const now = mock.method(Date, 'now', () => (clock.shift() ?? 1000));
   try { assert.deepStrictEqual(walkCredentialFile(tree, { pattern: 'SENTRY' }, 500), { kind: 'deadline' }); }
   finally { now.mock.restore(); }
+});
+
+// G2-16: a command that wrote and ran an edit script lost its output to the masker's time budget. A pattern whose cost
+// grew with the square of a line's length burnt it, on a file the script named or on what it printed. No cap was added:
+// each pattern now reads a long line in one pass, so nothing is skipped. Values are built from parts.
+const EDIT_PW = 'Kv9' + 'mQ2xR7'.repeat(2);
+const EDIT_URL_PW = 'Zt4' + 'pL8nW3';
+const LONG = 60_000;
+const LITERAL = Array.from({ length: 40 }, (_, i) => `row ${i} of the table, alpha beta the row`).join(' ');
+const editScript = (target: string) => [
+  "cat > edit.mjs <<'EOF'", "import fs from 'node:fs';", `const file = '${target}';`, "let text = fs.readFileSync(file, 'utf8');",
+  ...Array.from({ length: 12 }, (_, i) => `text = text.replace('${LITERAL.slice(0, 300)} ${i}', '${LITERAL.slice(0, 200)}');`),
+  'fs.writeFileSync(file, text);', "console.log('edited ' + file);", 'EOF', 'node edit.mjs',
+].join('\n');
+
+test('G2-16: an edit script over a file with a long padded line prints its output, masked, inside 1 s', () => {
+  const fx = maskFixture();
+  fx.w('src/table.yaml', `password: ${EDIT_PW}\nrow: a${' '.repeat(LONG)}b\n`);
+  const r = masked(editScript('src/table.yaml'), { response: said(`edited src/table.yaml\nwas ${EDIT_PW}\n`) });
+  assert.strictEqual(r.status, 0, r.err);
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, `edited src/table.yaml\nwas ${SET(EDIT_PW)}\n`);
+  const row = r.rows.find((x) => x.mode === 'mask');
+  assert.ok(row && (row.detail as { ms: number }).ms < 1000, `the guard took ${JSON.stringify(row?.detail)}`);
+});
+
+// Each row: the shape of a long output line, with a credential in its middle and behind the long run.
+const LONG_LINES: [string, (secret: string) => string][] = [
+  ['a padded YAML value', (s) => `password: ${s}\nrow: a${' '.repeat(LONG)}b\n`],
+  ['a padded dotted pair', (s) => `row.name = a${' '.repeat(LONG)}b\nclient-secret = ${s}\n`],
+  ['a dotted run before a password', (s) => `+++ b/a.xml\n${'ab.'.repeat(LONG / 3)} password="${s}" ${'ab.'.repeat(LONG / 3)}\n`],
+  ['a run of schemes before a URL', (s) => `${'a+'.repeat(LONG / 2)} https://deploy:${s}@example.com/x ${'a.'.repeat(LONG / 2)}\n`],
+  ['a long XML name run', (s) => `+++ b/a.xml\n<add key="ClientSecret" value="${s}" /> ${'x'.repeat(LONG)}\n`],
+];
+for (const [name, line] of LONG_LINES) {
+  test(`G2-16: ${name} is masked inside 1 s, its credential never printed`, () => {
+    const secret = name.includes('URL') ? EDIT_URL_PW : EDIT_PW;
+    const t = performance.now();
+    const got = maskText(line(secret), new Map()).text;
+    const ms = performance.now() - t;
+    assert.ok(!got.includes(secret), 'the credential is masked');
+    assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
+  });
+}
+
+test('G2-16: a glob word with many stars in a command holds the hook under 3 s and still finds its file', () => {
+  const fx = maskFixture();
+  fx.w(`globs/${'a'.repeat(40)}.md`, 'plain\n');
+  fx.w('globs/a-b-c-d-e-f-g-h-i.env', `API_TOKEN=${EDIT_PW}\n`);
+  const t = performance.now();
+  const r = masked("cat globs/*a*a*a*a*a*a*a*a*a*.ts globs/a*b*c*d*e*f*g*h*i*.env", { response: said(`is ${EDIT_PW}\n`) });
+  const ms = performance.now() - t;
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, `is ${SET(EDIT_PW)}\n`, 'the file behind the second glob was read');
+  assert.ok(ms < 3000, `the hook took ${Math.round(ms)} ms`);
+});
+
+// The hook has 10 s, and a hook Claude Code kills there leaves the output as printed. Two shapes passed it: a run of
+// `eyJ-` and a file of unclosed XML tags. Four times the size may cost about four times the time, never sixteen.
+const grows = (at: (size: number) => number) => {
+  const small = Math.max(at(75_000), 25);
+  const big = at(300_000);
+  assert.ok(big < small * 10, `75 KB took ${Math.round(small)} ms, 300 KB took ${Math.round(big)} ms`);
+};
+const JWT = ['ey' + 'J' + 'hbGciOiJIUzI1'.repeat(2), 'ey' + 'J' + 'zdWIiOiIxMjM0'.repeat(2), 'c2ln'.repeat(8)].join('.');
+
+test('fix pass 1: a long run of token starts is one pass, and a token behind it is masked', () => {
+  grows((size) => {
+    let got = '';
+    const ms = cpuMs(() => { got = maskText(`${'eyJ-'.repeat(size / 4)} ${JWT}\n`, new Map()).text; });
+    assert.ok(!got.includes(JWT), 'the token behind the run is masked');
+    return ms;
+  });
+});
+
+test('fix pass 1: a file of unclosed XML tags is one pass, and its password is still read', () => {
+  grows((size) => {
+    const file = path.join(fs.mkdtempSync(path.join(TMP, 'xml-')), 'deep.xml');
+    fs.writeFileSync(file, `<password>${EDIT_PW}</password>\n${'<a>'.repeat(size / 3)}\n`);
+    let got: { value: string }[] = [];
+    const ms = cpuMs(() => { got = valuesOf(file, { every: true }); });
+    assert.ok(got.some((v) => v.value === EDIT_PW), 'the password is read');
+    return ms;
+  });
+});
+
+test('fix pass 1: the token pattern masks what it masked before, runs of starts included', () => {
+  const tail = JWT.slice(JWT.indexOf('.'));
+  for (const text of [`x ${JWT} y`, `eyJ-eyJ-${JWT}`, `eyJ_-${JWT}`, `abc-${JWT}`, `eyJshort-${JWT}`, `${'eyJ-'.repeat(50)}abcdefghij${tail}`]) {
+    const got = maskText(text, new Map()).text;
+    assert.ok(!got.includes(tail), text.slice(0, 40));
+  }
+});
+
+// The hard limit holds the read and the line pass, so an input nobody thought of ends as withheld, never as printed.
+test('fix pass 1: a line pass that runs past the budget is stopped and the output withheld', () => {
+  const pre = preload('mask-slow-pass.js', "global.MASK_BUDGET_MS = 1500;\nconst split = String.prototype.split;\nString.prototype.split = function (s, ...a) { if (s === '\\n' && String(this).startsWith('SLOW-PASS')) { for (;;) { /* a pass that never ends */ } } return split.call(this, s, ...a); };\n");
+  const r = masked('cat notes.txt', { response: said(`SLOW-PASS\nDB_PASSWORD=${EDIT_PW}\n`), pre });
+  assert.strictEqual(r.status, 0, r.err);
+  assert.deepStrictEqual([answer(r).updatedToolOutput.stdout, answer(r).updatedToolOutput.stderr], [WITHHELD, '']);
+  // past the slow mark too, so the run's own slow row follows
+  assert.deepStrictEqual(r.rows.map((x) => [x.mode, x.detail.kind]).filter(([, kind]) => kind !== 'mask-slow'), [['probe', 'mask-withheld']]);
+  assert.ok(!r.out.includes(EDIT_PW));
+});
+
+test('fix pass 1: a budget of 0 ends withheld, whatever was printed', () => {
+  const pre = preload('mask-no-budget.js', 'global.MASK_BUDGET_MS = 0;\n');
+  const r = masked('cat notes.txt', { response: said(`${'eyJ-'.repeat(30_000)} ${JWT}\n`), pre });
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, WITHHELD);
+  assert.ok(!r.out.includes(JWT));
+});
+
+// G2-18: a private key block printed bare was shown - the diff-prefix rule took its first dash for a `-`. Every block
+// here is made up and put together from pieces at run time.
+const armourLine = (word: 'BEGIN' | 'END', kind: string) => `${'-'.repeat(5)}${word} ${kind}${'-'.repeat(5)}`;
+const KEY_KINDS = ['', 'ENCRYPTED ', 'RSA ', 'EC ', 'DSA ', 'OPENSSH '].map((k) => `${k}PRIVATE ${'KEY'}`).concat(`PGP PRIVATE ${'KEY'} BLOCK`);
+const keyBody = (n: number, width = 64) => Array.from({ length: n }, (_, i) => `Fk${i}` + 'q7+Rz/'.repeat(12).slice(0, width - 3));
+const PKCS8 = `PRIVATE ${'KEY'}`;
+const block = (kind: string, body: string[], head: string[] = []) => [armourLine('BEGIN', kind), ...head, ...body, armourLine('END', kind)];
+const noneOf = (got: string, body: string[], what: string) => assert.strictEqual(body.filter((l) => got.includes(l)).length, 0, `${what}: ${body.filter((l) => got.includes(l)).length} of ${body.length} body lines shown`);
+function printedKey(text: string): { got: string; note: string } {
+  const r = masked('node print-it.js', { response: said(text) });
+  if (r.out === '') return { got: text, note: '' };
+  const out = answer(r).updatedToolOutput;
+  return { got: out.stdout, note: out.stderr };
+}
+const oneValue = (note: string, what: string) => assert.match(note, /^# credential guard: 1 credential value\(s\)/, `${what}: one value, got ${note.slice(0, 50)}`);
+
+test('G2-18: the body of every private key armour is hidden, bare or indented, with LF or CRLF, as one value', () => {
+  const body = [...keyBody(3), 'Ab12cd=='];
+  for (const kind of KEY_KINDS) {
+    for (const [what, indent, eol] of [['bare', '', '\n'], ['indented', '    ', '\n'], ['CRLF', '', '\r\n']] as const) {
+      const pgp = kind.startsWith('PGP');
+      const lines = block(kind, pgp ? [...body, '=Ab3+'] : body, pgp ? ['Version: made up 1', 'Comment: not a key', ''] : []);
+      const { got, note } = printedKey(lines.map((l) => indent + l).join(eol) + eol);
+      noneOf(got, body, `${kind} ${what}`);
+      assert.ok(got.includes(armourLine('BEGIN', kind)) && got.includes(armourLine('END', kind)), `${kind} ${what}: both markers stay`);
+      oneValue(note, `${kind} ${what}`);
+    }
+  }
+  const legacy = printedKey(block(`RSA ${PKCS8}`, body, ['Proc-Type: 4,ENCRYPTED', `DEK-Info: AES-128-CBC,${'0AF1'.repeat(8)}`, '']).join('\n') + '\n');
+  noneOf(legacy.got, body, 'an encrypted legacy key');
+  oneValue(legacy.note, 'an encrypted legacy key');
+  // the smallest input: BEGIN and one line of 16 characters
+  const least = 'Ab3'.repeat(5) + 'Z';
+  const small = printedKey(`${armourLine('BEGIN', PKCS8)}\n${least}\n`);
+  assert.ok(!small.got.includes(least), 'BEGIN and one line of 16');
+  oneValue(small.note, 'BEGIN and one line of 16');
+});
+
+test('G2-18: a key behind a line number, a diff mark, a file name or a log stamp is hidden, the prefix kept', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  const forms: Array<[string, (l: string, i: number) => string]> = [
+    ['cat -n', (l, i) => `${String(i + 1).padStart(6)}\t${l}`],
+    ['grep -n', (l, i) => `${i + 7}:${l}`],
+    ['grep -n context', (l, i) => `${i + 7}-${l}`],
+    ['a diff +', (l) => `+${l}`],
+    ['a diff -', (l) => `-${l}`],
+    ['a diff context', (l) => ` ${l}`],
+    ['a combined diff', (l) => `++${l}`],
+    ['a file name', (l) => `keys/id.pem:${l}`],
+    ['a file name and number', (l, i) => `keys/id.pem:${i + 1}:${l}`],
+    ['a file name, context', (l, i) => `keys/id-2.pem-${i + 1}-${l}`],
+    ['a log stamp', (l, i) => `2026-01-02T03:04:0${i}Z ${l}`],
+    ['a quoted list', (l) => `  '${l}',`],
+    ['a string joined by +', (l) => `  "${l}\\n" +`],
+  ];
+  for (const [what, form] of forms) {
+    const printed = lines.map(form);
+    const { got, note } = printedKey(printed.join('\n') + '\n');
+    noneOf(got, body, what);
+    assert.strictEqual(got.split('\n')[0], printed[0], `${what}: the BEGIN line stays`);
+    oneValue(note, what);
+  }
+  assert.match(printedKey(lines.map((l, i) => `${i + 7}:${l}`).join('\n')).got, /^8:<private key line>$/m, 'the line number stays');
+});
+
+test('G2-18: a key on one line with the newlines written out, or turned to spaces, is hidden as one value', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  const slashed = body.map((l) => l.split('/').join('\\/'));
+  const forms: Array<[string, string, string[]]> = [
+    ['a JSON value', JSON.stringify({ private_key: lines.join('\n') + '\n', id: 'x' }), body],
+    ['a JSON value in JSON', JSON.stringify(JSON.stringify({ k: lines.join('\n') })), body],
+    ['escaped slashes', `{"k":"${block(PKCS8, slashed).join('\\n')}"}`, slashed],
+    ['an env value', `SIGNER=${lines.join('\\n')}`, body],
+    ['written CRLF', `value: ${lines.join('\\r\\n')}`, body],
+    ['spaces for newlines', lines.join(' '), body],
+    ['one line, cut', `"${lines.slice(0, 3).join('\\n')}`, body.slice(0, 2)],
+    ['one line, tail', `${body.slice(1).join('\\n')}\\n${armourLine('END', PKCS8)}\\n"}`, body.slice(1)],
+  ];
+  for (const [what, text, hidden] of forms) {
+    const { got, note } = printedKey(`${text}\n`);
+    noneOf(got, hidden, what);
+    oneValue(note, what);
+  }
+});
+
+test('G2-18: a cut block hides the base64 lines it has, and the reading stops at the first other line', () => {
+  const body = keyBody(3);
+  const cut = printedKey([armourLine('BEGIN', PKCS8), ...body, 'and then some prose', 'Ab3'.repeat(8), ''].join('\n'));
+  noneOf(cut.got, body, 'no END');
+  assert.ok(cut.got.includes('and then some prose') && cut.got.includes('Ab3'.repeat(8)), 'the lines past the first other one stay');
+  oneValue(cut.note, 'no END');
+  const tail = printedKey(['some prose', ...body, 'Zz9=', armourLine('END', PKCS8), 'after', ''].join('\n'));
+  noneOf(tail.got, [...body, 'Zz9='], 'no BEGIN');
+  assert.ok(tail.got.startsWith('some prose\n') && tail.got.includes('\nafter'), 'the rest stays');
+  oneValue(tail.note, 'no BEGIN');
+  const diffed = printedKey([armourLine('BEGIN', PKCS8), ...body, '\\ No newline at end of file', 'Zz9=', armourLine('END', PKCS8)].map((l) => (l.startsWith('\\') ? l : `+${l}`)).join('\n'));
+  noneOf(diffed.got, [...body, 'Zz9='], 'a line between');
+});
+
+test('G2-18: a key read from a named dotenv across lines is hidden, whole or cut', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  maskFixture().w('keys/.env', `SIGNER_KEY="${lines.join('\n')}"\n`);
+  for (const [what, printed] of [['whole', lines], ['cut', lines.slice(0, 3)]] as const) {
+    const r = masked('cat keys/.env', { response: said(`SIGNER_KEY="${printed.join('\n')}\n`) });
+    const got = answer(r).updatedToolOutput;
+    noneOf(got.stdout, body, what);
+    oneValue(got.stderr, what);
+  }
+});
+
+test('G2-18: a certificate, a public key, a request and BEGIN words with no body behind them print as before', () => {
+  const body = keyBody(3);
+  const shown: Array<[string, string[]]> = [
+    ['a certificate', block('CERTIFICATE', body)],
+    ['a public key', block(`PUBLIC ${'KEY'}`, body)],
+    ['a certificate request', block('CERTIFICATE REQUEST', body)],
+    ['a PGP public block', block(`PGP PUBLIC ${'KEY'} BLOCK`, body)],
+    ['a regex', [`const PEM = /${armourLine('BEGIN', '(?:RSA )?' + PKCS8)}/;`, 'abcdefghijklmnopqrstuvwxyz']],
+    ['a shell grep', [`grep -q -- '${armourLine('BEGIN', PKCS8)}' "$f"`, 'done']],
+    ['prose', [`The ${armourLine('BEGIN', PKCS8)} line opens it and ${armourLine('END', PKCS8)} closes it.`, 'abcdefghijklmnopqrstuvwxyz']],
+    ['prose on a line of its own', [armourLine('BEGIN', PKCS8), 'is the first line of a PKCS8 file.']],
+    ['a short word behind it', [armourLine('BEGIN', PKCS8), 'EOF']],
+    ['both markers, nothing between', [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)]],
+  ];
+  for (const [what, lines] of shown) {
+    const text = `${lines.join('\n')}\n`;
+    assert.ok(printedKey(text).got === text, `${what}: printed as written`);
+    const marked = `${lines.map((l) => `+${l}`).join('\n')}\n`;
+    assert.ok(printedKey(marked).got === marked, `${what}, in a diff`);
+  }
+});
+
+test('G2-18: a reader of key blocks that throws withholds the output', () => {
+  const pre = preload('mask-armour-fault.js', "const has = String.prototype.includes;\nString.prototype.includes = function (s, ...a) { if (s === '-----' && has.call(this, 'ARMOUR-FAULT')) throw new TypeError('made to fail'); return has.call(this, s, ...a); };\n");
+  const body = keyBody(2);
+  const r = masked('cat notes.txt', { response: said(`ARMOUR-FAULT\n${block(PKCS8, body).join('\n')}\n`), pre });
+  assert.strictEqual(r.status, 0, r.err);
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, 'The command ran. Check the files it changed before you run it again. output withheld: the masker failed');
+  noneOf(r.out, body, 'the answer');
+});
+
+// G2-18: a trailing number, with or without `_` `-` `.` `:` before it, is taken off before a name is judged.
+const NUMBERED_PW = 'Vq8' + 'nL3xT6'.repeat(2);
+test('G2-18: a numbered name is judged as the name without its number - printed pairs, JSON, YAML and .NET keys', () => {
+  const v = NUMBERED_PW;
+  const hidden = [`DB_PASSWORD_4=${v}`, `API_KEY2=${v}`, `db-password-2: ${v}`, `"Password.3": "${v}",`, `  "Smtp:Password:1": "${v}"`, `client_secret_2_1=${v}`, `userPass2=${v}`, `requirepass_2=${v}`];
+  for (const line of hidden) {
+    const { got } = printedKey(`${line}\n`);
+    assert.strictEqual(got, `${line.replace(v, SET(v))}\n`, line.replace(v, '...'));
+  }
+  const shown = [`MAX_TOKENS_4=${v}`, `KEY_WORD_1=${v}`, `PASSWORD_MIN_LENGTH_8=${v}`, `SIGNING_KEY_2=${v}`, `"publicKey2": "${v}",`, `IdOrKey2=${v}`, `sha256=${v}`, `key_2: short`,
+    'DB_PASSWORD_4=', 'DB_PASSWORD_4=${DB_PASSWORD}', 'DB_PASSWORD_4=changeme', 'DB_PASSWORD_4: db_password', '"password2": "Password"'];
+  for (const line of shown) assert.ok(printedKey(`${line}\n`).got === `${line}\n`, `printed as written: ${line.replace(v, '...')}`);
+});
+
+test('G2-18: a number glued to `auth` names a protocol, and its value prints as before', () => {
+  const v = NUMBERED_PW;
+  const shown = ['oauth2: enabled', 'OAUTH2_ENABLED=true', `auth2=${v}`, `AUTH2=${v}`, `OAuth2: ${v}`, `"oauth2": "${v}",`, `github_oauth2=${v}`, `oauth2_2: ${v}`];
+  for (const line of shown) assert.ok(printedKey(`${line}\n`).got === `${line}\n`, `printed as written: ${line.replace(v, '...')}`);
+  for (const line of [`AUTH_TOKEN_2=${v}`, `OAUTH_CLIENT_SECRET2=${v}`, `AUTH_2=${v}`, `oauth2_token_1=${v}`])
+    assert.strictEqual(printedKey(`${line}\n`).got, `${line.replace(v, SET(v))}\n`, line.replace(v, '...'));
+});
+
+test('G2-18: a cut block reads over blank lines and armour headers, so no base64 behind one shows', () => {
+  const body = keyBody(4);
+  const [a, b, c, d] = body as [string, string, string, string];
+  const pgp = `PGP PRIVATE ${'KEY'} BLOCK`;
+  const forms: Array<[string, string[]]> = [
+    ['a blank line first', [armourLine('BEGIN', PKCS8), '', a, b, c, d]],
+    ['a blank line inside', [armourLine('BEGIN', PKCS8), a, b, '', c, d]],
+    ['Proc-Type and DEK-Info', [armourLine('BEGIN', `RSA ${PKCS8}`), 'Proc-Type: 4,ENCRYPTED', `DEK-Info: AES-128-CBC,${'0AF1'.repeat(8)}`, '', a, b, c, d]],
+    ['a PGP Version header', [armourLine('BEGIN', pgp), 'Version: made up 1', "Comment: someone's key", '', a, b, c, d]],
+    ['a header inside', [armourLine('BEGIN', pgp), a, b, 'Version: made up 1', '', c, d]],
+    ['in a diff', ['', armourLine('BEGIN', PKCS8), a, b, '', c, d].map((l) => `+${l}`)],
+    ['behind a log stamp', [armourLine('BEGIN', PKCS8), 'Version: made up 1', '', a, b, '', c, d].map((l, i) => `2026-01-02T03:04:0${i % 10}Z ${l}`.trimEnd())],
+  ];
+  for (const [what, lines] of forms) {
+    const { got, note } = printedKey(`${[...lines, 'and then some prose'].join('\n')}\n`);
+    noneOf(got, body, what);
+    assert.ok(got.includes('and then some prose'), `${what}: the reading stops there`);
+    oneValue(note, what);
+  }
+  const oneLine = [armourLine('BEGIN', pgp), 'Version: made up 1', "Comment: someone's key - v2", '', a, b].join('\\n');
+  noneOf(printedKey(`{"k":"${oneLine}"}\n`).got, [a, b], 'one line, headers');
+  const after = printedKey([armourLine('BEGIN', PKCS8), a, '', 'Version: 2', 'and prose', ''].join('\n'));
+  assert.ok(after.got.includes('Version: 2\n'), 'a header with no body behind it stays');
+});
+
+test('G2-18: a key of any length is hidden to its end, with its END far down or missing', () => {
+  const body = keyBody(600);
+  for (const [what, lines] of [['END after 600 lines', block(PKCS8, body)], ['no END', block(PKCS8, body).slice(0, -1)]] as const) {
+    const { got, note } = printedKey(`${lines.join('\n')}\n`);
+    noneOf(got, body, what);
+    oneValue(note, what);
+  }
+});
+
+const ESC = String.fromCharCode(27);
+test('G2-18: inside an open block a key line is hidden whatever stands before or after it', () => {
+  const body = [...keyBody(3), 'Ab12cd=='];
+  const lines = block(PKCS8, body);
+  const befores = ['', '+', '| ', '# ', '[ERROR] 2026-12-23 14:20:01,123 - ', 'svc  | ', `${ESC}[32m+`, '{+', '[-', '\u00a0\u00a0', '\u2003', '<li>', '    "msg": "'];
+  const afters = ['$', ' |', ' │', ' ║', ';', `${ESC}[0m`, `${ESC}[0m${ESC}[K`, '+}', '-]', '^M', '</li>', '<br>', ' */'];
+  for (const before of befores) {
+    for (const after of afters) {
+      const { got } = printedKey(`${lines.map((l) => before + l + after).join('\n')}\n`);
+      noneOf(got, body, `${JSON.stringify(before)} and ${JSON.stringify(after)}`);
+    }
+  }
+  const git = lines.map((l) => `${ESC}[32m+${ESC}[m${ESC}[32m${l}${ESC}[m`);
+  noneOf(printedKey(`${git.join('\n')}\n`).got, body, 'git show in colour');
+  const porcelain = lines.map((l) => `+${l}\n~`);
+  noneOf(printedKey(`${porcelain.join('\n')}\n`).got, body, 'git word-diff porcelain');
+  const bat = lines.map((l, i) => ` ${i + 7}   │ ${l}`);
+  noneOf(printedKey(`${bat.join('\n')}\n`).got, body, 'bat');
+  // a commit's own lines end a block, as they did
+  const log = printedKey([armourLine('BEGIN', PKCS8), ...body.slice(0, 3), `commit ${'0af1'.repeat(10)}`, 'Author: a made-up one', ''].join('\n'));
+  assert.ok(log.got.includes(`commit ${'0af1'.repeat(10)}`), 'the commit line stays');
+});
+
+test('G2-18: line ends written another way are read as line ends', () => {
+  const body = keyBody(3);
+  const lines = block(PKCS8, body);
+  for (const sep of ['<br>', '<br />', '%0A', '%0D%0A', '&#10;', '&#xA;', '\r', '\u2028', '\f'])
+    noneOf(printedKey(`x=${lines.join(sep)}\n`).got, body, JSON.stringify(sep));
+  noneOf(printedKey(`${JSON.stringify({ pem: lines })}\n`).got, body, 'a JSON list');
+  noneOf(printedKey(`pem = ['${lines.join("', '")}']\n`).got, body, 'a Python list');
+});
+
+test('G2-18: the tail of a key behind a log prefix is hidden', () => {
+  const body = [...keyBody(3), 'Ab12cd=='];
+  const tail = [...body, armourLine('END', PKCS8)];
+  const forms: Array<[string, (l: string, i: number) => string]> = [
+    ['compose', (l) => `web-1  | ${l}`],
+    ['syslog', (l, i) => `Dec 23 14:20:0${i} h app[12]: ${l}`],
+    ['a workflow stamp', (l, i) => `2026-12-23T14:20:0${i}.1234567Z ${l}`],
+    ['psql', (l) => `    | ${l}`],
+  ];
+  for (const [what, form] of forms) noneOf(printedKey(`${tail.map(form).join('\n')}\n`).got, body, what);
+  noneOf(printedKey(`${['=Ab3+', armourLine('END', PKCS8)].join('\n')}\n`).got, ['=Ab3+'], 'a checksum alone');
+  noneOf(printedKey(`${[...keyBody(2), '=Ab3+', armourLine('END', PKCS8)].join('\n')}\n`).got, [...keyBody(2), '=Ab3+'], 'a checksum under the body');
+});
+
+test('G2-18: words and hashes above an END line with no BEGIN are no key', () => {
+  const end = armourLine('END', PKCS8);
+  const shown = [['README', 'LICENSE'], ['node_modules', 'package', 'README', 'deploymentconfigurations', 'internationalization'],
+    ['0af19c3b'.repeat(5), '7be5ff58'.repeat(5)], ['a.ts', 'b', 'README']];
+  for (const lines of shown) {
+    const text = `${[...lines, end].join('\n')}\n`;
+    assert.ok(printedKey(text).got === text, `printed as written: ${lines[0]}`);
+  }
+});
+
+// The unit is the RUN of key text: in a block, every run as wide as the first body run, wherever it stands on its line.
+const stampOf = (i: number) => `2026-12-23T14:20:0${i % 10}.${100 + i}Z`;
+const wideBody = () => [...keyBody(5), 'Ab12cd=='];
+const RECORDS: Array<[string, (l: string, i: number) => string]> = [
+  ['a console log with fields', (l, i) => `${stampOf(i)}\tINFO\tapp/main.go:12\t${l}\t{"pid": 1, "caller": "main.go:12", "host": "web-1"}`],
+  ['an indent and a JSON field', (l) => `    ${l}","level":"info"}`],
+  ['a diff mark and two fields', (l, i) => `+${l}","stream":"stdout","time":"${stampOf(i)}"}`],
+  ['a JSON message and words', (l, i) => `{"ts":"${stampOf(i)}","msg":"${l} some words`],
+  ['docker json-file', (l, i) => JSON.stringify({ log: `${l}\n`, stream: 'stdout', time: stampOf(i) })],
+  ['bunyan', (l, i) => JSON.stringify({ name: 'app', pid: 12, level: 30, msg: l, time: stampOf(i), v: 0 })],
+  ['a python record', (l, i) => JSON.stringify({ asctime: stampOf(i), levelname: 'INFO', message: l })],
+  ['the message first', (l, i) => JSON.stringify({ message: l, level: 'info', time: stampOf(i) })],
+  ['table columns', (l) => `| 7 | ${l} | RSA | 2048 |`],
+];
+
+test('G2-18: a run of the block\'s width is hidden whatever stands around it on its line', () => {
+  const body = wideBody();
+  for (const [what, form] of RECORDS) noneOf(printedKey(`${block(PKCS8, body).map(form).join('\n')}\n`).got, body, what);
+});
+
+test('G2-18: a line of another source closes no block, and is printed as it is', () => {
+  const body = [...keyBody(8), 'Ab12cd=='];
+  const [head, rest] = [body.slice(0, 3), body.slice(3)];
+  for (const [what, prefix, other] of [['compose', 'web-1  | ', 'db-1   | ready to accept connections'], ['an indent', '  ', '  GET / 200 in 3 ms'], ['bare', '', 'GET / 200 in 3 ms'], ['a blank line', '', '']] as const) {
+    const lines = [prefix + armourLine('BEGIN', PKCS8), ...head.map((l) => prefix + l), other, ...rest.map((l) => prefix + l)];
+    const { got } = printedKey(`${lines.join('\n')}\n`);
+    noneOf(got, body, what);
+    assert.ok(got.includes(other), `${what}: the other line stays`);
+  }
+  const far = keyBody(2);
+  const beyond = printedKey([armourLine('BEGIN', PKCS8), far[0], ...Array.from({ length: 150 }, () => 'a line of words'), far[1], ''].join('\n'));
+  assert.ok(beyond.got.includes(far[1] as string), 'past the bound of lines with no run the block is closed');
+});
+
+test('G2-18: two or more runs of one width above an END line are the tail, whatever stands around them', () => {
+  const body = keyBody(5);
+  const tail = [...body, armourLine('END', PKCS8)];
+  for (const after of ['$', ' |', ' │', ';', '+}', '-]', '^M', '<br>', ' */'])
+    for (const before of ['', '| ', 'web-1  | ']) noneOf(printedKey(`${tail.map((l) => before + l + after).join('\n')}\n`).got, body, `${JSON.stringify(before)} and ${JSON.stringify(after)}`);
+  noneOf(printedKey(`${tail.map((l, i) => `${i % 2 ? 'stdout DEBUG | ' : 'stderr | '}${l}`).join('\n')}\n`).got, body, 'a prefix that changes its words');
+  for (const [what, form] of RECORDS) noneOf(printedKey(`${tail.map(form).join('\n')}\n`).got, body, what);
+  const short = [...keyBody(3), 'Ab12cd=='];
+  for (const [what, form] of RECORDS) noneOf(printedKey(`${[...short, armourLine('END', PKCS8)].map(form).join('\n')}\n`).got, short, `${what}, a short last line`);
+});
+
+test('G2-18: public keys, sums and hashes under a BEGIN line print as before', () => {
+  const ssh = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${'Gq7Rz'.repeat(8)} made-up@example`;
+  const rsa = `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ${'Gq7Rz'.repeat(8)} made-up@example`;
+  // another armour's BEGIN is a new BEGIN: its body is not this block's
+  const certificate = [armourLine('BEGIN', PKCS8), 'and some words', armourLine('BEGIN', 'CERTIFICATE'), ...keyBody(3), armourLine('END', 'CERTIFICATE'), ''].join('\n');
+  assert.ok(printedKey(certificate).got === certificate, 'a certificate under a mentioned BEGIN prints as before');
+  for (const line of [ssh, rsa, '0af19c3b'.repeat(8), `${'0af19c3b'.repeat(8)}  dist/app.tar.gz`, '7BE5FF58'.repeat(5)]) {
+    const text = `${[armourLine('BEGIN', PKCS8), line, ''].join('\n')}`;
+    assert.ok(printedKey(text).got === text, `printed as written: ${line.slice(0, 20)}`);
+  }
+});
+
+// No body line is left by any pairing of a print's prefix and ending, the block whole or cut at either end.
+test('G2-18: every prefix and ending, whole and cut, leaves no body line', () => {
+  const body = [...keyBody(5), 'Ab12cdEf34gh=='];
+  const lines = block(PKCS8, body);
+  const befores: Array<(i: number) => string> = [() => '', (i) => `${stampOf(i)} `, (i) => `[+${i}.5s] `, (i) => (i % 2 ? 'INFO  app - ' : 'DEBUG app - '), () => 'web-1  | ', () => '{"log":"', (i) => `${i + 8}:1  `, () => '    ', () => '+', () => `${ESC}[32m`];
+  const afters = ['', ' |', '$', '"}', '\\n","stream":"stdout","time":"2026-12-23T14:20:01.1Z"}', '\tkey', ' // note', '</span></td>', `${ESC}[0m |`, ' some more words that go on', ' source=main.go:12 pid=1', '%', '\t{"pid": 1}'];
+  const cuts: Array<[string, string[], string[]]> = [['whole', lines, body], ['cut at the end', lines.slice(0, -2), body.slice(0, -1)], ['cut at the start', lines.slice(2), body.slice(1)]];
+  for (const [cut, part, hidden] of cuts)
+    befores.forEach((before, b) => {
+      for (const after of afters)
+        noneOf(maskText(`${part.map((l, i) => before(i) + l + after).join('\n')}\n`, new Map()).text, hidden, `${cut}, prefix ${b}, ${JSON.stringify(after)}`);
+    });
+});
+
+// With an END under it, what v3.28.0 hid stays hidden: every line between, up to another commit or file.
+test('G2-18: between a BEGIN and the END under it every line is hidden, whatever it is', () => {
+  const full = keyBody(3);
+  const zap = (l: string, i: number) => `${stampOf(i)}\tINFO\tmain.go:12\t${l}\t{"pid": 1, "caller": "main.go:12", "host": "web-1"}`;
+  const narrow = 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC2dF'.match(/.{1,6}/g) as string[];
+  const noise = Array.from({ length: 150 }, (_, i) => `GET /items/${i} 200 in 3 ms`);
+  const shapes: Array<[string, string[], string[]]> = [
+    ['a short last line behind fields', [...full, 'Ab1='], []],
+    ['a key wrapped under 32', narrow, []],
+    ['150 other lines inside', [...full, ...noise, ...keyBody(2)], noise],
+    ['uneven widths and a break', ['aaBB11ccDD22', 'GET / 200', 'eeFF33ggHH44iiJJ55', 'kkLL66'], []],
+    ['words', ['const next = loadTheNextThing();', '...'], []],
+  ];
+  for (const [what, inner] of shapes) {
+    for (const form of [(l: string) => `    ${l}`, zap, (l: string) => `+${l}`]) {
+      const { got } = printedKey(`${block(PKCS8, inner).map(form).join('\n')}\n`);
+      noneOf(got, inner, what);
+    }
+  }
+  const [begin, end] = [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)];
+  const commit = `commit ${'0af1'.repeat(10)}`;
+  const across = printedKey(`${[`const A = '${begin}';`, commit, 'Author: a made-up one', `const B = '${end}';`, ''].join('\n')}`);
+  assert.ok(across.got.includes('Author: a made-up one'), 'another commit ends it, as in v3.28.0');
+});
+
+test('G2-18: a BEGIN with no END and no key text within five lines is a mention and hides nothing', () => {
+  const begin = `+const HEADER = '${armourLine('BEGIN', PKCS8)}';`;
+  const sum = `h1:${'Gq7Rz+Xy'.repeat(5)}Gq7=`;
+  const integrity = `      "integrity": "sha512-${'Gq7Rz+Xy'.repeat(10)}==",`;
+  const names = "+import { Panel } from 'src/components/UserProfile/SettingsPanel/NotificationPreferences2';";
+  const headers = ['diff --git a/go.sum b/go.sum', 'index 1111111..2222222 100644', '--- a/go.sum', '+++ b/go.sum', '@@ -1 +1 @@'];
+  const words = ['+const a = 1;', '+const b = 2;', '+const c = 3;', '+const d = 4;', '+const e = 5;'];
+  for (const [what, lines] of [
+    ['a diff to the next file', [begin, ...headers, `+github.com/a/b v1.2.0 ${sum}`, `+github.com/a/c v1.2.0 ${sum}`]],
+    ['five lines of code first', [begin, ...words, integrity, names]],
+  ] as Array<[string, string[]]>) {
+    const text = `${lines.join('\n')}\n`;
+    assert.ok(printedKey(text).got === text, `printed as written: ${what}`);
+  }
+  // four other lines, blanks and headers not counted: the fifth holds key text, and the block is open
+  const body = keyBody(3);
+  const near = [armourLine('BEGIN', `RSA ${PKCS8}`), '', 'Proc-Type: 4,ENCRYPTED', 'Comment: made up', 'one', 'two words here', 'three more words', 'four of the words', ...body, ''];
+  noneOf(printedKey(near.join('\n')).got, body, 'key text on the fifth line');
+});
+
+// A hook Claude Code kills for time leaves the output as printed, so no reading of a block may cost a line's square.
+test('G2-18: hostile text under a BEGIN line or above an END line is read in one pass', () => {
+  const [begin, end] = [armourLine('BEGIN', PKCS8), armourLine('END', PKCS8)];
+  const fill = (unit: string, size: number) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+  const shapes: Array<[string, (size: number) => string]> = [
+    ['tags', (n) => `${begin}\n${fill('<a', n)}`], ['entities', (n) => `${begin}\n${fill('&#', n)}`], ['words', (n) => `${begin}\n${fill('a ', n)}`],
+    ['backslashes', (n) => `${begin}\n${fill('\\', n)}`], ['colour openings', (n) => `${begin}\n${fill(`${ESC}]`, n)}`], ['a colour code unclosed', (n) => `${begin}\n${ESC}[${fill(';', n)}`],
+    ['mark lines', (n) => `${begin}\n${fill('| |\n', n)}`], ['quote and blanks', (n) => `${'-'.repeat(5)}"${fill(' ', n)}`], ['line-end openings', (n) => `${'-'.repeat(5)}${fill('<br', n)}`],
+    ['long runs', (n) => `${begin}\n${fill('abcdefgh12345678', n)}`], ['prefixed END lines', (n) => fill(`web-1  | ${end}\n`, n)], ['a tail behind a prefix', (n) => `${fill(`web-1  | ${'aB3d'.repeat(16)}\n`, n)}web-1  | ${end}\n`],
+    ['BEGIN lines', (n) => fill(`${begin}\n`, n)], ['BEGIN and headers', (n) => fill(`${begin}\nVersion: 1\n\n`, n)],
+    ['END lines behind a run', (n) => fill(`${'aBcD'.repeat(10)} ${end}\n`, n)], ['one line of runs', (n) => `${begin}\n${fill(`${'aB3d'.repeat(10)} and `, n)}\n`],
+    ['wide runs and words', (n) => `${fill(`say ${'aB3d'.repeat(16)} now\n`, n)}${end}\n`],
+  ];
+  for (const [what, make] of shapes) {
+    grows((size) => {
+      const text = make(size);
+      const ms = cpuMs(() => { maskText(text, new Map()); });
+      assert.ok(ms < 1000, `${what}: ${size} characters took ${Math.round(ms)} ms`);
+      return ms;
+    });
+  }
+});
+
+test('G2-18: the number rule holds wherever a name is judged', () => {
+  const v = NUMBERED_PW;
+  const lines = [`     3\tpassword1=${v}`, `  + password1 = "${v}"`, `const password1 = '${v}';`, `docker run -e password1=${v} img`, `declare -x password1="${v}"`, `user=a PASSWORD_1=${v}`,
+    `PWD2=${v}`, `pwd2=${v}`, `Server=h;Uid=a;Password2=${v};`, `Server=h;Pwd2=${v};`, `host=db password2=${v}`,
+    `Smtp:Password:1=${v}`, `Smtp:Password:1: ${v}`,`--db-password-2=${v}`, `DB_PASSWORD__1=${v}`, `Smtp__Password__1=${v}`];
+  for (const line of lines) assert.ok(!printedKey(`${line}\n`).got.includes(v), line.replace(v, '...'));
+  for (const line of ['password2 = password1', 'password1 = password', 'PWD=/home/a/project', 'OLDPWD=/tmp/a', 'key_1=enter', 'MAX_TOKENS_4=4096'])
+    assert.ok(printedKey(`${line}\n`).got === `${line}\n`, `printed as written: ${line}`);
+});
+
+test('G2-18: a numbered name\'s value is collected from a named file, and judged by --presence and --redacted as the plain name', () => {
+  const fx = maskFixture();
+  const [a, b, c] = ['Aa1' + 'numbered'.repeat(2), 'Bb2' + 'numbered'.repeat(2), 'Cc3' + 'numbered'.repeat(2)];
+  fx.w('num/app.json', JSON.stringify({ DB_PASSWORD_4: a, Smtp: { 'Password:1': b }, 'db-password-2': c, MAX_TOKENS_4: 'plain-words-here' }, null, 2) + '\n');
+  const r = masked('cat num/app.json', { response: said(`got ${a} ${b} ${c} plain-words-here\n`) });
+  assert.strictEqual(answer(r).updatedToolOutput.stdout, `got ${SET(a)} ${SET(b)} ${SET(c)} plain-words-here\n`);
+  const file = path.join(fx.project, 'num', 'app.json');
+  assert.strictEqual(presence(file, 'DB_PASSWORD_4').stdout, `DB_PASSWORD_4=set (${a.length} chars)\n`);
+  const view = cli('--redacted', file).stdout;
+  assert.ok(![a, b, c].some((x) => view.includes(x)) && view.includes('plain-words-here'), 'the redacted view');
+  assert.strictEqual(read(file), 2, 'a Read of it is refused, as for the plain name');
+});
+
+// Review C1: a masker whose code does not load must not let an output through as printed.
+test('review C1: a PostToolUse call with a missing, empty or broken helper is withheld, and no other event changes', () => {
+  const v = 'Xy7' + 'broken'.repeat(2);
+  const spoils: [string, (dir: string) => void][] = [
+    ['a helper removed', (dir) => fs.rmSync(path.join(dir, 'guard-secret-value-mask.mts'))],
+    ['a helper emptied', (dir) => fs.writeFileSync(path.join(dir, 'guard-secret-value-mask.mts'), '')],
+    ['a syntax error', (dir) => fs.writeFileSync(path.join(dir, 'guard-secret-value-words.mts'), 'const (\n')],
+    ['the command file removed', (dir) => fs.rmSync(path.join(dir, 'guard-secret-value-command.mts'))],
+  ];
+  const response = { stdout: `DB_PASSWORD=${v}\n`, stderr: v, interrupted: false, isImage: false, noOutputExpected: false, backgroundTaskId: 'b1' };
+  const post = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'cat .env' }, tool_response: response });
+  const answered: [string, string][] = [
+    ['a Bash call', post], ['Cursor spelling', post.replace('PostToolUse', 'postToolUse')], ['a cut payload', post.slice(0, -3)], ['an empty payload', ''], ['a null payload', 'null'],
+    ['a string response', JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response: v })],
+  ];
+  const silent = ['PostToolUseFailure', 'SessionStart'].map((event) => post.replace('PostToolUse', event));
+  for (const [how, spoil] of spoils) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'broken-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    spoil(dir);
+    const call = (input: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input, encoding: 'utf8' });
+    for (const [what, input] of answered) {
+      const r = call(input);
+      assert.strictEqual(r.status, 0, `${how}, ${what}: ${r.stderr}`);
+      assert.ok(!r.stdout.includes(v), `${how}, ${what}: the value`);
+      const out = JSON.parse(r.stdout).hookSpecificOutput;
+      assert.strictEqual(out.hookEventName, 'PostToolUse');
+      assert.match(out.updatedToolOutput.stdout, /^The command ran\. Check the files it changed before you run it again\. output withheld: .*did not load.*claude plugin update alfred-code@envoydev.*restart/, `${how}, ${what}`);
+      assert.deepStrictEqual([out.updatedToolOutput.stderr, out.updatedToolOutput.isImage], ['', false], `${how}, ${what}`);
+    }
+    for (const input of silent) assert.deepStrictEqual([call(input).status, call(input).stdout], [0, ''], `${how}: ${input.slice(0, 40)}`);
+    assert.notStrictEqual(call(post.replace('PostToolUse', 'PreToolUse')).status, 1, `${how}: PreToolUse still asks or blocks`);
+  }
+});
+
+// The shell reader is read tolerantly: a guard still runs without it, so one that loads without a function the guard
+// calls is a missing one.
+test('a missing, empty, broken or partial shell reader is a missing one', () => {
+  const v = 'Zq4' + 'reader'.repeat(2);
+  const project = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, 'reader-')));
+  fs.mkdirSync(path.join(project, 'sub'));
+  for (const file of ['.env', 'sub/.env']) fs.writeFileSync(path.join(project, file), `PLAIN_NAME=${v}\n`);
+  const spoils: [string, (file: string) => void][] = [
+    ['removed', (file) => fs.rmSync(file)],
+    ['emptied', (file) => fs.writeFileSync(file, '')],
+    ['a syntax error', (file) => fs.writeFileSync(file, 'const (\n')],
+    ['partial', (file) => fs.writeFileSync(file, 'export const nativePath = (p) => p;\n')],
+  ];
+  for (const [how, spoil] of spoils) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'broken-reader-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    spoil(path.join(dir, 'shell-writes.mts'));
+    const call = (event: string, command: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { encoding: 'utf8', cwd: project,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: project, ALFRED_CODE_DOCS_PATH: '' },
+      input: JSON.stringify({ hook_event_name: event, tool_name: 'Bash', cwd: project, tool_input: { command, ...(event === 'PreToolUse' ? { run_in_background: true } : {}) },
+        ...(event === 'PostToolUse' ? { tool_response: { stdout: `${v}\n`, stderr: '', interrupted: false, isImage: false } } : {}) }) });
+    const plain = call('PostToolUse', 'cat .env');
+    assert.strictEqual(plain.status, 0, `${how}: ${plain.stderr}`);
+    assert.strictEqual(JSON.parse(plain.stdout).hookSpecificOutput.updatedToolOutput.stdout, `${SET(v)}\n`, `${how}: the named file is still read`);
+    assert.match(call('PostToolUse', 'cd sub && cat .env').stdout, /output withheld: the masker failed/, `${how}: a command that moves the shell`);
+    const before = call('PreToolUse', 'cat .env');
+    assert.notStrictEqual(before.status, 1, `${how}: the check before the call does not crash`);
+    assert.match(before.stdout, /"permissionDecision":"ask"/, `${how}: a print no masker covers is asked about`);
+  }
+});
+
+// Review I1: a password inside a value under a credential name is collected on its own, the plain name and the numbered one.
+test('review I1: a password inside a value of a named file is masked where it prints alone', () => {
+  const fx = maskFixture();
+  const [y, j, p, plain] = ['Yy1', 'Jj2', 'Pp3', 'Qq4'].map((lead) => `${lead}${'inside'.repeat(2)}`);
+  fx.w('in/app.yml', `db_dsn_2: postgres://app:${y}@db/x\ndb_dsn: postgres://app:${plain}@db/x\n`);
+  fx.w('in/app.json', JSON.stringify({ DATABASE_DSN_2: `postgres://app:${j}@db/x` }) + '\n');
+  fx.w('in/app.properties', `db.secret.1=Server=db;User=a;Password=${p}\n`);
+  for (const [file, value] of [['in/app.yml', y], ['in/app.yml', plain], ['in/app.json', j], ['in/app.properties', p]] as const) {
+    const r = masked(`cat ${file}`, { response: said(`login as app with ${value} ok, db x\n`) });
+    assert.strictEqual(answer(r).updatedToolOutput.stdout, `login as app with ${SET(value)} ok, db x\n`, file);
+  }
+});
+
+// Review I2: a later pair on a search's line must not leave the first value shown.
+test('review I2: a search hit masks the first credential as well as a later one', () => {
+  const [v, w] = ['Vv1' + 'first'.repeat(2), 'Ww2' + 'later'.repeat(2)];
+  const lines = [
+    `app/.envrc:3:API_TOKEN=${v};password2=${w}`, `a/app.ini:3:db_password = ${v};password2=${w}`, `a/app.ini:3:db_password = ${v},pwd1=${w}`, `app.yml-3-  secret: ${v};password2=${w}`,
+    `a/app.ini:3:db_password = ${v};password=${w}`, `x/password=abcdef/app.ini:3:API_TOKEN=${v};password2=${w}`, `API_TOKEN=${v};password2=${w}`, `API_TOKEN=ab-${v};password2=${w}`, `secret: a:1:${v};pwd2=${w}`,
+  ];
+  for (const line of lines) {
+    const got = printedKey(`${line}\n`).got;
+    assert.ok(!got.includes(v) && !got.includes(w), line.replace(v, '<V>').replace(w, '<W>') + ' -> ' + got.replace(v, '<V>').replace(w, '<W>'));
+  }
+});
+
+// Review M1: a JSON string that holds JSON (`jq .body`) has an escaped quote at every few characters.
+test('review M1: a bare JSON string is read in one pass, and a pair in it or beside it is masked as before', () => {
+  const inner = JSON.stringify(Array.from({ length: 3000 }, (_, i) => ({ id: i, name: 'item number', ok: true })));
+  const text = JSON.stringify(inner);
+  const started = Date.now();
+  assert.strictEqual(printedKey(`${text}\n`).got, `${text}\n`);
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms for ${text.length} characters`);
+  const v = 'Jq9' + 'pairs'.repeat(2);
+  for (const line of [`{"password": "${v}"}`, `say \\"password": "${v}"`, `"C:\\\\" {"apiKey":"${v}"}`, `"a\\"b" "client_secret" : "${v}"`]) assert.ok(!printedKey(`${line}\n`).got.includes(v), line.replace(v, '<V>'));
+});
+
+// Review M2: a `\r` ends a line for `^`, so a blank run read from each of its lines cost the square of its length.
+test('review M2: a long run of carriage returns is read in one pass, and a GnuPG key behind one is still hidden', () => {
+  const run = '\r'.repeat(300_000);
+  const started = Date.now();
+  assert.strictEqual(printedKey(`a${run}b\n`).got, `a${run}b\n`);
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+  const v = 'Gp9' + 'gnupg'.repeat(2);
+  for (const lead of ['', '  ', 'Key: ', '\r\r\r', 'x\n\n  ']) assert.ok(!printedKey(`${lead}(private-key (rsa (d ${v})))\n`).got.includes(v), JSON.stringify(lead));
+});
+
+// Round 2, R1: an empty prelude is a missing one, and a run that rejects is withheld too.
+test('review R1: an empty prelude, or a run that rejects, never lets the output through', () => {
+  const v = 'Rr1' + 'broken'.repeat(2);
+  const post = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'echo' }, tool_response: { stdout: `DB_PASSWORD=${v}\n`, stderr: '', interrupted: false, isImage: false } });
+  const pre = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } });
+  const spoils: [string, string, string][] = [
+    ['an empty prelude', 'hook-prelude.mts', ''],
+    ['a run that rejects', 'guard-secret-value-command.mts', "export const ran = Promise.resolve().then(() => { throw new Error('broken'); });\n"],
+    ['a run that rejects with its payload read', 'guard-secret-value-steps.mts', "export const postRun = () => { throw new Error('broken'); };\nexport const withSensitiveRun = () => {};\n"],
+  ];
+  for (const [how, file, text] of spoils) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'rejects-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+    const call = (input: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input, encoding: 'utf8' });
+    const r = call(post);
+    assert.strictEqual(r.status, 0, `${how}: ${r.stderr}`);
+    assert.ok(!r.stdout.includes(v), `${how}: the value`);
+    assert.match(JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput.stdout, /<set \(\d+ chars\)>|output withheld/, how);
+    if (how === 'an empty prelude') assert.notStrictEqual(call(pre).status, 1, `${how}: PreToolUse`);
+  }
+});
+
+// Round 2, R6: the stand-down of the fallback asks about the call's own session, as the command file's does.
+test('review R6: the fallback stands down by the session of the call', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'twin-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  fs.rmSync(path.join(dir, 'guard-secret-value-command.mts'));
+  fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), "export const standDown = (h: string, e?: unknown, a?: unknown, o?: { call?: { session?: string } }) => o?.call?.session === 'twin';\n");
+  const call = (session: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input: JSON.stringify({ hook_event_name: 'PostToolUse', session_id: session, tool_name: 'Bash', tool_response: { stdout: 'x' } }), encoding: 'utf8' });
+  assert.strictEqual(call('twin').stdout, '');
+  assert.match(call('other').stdout, /output withheld/);
+});
+
+// Round 2, R2 and R3: the two readings of a search hit are never merged.
+test('review R2: where neither reading of a hit covers the other, nothing past the prefix is shown', () => {
+  const [v, w, x] = ['Vv2' + 'first'.repeat(2), 'Ww2' + 'later'.repeat(2), 'Xx2' + 'tail'.repeat(2)];
+  for (const [key, sep] of [['token', ','], ['secret', ';']] as const) {
+    const got = printedKey(`app.yml:3:  ${key}: ${v}${sep}password=${w}#${x}\n`).got;
+    assert.ok(![v, w, x].some((part) => got.includes(part)), got);
+    assert.ok(got.startsWith('app.yml:3:'), 'the path and the line number stay');
+  }
+});
+
+test('review R2: a value that stands twice on a hit is shown by neither place', () => {
+  const v = 'Tw2' + 'twice'.repeat(2);
+  for (const line of [`docs/a.md-9-user=http://u:${v}@h/x;db_password = http://u:${v}@h/x`, `db_password=http://u:${v}@h/x;apiKey = http://u:${v}@h/x`]) {
+    const got = printedKey(`${line}\n`).got;
+    assert.ok(!got.includes(v), got);
+  }
+});
+
+test('review R3: a search hit never loses its path, line number, host or user', () => {
+  for (const [line, value] of [
+    ['docker/postgres.yml:3:  url: host=postgres user=postgres password=postgres', 'postgres'],
+    ['src/sample.cs:12:  "Server=db;User=sa;Password=sa;"', 'sa'],
+    ['app.ini:12:dsn=host=db1 password=12', '12'],
+  ] as const) {
+    const at = line.lastIndexOf(value);
+    assert.strictEqual(printedKey(`${line}\n`).got, `${line.slice(0, at)}${SET(value)}${line.slice(at + value.length)}\n`);
+  }
+});
+
+// Round 2, R5: a bearer token is read before the pair patterns, which would take the word `Bearer` for the password.
+test('review R5: a numbered name in front of a bearer token never leaves the token shown', () => {
+  const v = 'aB3dE9' + 'kQ7mZ2'.repeat(3);
+  for (const line of [`db_user=a password2=Bearer ${v}`, `db_user=a password=Bearer ${v}`, `db_user=a;password2=Bearer ${v};x=1`, `db_user=a password2="Bearer ${v}"`]) {
+    const got = printedKey(`${line}\n`).got;
+    assert.ok(!got.includes(v), got.replace(v, '<V>'));
+  }
+});
+
+// Round 2: a part inside a kept value takes the limits of a part, so an everyday word in a DSN is not hidden everywhere.
+test('review I1: a short part of a kept value in a file that is no store hides no word of the output', () => {
+  const fx = maskFixture();
+  fx.w('in/docker-compose.yml', 'services:\n  app:\n    environment:\n      DATABASE_URL: postgres://dev:dev@localhost/app\n      db_dsn_2: postgres://dev:dev@localhost/app\n');
+  fx.w('in/app.yml', 'db_dsn: postgres://node:node@localhost/app\n');
+  fx.w('in/.env', 'db_password_2=postgres://node:node@localhost/app\n');
+  for (const [file, printed] of [['in/docker-compose.yml', '> app@1.0.0 dev\n> npm run dev - the dev server\n'], ['in/app.yml', '> node build.js - the node server\n'], ['in/.env', '> node build.js - the node server\n']] as const) {
+    const r = masked(`cat ${file}`, { response: said(printed) });
+    assert.strictEqual(r.out ? answer(r).updatedToolOutput.stdout : printed, printed, file);
+  }
+});
+
+// Re-review 2, S1 and S3: every repair command names the scope, and a run that rejects before its payload is read still asks.
+test('review S1 and S3: the repair names the scope in each command, and an unread PreToolUse is never passed', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'unread-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'guard-secret-value-command.mts'), "export const ran = Promise.resolve().then(() => { throw new Error('broken'); });\n");
+  const call = (event: string, extra: Record<string, string> = {}) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input: JSON.stringify({ hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: 'x' }, ...extra }), encoding: 'utf8' });
+  const pre = call('PreToolUse');
+  assert.ok(pre.status === 2 || /"permissionDecision":"ask"/.test(pre.stdout), `${pre.status} ${pre.stdout}`);
+  const seat = call('PreToolUse', { agent_id: 'seat-1' });
+  assert.ok(seat.status === 2 || /"permissionDecision":"deny"/.test(seat.stdout), `${seat.status} ${seat.stdout}`);
+  const text = JSON.parse(call('PostToolUse').stdout).hookSpecificOutput.updatedToolOutput.stdout;
+  for (const verb of ['update', 'uninstall', 'install']) assert.ok(text.includes(`claude plugin ${verb} alfred-code@envoydev --scope <scope>`), `${verb}: ${text}`);
+  assert.match(text, /claude plugin list/);
+});
+
+// S3, the rest: a run that rejects after it read the call asks too, unless it had already answered.
+test('review S3: a PreToolUse run that rejects after the read asks, and an answer already written stands alone', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'after-read-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  const stub = (first: string) => fs.writeFileSync(path.join(dir, 'guard-secret-value-command.mts'),
+    `import fs from 'node:fs';\nlet payload: unknown;\nexport const lastPayload = () => payload;\nexport const ran = Promise.resolve().then(() => { payload = JSON.parse(fs.readFileSync(0, 'utf8')); ${first} throw new Error('broken'); });\n`);
+  const call = (entry: string, extra: Record<string, string> = {}) => spawnSync(process.execPath, [entry], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, ...extra }), encoding: 'utf8' });
+  const broken = path.join(dir, path.basename(HOOK));
+  stub('');
+  const main = call(broken);
+  assert.ok(main.status === 2 || /"permissionDecision":"ask"/.test(main.stdout), `${main.status} ${main.stdout}`);
+  const seat = call(broken, { agent_id: 'seat-1' });
+  assert.ok(seat.status === 2 || /"permissionDecision":"deny"/.test(seat.stdout), `${seat.status} ${seat.stdout}`);
+  const deny = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no' } });
+  stub(`process.stdout.write(${JSON.stringify(deny)});`);
+  const answered = call(broken);
+  assert.deepStrictEqual([answered.status, answered.stdout], [0, deny]);
+  const whole = call(HOOK);
+  assert.deepStrictEqual([whole.status, whole.stdout], [0, ''], whole.stderr);
+});
+
+// T1: Cursor spells its events 'preToolUse' and 'postToolUse', and the failure paths read them as the command does.
+test('review T1: a Cursor preToolUse is asked about where the code fails, at load and after the read', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'cursor-spelling-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  const call = (event: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { input: JSON.stringify({ hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'ls' } }), encoding: 'utf8' });
+  const stubs = {
+    'at load': "throw new Error('broken');\n",
+    'after the read': "import fs from 'node:fs';\nlet payload: unknown;\nexport const lastPayload = () => payload;\nexport const ran = Promise.resolve().then(() => { payload = JSON.parse(fs.readFileSync(0, 'utf8')); throw new Error('broken'); });\n",
+  };
+  for (const [how, source] of Object.entries(stubs)) {
+    fs.writeFileSync(path.join(dir, 'guard-secret-value-command.mts'), source);
+    const pre = call('preToolUse');
+    assert.doesNotMatch(pre.stdout, /updatedToolOutput/, `${how}: ${pre.stdout}`);
+    assert.ok(pre.status === 2 || /"(?:permissionDecision|permission)":"(?:ask|deny)"/.test(pre.stdout), `${how}: ${pre.status} ${pre.stdout}`);
+    assert.match(call('postToolUse').stdout, /output withheld/, how);
+  }
+});
+
+// A command file an update left empty, or with no `ran`, loads and judges nothing: it is a broken install, as a missing one is.
+test('an empty command file, or one with no entry function, is answered as a missing one by every route', () => {
+  const v = 'Em9' + 'empty'.repeat(2);
+  const base = { session_id: 'empty-command', cwd: ROOT };
+  const pre = (tool: string, input: Record<string, unknown>, extra: Record<string, string> = {}) => ({ ...base, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, ...extra });
+  const post = { ...base, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: `DB_PASSWORD=${v}\n`, stderr: '', interrupted: false, isImage: false } };
+  const call = (dir: string, entry: string, payload: object) => spawnSync(process.execPath, [path.join(dir, `${entry}.js`)], { cwd: ROOT, input: JSON.stringify(payload), encoding: 'utf8' });
+  const asked = (r: ReturnType<typeof call>) => r.status === 2 || /"permissionDecision":"(?:ask|deny)"/.test(r.stdout);
+  const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['blank lines and a comment', '\n// cut\n'], ['no export', 'const half = 1;\n'], ['another export', 'export const half = 1;\n'],
+    // a command file cut near its end still parses, and its `ran` is then what stands left of the condition: a boolean
+    ['ran cut to true', 'export const ran = true;\n'], ['ran cut to false', 'export const ran = false;\n']];
+  const passed: string[] = [];
+  for (const [how, text] of shapes) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'empty-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    const target = path.join(dir, 'guard-secret-value-command.mts');
+    if (text === null) fs.rmSync(target); else fs.writeFileSync(target, text);
+    const routes: [string, string, object][] = [
+      ['guard-secret-value', 'its own entry', pre('Bash', { command: 'ls' })],
+      ['guard-secret-value', 'its own entry, a seat', pre('Bash', { command: 'ls' }, { agent_id: 'seat-1' })],
+      ['shell-guards', 'the shell dispatcher', pre('Bash', { command: 'ls' })],
+      ['file-guards', 'the file dispatcher', pre('Read', { file_path: path.join(ROOT, 'notes.md') })],
+    ];
+    for (const [entry, what, payload] of routes) {
+      const r = call(dir, entry, payload);
+      if (!(asked(r) && /could not finish/.test(r.stdout + r.stderr))) passed.push(`${how}: ${what} (exit ${r.status})`);
+    }
+    const masked = call(dir, 'guard-secret-value', post);
+    if (masked.status !== 0 || masked.stdout.includes(v) || !/output withheld: .*did not load/.test(masked.stdout)) passed.push(`${how}: the output (exit ${masked.status})`);
+  }
+  assert.deepStrictEqual(passed, []);
+  const whole = path.dirname(HOOK);
+  for (const [entry, payload] of [['guard-secret-value', pre('Bash', { command: 'ls' })], ['shell-guards', pre('Bash', { command: 'ls' })], ['file-guards', pre('Read', { file_path: path.join(ROOT, 'notes.md') })]] as const) {
+    const r = call(whole, entry, payload);
+    assert.ok(r.status === 0 && !asked(r), `${entry}: ${r.status} ${r.stdout} ${r.stderr}`);
+  }
+  assert.match(call(whole, 'guard-secret-value', post).stdout, /DB_PASSWORD=<set \(\d+ chars\)>/);
+});
+
+// A command-line mode that prints nothing and exits 0 reads as 'nothing there', so a broken install says so and fails.
+test('a command-line mode over a command file that did not load says so and exits 1', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'mode-broken-'));
+  fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+  const target = path.join(dir, 'guard-secret-value-command.mts');
+  const shapes: [string, string | null][] = [['missing', null], ['empty', ''], ['does not parse', 'const (\n'], ['ran cut to false', 'export const ran = false;\n']];
+  const wrong: string[] = [];
+  for (const [how, text] of shapes) {
+    if (text === null) fs.rmSync(target); else fs.writeFileSync(target, text);
+    for (const mode of ['--redacted', '--presence']) {
+      // stdin stays open: the answer comes before any read of it
+      const r = spawnSync(process.execPath, [path.join(dir, path.basename(HOOK)), mode, 'notes.md'], { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 30000 });
+      if (r.status !== 1 || r.stdout !== '' || !/^alfred-code guard-secret-value: [^\n]*did not load[^\n]*\n$/.test(r.stderr)) wrong.push(`${how} ${mode}: exit ${r.status}, ${JSON.stringify(r.stderr.slice(0, 120))}`);
+    }
+  }
+  assert.deepStrictEqual(wrong, []);
 });

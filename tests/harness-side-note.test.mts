@@ -3,6 +3,7 @@
 // a user's slash command (its `<command-args>`) are the user's own. Each case runs through the hook's real entry.
 import test from 'node:test';
 import { isolateHookSuite, legacyBlock, REVIEW_ROW } from '../scripts/hook-test-env.mts';
+import { parseTranscript } from '../scripts/skill-comply/transcript.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -77,7 +78,7 @@ function liveRun(sid: string) {
   const approvals = path.join(root, '.alfred', 'state', 'approvals');
   fs.mkdirSync(sessions, { recursive: true }); fs.mkdirSync(approvals, { recursive: true });
   fs.writeFileSync(path.join(approvals, 'APPROVAL'), `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
-  fs.writeFileSync(path.join(sessions, `AUTO-RUN-${sid}`), `skill: loop-code-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
+  fs.writeFileSync(path.join(sessions, `AUTO-RUN-${sid}`), `skill: loop-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
   const at = new Date(Date.now() - 60000).toISOString();
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } })}\n`);
@@ -196,6 +197,32 @@ function pushWith(userRow: string) {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `side-push-${n}`, tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: dir, transcript_path: tp }),
     cwd: dir, encoding: 'utf8', env }));
 }
+
+// The opener list has copies: a hook's fallback for a missing prelude, and a reader of typed rows that adds openers of
+// its own. A fallback is the same pattern; a longer list takes every opener of it, and so does skill-comply, which asks the prelude.
+const patternOf = (file: string, name: string): RegExp => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
+  const found = new RegExp(`${name}[^\\n]*?=[^\\n]*?/(\\^.*?)/(?:\\.test|;)`).exec(source);
+  assert.ok(found, `${file}: ${name}`);
+  return new RegExp(found[1]!);
+};
+const OPENED = ['<task-notification>', '<local-command-stdout>', '<local-command-caveat>', '<agent-message from="p">', '<cross-session-message from="p">',
+  '[SYSTEM NOTIFICATION - NOT USER INPUT]', PEER_OPENER, NOTE_OPENER];
+
+test('every copy of the harness opener list holds the prelude\'s list', () => {
+  const list = patternOf('stack/hooks/hook-prelude-transcript.mts', 'HARNESS_PROMPT_RE');
+  for (const file of ['stack/hooks/guard-stop-contract-command.mts', 'stack/hooks/guard-fresh-session-start-command.mts', 'stack/hooks/communication-reminder-command.mts']) {
+    assert.equal(patternOf(file, 'harnessPrompt').source, list.source, file);
+  }
+  const copy = patternOf('stack/hooks/preferences-session-consts.mts', 'HARNESS_ROW');
+  for (const opener of [...OPENED, '<bash-stdout>', '<system-reminder>', '[Request interrupted by user]']) {
+    assert.deepEqual(parseTranscript(row(opener, '10:00:00')).marks.map((mark) => mark.kind), ['attachment'], opener);
+  }
+  for (const opener of OPENED) {
+    assert.ok(list.test(opener), opener);
+    assert.ok(copy.test(opener), opener);
+  }
+});
 
 test("'/solve-task fix X and push' typed: a push receipt quoting its args passes", () => {
   const r = pushWith(row(tagged(QUOTE), '10:00:00'));

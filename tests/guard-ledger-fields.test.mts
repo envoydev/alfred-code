@@ -163,7 +163,8 @@ test('shell-guards: the dispatcher\'s probe row names its mode and carries no ve
   const root = project();
   const id = session();
   spawnHook(path.join(HOOKS, 'shell-guards.js'), root, pre('Bash', { command: 'sleep 5', run_in_background: true }, id));
-  const rows = rowsOf(root, id);
+  // a dispatcher run past 1,000 ms adds its own 'slow' probe row by design
+  const rows = rowsOf(root, id).filter((row) => row.kind !== 'slow');
   assert.deepStrictEqual(rows.map((row) => [row.mode, row.kind || row.detail?.branch]), [['probe', 'bg-note']], JSON.stringify(rows));
   const probe = rows[0];
   assert.ok(probe !== undefined);

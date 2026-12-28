@@ -8,7 +8,7 @@ CRAP (Change Risk Anti-Patterns) combines a method's cyclomatic complexity with 
 
 ## Generate it
 
-CRAP needs per-method cyclomatic complexity, which cobertura alone does not carry - the OpenCover format does. Emit both from coverlet, then let ReportGenerator compute the hotspots. A minimal `coverage.runsettings` at the repo root:
+CRAP needs per-method cyclomatic complexity beside coverage. Coverlet's cobertura output carries both, and ReportGenerator computes the score from it; from coverlet's opencover output it prints no CRAP score. For a VSTest run, a minimal `coverage.runsettings` at the repo root:
 
 ```xml
 <?xml version="1.0" encoding="utf-8" ?>
@@ -17,8 +17,7 @@ CRAP needs per-method cyclomatic complexity, which cobertura alone does not carr
     <DataCollectors>
       <DataCollector friendlyName="XPlat code coverage">
         <Configuration>
-          <!-- opencover carries the cyclomatic complexity CRAP needs -->
-          <Format>cobertura,opencover</Format>
+          <Format>cobertura</Format>   <!-- the format ReportGenerator scores CRAP from -->
           <Exclude>[*.Tests]*,[*.Benchmark]*,[*.Migrations]*</Exclude>
           <ExcludeByAttribute>GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
           <ExcludeByFile>**/obj/**/*,**/*.g.cs,**/*.designer.cs,**/Migrations/**/*</ExcludeByFile>
@@ -31,21 +30,27 @@ CRAP needs per-method cyclomatic complexity, which cobertura alone does not carr
 </RunSettings>
 ```
 
-Install ReportGenerator as a local tool (pin it in `.config/dotnet-tools.json`, never global - same reproducibility rule as CSharpier), run the tests, then generate:
+Install ReportGenerator as a local tool (pin it in `.config/dotnet-tools.json`, never global - same reproducibility rule as CSharpier), run the tests in the repo's run mode, then generate. The second `dotnet test` below is for a repo whose `global.json` names the `Microsoft.Testing.Platform` runner, the first for a VSTest repo; which test packages go with each mode is the .NET testing skill's call:
 
 ```bash
 dotnet tool install dotnet-reportgenerator-globaltool   # or 'dotnet tool restore' if already pinned
 
+# VSTest, with the coverlet.collector package
 dotnet test --settings coverage.runsettings \
   --collect:"XPlat Code Coverage" --results-directory ./TestResults
 
+# Microsoft.Testing.Platform, with the coverlet.MTP package - the filters are options here
+dotnet test --results-directory ./TestResults \
+  --coverlet --coverlet-output-format cobertura \
+  --coverlet-exclude-by-file "**/Migrations/**/*" --coverlet-skip-auto-props
+
 dotnet reportgenerator \
-  -reports:"TestResults/**/coverage.opencover.xml" \
+  -reports:"TestResults/**/coverage.cobertura*.xml" \
   -targetdir:"coverage" \
   -reporttypes:"Html;MarkdownSummaryGithub"
 ```
 
-Point `-reports` at the `coverage.opencover.xml` file, not the cobertura one - the hotspot table needs the complexity metrics only OpenCover carries. Open `coverage/index.html` and find the Risk Hotspots section: methods sorted by CRAP, each row showing cyclomatic complexity, coverage, and the resulting score.
+Point `-reports` at the cobertura file, not an opencover one - without it the hotspot table has no CRAP column. The `*` is for the time stamp the platform run puts in the file name. Open `coverage/index.html` and find the Risk Hotspots section: methods sorted by CRAP, each row showing the score and the cyclomatic complexity; the coverage of each method is on its class page.
 
 ## Read it
 

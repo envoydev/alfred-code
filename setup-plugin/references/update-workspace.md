@@ -31,8 +31,16 @@ Paste the plan's table in your message verbatim, its `total:` line included, bef
 Asked whenever a project below would run: the plan names a second project, or a `rescan:` row (it counts as a project
 below; the join comes after this ask is answered, and one that prints a `!!` line is reported and skipped); a plan whose
 only rows below are `gone:` asks nothing and runs the cascade, which only removes their lines. `<n>` is the plan's count
-less this project, plus the `rescan:` rows. In the same AskUserQuestion
-call as step 2's own asks while it holds fewer than four questions, else a call of its own right after. When a child
+less this project, plus the `rescan:` rows.
+
+Two cases ask nothing and take 'Yes, update them too', said in one line:
+
+- no child row changes: each has one version on both sides of its `->`, `add=-`, `drop=-`, no indented ask, and the plan
+  names no `rescan:` row;
+- this run's join ask (`workspace-include.md`) was just answered, that ask named every child row of the plan, each has
+  `drop=-`, none carries an indented ask, and the plan names no `rescan:` row: that answer is the yes for them.
+
+Else ask. In the same AskUserQuestion call as step 2's own asks while it holds fewer than four questions, else a call of its own right after. When a child
 row carries its own asks:
 
 ```ask
@@ -64,7 +72,7 @@ A `policy-rev: stale` row takes no answer through the answers file: running `/ca
 
 The Recommended answer per ask: `docs-move: offer` -> `--docs-root-move move`;
 `instructions-file:` -> the name template `instructions-place.md` names for its `update=` verdict, its Recommended value
-as `--instructions-file agents|claude` (`update=ask-local` passes none); `workspace: role-ask` -> the first `ask:` line of
+as `--instructions-file agents|claude` (`update=ask-local` passes none; a child under a root whose agents answer this run left Claude Code out takes `--instructions-file agents` unasked, as `update=agents-only`); `workspace: role-ask` -> the first `ask:` line of
 `node "$TMP/repo/scripts/workspace.js" role --root <rel> --when update`, its answer run now as `node
 "$TMP/repo/scripts/workspace.js" role --root <rel> --answer <answer>`, never through the answers file. A child's
 `instructions-both: ask` is the walk's one account question: ask it once and pass every such project as its own
@@ -283,4 +291,4 @@ Ignore <root>/ in git for <rel>? <why>.
 
 The ask goes to the user: auto-run never answers it. Where nobody can answer (`unattended: on` or no ask tool), take
 the Recommended option and log it, as the root's own hygiene ask does. Apply each answer with `node "$TMP/repo/scripts/git-hygiene.js" --apply gitignore --root "./<rel>"`
-(or `--apply exclude`) and report its `applied` / `current` line. A `none (...)` line is not reported.
+(or `--apply exclude`) and report its `applied` / `current` line. A `none (...)` line is not reported. A `refused <file> (<why>)` line (exit 1) means nothing was written: report it verbatim. The fix: make the file a regular writable file, or pick the other home in `/alfred-code:configure` there (one refusal never stops the next child's apply).

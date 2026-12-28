@@ -269,7 +269,7 @@ its own repository, with `.claude/rules/own.md` (`G1-OWN-RULE`) and a `.mcp.json
   <dir>/ws/legacy/app` printed `!! check-loads: <dir>/ws/.claude/rules/hand.md loaded twice - run /alfred-code:update`
   (macOS; on Windows the same line with `C:\...\ws\.claude\rules\hand.md`). The gate can fail.
 - Clean. The row put back, the same command printed `check-loads: clean` on both systems.
-- The marks, through the local stand-in (`meta/probes/hook-delivery.js <app> <label> --approve`): with the twelve rows,
+- The marks, through the local stand-in (`meta/probes/hook-delivery.mts <app> <label> --approve`): with the twelve rows,
   `G1-ROOT-CLAUDE`, `G1-ROOT-RULE`, `G1-PLAIN-CLAUDE` and `G1-PLAIN-RULE` absent, `G1-ABOVE-CLAUDE` and `G1-OWN-RULE`
   `main-1`; the control, the excludes emptied, read all six `main-1`. The same on both systems.
 - `claude mcp get both` in the app (the app's definition given its own args): the app's own `.mcp.json` definition;

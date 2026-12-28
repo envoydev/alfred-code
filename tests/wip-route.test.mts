@@ -370,3 +370,37 @@ test("another plan's document is no work of a failing task: it is not listed and
     assert.ok(!git(w, 'show', '--name-only', '--format=', 'wip/demo-t1').includes('other.md'), 'and not on the wip branch');
     assert.ok(fs.existsSync(path.join(w.dir, tmpFile)), 'the temp file stays in the tree');
 });
+
+// GIT_TRACE writes a line for each git the engine starts: the listing of a repository of many files is the slow one.
+test('a fail with a wip branch lists the changed paths of the tree once', () =>
+{
+    const w = repo();
+    startTask(w, '1');
+    put(w, 'a.txt', body('task one'));
+    const trace = path.join(TMP, 'git-trace.txt');
+    const r = spawnSync(process.execPath, [ENGINE, 'fail', '--plan', 'demo', '--task', '1', '--wip-branch', 'wip/demo-t1'], { cwd: w.dir, input: `why: ${NOTE}\n`, encoding: 'utf8',
+        env: { ...testGitEnv(), CLAUDE_PROJECT_DIR: w.dir, CLAUDE_CODE_SESSION_ID: AWAY, GIT_TRACE: trace } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^move: a\.txt$/m);
+    const listings = fs.readFileSync(trace, 'utf8').split('\n').filter((line) => /built-in: git status --porcelain/.test(line));
+    assert.strictEqual(listings.length, 1, listings.join('\n'));
+});
+
+// The wip commit passes for a user who is away: a saved `present` keeps the gate asking over an old prompt, a saved `away` passes it
+// over a new one.
+for (const [word, minutes, passes] of [['present', 11, false], ['away', 1, true]] as const)
+    test(`a wip commit of a failed task under auto-run with ${word}: ${passes ? 'passes' : 'is asked'}`, () =>
+    {
+        const w = repo();
+        const [, , file] = CARDS[0]!;
+        startTask(w, '1');
+        put(w, file, body('one'));
+        assert.strictEqual(engineIn(w, 'fail', `why: ${NOTE}\n`, '--task', '1', '--wip-branch', 'wip/demo-t1').status, 0, 'fail');
+        git(w, 'switch', '-c', 'wip/demo-t1');
+        git(w, 'add', '--', file);
+        fs.mkdirSync(path.join(w.dir, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(w.dir, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: word } }));
+        fs.appendFileSync(w.transcript, `${JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - minutes * 60000).toISOString(), message: { role: 'user', content: 'go on' } })}\n`);
+        const verdict = gate(w, "git commit -m 'wip: task 1 - failed' -m 'next, read the export test'");
+        assert.strictEqual(verdict.status === 0, passes, verdict.stderr);
+    });

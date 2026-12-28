@@ -52,8 +52,9 @@ test('C35: PARTIAL is files left unread, a risk sample is CHARACTERIZED, INLINE 
     const capture = flat(read('stack/skills/capture-quality/references/code-quality.md'));
     assert.match(capture, /came back PARTIAL \(a required file or rule source left unread - a module sampled by risk is CHARACTERIZED, its sample named\)/);
     assert.match(capture, /A run handed INLINE dispatches no seat/);
-    const loop = flat(read('stack/skills/loop-code-quality/SKILL.md'));
-    assert.match(loop, /a scope too small to fan out - one module, never several slices/);
+    const loop = flat(read('stack/skills/loop-quality/SKILL.md'));
+    assert.match(loop, /a scope too small to fan out/);
+    assert.match(flat(read('stack/skills/loop-quality/references/code-quality.md')), /INLINE is for a scope of one module, never several slices/);
     assert.match(loop, /'3 rounds, then STOP with the remainder listed'/);
 });
 
@@ -92,16 +93,16 @@ test('C40: the usage report removes its temp dir alone, in the last call, and st
 // checkpoint's seat, an invented reuse ask; notification polls while seats ran.
 test('C42: worktree briefs ask for plain commands, the loops clear their stamp before the commit ask, reuse is an ask', () =>
 {
-    for (const skill of ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch', 'task-solve-cross'])
+    for (const skill of ['loop-quality', 'task-build-from-scratch', 'task-solve-cross'])
     {
         const trio = flat(read(`stack/skills/${skill}/references/domain-trio-protocol.md`));
         assert.match(trio, /run each Bash call as ONE plain command from the worktree root/, skill);
         assert.match(trio, /After a dispatch, end the turn: each hand-back arrives on its own/, skill);
     }
-    for (const skill of ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'])
-        assert.match(flat(read(`stack/skills/${skill}/SKILL.md`)), /delete the round's APPROVED stamp first .* - then the commit decision is the ask below/, skill);
-    assert.match(flat(read('stack/skills/loop-architecture-quality/SKILL.md')), /through the reuse ask in `references\/loop-mechanics\.md`/);
-    assert.match(read('stack/skills/loop-architecture-quality/references/loop-mechanics.md'), /- 'Reuse it as the work list \(Recommended\)'/);
+    assert.match(flat(read('stack/skills/loop-quality/SKILL.md')), /delete the unit's APPROVED stamp, before its checkpoint .* the commit decision is the ask below/);
+    const architecture = read('stack/skills/loop-quality/references/architecture-quality.md');
+    assert.match(flat(architecture), /one exception, the reuse ask/);
+    assert.match(architecture, /- 'Reuse it as the work list \(Recommended\)'/);
 });
 
 // C22 (5e550092, 5e550090, 5e550091) + C32: a next command typed into a 250k chat; polls while seats ran. Since the
@@ -124,7 +125,7 @@ test('C22 + C32: capture closes offer the next command here, then after /clear; 
     assert.match(impl, /offer one where a hook's fresh-session text says it pays back with the cache warm/);
     const reg = sharedRules.rules['fresh-option-mark'];
     assert.ok(reg && reg.owner.file === 'stack/skills/task-solve/SKILL.md', 'the shared line is registered, task-solve its owner');
-    assert.equal(reg.sites.length, 8, 'every other copy is a site');
+    assert.equal(reg.sites.length, 6, 'every other copy is a site');
     for (const rel of ['capture-awareness/references/architecture.md', 'capture-quality/references/architecture-quality.md', 'capture-quality/references/code-quality.md'])
         assert.match(flat(read(`stack/skills/${rel}`)), /After the dispatch, end the turn: each hand-back arrives on its own/, rel);
 });
@@ -137,7 +138,7 @@ test('C43: one vocabulary cell per role, no probe after the first write, one san
     assert.match(flat(read('stack/skills/capture-awareness/references/architecture-report-fields.md')), /one cell per row of the roles table/);
     assert.match(flat(read('stack/skills/capture-awareness/references/architecture.md')), /no seat dispatch and no source read either/);
     const caq = flat(read('stack/skills/capture-quality/references/architecture-quality.md'));
-    assert.match(caq, /when the state script \(capture-quality's chain block\) reports `architecture-quality: current`, VERIFY \+ REWRITE/);
+    assert.match(caq, /when the state script \(the unit's line\) reports `architecture-quality: current` and carries no `answers full`, VERIFY \+ REWRITE/);
     assert.match(caq, /a run whose HEAD moved - the loop's reconcile after shipped fixes included - runs in full/);
 });
 

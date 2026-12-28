@@ -8,6 +8,7 @@ import test from 'node:test';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
+import { SECRET_DENY } from '../scripts/install/alfred-code-lists.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { POSIX_ONLY, outAt, present, stepAt, treeHash } from '../scripts/seed-sandbox.mts';
 import { acct, at, cli, edit, excludesOf, join, json, ledgerRowsOf, lineOf, readOr, scenario, setEnv, stampOf, update, type JsonFile, type Permissions, type Step } from './install-workspace-fixture.mts';
@@ -249,14 +250,16 @@ const accessTree = (local: Record<string, unknown>) =>
     const env = acct(work);
     const access = wsLib.ancestorAccess({ projectRoot: at(work, 'api'), env }, { ignores: [], members: [{ root: at(work), dataRoot: '.alfred', view: { ignores: [] } }] });
     fs.rmSync(work, { recursive: true, force: true });
-    return { work, access, covers: (file: string) => access.deny.some((rule) => (file + '/').startsWith(rule.slice('Edit(/'.length, -'**)'.length))) };
+    // The Edit rows alone: the root's secret Read denies are install-workspace-read-grant's.
+    const edits = access.deny.filter((rule) => rule.startsWith('Edit('));
+    return { work, access, edits, covers: (file: string) => edits.some((rule) => (file + '/').startsWith(rule.slice('Edit(/'.length, -'**)'.length))) };
 };
 
 test('ancestorAccess never denies a folder holding the child\'s own memory, its project or its docs root; a relative autoMemoryDirectory is not read', POSIX_ONLY, () =>
 {
     const nested = accessTree({ '.': { autoMemoryDirectory: '/m/ws' }, 'api': { autoMemoryDirectory: '/m/ws/api' } });
     assert.ok(!nested.covers('/m/ws/api/MEMORY.md'), `the child's own nested memory: ${nested.access.deny}`);
-    assert.strictEqual(nested.access.deny.length, 1, 'the docs root keeps its row');
+    assert.strictEqual(nested.edits.length, 1, 'the docs root keeps its row');
     const dot = accessTree({ '.': { autoMemoryDirectory: '.' } });
     assert.ok(!dot.covers(path.join(at(dot.work, 'api'), 'src', 'a.ts')), `a relative value: ${dot.access.deny}`);
     assert.ok(dot.access.deny.includes(denyFor(path.join(dot.work, 'acct', 'projects', at(dot.work).replace(/[^A-Za-z0-9]/g, '-'), 'memory'))), `the default folder instead: ${dot.access.deny}`);
@@ -282,7 +285,7 @@ test('a child gets each linked ancestor\'s docs root and stack store and an Edit
     assert.deepStrictEqual([...present(got.perms.additionalDirectories, 'the additional directories')].sort(), [got.docs, got.store, got.home].sort(), outAt(r.outs, 1));
     assert.strictEqual(got.mem.length, 1);
     assert.deepStrictEqual([...present(got.perms.deny, 'the deny list')].sort(), [denyFor(got.docs), denyFor(got.store), denyFor(got.home), denyFor(present(got.mem[0], 'the memory folder'))].sort());
-    assert.deepStrictEqual([got.dirs, got.deny], [3, 4], 'one ledger row per member and folder');
+    assert.deepStrictEqual([got.dirs, got.deny], [3, 4 + SECRET_DENY.length], 'one ledger row per member and folder, and one per secret pattern');
     assert.ok(got.excludes > 0 && got.ex === got.excludes, 'the claudeMdExcludes rows survive beside them');
     assert.deepStrictEqual(stepAt(r.steps, 2).perms, got.perms, 'the update keeps them');
     assert.strictEqual(stepAt(r.steps, 3).hash, stepAt(r.steps, 2).hash, 'a second update changes nothing');
@@ -377,7 +380,7 @@ test('a user\'s own additionalDirectories entry and deny rule are never claimed 
     ]);
     const inst = stepAt(r.steps, 1).perms;
     assert.ok(present(inst.additionalDirectories, 'the additional directories').includes('/mine') && present(inst.deny, 'the deny list').includes('Edit(//x/**)'), outAt(r.outs, 1));
-    assert.strictEqual(stepAt(r.steps, 1).deny, 3, 'the user\'s copy of the docs deny is not claimed - the store, home and memory denies are the stack\'s');
+    assert.strictEqual(stepAt(r.steps, 1).deny, 3 + SECRET_DENY.length, 'the user\'s copy of the docs deny is not claimed - the store, home and memory denies are the stack\'s');
     assert.deepStrictEqual(stepAt(r.steps, 2).perms, inst, 'frozen: the rows stay');
     const after = stepAt(r.steps, 3).perms;
     assert.deepStrictEqual(after.additionalDirectories, ['/mine'], outAt(r.outs, 3));

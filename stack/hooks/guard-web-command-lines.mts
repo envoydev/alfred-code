@@ -6,9 +6,7 @@ import {
     AGENT_FIELD, ENTER_SLICE, ENTER_WORD, EVENT_FIELD, EVENT_PRE, EXPANSION_MARK, JSON_ESCAPE, JSON_ESCAPED, KEY_RUNS, SESSION_FIELD, TOOL_FIELD, LEAF_DEPTH, LINE_SPLIT, LURE_WINDOW, MARKDOWN_MARKS, MAX_LINE, MAX_LINES, MIN_MATCH, PASTE_ENTER_WINDOW, PASTE_KEY,
     PHRASE_RUN, PROMPT_START, QUERY_START, QUOTE_ESCAPES, QUOTE_ESCAPES_ALL, READ_CAP, REGEX_SPECIALS, RESPONSE_FIELDS, RISK_PREFIXES, RISK_WORDS, SPACES, STATE_VERSION, URL_START, ZERO_WIDTH,
 } from './guard-web-command-constants.mts';
-import type { LineHit, Payload, WebRecord, WebState } from './guard-web-command-types.mts';
-
-interface Span { start: number; end: number }
+import type { LineHit, Payload, Span, WebRecord, WebState } from './guard-web-command-types.mts';
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -108,7 +106,7 @@ export function isLurePage(text: string): boolean
 }
 
 // One line as a person copies it: no leading prompt, one space between words, no ends.
-export const normalizeLine = (line: string): string => String(line ?? '').replace(PROMPT_START, '').replace(SPACES, ' ').trim();
+const normalizeLine = (line: string): string => String(line ?? '').replace(PROMPT_START, '').replace(SPACES, ' ').trim();
 
 // A filter over words: does a line hold one of them as a whole word (not a URL scheme such as `https://`)? One compiled pattern;
 // a line with a quote or a backslash is looked at again without them, since the readers drop them inside a word, and a line

@@ -8,8 +8,9 @@ import test from 'node:test';
 import * as agentModels from '../stack/hooks/agent-models.mts';
 import * as ws from '../scripts/install/workspace.mts';
 import * as stampModule from '../scripts/install/stamp-command.mts';
-import { renderPlanTable } from '../scripts/workspace-command.mts';
+import { renderPlanTable } from '../scripts/workspace/plan-table.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 
 const { valueHash } = stampModule;
 
@@ -387,7 +388,10 @@ test('answer merges, replaces and refuses', () =>
         assert.match(r.out, /^!! workspace: /m);
         assert.strictEqual(fs.readFileSync(file, 'utf8'), before, refused.join(' '));
     }
+    assert.match(ans('--project', 'api', '--', '--scope', 'user').out, /^!! workspace: the given answers hold --scope - not an answer the cascade passes$/m);
     assert.strictEqual(ans('--project', '../out', '--', '--instructions-at', 'claude').code, 2);
+    fs.writeFileSync(file, JSON.stringify({ api: ['--add'] }));
+    assert.match(ans('--project', 'api', '--', '--add', 'rule alfred-docs').out, /^!! workspace: the answers for api are not <flag> <value> pairs - the file is left as it was$/m);
     fs.writeFileSync(file, '{ not json');
     assert.strictEqual(ans('--project', '.', '--', '--instructions-at', 'claude').code, 2, 'an answers file that does not parse is refused, never replaced');
     assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ not json');
@@ -451,6 +455,39 @@ test('cascade writes each row as it finishes, so a call stopped mid-run leaves t
     assert.strictEqual(r.stdout, 'cascade: api\tupdated\ncascade: api/tool\tupdated\n');
 });
 
+test('cascade passes on a child\'s line that Cursor does not read its instruction file', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['web'] } }, 'ws/web': { stamp: true, git: true, record: { parent: '..' } } });
+    const { src } = fakeSource('==>   instructions: Cursor does not read .claude/AGENTS.md - x\n');
+    assert.strictEqual(cli('cascade', '--root', at('ws'), '--source', src).out,
+        'cascade: web\tupdated\ninstructions: web: Cursor does not read .claude/AGENTS.md - x\ncascade: done 1 updated, 0 failed, 0 skipped\n');
+});
+
+// The relayed line is read at the parent, so what it says to type there names the child, quoted.
+test('cascade names the child in the act of a relayed Cursor line, a space in its path included', () =>
+{
+    const relay = (act: string): string =>
+    {
+        const at = tree({ ws: { stamp: true, record: { children: ['my api'] } }, 'ws/my api': { stamp: true, git: true, record: { parent: '..' } } });
+        const { src } = fakeSource(`==>   instructions: Cursor reads no CLAUDE.md, so it does not read X - ${act}\n`);
+        return cli('cascade', '--root', at('ws'), '--source', src).out.split('\n').find((l) => l.startsWith('instructions: '))?.split(' X - ')[1] ?? '';
+    };
+    assert.strictEqual(relay('git mv .claude/CLAUDE.md AGENTS.md renames it'), 'git -C \'my api\' mv .claude/CLAUDE.md AGENTS.md renames it');
+    assert.strictEqual(relay('mv CLAUDE.md AGENTS.md renames it'), 'mv \'my api/CLAUDE.md\' \'my api/AGENTS.md\' renames it');
+    assert.strictEqual(relay('--instructions-file agents renames it'), '--instructions-file agents renames it (in \'my api\')');
+    assert.strictEqual(relay('the name is the team\'s choice'), 'the name is the team\'s choice');
+});
+
+test('cascade passes a local child\'s git-shows line on, naming the file under the child, beside its Cursor line', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['my api'] } }, 'ws/my api': { stamp: true, git: true, record: { parent: '..' } } });
+    const { src } = fakeSource('==>   instructions: git shows AGENTS.md - it is yours to commit or to exclude\n==>   instructions: Cursor reads X - the name is the team\'s choice\n');
+    assert.deepStrictEqual(cli('cascade', '--root', at('ws'), '--source', src).out.split('\n').filter((l) => l.startsWith('instructions: ')), [
+        'instructions: my api: git shows \'my api/AGENTS.md\' - it is yours to commit or to exclude',
+        'instructions: my api: Cursor reads X - the name is the team\'s choice',
+    ]);
+});
+
 test('cascade marks a run failed on its summary line even though it exits 0', () =>
 {
     const at = cascadeTree();
@@ -492,6 +529,22 @@ test('cascade refuses an answers entry outside the allow-list before that projec
     assert.strictEqual(cli('cascade', '--root', at('ws'), '--source', src, '--answers', answers).code, 2);
     fs.rmSync(answers);
     assert.match(cli('cascade', '--root', at('ws'), '--source', src, '--answers', answers).out, /^cascade: done 3 updated, 0 failed, 0 skipped$/m, 'an answers file never written is no answer');
+});
+
+// The answers file is a plain object, so a child named like an inherited member must read as one that gave no answer.
+test('a verb named like an inherited member is unknown, as any other wrong word', () =>
+{
+    const r = cli('toString');
+    assert.strictEqual(r.code, 2);
+    assert.match(r.out, /^!! workspace: unknown verb 'toString' - one of /);
+});
+
+test('cascade updates a child folder named constructor, which has no entry in the answers file', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['constructor'] } }, 'ws/constructor': { stamp: true, git: true, record: { parent: '..' } } });
+    const { src } = fakeSource('==> done\n');
+    const r = cli('cascade', '--root', at('ws'), '--source', src);
+    assert.strictEqual(r.out, 'cascade: constructor\tupdated\ncascade: done 1 updated, 0 failed, 0 skipped\n');
 });
 
 test('cascade --hold runs nothing, names every project below held and a gone one gone-kept, out of the count', () =>
@@ -798,7 +851,7 @@ test('status says the entries are not applied under the minimal profile', () =>
 const LONG_LINE = (rel: string) => `workspace: ${rel} ignored - no install there: the stack sends it nothing; Claude Code still loads this workspace's instruction files, .claude/rules and .mcp.json servers into it until an install there writes the exclude and disabled-server rows`;
 const MIDDLE_LINE = (rel: string) => `workspace: ${rel} ignored - its exclude rows are written at this root's next update, its disabled-server rows at its own`;
 const recordBytes = (root: string) => fs.readFileSync(path.join(root, '.alfred', 'workspace.json'), 'utf8');
-// cascadeTree, with a value in the root's .variables and a rule in its store for api to keep.
+// cascadeTree, with a value in the root's .variables (an unconverted file, planted) and a rule in its store for api to keep.
 const keptTree = () =>
 {
     const at = cascadeTree();
@@ -815,7 +868,7 @@ test('ignore-child: a refusal exits 2 and writes nothing; --add missing likewise
     assert.deepStrictEqual(cli('ignore-child', '--root', at('ws'), '--add', '../x'), { out: '!! workspace: ../x is not a project path below this folder\n', err: '', code: 2 });
     assert.deepStrictEqual(cli('ignore-child', '--root', at('ws')), { out: '!! workspace: ignore-child takes --add <rel>\n', err: '', code: 2 });
     assert.strictEqual(recordBytes(at('ws')), bytes);
-    assert.ok(!fs.existsSync(path.join(at('ws/api'), '.alfred', '.variables')));
+    assert.ok(!fs.existsSync(heldFile(path.join(at('ws/api'), '.alfred'))), 'the child holds no variables file');
 });
 
 test('ignore-child: a joined child is kept, marked, updated and cascaded, in that order', () =>
@@ -827,7 +880,8 @@ test('ignore-child: a joined child is kept, marked, updated and cascaded, in tha
     const script = path.join(src, 'scripts', 'install', 'alfred-code.js');
     fs.writeFileSync(script, fs.readFileSync(script, 'utf8').replace("fs.appendFileSync(path.join(process.cwd(), '.claude', 'runs'), 'x');", [
         `if (!fs.existsSync(${JSON.stringify(seen)})) fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({`,
-        `    vars: fs.readFileSync(path.join(process.cwd(), '.alfred', '.variables'), 'utf8'),`,
+        `    file: ['variables.json', '.variables'].find((n) => fs.existsSync(path.join(process.cwd(), '.alfred', n))),`,
+        `    vars: fs.readFileSync(path.join(process.cwd(), '.alfred', ['variables.json', '.variables'].find((n) => fs.existsSync(path.join(process.cwd(), '.alfred', n))) || ''), 'utf8'),`,
         `    rule: fs.existsSync(path.join(process.cwd(), '.alfred', 'stack', 'rules', 'alfred-one.md')),`,
         `    record: JSON.parse(fs.readFileSync(${JSON.stringify(path.join(at('ws'), '.alfred', 'workspace.json'))}, 'utf8')) }));`,
         "fs.appendFileSync(path.join(process.cwd(), '.claude', 'runs'), 'x');",
@@ -835,16 +889,18 @@ test('ignore-child: a joined child is kept, marked, updated and cascaded, in tha
     const r = cli('ignore-child', '--root', at('ws'), '--add', 'api', '--source', src);
     assert.strictEqual(r.code, 0, r.out);
     const got = JSON.parse(fs.readFileSync(seen, 'utf8'));
-    assert.match(got.vars, /^ALFRED_CODE_SCORING=1$/m, 'the value was kept before the run');
+    assert.strictEqual(got.file, 'variables.json', 'the child\'s file is the one a fresh project holds');
+    assert.deepStrictEqual(JSON.parse(got.vars), { Scoring: '1' }, 'the value was kept before the run');
     assert.strictEqual(got.rule, true, 'the rule was kept before the run');
     assert.deepStrictEqual([got.record.children, got.record.ignoredChildren], [['web'], ['api']], 'the mark is written before the child runs');
-    const varsAt = fs.statSync(path.join(at('ws/api'), '.alfred', '.variables')).mtimeMs;
+    assert.deepStrictEqual(heldValues(path.join(at('ws/api'), '.alfred')), { ALFRED_CODE_SCORING: '1' });
+    const varsAt = fs.statSync(heldFile(path.join(at('ws/api'), '.alfred'))).mtimeMs;
     assert.ok(varsAt <= fs.statSync(path.join(at('ws'), '.alfred', 'workspace.json')).mtimeMs, 'the values were kept before the mark');
     assert.deepStrictEqual(wsFile(at('ws')), { children: ['web'], ignoredChildren: ['api'] });
     const calls = runs();
     assert.strictEqual(calls[0], `${at('ws/api')} update --source ${src} --scope project --installed-only --keep-pins`);
     assert.deepStrictEqual(calls.slice(1).map((l) => [l.split(' ')[0], l.includes('--print-plan') ? 'plan' : 'run']), [[at('ws/api'), 'plan'], [at('ws/api/tool'), 'run']], 'then the cascade below it');
-    assert.match(r.out, /^workspace: api: 1 values this project read from the workspace written into \.alfred\/\.variables \(ALFRED_CODE_SCORING\)/m);
+    assert.match(r.out, /^workspace: api: 1 values this project read from the workspace written into \.alfred\/variables\.json \(ALFRED_CODE_SCORING\)/m);
     assert.match(r.out, /^workspace: api: 1 rules this project read from the workspace copied into its own store \(alfred-one\)$/m);
     assert.match(r.out, /^cascade: tool\tupdated$/m);
     assert.match(r.out, /^workspace: api ignored - nothing of this workspace reaches it$/m);
@@ -857,14 +913,14 @@ test('ignore-child: a joined child with no --source exits 2 before anything is w
     const r = cli('ignore-child', '--root', at('ws'), '--add', 'api');
     assert.deepStrictEqual([r.code, r.out], [2, '!! workspace: --source <repo> is required\n']);
     assert.strictEqual(recordBytes(at('ws')), bytes);
-    assert.ok(!fs.existsSync(path.join(at('ws/api'), '.alfred', '.variables')));
+    assert.ok(!fs.existsSync(heldFile(path.join(at('ws/api'), '.alfred'))), 'the child holds no variables file');
 });
 
 test('ignore-child: a child whose values cannot be kept exits 1 with nothing marked', () =>
 {
     const at = keptTree();
     const bytes = recordBytes(at('ws'));
-    fs.writeFileSync(path.join(at('ws/api'), '.alfred', '.variables.lock'), String(process.pid));
+    fs.writeFileSync(`${heldFile(path.join(at('ws/api'), '.alfred'))}.lock`, String(process.pid)); // the lock of the file a write makes next
     const { src, runs } = fakeSource();
     const r = cli('ignore-child', '--root', at('ws'), '--add', 'api', '--source', src);
     assert.strictEqual(r.code, 1, r.out);

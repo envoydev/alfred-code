@@ -6,14 +6,17 @@ import path from 'node:path';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
 import { BRAND, alwaysOn } from './brand.mts';
 import { projectKey, scopeFor, scopesOf, adminOwned, updateEvery, doubledLine, fieldOf, bareName, offByUser, effectiveOn } from './plugins-routes.mts';
-import type { PluginRow, RetiredRow, Logger, Release, IsOn, Cli, MarketplaceRow, Floor } from './plugins-routes.mts';
+import type { PluginRow, RetiredRow, Logger, Release, IsOn, Cli, MarketplaceRow, Floor } from './plugins-types.mts';
+import { FORMER_HOOKS_ENTRY, SETTINGS_SCOPES } from './plugins-constants.mts';
 import { retiredSpec, refreshMarketplaces } from './plugins-install.mts';
+import { putFile } from './settings-files.mts';
 
 // A retired SERVER plugin's key the project's own settings files still switch on while no install of it reaches this project
 // (a teammate's committed `alfred-navigation@envoydev`): Claude Code would look for a plugin the marketplace no longer lists.
 // The key goes - only for a row whose add-back registers the server (`claude mcp add-json`), only where `rows` (every scope's
 // listing, before the prune) holds no row of that spec, and never on a listing that could not be read (`blind`). A row the
-// prune just uninstalled was reached, and the CLI takes its key with it.
+// prune just uninstalled was reached, and the CLI takes its key with it. A file closed to a write keeps the key, named, and the
+// next run tries again.
 export function dropStaleRetired({ rows = [], blind = false, retiredRows = [], market = BRAND.marketplace, claudeDir, log = () => {}, note = () => {} }: { rows?: PluginRow[], blind?: boolean, retiredRows?: RetiredRow[], market?: string, claudeDir: string, log?: Logger, note?: Logger }): string[]
 {
     if (blind) return [];
@@ -33,14 +36,20 @@ export function dropStaleRetired({ rows = [], blind = false, retiredRows = [], m
         if (!on || typeof on !== 'object' || Array.isArray(on)) continue;
         const gone = specs.filter(({ spec }) => Object.hasOwn(on, spec));
         if (!gone.length) continue;
+        for (const { spec } of gone) delete on[spec];
+        if (!Object.keys(on).length) delete data.enabledPlugins;
+        // Through the settings writer's record: a tracked settings.json this empties is the run's own change, and goes with it.
+        try { putFile(file, stringifyLike(data, formatOf(text))); }
+        catch (err)
+        {
+            note(`${name}: enabledPlugins entry ${gone.map(({ spec }) => spec).join(', ')} could not be removed (${(err as Error).message}) - make the file writable; the next run tries again`);
+            continue;
+        }
         for (const { spec, since } of gone)
         {
-            delete on[spec];
             dropped.push(spec);
             log(`  ${name}: enabledPlugins entry ${spec} removed - the stack retired that plugin in ${since} and no install of it reaches this project`);
         }
-        if (!Object.keys(on).length) delete data.enabledPlugins;
-        fs.writeFileSync(file, stringifyLike(data, formatOf(text)));
     }
     return dropped;
 }
@@ -147,7 +156,7 @@ export function parseMarketplaces(json: unknown): MarketplaceRow[]
 // foreign row is left installed.
 export function foreignEntries(sourceDir: string): { has: (name: unknown) => boolean, owned: Set<string> }
 {
-    const owned = new Set([BRAND.core, 'alfred-code-hooks']);
+    const owned = new Set([BRAND.core, FORMER_HOOKS_ENTRY]);
     const add = (names: unknown) => { for (const n of Array.isArray(names) ? names : []) if (typeof n === 'string' && n) owned.add(n); };
     try { add(((parseJson(fs.readFileSync(path.join(sourceDir, 'meta', 'stack-manifest.json'), 'utf8')).retired) || {}).plugins); }
     catch { /* no manifest: the core alone is the stack's */ }
@@ -208,10 +217,10 @@ export function unreachedPlugins({ listing, projectRoot, configDir, marketplaces
     const out: { spec: string, file: string, elsewhere: number }[] = [];
     for (const spec of [...new Set(Object.values(enabled).flatMap((e) => Object.keys(e)))].sort())
     {
-        if (effectiveOn(isOn, spec) !== true || reached.has(spec) || fromCatalog(spec)) continue;
-        const scope = ['local', 'project', 'user'].find((s) => isOn(spec, s) !== undefined);
+        const scope = SETTINGS_SCOPES.find((s) => isOn(spec, s) !== undefined);
+        if (!scope || effectiveOn(isOn, spec) !== true || reached.has(spec) || fromCatalog(spec)) continue;
         const elsewhere = rows.filter((r) => r && r.id === spec && r.projectPath && !ours(String(r.projectPath))).length;
-        out.push({ spec, file: files[(scope as 'local' | 'project' | 'user')], elsewhere });
+        out.push({ spec, file: files[scope], elsewhere });
     }
     return out;
 }

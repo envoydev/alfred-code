@@ -30,7 +30,8 @@ export const PREVIOUS_BRANCH = '-';
 export const PREVIOUS_BRANCH_REF = /^@\{-\d+\}$/;
 export const PREVIOUS_BRANCH_AS_REF = '@{-1}';
 export const CURRENT_FOLDER = '.';
-// The words of a push's own argv: the flags that name every branch (a tag set is no branch), the flags that delete, the flags that take a value.
+// The words of a push's own argv: the flags that name every branch (a tag set is no branch) and the flags that delete. The flags that take a value (PUSH_VALUE_OPT) stand in
+// guard-ungated-commit-constants.mts and the tag refs in guard-ungated-commit-gate-constants.mts, where the publish check reads them too.
 export const PUSH_ALL_FLAG = /^--(?:all|branches|mirror)$/;
 export const PUSH_DELETE_LONG = '--delete';
 // A single-dash word is a cluster of short options, read letter by letter: of git push's short options only `-o` takes a value, and `-d` deletes.
@@ -40,15 +41,12 @@ export const SHORT_DELETE_LETTER = 'd';
 export const REPO_FLAG_RE = /^--repo(?:=|$)/;
 export const REPO_FLAG = '--repo';
 export const REPO_FLAG_EQUALS = '--repo=';
-export const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
-// The forms a ref word takes: `refs/heads/<name>`, `refs/remotes/<remote>/<name>`, a revision suffix (`~2`, `^`), a tag ref.
+// The forms a ref word takes: `refs/heads/<name>`, `refs/remotes/<remote>/<name>`, a revision suffix (`~2`, `^`).
 export const HEADS_PREFIX = 'refs/heads/';
 export const REMOTES_PREFIX_RE = /^refs\/remotes\/[^/]+\//;
-export const TAGS_PREFIX = 'refs/tags/';
 export const REVISION_SUFFIX_RE = /[~^].*$/;
 // A pushed source that names the current commit.
 export const HEAD_WORDS = ['HEAD', '@'];
-export const HEAD_REF = 'HEAD';
 // What the refusal shows of a subject, and the block row's branch names.
 export const SUBJECT_SHOWN_MAX = 72;
 export const WIP_ONTO_BRANCH = 'wip-onto-non-wip';

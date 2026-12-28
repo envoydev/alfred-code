@@ -1,3 +1,4 @@
+// guard-cross-project-write-helpers.mts - what the parts of guard-cross-project-write-command.mts share and that reads no state cell: the project root's search, the plain spellings of a path, the untracked-file test, the kinds of a write, and the words of a sqlite3 or interpreter call.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,14 +36,11 @@ export function nearestRepoRoot(dir: string): string | null {
   return null;
 }
 export const HOME = os.homedir() || '';
-// `~\\x` is the Windows spelling of the same thing, and ALFRED_CODE_ALLOW_WRITE_OUTSIDE is
+// `~\\x` is the Windows spelling of the same thing, and ALFRED_CODE_ALLOW_WRITE_OUTSIDE or the AllowWriteOutside key is
 // where a user writes one by hand - unexpanded, the allowance stays a literal `~...` string,
 // matches no path, and the tree the project genuinely owns is blocked (measured on windows-latest).
 export const expandTilde = (p: string): string => (p === '~' || p.startsWith('~/') || (process.platform === 'win32' && p.startsWith('~\\')))
   && HOME ? path.join(HOME, p.slice(1)) : p;
-// The memory folder the user's own settings name outside the account dir (the managed or account settings.json, or a
-// settings.local.json git does not track - never a file a clone can carry), whatever the switch says - unless it holds
-// the project or the home folder, which would swallow the gate (the containment rule above).
 // Claude Code's own test (permissions docs, 'When your local settings file needs trust'): a file git tracks, or one under
 // a symlinked `.claude`, is the repository's - and so is one in a repository nested at `.claude` (a submodule). Untracked
 // = a plain file in a real `.claude` and git answering 'no match' (exit 1) with no inherited GIT_* variable steering it;
@@ -59,6 +57,11 @@ export function untrackedLocal(file: string): boolean {
 // move destination) or a plain write.
 export const recordKind = (what: string, verb?: unknown): 'into' | 'remove' | null => (what === 'a copy/move destination' ? 'into'
   : what === 'a move OUT of another project' || /^(?:rm|rmdir|rimraf|move-item|mi|move)$/i.test(String(verb || '')) ? 'remove' : null);
+// The descriptions and verbs of an act that only writes or copies content in. Every other kind - a removal, a move out, a
+// truncate, a git, interpreter or database write - can discard work.
+const CONTENT_WRITE_WHAT = /^(?:a shell redirection|a `(?:tee|sponge)` write|an in-place edit|a copy\/move destination|(?:Write|Edit|MultiEdit|NotebookEdit) of a file|(?:write_file|edit_file|append_file|create_directory) of a (?:file|folder)|(?:move_file|copy_file) to a destination)$/;
+const CONTENT_WRITE_VERB = /^(?:mkdir|touch|set-content|add-content)$/i;
+export const writesContent = (what: string, verb?: unknown): boolean => CONTENT_WRITE_WHAT.test(what) || CONTENT_WRITE_VERB.test(String(verb || ''));
 // The database a `sqlite3` call opens: the first word that is no option (a value option takes the word after it). `{ path,
 // readOnly }`, or null for `:memory:`, a temporary database and a call that names none. A `file:` URI is read down to its
 // path; `-readonly`, `mode=ro` and `immutable=1` make the open a read, which this half leaves to the read half.

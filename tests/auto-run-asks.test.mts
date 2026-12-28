@@ -4,95 +4,22 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { foreignWords, isolateHookSuite } from '../scripts/hook-test-env.mts';
-import { autoStamp, nextId, transcript as fixtureTranscript } from './auto-run-fixture.mts';
-import { approvalClause } from '../stack/hooks/guard-stop-contract-patterns.mts';
-
-isolateHookSuite();
-
-const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-run-asks-'));
-test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
-process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
-process.chdir(TMP);
-
-type Row = Record<string, unknown>;
-interface Question { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }
-interface LedgerRow { kind?: string; reason?: string; detail?: { questions?: unknown[] } }
-interface Project { root: string; gate: string; blocks: string; logDir: string }
-
-const PARK_LEAD = 'Not asked - auto-run is on and this act waits for the user (';
-const PARK_TAIL = '). Leave it undone, list it under \'Left for you\' with what it needs, and go on with the work that does not need it.';
-const DECIDE = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
-const REPEAT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
-const COVERED = 'Not asked - your word covers it: do it without an ask.';
-
-function project(): Project
-{
-    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
-    const approvals = path.join(root, '.alfred', 'state', 'approvals');
-    fs.mkdirSync(approvals, { recursive: true });
-    return { root, gate: path.join(approvals, 'APPROVAL'), blocks: path.join(root, '.alfred', 'statistics', 'hook-blocks'), logDir: fs.mkdtempSync(path.join(TMP, 'log-')) };
-}
-const q = (question: string, labels: string[], multiSelect = false, description = 'd'): Question =>
-    ({ question, header: 'H', multiSelect, options: labels.map((label) => ({ label, description })) });
-const typedRow = (text: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text }] } });
-const toolUse = (id: string, name = 'Bash'): Row => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m${nextId()}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input: { command: 'true' } }] } });
-const toolResult = (id: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
-const classifierDenial = (id: string): Row => ({ type: 'user', entrypoint: 'cli', toolDenialKind: 'automode-blocked',
-    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].' }] } });
-
-// A transcript whose rows all read as typed a minute ago: the user is at the terminal, so only the dropped presence test lets the ask be judged.
-const MINUTE = 60 * 1000;
-function typedAgo(extra: Row[] = []): string
-{
-    const t = fixtureTranscript(TMP, extra);
-    restamp(t);
-    return t;
-}
-function restamp(t: string): void
-{
-    const at = new Date(Date.now() - MINUTE).toISOString();
-    const out = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => ({ ...(JSON.parse(l) as Row), timestamp: at }));
-    fs.writeFileSync(t, out.map((r) => JSON.stringify(r)).join('\n') + '\n');
-}
-const append = (t: string, extra: Row[]): void => { fs.appendFileSync(t, extra.map((r) => JSON.stringify({ ...r, timestamp: new Date().toISOString() })).join('\n') + '\n'); };
-
-function send(p: Project, sid: string, questions: Question[], t: string, env: NodeJS.ProcessEnv = {}): { stdout: string; stderr: string; status: number | null }
-{
-    const spawned = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
-        tool_input: { questions }, session_id: sid, cwd: p.root, transcript_path: t }),
-        env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root, ...env } });
-    assert.strictEqual(spawned.status, 0, `the hook exits 0: ${spawned.stderr}`);
-    return { stdout: spawned.stdout, stderr: spawned.stderr, status: spawned.status };
-}
-const output = (r: { stdout: string }): Record<string, unknown> | null => { try { return (JSON.parse(r.stdout) as { hookSpecificOutput: Record<string, unknown> }).hookSpecificOutput; } catch { return null; } };
-const decision = (r: { stdout: string }): unknown => output(r)?.permissionDecision;
-const reason = (r: { stdout: string }): string => String(output(r)?.permissionDecisionReason || '');
-const answers = (r: { stdout: string }): Record<string, string> | null => (decision(r) === 'allow' ? ((output(r)?.updatedInput as { answers: Record<string, string> }).answers) : null);
-const rowsOf = (p: Project, sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as LedgerRow); } catch { return []; } };
-const kinds = (p: Project, sid: string, kind: string): LedgerRow[] => rowsOf(p, sid).filter((x) => x.kind === kind);
-const live = (sid: string): Project => { const p = project(); autoStamp(p, sid); return p; };
-const parkText = (why: string): string => `${PARK_LEAD}${why}${PARK_TAIL}`;
-function assertParked(p: Project, sid: string, r: { stdout: string }, why: string | RegExp): void
-{
-    assert.strictEqual(decision(r), 'deny', r.stdout);
-    if (typeof why === 'string') assert.strictEqual(reason(r), parkText(why)); else assert.match(reason(r), why);
-    assert.ok(reason(r).startsWith(PARK_LEAD), reason(r));
-    assert.strictEqual(kinds(p, sid, 'auto-ask-parked').length, 1, 'one auto-ask-parked row');
-    assert.strictEqual(kinds(p, sid, 'auto-ask-decided').length, 0, 'no decided row');
-}
+import { foreignWords } from '../scripts/hook-test-env.mts';
+import { OWN_FILES_WORDS } from '../stack/hooks/quality-run-constants.mts';
+import { DEV_TIME_ASKS } from '../stack/hooks/guard-stop-contract-auto-ask-constants.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
+import { transcript as fixtureTranscript } from './auto-run-fixture.mts';
+import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY, HOLD_TAIL } from './auto-run-asks-fixture.mts';
 
 test('a plain ask is answered while the user typed a minute ago', () =>
 {
     const p = live('r1');
-    const one = q('Which way?', ['Go on (Recommended)', 'Stop']);
+    const one = q('Which way?', ['The short way (Recommended)', 'Stop']);
     const r = send(p, 'r1', [one], typedAgo());
     assert.strictEqual(decision(r), 'allow', r.stdout);
-    assert.deepStrictEqual(answers(r), { 'Which way?': 'Go on (Recommended)' });
+    assert.deepStrictEqual(answers(r), { 'Which way?': 'The short way (Recommended)' });
     assert.strictEqual(kinds(p, 'r1', 'auto-answer').length, 1);
     assert.strictEqual(kinds(p, 'r1', 'auto-ask-waits').length, 0);
 });
@@ -143,7 +70,7 @@ test('an unmarked commit consent is parked', () =>
 {
     const p = live('r7');
     const r = send(p, 'r7', [q('Tests are green. Next?', ['Commit now (Recommended)', 'Hold - review the diff first'])], typedAgo());
-    assertParked(p, 'r7', r, /a commit or push consent - it needs the user's own word/);
+    assertParked(p, 'r7', r, /a commit or push consent - it needs the user's own OK/);
 });
 
 test('the same commit ask after a typed \'commit it\' is covered', () =>
@@ -238,9 +165,9 @@ test('an unmarked non-English ask parks, not decides', () =>
 test('an unmarked local deletion ask parks, not decides', () =>
 {
     const p = live('r14');
-    assertParked(p, 'r14', send(p, 'r14', [q('Clean up?', ['Delete the old notes folder', 'Keep it'])], typedAgo()), /\(a deletion or an overwrite\)/);
+    assertParked(p, 'r14', send(p, 'r14', [q('Clean up?', ['Delete the old notes folder', 'Keep it'])], typedAgo()), /\(a loss - /);
     const settings = live('r14b');
-    assertParked(settings, 'r14b', send(settings, 'r14b', [q('Clean up?', ['Overwrite the user settings', 'Leave them'])], typedAgo()), /\(a deletion or an overwrite\)/);
+    assertParked(settings, 'r14b', send(settings, 'r14b', [q('Clean up?', ['Overwrite the user settings', 'Leave them'])], typedAgo()), /\(a loss - /);
 });
 
 test('a plain unmarked internal choice still decides', () =>
@@ -344,7 +271,6 @@ test('a throw in the route keeps the ask with the user', () =>
 
 // Fix round 1 (task review): D1.5 holds 'whatever its lead'. The commit gate reads an answered label as consent, so a confirm word that
 // the question gives its act to, and a hold-lead label whose rest is a commit, are consents the hook must not answer.
-const COMMIT_WHY = 'a commit or push consent - it needs the user\'s own word';
 test('a confirm-word commit pick is parked, and covered after a typed commit word', () =>
 {
     ['Yes', 'Go ahead', 'Approve', 'Do it'].forEach((word, i) =>
@@ -420,7 +346,7 @@ test('a decide ask holding a commit option parks unless the typed prompt gave th
 test('a plain confirm under a local question is answered, not parked as a commit consent', () =>
 {
     const cases: Array<[string, string]> = [['Continue with the refactor?', 'Yes (Recommended)'], ['Continue with the refactor?', 'Go ahead (Recommended)'],
-        ['Run the migration script locally?', 'Do it (Recommended)']];
+        ['Run the migration script locally?', 'Do it locally (Recommended)']];
     cases.forEach(([question, label], i) =>
     {
         const sid = `d1-${i}`;
@@ -473,25 +399,26 @@ test('a hold that refuses the commit is answered; a hold that goes on to commit 
         const p = live('d3');
         assert.deepStrictEqual(answers(send(p, 'd3', [q('Next?', [label, 'Go on'])], typedAgo())), { 'Next?': label }, label);
     }
-    for (const label of ['Skip the tests, commit now (Recommended)', 'Skip the review and commit (Recommended)'])
+    // a skipped review is a loss too, and it is read first
+    for (const [label, why] of [['Skip the tests, commit now (Recommended)', COMMIT_WHY], ['Skip the review and commit (Recommended)', /\(a loss - /]] as const)
     {
         const sid = `d3p-${label.length}`;
         const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), COMMIT_WHY);
+        assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), why);
     }
 });
 
-// D1.3: the done-close hold (stopRun12) under a live stamp says decide and do; without one it keeps its ask text. The user typed a minute
+// D1.3: the done-close hold (holdDoneClose) under a live stamp says decide and do; without one it keeps its ask text. The user typed a minute
 // ago, so the stamp does not read as away (an away user's close is logged, not held). Synthetic reply.
 const DONE_REPLY = 'Step 3 is done. The next step is the docs pass.';
-const DONE_AUTO = 'Auto-run is on: decide the next action and do it in this turn. An act that waits for the user (a commit or push their rules reserve, an outward act) goes under \'Left for you\' in the close - never into an ask.';
+const DONE_AUTO = 'Auto-run is on: where the user\'s request covers the next action, decide it and do it in this turn. Work they did not ask for or ruled out, and an act that waits for the user (a commit or push their rules reserve, an outward act, a deletion), is left undone and goes under \'Left for you\' in the close - never into an ask.' + HOLD_TAIL;
 function stopWith(p: Project, sid: string, t: string): { stderr: string; status: number | null }
 {
     return spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: DONE_REPLY }),
         env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
 }
 
-test('stopRun12 under auto-run says decide and do', () =>
+test('holdDoneClose under auto-run says decide and do', () =>
 {
     const p = live('s12a');
     const r = stopWith(p, 's12a', typedAgo());
@@ -500,7 +427,7 @@ test('stopRun12 under auto-run says decide and do', () =>
     assert.ok(rowsOf(p, 's12a').some((x) => /done-close/.test(JSON.stringify(x))), 'the block row is still written');
 });
 
-test('stopRun12 without auto-run keeps its text', () =>
+test('holdDoneClose without auto-run keeps its text', () =>
 {
     const p = project();
     const r = stopWith(p, 's12b', typedAgo());
@@ -509,17 +436,17 @@ test('stopRun12 without auto-run keeps its text', () =>
     assert.ok(!r.stderr.includes('Auto-run is on'), r.stderr);
 });
 
-// D1.3 (the prose twin of stopRun12): a turn that ends on a decision-shaped question in prose is told to decide or park under a live stamp, never
+// D1.3 (the prose twin of holdDoneClose): a turn that ends on a decision-shaped question in prose is told to decide or park under a live stamp, never
 // to re-emit it as an ask; without a stamp the hold keeps its ask text. Synthetic reply.
 const PROSE_REPLY = 'Two layouts fit the table: a flat one or a nested one. Which layout do you prefer?';
-const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Decide it and go on with the work, or leave the act that needs the user\'s word undone and list it under \'Left for you\' in the close - never put it as an ask.';
+const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Where the user\'s request covers it, decide it and go on. Work they did not ask for or ruled out, a commit, push, merge, publish, post, spend or deletion their rules reserve, is not the run\'s to decide: leave it undone and list it under \'Left for you\' in the close - never put it as an ask.' + HOLD_TAIL;
 function stopProse(p: Project, sid: string, t: string): { stderr: string; status: number | null }
 {
     return spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: PROSE_REPLY }),
         env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
 }
 
-test('stopRun13 under auto-run says decide or park, never re-ask', () =>
+test('holdProseAsk under auto-run says decide or park, never re-ask', () =>
 {
     const p = live('s13a');
     const r = stopProse(p, 's13a', typedAgo());
@@ -528,7 +455,7 @@ test('stopRun13 under auto-run says decide or park, never re-ask', () =>
     assert.ok(rowsOf(p, 's13a').some((x) => /prose-ask|ends-on-question/.test(JSON.stringify(x))), 'the block row is still written');
 });
 
-test('stopRun13 without auto-run keeps its ask text', () =>
+test('holdProseAsk without auto-run keeps its ask text', () =>
 {
     const p = project();
     const r = stopProse(p, 's13b', typedAgo());
@@ -545,127 +472,249 @@ test('D5.6: under auto-run the blind-approval check never runs', () =>
     for (let i = 0; i < 2; i += 1)
     {
         const r = send(p, 'd56', ask, t);
-        assert.ok(!/has not shown since the user's last message/.test(r.stdout + r.stderr), `send ${i + 1}: no blind route (${r.stdout})`);
+        assert.ok(!/holds no reply text showing it since the user's last message/.test(r.stdout + r.stderr), `send ${i + 1}: no blind route (${r.stdout})`);
     }
     const first = send(live('d56b'), 'd56b', ask, t);
     assert.strictEqual(decision(first), 'allow', first.stdout);
 });
 
-// D1.2, redone (kg-findings re-review): under auto-run a plan, spec or design approval is answered even where its question names a commit after
-// the approve clause. A commit, push, PR or publish consent always parks, whatever its label opens with.
-const APPROVE = 'Approve - build in this session (Recommended)';
-const OUTWARD_WHY = 'an outward pick';
-// each parked shape is pinned to its own reason: an outward act, or a commit consent
-const PARKED_APPROVALS: Array<[string, string, string]> = [
-    ['Ready? Push the plan branch to origin.', 'one', OUTWARD_WHY],
-    ['Plan done. OK? Commit it now.', 'two', COMMIT_WHY],
-    ['Approve the plan? Then I push the branch and open the PR.', 'three', OUTWARD_WHY],
-    ['Approve the plan? It pushes each task to origin.', 'four', OUTWARD_WHY],
-    ['The plan scored 60/100 (level 90). Build it? Each task is pushed.', 'five', OUTWARD_WHY],
-    ['Approve the plan and push to origin?', 'six', OUTWARD_WHY],
-    ['Plan approved - push now?', 'seven', OUTWARD_WHY],
-    ['Plan ready? Commit it now.', 'eight', COMMIT_WHY],
-    ['Approve the plan? Commit it now.', 'nine', COMMIT_WHY],
-    ['Approved? Then I commit the plan.', 'ten', COMMIT_WHY],
-    ['See plan.md?id=1 then commit it now?', 'eleven', COMMIT_WHY],
-    ['Approve the plan? Shall I commit it too?', 'twelve', COMMIT_WHY],
-    ['Approve the plan? Should I commit it after?', 'thirteen', COMMIT_WHY],
-    ['Approve the plan? OK, then I commit it.', 'fourteen', COMMIT_WHY],
-    ['Approve the plan? It is ready - commit it now.', 'fifteen', COMMIT_WHY],
-    ['Approve the plan? Please commit it.', 'sixteen', COMMIT_WHY],
-    ['Approve the plan? Also commit it now.', 'seventeen', COMMIT_WHY],
-    ['Approve the plan? Committing it now.', 'eighteen', COMMIT_WHY],
-    ['Approve the plan? I am committing it now.', 'nineteen', COMMIT_WHY],
-    ['Approve the plan? Merging it now.', 'twenty', OUTWARD_WHY],
-    ['Approve the plan? It is ready and I commit it now.', 'twentyone', COMMIT_WHY],
-    ['Approve the plan? The next step is that I commit it.', 'twentytwo', COMMIT_WHY],
-    ['Approve the plan? This done I commit it.', 'twentythree', COMMIT_WHY],
-    ['Approve the plan? It is ready so commit it.', 'twentyfour', COMMIT_WHY],
-    ['Approve the plan? It is ready \u2014 commit it now.', 'twentyfive', COMMIT_WHY],
-    ['Approve the plan? It is ready (commit it now).', 'twentysix', COMMIT_WHY],
-    ['Approve the plan? The agent will commit it.', 'twentyseven', COMMIT_WHY],
-    // fix round 4: the tail is cut only when it holds letters, digits, spaces, commas, apostrophes and sentence ends, and its act word is a
-    // third-person, passive or plural-noun form - any other character or form keeps the whole question
-    ['Approve the plan? It is ready -- commit it now.', 'twentyeight', COMMIT_WHY],
-    ['Approve the plan? It is ready but commit it now.', 'twentynine', COMMIT_WHY],
-    ['Approve the plan? It is ready / commit it now.', 'thirty', COMMIT_WHY],
-    ['Approve the plan? It is ready [commit it now].', 'thirtyone', COMMIT_WHY],
-    ['Approve the plan? It is ready -commit it now.', 'thirtytwo', COMMIT_WHY],
-    ['Approve the plan? The agent should commit it.', 'thirtythree', COMMIT_WHY],
-    ['Approve the plan? The run is going to commit it.', 'thirtyfour', COMMIT_WHY],
-    ['Approve the plan? It is ready to commit now.', 'thirtyfive', COMMIT_WHY],
-    ['Approve the plan? It is ready but you commit it now.', 'thirtysix', COMMIT_WHY],
-    ['Approve the plan? It is ready and commit it now.', 'thirtyseven', COMMIT_WHY],
-    ['Approve the plan? It is ready then commit it.', 'thirtyeight', COMMIT_WHY],
-    ['Approve the plan? It is ready \u2013 commit it now.', 'thirtynine', COMMIT_WHY],
-];
-test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
+const PROJECTS = 'waits for you: which projects should this run on';
+test('the project ask of a workspace run shows to a present user and is never auto-answered', () =>
 {
-    const notParked: string[] = [];
-    for (const [question, id, why] of PARKED_APPROVALS)
-    {
-        const sid = `d12p-${id}`;
-        const p = live(sid);
-        try { assertParked(p, sid, send(p, sid, [q(question, [APPROVE, 'Not yet'])], typedAgo()), why); }
-        catch { notParked.push(question); }
-    }
-    assert.deepStrictEqual(notParked, []);
+    const p = live('proj-present');
+    const r = send(p, 'proj-present', [q(`${PROJECTS}? Type '.' for this folder's own files. (1 of 2)`, ['app (Recommended)', 'backend'], true), q(`${PROJECTS}? (2 of 2)`, ['web', 'docs'], true)], typedAgo());
+    assert.notStrictEqual(decision(r), 'deny', r.stdout);
+    assert.strictEqual(answers(r), null);
+    assert.strictEqual(kinds(p, 'proj-present', 'auto-ask-waits').length, 1);
 });
 
-test('D1.2: a doubled-mark approval under a commit question is parked', () =>
+test('the project ask is parked for an away user, after a classifier denial, and beside another question', () =>
 {
-    const other = 'Approve - build in a fresh session (Recommended)';
-    const asks: Array<[string, string]> = [['Ready? Commit the plan.', 'a'], ['Approve the plan? Commit it now.', 'b']];
-    for (const [question, id] of asks)
+    const ask = q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true);
+    const away = live('proj-away');
+    const old = fixtureTranscript(TMP, []);
+    fs.writeFileSync(old, fs.readFileSync(old, 'utf8').trim().split('\n').map((l) => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(Date.now() - 60 * MINUTE).toISOString() })).join('\n') + '\n');
+    assertParked(away, 'proj-away', send(away, 'proj-away', [ask], old), /which projects should this run on/);
+    const denied = live('proj-denied');
+    assertParked(denied, 'proj-denied', send(denied, 'proj-denied', [ask], typedAgo([toolUse('d1'), classifierDenial('d1')])), /classifier denied/);
+    const mixed = live('proj-mixed');
+    assertParked(mixed, 'proj-mixed', send(mixed, 'proj-mixed', [ask, q('Push the branch?', ['Push (Recommended)', 'Hold'])], typedAgo()), /./);
+});
+
+test('the project ask shows to a present user at guard level low too', () =>
+{
+    const p = live('proj-low');
+    const r = send(p, 'proj-low', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], typedAgo(), { ALFRED_CODE_GUARD_LEVEL: 'low' });
+    assert.notStrictEqual(decision(r), 'deny', r.stdout);
+});
+
+const shown = (name: string, ...asks: Array<ReturnType<typeof q>>) =>
+{
+    const p = live(name);
+    const r = send(p, name, asks, typedAgo());
+    assert.notStrictEqual(decision(r), 'deny', `${name}: ${r.stdout}`);
+    assert.strictEqual(answers(r), null, name);
+};
+
+// Review T4-T6 N1: a folder's name is not an act, so a project called `merge` parked the ask for every project of the workspace.
+test('the project ask shows with 1, 5 and 9 projects, one named like an act included', () =>
+{
+    const names = ['merge', 'push', 'delete', 'remove', 'release', 'publish', 'commit', 'ship', 'land'];
+    for (const count of [1, 5, 9])
     {
-        const sid = `d12d-${id}`;
-        const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q(question, [APPROVE, other])], typedAgo()), COMMIT_WHY);
+        const first = names.slice(0, count).map((n, i) => (i ? n : `${n} (Recommended)`));
+        const sizes = count === 1 ? [1] : count === 5 ? [3, 2] : [3, 3, 3];
+        let at = 0;
+        shown(`proj-${count}`, ...sizes.map((size, i) => q(`${PROJECTS}?${sizes.length > 1 ? ` (${i + 1} of ${sizes.length})` : ''}`, first.slice(at, (at += size)), true)));
     }
 });
 
-test('D1.2: an approval whose commit word comes only after its approve clause is answered', () =>
+test('the project ask takes the script\'s own words behind the question, on either side of the count', () =>
 {
-    const cases: Array<[string, string, Question['options']]> = [
-        ['waits for you: approve the plan? Each task is committed as it lands.', 'a', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['Approve the plan? It commits each task.', 'b', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['The plan scored 60/100 (level 90). Build it?', 'c', [{ label: APPROVE, description: 'build the plan as written' }, { label: 'Revise first', description: 'removes the weak tasks and grades again' }]],
-        ['Approve the spec? Its tasks commit one by one.', 'd', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['Is the design right? Each step is committed when it passes.', 'e', [{ label: 'Approve the design (Recommended)', description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['Approve the plan? The run commits it now.', 'f', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
+    for (const [i, tail] of [`${OWN_FILES_WORDS} (1 of 2)`, `(1 of 2) ${OWN_FILES_WORDS}`, 'Type \u2019.\u2019 for this folder\u2019s own files.'].entries())
+        shown(`proj-own-${i}`, q(`${PROJECTS}? ${tail}`, ['app (Recommended)', 'libs/merge'], true));
+});
+
+// Review T7-T8 R8: a label with a space names a folder only where the workspace joins one by that path.
+test('a project ask label with a space is a joined project\'s path, or the ask is parked', () =>
+{
+    const workspaceOf = (name: string, names: string[]) =>
+    {
+        const p = live(name);
+        const record = (dir: string, value: object) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(value)); };
+        record(p.root, { children: names, includedChildren: names });
+        for (const child of names) record(path.join(p.root, child), { parent: '..' });
+        return p;
+    };
+    const ask = q(`${PROJECTS}?`, ['my app (Recommended)', 'web'], true);
+    const joined = workspaceOf('proj-space', ['my app', 'web']);
+    const present = send(joined, 'proj-space', [ask], typedAgo());
+    assert.notStrictEqual(decision(present), 'deny', present.stdout);
+    assert.strictEqual(kinds(joined, 'proj-space', 'auto-ask-waits').length, 1);
+    const elsewhere = workspaceOf('proj-other', ['web']);
+    const lone = live('proj-nospace');
+    for (const [p, name] of [[elsewhere, 'proj-other'], [lone, 'proj-nospace']] as const)
+        for (const [i, label] of ['my app', 'Wipe the database', 'Drop all tables', 'Deploy to production'].entries())
+        {
+            const r = send(p, name, [q(`${PROJECTS}?`, [label, 'web'], true)], typedAgo());
+            assert.strictEqual(decision(r), 'deny', `${name} ${i}: ${label} ${r.stdout}`);
+        }
+});
+
+// The opening words alone decide nothing: a pick that could be read as an act parks as any other ask.
+test('an ask that opens like the project ask and offers an act is an ordinary ask', () =>
+{
+    const asks: Array<[string, ReturnType<typeof q>]> = [
+        ['single select', q(`${PROJECTS}?`, ['app (Recommended)', 'backend'])],
+        ['a push', q(`${PROJECTS}? And push the branch to origin now?`, ['Push now (Recommended)', 'Hold'], true)],
+        ['a commit', q(`${PROJECTS}?`, ['app (Recommended)', 'Commit and push all'], true)],
+        ['a merge', q(`${PROJECTS}?`, ['app (Recommended)', 'Merge into main'], true)],
+        ['a deletion', q(`${PROJECTS}?`, ['app (Recommended)', 'Delete the old folders'], true)],
     ];
-    const notAnswered: string[] = [];
-    for (const [question, id, options] of cases)
+    for (const [i, [name, ask]] of asks.entries())
     {
-        const sid = `d12a-${id}`;
-        const p = live(sid);
-        const ask: Question = { question, header: 'H', multiSelect: false, options };
-        const r = send(p, sid, [ask], typedAgo());
-        if (answers(r)?.[question] !== options[0]?.label || kinds(p, sid, 'auto-ask-parked').length > 0) notAnswered.push(question);
+        const p = live(`proj-act-${i}`);
+        assert.strictEqual(decision(send(p, `proj-act-${i}`, [ask], typedAgo())), 'deny', name);
     }
-    assert.deepStrictEqual(notAnswered, []);
+    // a project's folder may hold such a word
+    const p = live('proj-names');
+    assert.notStrictEqual(decision(send(p, 'proj-names', [q(`${PROJECTS}?`, ['push-api (Recommended)', 'libs/merge'], true)], typedAgo())), 'deny');
 });
 
-test('D1.2: what stays parked beside a plan approval - a bare commit question, a deletion decide ask, Approve and push', () =>
+// A transcript longer than the widest tail window, with no typed prompt in it and no time on its first row, says nothing about the user.
+test('the project ask is parked where the transcript cannot say when the user was last there', () =>
 {
-    const commit = live('d12e');
-    assertParked(commit, 'd12e', send(commit, 'd12e', [q('Commit the change now?', ['Approve (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
-    const wipe = live('d12f');
-    assertParked(wipe, 'd12f', send(wipe, 'd12f', [q('Which next?', ['Clean up (Recommended)', 'Keep'], true, 'removes the old folders')], typedAgo()), 'a deletion or an overwrite');
-    const yes = live('d12g');
-    assertParked(yes, 'd12g', send(yes, 'd12g', [q('Commit the fix?', ['Yes please (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
-    const push = live('d12h');
-    assertParked(push, 'd12h', send(push, 'd12h', [q('Approve the plan?', ['Approve and push (Recommended)', 'Not yet'])], typedAgo()), OUTWARD_WHY);
-    const wait = live('d12i');
-    assertParked(wait, 'd12i', send(wait, 'd12i', [q('waits for you: approve the plan and commit it?', [APPROVE, 'Not yet'])], typedAgo()), COMMIT_WHY);
+    const p = live('proj-unread');
+    const t = typedAgo();
+    fs.appendFileSync(t, `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(64 * 1024) }] } })}\n`.repeat(140));
+    assert.strictEqual(decision(send(p, 'proj-unread', [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)], t)), 'deny');
 });
 
-test('D1.2: a tail of 20,000 spaces after the approve clause is read in linear time', () =>
+// ------------------------------------------------------------------ the questions of a time estimate (habits-dev-time)
+const olderBy = (minutes: number): string =>
 {
-    const question = `Approve the plan?${' '.repeat(20000)}It commits each task.`;
-    const started = performance.now();
-    const cut = approvalClause(question);
-    const ms = performance.now() - started;
-    assert.strictEqual(cut, 'Approve the plan?');
-    assert.ok(ms < 100, `approvalClause took ${ms.toFixed(1)} ms`);
+    const old = fixtureTranscript(TMP, []);
+    fs.writeFileSync(old, fs.readFileSync(old, 'utf8').trim().split('\n').map((l) => JSON.stringify({ ...JSON.parse(l), timestamp: new Date(Date.now() - minutes * MINUTE).toISOString() })).join('\n') + '\n');
+    return old;
+};
+const SKIP = 'Skip - do not ask again (Recommended)';
+const timeAsk = (header: string): Question[] => (header.startsWith('Dev')
+    ? [q('Which work should the estimate cover?', ['Current changes (Recommended)', 'Whole story'], false, 'd', header),
+        q('Which tickets?', ['ABC-101 (Recommended)', 'ABC-102'], true), q('Do you need a commit message for this work?', ['No message (Recommended)', 'Write the message']),
+        q('Which estimate goes into the dev-log?', ['Without AI assistance (Recommended)', 'With 25% AI assistance'])]
+    : [q('What is your development experience?', [SKIP, 'Full-stack developer, 8 years'], false, 'd', header), q('How long have you worked on this project?', [SKIP, '5 years'])]);
+const PROFILE_SKIPS = { 'What is your development experience?': SKIP, 'How long have you worked on this project?': SKIP };
+
+for (const header of ['Dev time', 'Profile'])
+{
+    test(`the ${header} questions of a time estimate show to a user heard lately, and wait on the ledger`, () =>
+    {
+        const sid = `time-${header.replace(' ', '-')}`;
+        const p = live(sid);
+        const r = send(p, sid, timeAsk(header), typedAgo());
+        assert.notStrictEqual(decision(r), 'deny', r.stdout);
+        assert.strictEqual(answers(r), null);
+        assert.strictEqual(kinds(p, sid, 'auto-ask-waits').length, 1);
+    });
+}
+
+// Each mode against the two headers and a near one. A call is shown, decided by the run (denied), or answered with its marked options.
+test('the time questions under each mode, with each header and a near one', () =>
+{
+    const word = (p: Project, value: string): void =>
+    {
+        fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: value } }));
+    };
+    const rows: [string, () => Project, () => string, [string, string, string]][] = [
+        ['mode off', project, typedAgo, ['shown', 'shown', 'shown']],
+        ['bare on, a minute', () => live('time-m'), typedAgo, ['shown', 'shown', 'answered']],
+        ['bare on, an hour', () => live('time-h'), () => olderBy(60), ['decided', 'answered', 'answered']],
+        ['on present', () => { const p = live('time-p'); word(p, 'present'); return p; }, () => olderBy(60), ['shown', 'shown', 'shown']],
+        ['on away', () => { const p = live('time-a'); word(p, 'away'); return p; }, typedAgo, ['decided', 'answered', 'answered']],
+    ];
+    const got = rows.map(([name, make, heard]) =>
+    {
+        const sid = { 'mode off': 'time-o', 'bare on, a minute': 'time-m', 'bare on, an hour': 'time-h', 'on present': 'time-p', 'on away': 'time-a' }[name] as string;
+        return [name, ['Dev time', 'Profile', 'Profiles'].map((header) =>
+        {
+            const r = send(make(), sid, timeAsk(header), heard());
+            if (decision(r) === 'deny') return reason(r) === DECIDE ? 'decided' : `denied: ${reason(r)}`;
+            if (answers(r) === null) return 'shown';
+            assert.deepStrictEqual(answers(r), PROFILE_SKIPS, `${name} ${header}`);
+            assert.match(r.stdout, /auto-mode answered this ask/);
+            return 'answered';
+        })];
+    });
+    assert.deepStrictEqual(got, rows.map(([name, , , want]) => [name, want]));
+});
+
+test('a call that nobody can answer goes the old way, a time question and the project ask alike', () =>
+{
+    const project1 = [q(`${PROJECTS}?`, ['app (Recommended)', 'backend'], true)];
+    for (const [name, env] of [['unattended', { ALFRED_CODE_UNATTENDED: '1' }], ['print', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }]] as const)
+    {
+        for (const [ask, questions] of [['projects', project1], ['profile', timeAsk('Profile')], ['time', timeAsk('Dev time')]] as const)
+        {
+            const sid = `nobody-${name}-${ask}`;
+            const p = live(sid);
+            const r = send(p, sid, questions, typedAgo(), env);
+            assert.ok(decision(r) === 'deny' || answers(r) !== null, `${name} ${ask}: ${r.stdout}`);
+        }
+    }
+});
+
+test('a header without the text of the skill\'s first question goes the old way', () =>
+{
+    for (const header of ['Profile', 'Dev time'])
+    {
+        const sid = `time-text-${header.replace(' ', '-')}`;
+        const question = 'Which layout should the profile page use?';
+        assert.deepStrictEqual(answers(send(live(sid), sid, [q(question, ['Two columns (Recommended)', 'One column'], false, 'd', header)], typedAgo())), { [question]: 'Two columns (Recommended)' }, header);
+    }
+    // each header holds its own questions
+    const sid = 'time-crossed';
+    assert.strictEqual(answers(send(live(sid), sid, timeAsk('Profile').map((one) => ({ ...one, header: 'Dev time' })), typedAgo())) === null, false);
+});
+
+test('the texts that show a time ask are the ones SKILL.md words', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-dev-time', 'SKILL.md'), 'utf8');
+    const [author, development, projectTime, scope, , commit] = askBlocks(skill).map((block) => block.question);
+    assert.match(skill, /the commit question goes last, in a second call with the header `Dev time`/);
+    const worded: [string, string | undefined][] = [['Dev time', scope], ['Dev time', author], ['Dev time', commit], ['Profile', development], ['Profile', projectTime]];
+    const texts = [...DEV_TIME_ASKS].flatMap(([header, list]) => list.map((text) => [header, text] as const));
+    assert.strictEqual(texts.length, worded.length);
+    for (const [header, question] of worded) assert.ok(texts.some(([h, text]) => h === header && question?.startsWith(text)), `${header}: ${question}`);
+});
+
+test('the scope question of one ticket, as SKILL.md words it, and the commit question in its own call show to a person', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-dev-time', 'SKILL.md'), 'utf8');
+    const sentence = /leave this question out; the scope question then reads, whole: '([^\n]+)'$/m.exec(skill)?.[1] ?? '';
+    assert.strictEqual(sentence, 'Which work should the estimate cover? Also possible, as free text: <the scopes not listed>. The ticket used is <ticket>.');
+    const asks = [sentence.replace('<the scopes not listed>', 'issue investigation').replace('<ticket>', 'ABC-101'), 'Do you need a commit message for this work?'];
+    for (const [i, question] of asks.entries())
+    {
+        const sid = `time-own-${i}`;
+        const r = send(live(sid), sid, [q(question, ['No message (Recommended)', 'Write the message'], false, 'd', 'Dev time')], typedAgo());
+        assert.notStrictEqual(decision(r), 'deny', r.stdout);
+        assert.strictEqual(answers(r), null, question);
+    }
+});
+
+test('a header on another question of the call, and one in another case, go the old way', () =>
+{
+    for (const [name, first, second] of [['case', 'dev time', 'H'], ['second', 'H', 'Dev time']] as const)
+    {
+        const p = live(`time-${name}`);
+        const r = send(p, `time-${name}`, [q('Which way?', ['The short way (Recommended)', 'Stop'], false, 'd', first), q('Which depth?', ['Short (Recommended)', 'Long'], false, 'd', second)], typedAgo());
+        assert.deepStrictEqual(answers(r), { 'Which way?': 'The short way (Recommended)', 'Which depth?': 'Short (Recommended)' }, name);
+    }
+});
+
+test('a classifier denial parks the time questions too', () =>
+{
+    const p = live('time-denied');
+    assertParked(p, 'time-denied', send(p, 'time-denied', timeAsk('Profile'), typedAgo([toolUse('d1'), classifierDenial('d1')])), /classifier denied/);
 });

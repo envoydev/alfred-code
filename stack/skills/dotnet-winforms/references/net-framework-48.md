@@ -59,7 +59,7 @@ PerMonitorV2 is declared through configuration, not a build property:
 
 ## Default font
 
-The 4.8 default is **MS Sans Serif 8.25pt**. This is the baseline that shifts to Segoe UI 9pt on
+The 4.8 default is **Microsoft Sans Serif 8.25pt**. This is the baseline that shifts to Segoe UI 9pt on
 modern .NET and drives the designer re-serialization covered in **modern-net.md** - note it now so
 the layout diff during migration is expected, not alarming.
 

@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_MAX, archiveBytes, entryKey, foldCase, real, type Resolver, sourcesOf } from './guard-config-protection-helpers.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_EXPRESSION, FIND_HOMES, FIND_NAME, FIND_NOT, FIND_OPTION, FIND_OR, FIND_PATH, HERE_HEAD, HERE_WORD, MOVE_COMMAND, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, REMOVE_COMMAND, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, ROBOCOPY_SWITCH, SCRIPT_DEPTH, STORE_DIR, TRAILING_SLASHES, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { archiveBytes, endsOff, entryKey, findGlob, findTakes, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
-import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Watched } from './guard-config-protection-types.mts';
+import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Resolver, Watched } from './guard-config-protection-types.mts';
 
 export function guardOffFs(): Hit | null {
   const ti = guardConfigProtectionState.payload.tool_input || {};
@@ -35,37 +36,63 @@ export function guardOffFs(): Hit | null {
   if (ti.dryRun === true || !Array.isArray(ti.edits) || !ti.edits.length) return null;
   return guardOffFile({ file_path: abs, edits: ti.edits.map((e) => ({ old_string: e && typeof e.oldText === 'string' ? e.oldText : '', new_string: e && typeof e.newText === 'string' ? e.newText : '' })) });
 }
+// ---- WHAT A COPY, MOVE, LINK, EXTRACT OR DOWNLOAD LANDS (review fix pass run B M1) ------------------------------------
+// Only a target spelled `*.json` was judged, so a switch-off copied INTO a watched folder passed: `cp <f> .claude/`,
+// `cp -t .claude <f>`, `cd .claude && cp <f> .`, `mv <f> .claude`, `rsync <dir>/ .claude/`, `ln -sf <f> .claude/`,
+// `tar -C .claude -xf x.tar`, and `jq ... f | sponge f` (sponge was no known writer). Now every watched path - each
+// settings file settingsAt reads, a managed drop-in, and while the plugin route is live each guarded hook's twin path -
+// that a call would land is judged on what lands there: a copy by its source as the verb lays it out (a folder
+// destination takes the source's last name, rsync's trailing slash and cp's `/.` its contents, `--parents` its path, a
+// glob in the last name expanded, `ln -s` the file its link points at), an extract by the archive's own entry (tar,
+// gzipped or not, and zip, read here - `--strip-components` followed, `-j` by last name), a move by its source. When
+// the content CANNOT be read - a source the shell computes, a missing file no step of the command writes, an archive
+// in another compressor, a link inside an archive, a download - the call asks. A source the command itself writes first
+// is judged on what the command carries (carriedState), with whatever is on disk now.
 // Each watched path at or under `base` (where `src` lands, as a file or a folder), with the source file that lands on
-// it: [{ w, kind, from }] - `from` null when the source is unknown. `any` (an unknown source into a folder): a watched
+// it (Landing, -types.mts) - `from` null when the source is unknown. `any` (an unknown source into a folder): a watched
 // file directly in `base`, or anywhere under it for a recursive call.
 export function landedAt(base: string, src: string | null, { any = false, recursive = false }: { any?: boolean, recursive?: boolean } = {}): Landing[] {
-  const b = foldCase(real(base));
+  const onDisk = real(base);
+  const b = foldCase(onDisk);
   const out: Landing[] = [];
-  for (const { w, kind } of watchList()) {
-    if (any) { const rel = under(b, w); if (rel && (recursive || !rel.includes('/'))) out.push({ w, kind, from: null }); continue; }
-    if (w === b) { out.push({ w, kind, from: src }); continue; }
+  // The part of a watched path below `base`, spelled as `at` holds it: `rel` comes from the folded keys and names no file on a case-sensitive volume.
+  const tailOf = (at: string, rel: string): string => path.join(...at.split(path.sep).slice(-rel.split('/').length));
+  for (const { w, at, kind } of watchList()) {
+    if (any) { const rel = under(b, w); if (rel && (recursive || !rel.includes('/'))) out.push({ w, at, kind, from: null }); continue; }
+    if (w === b) { out.push({ w, at, kind, from: src }); continue; }
     const rel = under(b, w);
-    if (rel) out.push({ w, kind, from: src ? path.join(src, rel) : null, deep: true, src });
+    if (rel) out.push({ w, at, kind, from: src ? path.join(src, tailOf(at, rel)) : null, deep: true, src });
   }
-  const d = (guardConfigProtectionState.watched as Watched).dropIns;
+  const { dropIns: d, dropInsAt: dAt } = guardConfigProtectionState.watched as Watched;
   if (d) {
-    if (any) { if (b === d || (recursive && under(b, d) !== null)) out.push({ w: d, kind: 'dropins', from: null }); }
-    else if (foldCase(path.dirname(b)) === d && /\.json$/i.test(b)) out.push({ w: b, kind: 'settings', from: src });
+    if (any) { if (b === d || (recursive && under(b, d) !== null)) out.push({ w: d, at: dAt, kind: 'dropins', from: null }); }
+    else if (foldCase(path.dirname(b)) === d && /\.json$/i.test(b)) out.push({ w: b, at: onDisk, kind: 'settings', from: src });
     else if (b === d || under(b, d)) {
-      const dir = src ? path.join(src, b === d ? '' : (under(b, d) as string)) : null;
-      if (!dir) out.push({ w: d, kind: 'dropins', from: null });
-      else if (isDirAt(dir)) for (const n of fs.readdirSync(dir).filter((x) => /\.json$/i.test(x)).slice(0, 64)) out.push({ w: path.join(d, n), kind: 'settings', from: path.join(dir, n) });
+      const dir = src ? path.join(src, b === d ? '' : tailOf(dAt, under(b, d) as string)) : null;
+      if (!dir) out.push({ w: d, at: dAt, kind: 'dropins', from: null });
+      else if (isDirAt(dir)) for (const n of fs.readdirSync(dir).filter((x) => /\.json$/i.test(x)).slice(0, DROP_INS_MAX)) out.push({ w: path.join(d, n), at: path.join(dAt, n), kind: 'settings', from: path.join(dir, n) });
     }
   }
   return out;
 }
+// Whether nothing stands at `from` in the folder `src`. A link that points nowhere still lands, and what cannot be read may be there.
+function noneAt(from: string, src: string): boolean {
+  const top = path.resolve(src).length;
+  for (let at = path.resolve(from); at.length > top; at = path.dirname(at)) {
+    try { fs.lstatSync(at); return at !== path.resolve(from) && isDirAt(at); }
+    catch (e) { if (!/^(?:ENOENT|ENOTDIR)$/.test(String((e as NodeJS.ErrnoException).code))) return false; }
+  }
+  return true;
+}
 // The hit a landing makes, or null. `ctx.carried(src)` says whether the command writes `src` itself (then it is judged
 // on what the command carries), `ctx.how` names the route for an unread ask.
 export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
-  if (l.kind === 'twin') return twinAt(l.w);
-  const unread = (why: string) => ({ abs: l.w, shown: l.kind === 'dropins' ? l.w : shownAs(l.w), added: [], twins: [], all: false, unread: why });
+  // a source folder that is there, that this command does not write into and that holds no such file lands no twin (`cp -r dist/. .`)
+  // - unless the copy may also remove (a sync that deletes takes the file the source lacks) or has a word nobody read
+  if (l.kind === 'twin') return !ctx.unsure && l.deep && l.src && l.from && isDirAt(l.src) && noneAt(l.from, l.src) && !ctx.carried?.(l.src) ? null : twinAt(l.at);
+  const unread = (why: string) => ({ abs: l.at, shown: l.kind === 'dropins' ? l.at : shownAs(l.at), added: [], twins: [], all: false, unread: why });
   if (l.kind === 'dropins') return unread(`${ctx.how || 'a write'} whose files this hook cannot read`);
-  const file = settingsAt(l.w);
+  const file = settingsAt(l.at);
   if (!file) return null;
   const before = stateOf(readOr(file.abs));
   let afterText;
@@ -76,7 +103,10 @@ export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
     let st = null;
     try { st = fs.statSync(l.from); } catch { st = null; }
     // the command rewrites the source first, so what the core's enable keys will be there is unknown: no dropped-key read
-    if (carried) return switchedOff(file, before, { ...merged([carried, st && st.isFile() ? stateOf(readOr(l.from)) : NOTHING_OFF]), coreOn: undefined });
+    if (carried) return switchedOff(file, before, { ...merged([carried, st && st.isFile() ? stateOf(readOr(l.from)) : NOTHING_OFF]), coreOn: undefined })
+      // no settings text and no key in the command: what it makes of a saved presence word is unknown
+      // on the mode file a made file is unread: a filter or a generator may write the typed words with none of them in the command
+      || ((before.presence && carried.presence === undefined) || (!l.deep && !ctx.ownInput && path.basename(file.abs) === 'settings.local.json') ? unread(`${ctx.how || 'a write'} of a file this command makes`) : null);
     if (st && st.isDirectory()) return null; // a folder lands where the file was: nothing to read as settings
     if (!st) {
       // under a source folder that exists, a name it does not hold lands nothing
@@ -89,7 +119,74 @@ export function judgeLanded(l: Landing, ctx: LandingContext = {}): Hit | null {
   if (afterText == null) return unread(`${ctx.how || 'an extract'} whose entry this hook cannot read`);
   return switchedOff(file, before, wholeState(afterText));
 }
-// What one copy / move / link / install / rsync / Copy-Item lands: [{ w, kind, from, ... }].
+// `robocopy <source> <dest> /MIR` or `/PURGE` deletes what the source lacks and overwrites the rest, so every watched
+// path under the destination is one it can take, whatever the source holds. Read as a command word of the text, or of
+// the text `cmd /c` or `powershell -c` is handed; `/L` only lists. A destination the shell builds stays unread.
+export function robocopyMirror(command: string, cwd: string, depth = 0): Hit | null {
+  if (!/robocopy/i.test(command)) return null;
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
+  const cds = reader().scanShell(command, { cwd, landing: true }).cds;
+  for (const call of reader().commandWords(command)) {
+    const name = call.name.toLowerCase();
+    const at = reader().anchorAt(cds, call.at, cwd, norm);
+    const textAt = call.argv.findIndex((word) => COMMAND_SWITCH[name]?.test(word));
+    if (textAt >= 0 && depth < SCRIPT_DEPTH) {
+      const hit = robocopyMirror(call.argv.slice(textAt + 1).join(' '), at || cwd, depth + 1);
+      if (hit) return hit;
+    }
+    if (name !== 'robocopy' || !call.argv.some((word) => ROBOCOPY_REMOVES.test(word)) || call.argv.some((word) => ROBOCOPY_LISTS.test(word))) continue;
+    // the destination is the second word that is no switch, wherever the switches stand
+    const dest = (call.argv.filter((word) => !ROBOCOPY_SWITCH.test(word))[1] || '').replace(HERE_HEAD, '.');
+    if (!dest || /[$%`]/.test(dest) || (at === null && !path.isAbsolute(dest))) continue;
+    for (const l of landedAt(path.resolve(at || cwd, norm(dest)), null, { any: true, recursive: true })) {
+      const hit = judgeLanded(l, { how: 'a robocopy mirror' });
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+// `find . -name settings.json -delete` (or `-exec mv` / `rm`) takes every protected file of that name: the pattern is the
+// file, and no path in the text names it. Read where the pattern is a protected name itself (a leading `*` aside) and a
+// start folder is the project root, a folder above it, or a config folder, and no `-path` test keeps the file out. A
+// removal that starts in a config folder asks too, unless its `-name` tests match no protected name.
+export function findOverGuards(command: string, cwd: string): Hit | null {
+  if (!/\bfind\b/.test(command)) return null;
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
+  const cds = reader().scanShell(command, { cwd, landing: true }).cds;
+  const root = foldCase(real(guardConfigProtectionState.ROOT));
+  for (const call of reader().commandWords(command)) {
+    if (call.name !== 'find') continue;
+    const words = call.argv;
+    const runs = (verb: RegExp) => words.some((w, i) => FIND_EXEC.test(w) && (verb.test(words[i + 1] || '') || (words[i + 1] === 'git' && verb.test(words[i + 2] || ''))));
+    const removes = words.includes('-delete') || runs(REMOVE_COMMAND);
+    if (!removes && !runs(MOVE_COMMAND)) continue;
+    const names = words.filter((_, i) => FIND_NAME.test(words[i - 1] || '') && !FIND_NOT.test(words[i - 2] || ''));
+    const named = names.map((n) => n.replace(/^\*|\*$/g, '')).find((n) => FIND_HOMES.has(n.toLowerCase()));
+    const tests = words.flatMap((glob, i) => (FIND_PATH.test(words[i - 1] || '') ? [{ glob, isOut: FIND_NOT.test(words[i - 2] || '') || words[i + 1] === '-prune', isPruned: words[i + 1] === '-prune' }] : []));
+    // behind an `-o` a path test binds one branch alone, so only a pruned folder is surely left out
+    const paths = words.some((w) => FIND_OR.test(w)) ? tests.filter((t) => t.isPruned) : tests;
+    const isAnyGuard = !words.includes('-empty') && (!names.length || names.some((n) => [...FIND_HOMES.keys()].some((guard) => findGlob(n, guard))));
+    const at = reader().anchorAt(cds, call.at, cwd, norm);
+    const first = words.findIndex((w) => FIND_EXPRESSION.test(w));
+    const starts = words.slice(0, first < 0 ? words.length : first).filter((w) => !FIND_OPTION.test(w));
+    for (const start of starts.length ? starts : ['.']) {
+      const spelled = start.replace(HERE_WORD, '.').replace(TRAILING_SLASHES, '');
+      if (/[$`]/.test(spelled) || (at === null && !path.isAbsolute(spelled))) continue;
+      const abs = foldCase(real(path.resolve(at || cwd, norm(spelled))));
+      const parts = (under(root, abs) ?? abs).split('/');
+      const isConfig = parts.includes(CLAUDE_DIR) || parts.includes(STORE_DIR);
+      const hit = (file: string, shown: string): Hit => ({ abs: file, shown, added: [], twins: [], all: false, unread: `a find that ${removes ? 'removes' : 'renames'} every match` });
+      if (named && (abs === root || under(abs, root) !== null || isConfig)) {
+        const home = under(abs, path.join(root, FIND_HOMES.get(named.toLowerCase()) as string));
+        if (findTakes(paths, `${spelled}/${home ?? named}`)) return hit(path.join(abs, named), named);
+      }
+      // the store's own folder holds the variables file; what stands below it is scratch
+      else if (!named && removes && isAnyGuard && (parts.includes(CLAUDE_DIR) || parts.at(-1) === STORE_DIR)) return hit(abs, spelled);
+    }
+  }
+  return null;
+}
+// What one copy / move / link / install / rsync / Copy-Item lands.
 export function copyLanded(verb: string, plan: CopyPlan, resolveWord: Resolver): Landing[] {
   if (!plan.dest) return [];
   const destAbs = resolveWord(plan.dest);
@@ -120,6 +217,7 @@ export function copyLanded(verb: string, plan: CopyPlan, resolveWord: Resolver):
   }
   return out;
 }
+// An archive's entries by the name the archive gives each, or null when the archive cannot be read.
 function tarEntries(file: string): Map<string, ArchiveEntry> | null {
   let buf = archiveBytes(file);
   if (!buf) return null;
@@ -150,7 +248,7 @@ function tarEntries(file: string): Map<string, ArchiveEntry> | null {
     paxPath = null;
     const isFile = type === '0' || type === '7';
     out.set(name, { type: isFile ? 'file' : type === '5' ? 'dir' : 'other', read: () => (isFile ? data.toString('utf8') : null) });
-    if (out.size > 100000) return null;
+    if (out.size > ARCHIVE_ENTRIES_MAX) return null;
   }
   return null; // no end marker: a cut archive
 }
@@ -184,7 +282,7 @@ function zipEntries(file: string): Map<string, ArchiveEntry> | null {
   }
   return out;
 }
-// What one extract lands: [{ w, kind, text }] - text null for an entry this hook cannot read; every watched path under a
+// What one extract lands - `text` null for an entry this hook cannot read; every watched path under a
 // destination when the archive itself cannot be read.
 export function extractLanded(verb: string, argv: string[], resolveWord: Resolver, dests: Array<string | undefined>): Landing[] {
   const isTar = verb === 'tar' || verb === 'bsdtar' || verb === 'gtar';
@@ -194,64 +292,62 @@ export function extractLanded(verb: string, argv: string[], resolveWord: Resolve
   let entries = archive && !(isTar && (plan.renamed || plan.strip < 0)) ? (isTar ? tarEntries(archive) : zipEntries(archive)) : null;
   const byKey: Map<string, ArchiveEntry> = new Map();
   const byAbs: Map<string, ArchiveEntry> = new Map();
+  const named: Map<string, string> = new Map(); // each key's entry name as the archive spells it
   for (const [name, entry] of entries || []) {
     if (isTar && plan.absolute && /^[\\/]/.test(name)) byAbs.set(foldCase(path.resolve(name)), entry);
     const k = entryKey(name, isTar ? plan.strip : 0, !isTar && plan.junk);
-    if (k) byKey.set(k, entry);
+    if (k) { byKey.set(k, entry); named.set(k, String(name).replace(/\\/g, '/')); }
   }
   const out: Landing[] = [];
-  const pick = (w: string, kind: string, entry: ArchiveEntry | undefined) => {
+  const pick = (w: string, at: string, kind: string, entry: ArchiveEntry | undefined) => {
     if (!entry) return;
-    if (kind === 'twin') { out.push({ w, kind }); return; }
-    out.push({ w, kind, text: entry.type === 'file' ? entry.read() : null });
+    if (kind === 'twin') { out.push({ w, at, kind }); return; }
+    out.push({ w, at, kind, text: entry.type === 'file' ? entry.read() : null });
   };
   for (const dest of dests) {
     const d = resolveWord(dest);
     if (!d) continue;
     const base = foldCase(real(d));
-    for (const { w, kind } of watchList()) {
-      if (entries && plan.absolute && byAbs.has(w)) { pick(w, kind, byAbs.get(w)); continue; }
+    for (const { w, at, kind } of watchList()) {
+      if (entries && plan.absolute && byAbs.has(w)) { pick(w, at, kind, byAbs.get(w)); continue; }
       const rel = under(base, w);
       if (!rel) continue;
-      if (!entries) { out.push(kind === 'twin' ? { w, kind } : { w, kind, text: null }); continue; }
-      pick(w, kind, byKey.get(foldCase(rel)));
+      if (!entries) { out.push(kind === 'twin' ? { w, at, kind } : { w, at, kind, text: null }); continue; }
+      pick(w, at, kind, byKey.get(foldCase(rel)));
     }
-    const dropIns = (guardConfigProtectionState.watched as Watched).dropIns;
+    const { dropIns, dropInsAt } = guardConfigProtectionState.watched as Watched;
     const relD = dropIns ? (base === dropIns ? '' : under(base, dropIns)) : null;
     if (relD !== null) {
-      if (!entries) out.push({ w: (dropIns as string), kind: 'dropins' });
-      else for (const [k, entry] of byKey) if (/\.json$/i.test(k) && path.posix.dirname(k) === (relD || '.')) pick(path.join((dropIns as string), path.posix.basename(k)), 'settings', entry);
+      if (!entries) out.push({ w: (dropIns as string), at: dropInsAt, kind: 'dropins' });
+      else for (const [k, entry] of byKey) {
+        if (!/\.json$/i.test(k) || path.posix.dirname(k) !== (relD || '.')) continue;
+        const name = path.posix.basename(named.get(k) as string);
+        pick(path.join((dropIns as string), path.posix.basename(k)), path.join(dropInsAt, name), 'settings', entry);
+      }
     }
   }
   return out;
 }
-export const COPY_FAMILY = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
-export const EXTRACTS = new Set(['tar', 'bsdtar', 'gtar', 'unzip']);
-// PowerShell's fetch cmdlets write -OutFile as `curl -o` does, and Expand-Archive lands a zip's entries as `unzip` does
-// (hooks audit 2026-11-29 B14-RG1, replayed by the set planner: each passed while its Bash twin was judged).
-export const DOWNLOADS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
-export const PS_EXPANDS = new Set(['expand-archive']);
-// `claude plugin disable|uninstall|remove` of the core, or `disable --all` (SYS-01b): read in the command and in every
+// `claude plugin disable|uninstall|remove|rm` of the core, or `disable --all` (SYS-01b): read in the command and in every
 // script it carries (`bash -c '...'`), at a command position only (`shell-writes.mts` `commandIndex`, past `sudo`, `env`
 // and the rest of the wrapper list; the binary by its path too), with heredoc bodies, comments and quoted text blanked
 // first - a commit message, a PR body or an `echo` naming the act is prose (the fresh review of 2026-11-03: a commit
 // message quoting the command asked). A later `claude plugin install|enable` of the core joined by `&&` alone, at the
-// same scope, is a reinstall and switches nothing off - `||`, `;` or a newline runs it whatever the removal did. Returns
+// same scope, is a reinstall to this first judgment - `||`, `;` or a newline runs it whatever the removal did. `lostIn` then
+// runs the acts in order, and asks after an `uninstall` that only an `enable` follows. Returns
 // the off record, its receipt line the act with its options dropped (`claude plugin disable alfred-code@envoydev`).
-const CLAUDE_BIN = /^claude(?:\.exe|\.cmd)?$/i;
-const PLUGIN_OFF_VERBS = new Set(['disable', 'uninstall', 'remove']);
-const PLUGIN_ON_VERBS = new Set(['install', 'i', 'enable']);
 // B1 (session audit 2026-11-27): a removal at one `--scope` leaves the core on when, with the act applied to the settings
 // files the guard already reads, the highest scope (local, then project, then user: Claude Code's precedence) that still
 // names the core holds it true. An uninstall or remove drops the core key at its scope, a disable sets it false there, so
 // a disable at a scope beats a true below it. The act then passes with a note. The managed settings file is not read.
-const PLUGIN_SCOPE_ORDER: readonly string[] = Object.freeze(['local', 'project', 'user']);
 const PLUGIN_SCOPE_FILES = Object.freeze({
-  user: () => { const dir = accountDir(); return dir ? path.join(dir, 'settings.json') : null; },
-  project: () => path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.json'),
-  local: () => path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.local.json'),
+  user: () => { const dir = accountDir(); return dir ? path.join(dir, WATCHED_NAMES.settings) : null; },
+  project: () => path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.settings),
+  local: () => path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.local),
 });
-function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
+// `cut` parts the line at `(`, `)` and a backtick too, so the act in `(...)`, `$(...)` or `if ($?) { ... }` is read. Only `lostIn` asks for
+// it: the first judgment would find more acts that give the core back, and drop asks.
+function pluginActs(text: unknown, cut = false): { acts: PluginAct[], seps: string[] } {
   const src = reader().blankComments(reader().blankHeredocs(String(text || '')));
   const chars = src.split('');
   for (const [a, b] of reader().quotedSpans(src)) for (let i = a; i < b; i += 1) chars[i] = 'x';
@@ -259,7 +355,9 @@ function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
   const acts: PluginAct[] = [];
   const seps: string[] = [];
   let from = 0;
+  const folderOf = folderNumbers();
   const read = (seg: string, at: number) => {
+    const folder = folderOf(masked.slice(from, from + seg.length));
     const words = reader().shellWords(seg);
     const k = reader().commandIndex(words);
     if (!CLAUDE_BIN.test(String(words[k] || '').replace(/^.*[\\/]/, '')) || !/^plugins?$/.test(String(words[k + 1] || ''))) return;
@@ -268,21 +366,29 @@ function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
     const args = words.slice(k + 3);
     if (args.some((w) => /^(?:-h|--help)$/.test(w))) return;
     let scope = 'user';
+    let given: string | null = null;
     const ids: string[] = [];
     for (let i = 0; i < args.length; i += 1) {
       const w = (args[i] as string);
-      if (/^(?:--scope|-s)$/.test(w)) { scope = String(args[i + 1] || '').toLowerCase(); i += 1; continue; }
-      if (w.startsWith('--scope=')) { scope = w.slice(8).toLowerCase(); continue; }
+      if (/^(?:--scope|-s)$/.test(w)) { scope = given = String(args[i + 1] || '').toLowerCase(); i += 1; continue; }
+      if (w.startsWith('--scope=')) { scope = given = w.slice(8).toLowerCase(); continue; }
+      // `-slocal`, which the CLI takes (measured on 2.1.358, 2026-12-27). `scope` stays user: the first judgment read it so, and would drop asks.
+      if (/^-s./.test(w)) { given = w.slice(2).toLowerCase(); continue; }
       if (!w.startsWith('-')) ids.push(w);
     }
     const named = ids.find(isCoreId);
     const all = verb === 'disable' && args.some((w) => /^(?:-a|--all)$/.test(w));
-    if (named || all) acts.push({ verb: verb === 'i' ? 'install' : verb, id: named || '--all', scope, at });
+    if (named || all) acts.push({ verb: verb === 'i' ? 'install' : verb, id: named || '--all', scope, given, folder, at });
   };
   // a lone `&` cuts, never the `&` of `2>&1` / `&>`
-  for (const m of masked.matchAll(/&&|\|\||(?<![<>&])&(?![>&])|[;\n|]/g)) {
+  for (const m of masked.matchAll(/&&|\|\||(?<![<>&])&(?![>&])|[;\n|()`]/g)) {
+    const paren = /[()`]/.test(m[0]);
+    if (paren && !cut) continue;
+    // nothing stands before it: PowerShell's call `&`, or a line break after an operator, which a `||` outlives
+    const opens = cut && /^[&\n]$/.test(m[0]) && !masked.slice(from, m.index).trim() && !/[)`]/.test(masked[from - 1] ?? '');
     read(src.slice(from, m.index), seps.length);
-    seps.push(m[0]);
+    if (paren) folderOf(m[0]);
+    else seps.push(opens ? (seps.at(-1) === '||' ? '||' : ';') : m[0]);
     from = m.index + m[0].length;
   }
   read(src.slice(from), seps.length);
@@ -318,25 +424,40 @@ function scopeKeepingCore(act: PluginAct, removals: PluginAct[]): string | null 
   }
   return null;
 }
+// The removal of one command line that can leave the core off where the settings files have it on, or null.
+function lostIn(text: string): PluginAct | null {
+  const { acts, seps } = pluginActs(text, true);
+  const off = acts.filter((a) => PLUGIN_OFF_VERBS.has(a.verb));
+  const valueOf = (scope: string, id: string) => { try { return coreValueAt(scope, id); } catch { return null; } };
+  for (const id of new Set(off.map((a) => a.id))) {
+    const own = acts.filter((a) => a.id === '--all' || id === '--all' || sameCore(a.id, id));
+    if (endsOff(own, seps, new Map(PLUGIN_SCOPE_ORDER.map((scope) => [scope, valueOf(scope, id)])))) return off.find((a) => a.id === id) ?? null;
+  }
+  return null;
+}
 export function pluginCliOff(texts: string[]): Hit | null {
   const removals: PluginAct[] = [];
+  const offHit = (a: PluginAct): Hit => { const line = `claude plugin ${a.verb} ${a.id}`; return { abs: line, shown: line, added: [], twins: [], all: false, core: true, cli: true }; };
   for (const text of texts) {
     let parsed;
     try { parsed = pluginActs(text); } catch { continue; }
     const { acts, seps } = parsed;
+    const lost = lostIn(text);
+    if (lost) return offHit(lost);
     for (let i = 0; i < acts.length; i += 1) {
       const a = (acts[i] as PluginAct);
       if (!PLUGIN_OFF_VERBS.has(a.verb)) continue;
       const back = acts.slice(i + 1).some((b) => PLUGIN_ON_VERBS.has(b.verb) && b.id !== '--all' && b.scope === a.scope
         && (a.id === '--all' || sameCore(a.id, b.id)) && seps.slice(a.at, b.at).every((sp) => sp === '&&'));
-      if (!back) removals.push(a);
+      if (!back && a.verb !== PLUGIN_RM_VERB) removals.push(a);
     }
   }
   for (const a of removals) {
     const line = `claude plugin ${a.verb} ${a.id}`;
     const keeper = Object.hasOwn(PLUGIN_SCOPE_FILES, a.scope) ? scopeKeepingCore(a, removals) : null;
+    if (keeper && (a.given ?? (a.verb === 'disable' ? null : 'user')) !== a.scope) continue;
     if (keeper) { guardConfigProtectionState.coreKeptNote = guardConfigProtectionState.coreKeptNote || `alfred-code: \`${line} --scope ${a.scope}\` leaves the core on at ${keeper} scope, so the guards stay up.`; continue; }
-    return { abs: line, shown: line, added: [], twins: [], all: false, core: true, cli: true };
+    return offHit(a);
   }
   return null;
 }
@@ -344,7 +465,7 @@ export function pluginCliOff(texts: string[]): Hit | null {
 // itself or under its `.claude/` - drops that key (the fresh review of 2026-11-03: `rm .claude/settings.json` and a `mv`
 // of it passed). A folder deeper down, a glob and a shell write that empties the file are ceilings.
 export function removedCore(abs: string): Hit | null {
-  const files = [abs, ...['settings.json', 'settings.local.json'].flatMap((n) => [path.join(abs, n), path.join(abs, '.claude', n)])];
+  const files = [abs, ...[WATCHED_NAMES.settings, WATCHED_NAMES.local].flatMap((n) => [path.join(abs, n), path.join(abs, CLAUDE_DIR, n)])];
   for (const f of files) {
     const file = settingsAt(f);
     if (!file) continue;

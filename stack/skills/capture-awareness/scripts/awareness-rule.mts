@@ -1,24 +1,15 @@
-// awareness-rule.mts - the --rule mode: the one generated rule of @ imports and the rules it supersedes.
+// awareness-rule.mts - the --rule mode: the one generated rule of @ imports written, and the rules it supersedes removed.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ComposeInput, ComposedRule, Say } from './awareness-types.mts';
 import { AGENTS_DOC, AWARENESS_DIR, BUDGETS, INFO_DOC, MAP_DOC, MAP_LINE_COVERS, RELATED_DOC, RESOURCES_DOC, RULE_REL, RUN_BOOK_NAMES, SKILL_DIR, SUPERSEDED_RULES, USER_DOC } from './awareness-constants.mts';
+import { MAP_LINE } from './awareness-rule-constants.mts';
 import { readText, runBookOf, slash, statOf } from './awareness-io.mts';
+import { copyTarget, normalize } from './awareness-doc-text.mts';
+import { capturesOwn, listsChildren, ruleText } from './awareness-rule-text.mts';
 import { dataRoot } from './awareness-routing.mts';
-import { docsRoot, normalize } from './awareness-project.mts';
-import { copyTarget, ensureNotOwned } from './awareness-write.mts';
-
-// ---------------------------------------------------------------- --rule: the one generated rule of @ imports
-
-// The import line's path. Claude Code resolves an @ import from the folder of the file holding it
-// (code.claude.com/docs/en/memory, 'Import additional files'), so a project-relative docs root is reached from
-// .claude/rules/ through ../../; an absolute one is written as it is, and a space is escaped (a bare one ends the path).
-export function awarenessImport(docs: unknown, file: string): string
-{
-    const r = String(docs || '').replace(/\\/g, '/').replace(/\/+$/, '');
-    const abs = /^(?:\/|[A-Za-z]:\/|~\/)/.test(r);
-    return `@${abs ? '' : '../../'}${r}/${AWARENESS_DIR}/${file}`.replace(/ /g, '\\ ');
-}
+import { docsRoot } from './awareness-project.mts';
+import { ensureNotOwned } from './awareness-watch.mts';
 
 // Which docs the rule imports, in this order: each that exists, the run book under the name runBookOf picks, the
 // related one only once it holds an entry - a standalone repo's 'none' answer is a doc with no section, and importing
@@ -35,35 +26,9 @@ function awarenessDocs(projectRoot: string, docs: unknown): string[]
     });
 }
 
-// The map is never imported - it is read by section, and an import loads it whole at every start (spec 1.7): the rule
-// carries one pointer line to it whenever it exists, and only that line says the map is not imported, so a project with
-// no map is told nothing about one (audit 2026-10-30 RU-17). Exported for lint 33's measure of the generated rule.
-export const MAP_LINE = `Architecture map: \`<docs-path>/${AWARENESS_DIR}/${MAP_DOC}\` - only pointed at, never imported: read it by section before a structural change.`;
 const mapLineOf = (projectRoot: string, docs: unknown): string | null => (statOf(path.resolve(projectRoot, String(docs), AWARENESS_DIR, MAP_DOC)) ? MAP_LINE : null);
 
-// A root whose workspace record lists a child carries this line right after the rule's frontmatter, so a session inside the
-// child reads the child's own awareness rule. The installer writes the same bytes (scripts/install/native-rules.mts).
-const CHILD_WINS_LINE = 'For a file under a child project\'s folder, that child\'s own .claude/rules/alfred-awareness.md wins over this one.';
-function hasChildren(projectRoot: string): boolean
-{
-    try
-    {
-        const record = JSON.parse((readText(path.join(projectRoot, dataRoot(projectRoot), 'workspace.json')) ?? '').replace(/^\uFEFF/, ''));
-        const ignored = Array.isArray(record.ignoredChildren) ? record.ignoredChildren : [];
-        const listed = (c: unknown) => typeof c === 'string' && c.trim() !== '' && !ignored.some((i: string) => c === i || c.startsWith(`${i}/`));
-        return Array.isArray(record.children) && record.children.some(listed);
-    }
-    catch { return false; }
-}
-function withChildWins(text: string): string
-{
-    const close = /^---\n[\s\S]*?\n---\n/.exec(text);
-    const at = close ? close[0].length : 0;
-    return `${text.slice(0, at)}${CHILD_WINS_LINE}\n${text.slice(at)}`;
-}
-
-// The rule from SKILL.md's copy target: the docs root stamped in, one import line per doc, the map's line after them.
-// Neither an import nor the map, no rule. An empty slot leaves no blank lines behind it.
+// The rule for this project, from the docs that exist. Neither an import nor the map, no rule.
 export function composeAwarenessRule({ projectRoot, docs, skillText }: ComposeInput = {} as ComposeInput): ComposedRule
 {
     const root = docs === undefined ? docsRoot(projectRoot).value : docs;
@@ -72,37 +37,15 @@ export function composeAwarenessRule({ projectRoot, docs, skillText }: ComposeIn
     const imports = awarenessDocs(projectRoot, root);
     const mapLine = mapLineOf(projectRoot, root);
     if (!imports.length && !mapLine) return { text: null, imports, mapLine: false, error: null };
-    let text = template.replace(/^<the script's import lines[^\n]*>$/m, () => imports.map((n) => awarenessImport(root, n)).join('\n'))
-        .replace(/^<the script's map line[^\n]*>$/m, () => mapLine || '');
-    text = text.split('<docs-path>').join(String(root).replace(/\\/g, '/').replace(/\/+$/, '')).replace(/\n{3,}/g, '\n\n');
-    const left = /^<the script's[^\n]*/m.exec(text);
-    if (left) return { text: null, imports, mapLine: !!mapLine, error: `the copy target holds a slot this script does not fill: ${left[0].slice(0, 80)}` };
-    const body = normalize(`${text}\n`);
-    return { text: hasChildren(projectRoot) ? withChildWins(body) : body, imports, mapLine: !!mapLine, error: null };
+    const childWins = listsChildren(readText(path.join(projectRoot, dataRoot(projectRoot), 'workspace.json')));
+    const { text, left } = ruleText(template, { docs: root, imports, mapLine, childWins });
+    if (left) return { text: null, imports, mapLine: !!mapLine, error: `the copy target holds a slot this script does not fill: ${left.slice(0, 80)}` };
+    return { text, imports, mapLine: !!mapLine, error: null };
 }
 
 // --rule: compose, compare, write on differs, put the notOwned entry back, remove the superseded rules whose doc is
-// now imported. Also the installer's route on an update that moved an older layout in (scripts/install/docs.mts), so
+// now imported. Also the installer's route on an update that moved an older layout in (scripts/install/docs-architecture.mts), so
 // both write the same bytes; `say` takes its log there.
-// A superseded rule goes only when it holds the capture's own text - its stamp, or a description naming the capture
-// that generated it; one the user wrote or changed past that still loads, so it is named and kept. The 1.x rule's
-// removal was unconditional before this, and stays so. The run-book pointer carries nothing a doc holds, and its shape
-// is fixed in every release (one `Run book:` line, the 2026-10-15 one an `@` import beside it), so its body is held to
-// that shape too: a line past it is the user's, and deleting the rule would lose it. The inventory rule's body moves into
-// AGENTS-AWARENESS.md, and the sibling rule was composed from the entries its doc keeps. The architecture marker's body
-// was one fixed line in every release, so it is held to that line the same way.
-const ARCH_MARKER_LINE = 'The architecture docs are captured for this project - read them before a structural change.';
-const RUN_BOOK_LINE = /^(?:Run book: `[^`]+` - (?:read it before you build, start, log into or hand-check the app\.|the project's workflow, imported below at every session start; follow it before you build, start, log into or hand-check the app, and if its text is not below, Read it first\.)|@\S+)$/;
-function capturesOwn(name: string, text: string): boolean
-{
-    if (name === 'baseline-project-capabilities.md') return true;
-    const stamped = /<!--\s*policy-rev:/.test(text) || /^description: [^\n]*generated by \/[a-z-]+/m.test(text);
-    if (!stamped || !['alfred-project-awareness.md', 'alfred-architecture.md'].includes(name)) return stamped;
-    const body = text.replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '');
-    const own = name === 'alfred-architecture.md' ? (l: string) => l === ARCH_MARKER_LINE : (l: string) => RUN_BOOK_LINE.test(l);
-    return body.split('\n').map((l) => l.trim()).filter(Boolean).every(own);
-}
-
 export function writeAwarenessRule(projectRoot: string, { say: sayArg, print = true, docs: docsArg }: { say?: Say; print?: boolean; docs?: unknown } = {}): { code: number; rule: string; imports?: string[]; removed?: string[] }
 {
     const out: string[] = [];

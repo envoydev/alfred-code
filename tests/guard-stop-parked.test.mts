@@ -57,7 +57,7 @@ const marker = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state'
 const openRun = (p: Project, sid: string) =>
 {
     fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
-    fs.writeFileSync(marker(p, sid), `skill: loop-code-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
+    fs.writeFileSync(marker(p, sid), `skill: loop-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
 };
 const autoStamp = (p: Project, sid: string) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
 const transcript = (rows: Payload[] = []) =>
@@ -142,6 +142,7 @@ test('a close that also trips the auto-fields hold gets one hold carrying both t
     const held = close(`Done: the fix is built and verified - met\nLeft for you: ${ACT_ONE}`);
     assert.strictEqual(held.status, 2, held.stderr);
     assert.match(held.stderr, /THREE named fields/, 'the auto-fields text');
+    assert.strictEqual((held.stderr.match(/whole last answer again/g) || []).length, 1, `the answer is asked for once: ${held.stderr}`);
     assert.ok(held.stderr.includes(`${LEAD}\n- ${ACT_TWO} (`), `and the list of the unnamed act: ${held.stderr}`);
     assert.ok(held.stderr.indexOf('THREE named fields') < held.stderr.indexOf(LEAD), 'the first hold keeps its own text first');
     assert.ok(exists(`${listOf(p, 'f1')}.held`), 'the hold mark is written');
@@ -260,6 +261,58 @@ test('a stale hold mark and a newer row: a held pass for another reason keeps th
     const next = stop(p, 'k1', PLAIN_CLOSE);
     assert.strictEqual(next.status, 2, 'the kept row is still owed');
     assert.ok(next.stderr.includes(ACT_TWO));
+});
+
+// The close names a parked act in its own form.
+const IMPORT = 'node tools/import.js --file "data/a list.csv" --apply';
+const FIXED = 'Done: tools/import.js is fixed.';
+const NAMED: Array<[string, string, number]> = [
+    ['the act in backticks', `Left for you:\n- \`${IMPORT}\``, 0],
+    ['single quotes and two spaces', "Left for you:\n- node  tools/import.js --file 'data/a list.csv' --apply", 0],
+    ['the script by its path', 'Left for you: run tools/import.js with --apply', 0],
+    ['a name of it in words', 'Left for you: the import', 2],
+    ['the whole act above the label', `Done: ${IMPORT} is listed.\nLeft for you: none`, 0],
+    ['the whole act and no label', `Still to run: ${IMPORT}`, 0],
+    ['the path under Done, none left', `${FIXED}\nLeft for you: none`, 2],
+    ['the path under Done, another act left', `${FIXED}\nLeft for you: the report needs your OK`, 2],
+    ['the path in a plain sentence', 'The two cases in tools/import.js are fixed.', 2],
+];
+NAMED.forEach(([name, text, status], i) =>
+{
+    test(`a parked act, ${name}: ${status === 0 ? 'listed' : 'still owed'}`, () =>
+    {
+        const p = project();
+        park(p, `f${i}`, [IMPORT]);
+        const r = stop(p, `f${i}`, text);
+        assert.strictEqual(r.status, status, r.stderr);
+    });
+});
+
+test('two parked acts, one named by its path: the hold names the other alone', () =>
+{
+    const p = project();
+    park(p, 'two', [IMPORT, ACT_TWO]);
+    const held = stop(p, 'two', 'Left for you: run tools/import.js with --apply');
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.ok(held.stderr.includes(ACT_TWO) && !held.stderr.includes('tools/import.js'), held.stderr);
+});
+
+test('a path two parked acts share names neither', () =>
+{
+    const p = project();
+    park(p, 'shared', [IMPORT, 'node tools/import.js --undo']);
+    const held = stop(p, 'shared', 'Left for you: run tools/import.js');
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.ok(held.stderr.includes('--apply') && held.stderr.includes('--undo'), held.stderr);
+});
+
+test('the parked hold asks for the whole answer again, the list at its end', () =>
+{
+    const p = project();
+    park(p, 'txt', [ACT_ONE]);
+    const held = stop(p, 'txt', PLAIN_CLOSE);
+    for (const part of ['Send your whole last answer again with this fixed, as the last text of this turn: the user sees only the new message.', 'at the end of that answer', "write 'not needed any more' beside an act that no longer applies"])
+        assert.ok(held.stderr.includes(part), held.stderr);
 });
 
 test('a stale run marker with a lapsed stamp does not hide the list from a non-close Stop', () =>

@@ -147,6 +147,43 @@ test('documentVerdict: a listed path asks even when tracked or not a document ty
   assert.deepEqual(documentVerdict({ ext: '.md', tracked: true, listed: true }), { branch: 'document-listed', kind });
 });
 
+// The card schemes' published test numbers: Visa, Mastercard, American Express.
+const CARDS = ['4111111111111111', '5555555555554444', '378282246310005'];
+
+test('the digits after a decimal point are a fraction, never a card', () => {
+  for (const card of CARDS) {
+    for (const text of [`0.${card}`, `ratio 12.${card}00`, `[-0.${card}, 1.${card}]`, `${card.slice(0, 1)}.${card}, 0.${card}`, `0.${card} 0.${card}`, `-0.${card}-0.5`]) assert.equal(piiCounts(text).cards, 0, text);
+  }
+  const fractions = JSON.stringify(Array.from({ length: 40 }, (_, i) => Number(`0.${CARDS[i % 3]}`)));
+  assert.equal(dumpVerdict({ base: 'study.json', ext: '.json', bytes: fractions.length, tracked: false, head: fractions }), null);
+  // Twenty different ones, the number a dump is called at, so the verdict rests on none of them reading as a card.
+  const distinct = Array.from({ length: 20 }, (_, i) => luhnComplete(`4${String(100 + i).padStart(14, '7')}`));
+  assert.equal(new Set(distinct).size, 20);
+  assert.equal(piiCounts(distinct.join(' ')).cards, 20);
+  const decimals = `[${distinct.map((n) => `0.${n}`).join(',')}]`;
+  assert.equal(dumpVerdict({ base: 'study.json', ext: '.json', bytes: decimals.length, tracked: false, head: decimals }), null);
+});
+
+test('a card is still found, after a full stop and a space too', () => {
+  for (const card of CARDS) {
+    for (const text of [card, `card:${card}`, `No. ${card}`, `Paid. ${card}.`, `12,${card}`]) assert.equal(piiCounts(text).cards, 1, text);
+  }
+  assert.equal(piiCounts('4111 1111 1111 1111').cards, 1);
+});
+
+// A number and a point before a card are a fraction only where the run has no separators and the number before it is a plain one.
+test('a card written after a number and a point is still counted', () => {
+  const card = '4539148803436467';
+  for (const text of [`7.${'4539 1488 0343 6467'}`, `7.4539-1488-0343-6467`, `acct7.${card}`, `12.50.${card}`, `v1.${card}`]) assert.equal(piiCounts(text).cards, 1, text);
+  for (const [ext, row] of [['.csv', (n: number) => `${n},7.4539 1488 0343 6467,u${n}@acme-mail.io`], ['.txt', (n: number) => `acct7.${card} u${n}@acme-mail.io`],
+    ['.jsonl', (n: number) => JSON.stringify({ n, ref: `12.50.${card}`, mail: `u${n}@acme-mail.io` })]] as const) {
+    const head = Array.from({ length: 25 }, (_, i) => row(i)).join('\n') + '\n';
+    assert.notEqual(dumpVerdict({ base: `export${ext}`, ext, bytes: head.length, tracked: false, head }), null, ext);
+  }
+  // the limit: one plain number, a point and the bare run read as a fraction
+  assert.equal(piiCounts(`7.${card}`).cards, 0);
+});
+
 test('parseSensitivePaths ignores comments and blanks and splits cleared lines', () => {
   const lists = parseSensitivePaths('# note\n\nclients/**\n!clients/ok/**\r\n  \n!  \n');
   assert.deepEqual(lists, { listed: ['clients/**'], cleared: ['clients/ok/**'] });
@@ -166,6 +203,14 @@ test('pathState: a path outside the project and a glob reaching outside give not
   assert.equal(pathState('../x/a.pdf', parseSensitivePaths('../x/*')), null);
   assert.equal(pathState('/abs/a.pdf', parseSensitivePaths('/abs/*')), null);
   assert.equal(pathState('a.pdf', parseSensitivePaths('../x/*\n/abs/*')), null);
+});
+
+// Audit 2026-12-25 B10-5: a line that takes a folder off the list covered nothing in it.
+test('pathState: a line with a ! before a folder clears what is under it', () => {
+  const state = (line: string, rel: string) => pathState(rel, parseSensitivePaths(line));
+  assert.equal(state('!hr/', 'hr/list.txt'), 'cleared');
+  assert.equal(state('!export..old.csv', 'export..old.csv'), 'cleared', 'two dots inside a name are no step up');
+  assert.equal(state('hr/\n!hr/', 'hrx/list.txt'), null, 'another folder is not cleared');
 });
 
 test('windows path matches a slash glob', () => {
@@ -249,12 +294,12 @@ test('git argv shapes', () => {
   const joined = argv.join(' ');
   assert.ok(!/\\s/.test(joined) && !/\\b/.test(joined));
   assert.ok(!argv.includes('-w'));
-  assert.equal(argv.filter((a) => a === '-e').length, 4);
+  assert.equal(argv.filter((a) => a === '-e').length, 2, 'one pattern per shape, not per name');
   const pathspecs = argv.slice(argv.indexOf('--'));
   assert.deepEqual(pathspecs.slice(0, 2), ['--', ':/']);
   assert.deepEqual(pathspecs.slice(2), ['**/*.md', '**/*.txt', '**/*.min.*', '**/vendor/**', '**/dist/**', '**/public/build/**', '**/public/js/**', '**/third_party/**', '**/node_modules/**'].map((g) => ':(top,exclude,glob)' + g));
-  assert.ok(argv.some((a) => a.includes('[[:space:]]+other([^[:alnum:]_$]|$)')));
-  const own = argv.filter((a) => a.includes('other([[:space:]]*:'));
+  assert.ok(argv.some((a) => a.includes('[[:space:]]+(my\\$Var1|other)([^[:alnum:]_$]|$)')));
+  const own = argv.filter((a) => a.includes('|other)([[:space:]]*:'));
   assert.equal(own.length, 1);
   assert.ok(own[0]?.includes('[[:space:]]*:[[:space:]]*((async[[:space:]]+)?function|async[[:space:]]*\\()') && own[0].includes('[[:space:]]*=[[:space:]]*(async[[:space:]]+)?(function|\\()'));
   assert.ok(!own[0]?.includes('[:=]'));
@@ -342,6 +387,36 @@ test('pathCandidates strips leading parent folders and drops an inner one', () =
   assert.deepEqual(pathCandidates(['./../src/pricing.js']), ['src/pricing.js']);
   assert.deepEqual(pathCandidates(['src/../x.js']), []);
   assert.deepEqual(pathCandidates(['../../src/../x.js']), []);
+});
+
+// Audit 2026-12-25 B10-2: a question mark, a colon or a full stop after it hid a path or a name the query carried.
+test('a path or a name is read through the punctuation around it', () => {
+  for (const text of ['in src/pricing.js?', 'in src/pricing.js.', 'src/pricing.js: boom', 'src/pricing.js:42: boom', '<src/pricing.js>', 'src\\pricing.js', '..\\src\\pricing.js!'])
+    assert.deepEqual(pathCandidates(tokensOf(text)), ['src/pricing.js'], text);
+  for (const text of ['why applyDiscount?', 'applyDiscount: boom', 'Book::applyDiscount', 'Book#applyDiscount', '$book->applyDiscount', 'List<applyDiscount>'])
+    assert.deepEqual(nameCandidates(tokensOf(text)), ['applyDiscount'], text);
+  assert.deepEqual(tokensOf('wait ... what ?'), ['wait', 'what']);
+  const brief = rewriteBrief({ tool: 'WebSearch', text: 'why does ../../src/pricing.js or src\\pricing.js or Book::applyDiscount? round wrong', paths: ['src/pricing.js'], names: ['applyDiscount'], codeLines: 0 });
+  assert.ok(brief.includes('e.g. "why does or or round wrong",'), brief);
+});
+
+test('serverOf reads the server of a claude.ai connector', () => {
+  assert.equal(serverOf('mcp__claude_ai_Context7__query-docs'), 'Context7'); // mcp-fixture
+  assert.deepEqual(judgedTexts('mcp__claude_ai_Context7__query-docs', { query: 'how to x' }, []), ['how to x']); // mcp-fixture
+  assert.deepEqual(judgedTexts('mcp__claude_ai_Ref__search', { q: 'find' }, ['claude_ai_Ref']), ['find']); // mcp-fixture
+});
+
+// Audit 2026-12-25 B10-5: each of these lines named a folder and covered nothing in it.
+test('pathState: a line that names a folder covers what is under it', () => {
+  const state = (line: string, rel: string) => pathState(rel, parseSensitivePaths(line));
+  for (const line of ['hr', 'hr/', './hr/', './hr/**', 'hr\\*.txt', 'HR/']) assert.equal(state(line, 'hr/list.txt'), 'listed', line);
+  assert.equal(state('hr', 'team/hr/a/b.txt'), 'listed', 'no slash: at any depth, as a bare glob');
+  assert.equal(state('team/hr', 'team/hr/a/b.txt'), 'listed');
+  assert.equal(state('team/hr', 'x/team/hr/a.txt'), null, 'a line with a slash stays anchored');
+  assert.equal(state('!hr/*.txt', 'hr/list.txt'), 'cleared', 'a glob clears as before');
+  for (const line of ['hr', 'hr/']) assert.equal(state(line, 'hrx/list.txt'), null, line);
+  for (const line of ['/', './', '../hr', '/hr/', 'a/../hr']) assert.equal(state(line, 'hr/list.txt'), null, line);
+  assert.equal(state('hr/*.txt', 'hr/a/list.txt'), null, 'a star stays in its folder');
 });
 
 test('denyText never names the list file, even for the kind a listed document carries', () => {

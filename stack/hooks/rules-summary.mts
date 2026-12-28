@@ -1,7 +1,6 @@
-#!/usr/bin/env node
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 //
-// rules-summary.mts - the native rules summary line the prompt reminder carries (communication-reminder.js requires it):
+// rules-summary.mts - the native rules summary line the prompt reminder carries (communication-reminder-command.mts requires it):
 // how many `.claude/rules` files Claude Code holds in context, a count pair per level from the topmost ancestor below the
 // home folder down to the session folder, then each touched child's total. A module, never a hook: no `main`, nothing wired.
 // `noteTouch` and `editNote` have their caller in rules-session.js's PreToolUse branch, which file-guards folds onto the
@@ -10,47 +9,41 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { keyLine, mdFiles, pathGlob, pathsOf, RULE_FILES } from './rules-session-read.mts';
-
-type Env = Record<string, string | undefined>;
-type PathModule = Pick<typeof path, 'relative' | 'sep' | 'isAbsolute'>;
-interface RuleCounts { always: number; scoped: number }
-interface RuleLevel extends RuleCounts { root: string; name: string }
-interface ToolInput { cwd?: string; session_id?: string; agent_id?: string; tool_name?: string; tool_input?: { file_path?: string; notebook_path?: string } }
+import { RULE_FILES } from './rules-session-constants.mts';
+import { mdFiles, posixRelative } from './rules-session-files.mts';
+import { keyLine, pathGlob, pathsOf } from './rules-session-read.mts';
+import { AWARENESS_RULE, EDIT_HEAD, EDIT_PREFIX, EDIT_TOOLS, SETTINGS_FILES, SUMMARY_HEAD, TOUCH_PREFIX } from './rules-summary-constants.mts';
+import type { Env, PathModule, RuleCounts, RuleLevel, ToolInput } from './rules-summary-types.mts';
 
 const require = createRequire(import.meta.url);
-
-// THE SUMMARY LINE (card 'Layered native rules', 2026-11-23): how many native rules Claude Code holds in context, one count
-// pair per level from the topmost ancestor below the home folder down to the session folder, then each touched child's total.
-const SUMMARY_HEAD = 'Native rules, full text in context - follow them: ';
-// THE EDIT-TIME REMINDER: the key lines of the path rules that match a file about to change, sent once per session, actor and file.
-const EDIT_HEAD = (relative: string): string => `Rules for ${relative} (key lines - the full text is in context):`;
-const EDIT_TOOLS = Object.freeze(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const AWARENESS_RULE = 'alfred-awareness.md';
-const EDIT_PREFIX = 'rules-edit-';
-const TOUCH_PREFIX = 'rules-touched-';
+const layoutModule = () => require('./layout.mts') as typeof import('./layout.mts');
 // State hygiene when a record is written: this hook's session files past 7 days go (hook-prelude.mts sweepStale); no prelude, no sweep.
-const sweepOld = (dir: string, prefix: string): void => { try { (require(path.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts')).sweepStale(dir, prefix); } catch { /* no prelude */ } };
-const editFile = (session: unknown, actor: unknown): string => `${EDIT_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}-${String(actor || 'main').replace(/[^\w.-]/g, '_')}.json`;
-const SETTINGS_FILES = ['settings.local.json', 'settings.json'];
-const touchFile = (session: unknown): string => `${TOUCH_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}.json`;
+const sweepOld = (dir: string, prefix: string): void => { try { (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).sweepStale(dir, prefix); } catch { /* no prelude */ } };
+const namePart = (id: unknown, absent: string): string => String(id || absent).replace(/[^\w.-]/g, '_');
+const editFile = (session: unknown, actor: unknown): string => `${EDIT_PREFIX}${namePart(session, 'nosession')}-${namePart(actor, 'main')}.json`;
+const touchFile = (session: unknown): string => `${TOUCH_PREFIX}${namePart(session, 'nosession')}.json`;
 const homeOf = (env: Env): string => path.resolve(env.HOME || env.USERPROFILE || os.homedir());
 const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
 const readJson = (file: string): unknown => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
-// The claudeMdExcludes patterns of the given folders' settings files (local first; the callers pass the session folder alone), each as a RegExp; a pattern that
-// is no glob is dropped. They match an absolute path without its leading separator.
-function excludesOf(folders: readonly string[]): RegExp[]
+// The claudeMdExcludes patterns of the session folder's two settings files and the account's own, each as a RegExp: Claude Code
+// merges the lists of every settings layer (code.claude.com/docs/en/memory). A pattern that is no glob is dropped, and so is
+// one with no slash: they match an absolute path, here without its leading separator, and no such pattern matches one.
+function excludesOf(session: string, env: Env): RegExp[]
 {
-    const patterns = folders.flatMap((dir) => SETTINGS_FILES.flatMap((f) =>
+    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(homeOf(env), '.claude'), 'settings.json');
+    const patterns = [...SETTINGS_FILES.map((f) => path.join(session, '.claude', f)), account].flatMap((file) =>
     {
-        const doc = readJson(path.join(dir, '.claude', f));
+        const doc = readJson(file);
         const list = doc && typeof doc === 'object' && 'claudeMdExcludes' in doc ? doc.claudeMdExcludes : undefined;
-        return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
-    }));
+        return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && x.includes('/')) : [];
+    });
     return patterns.map(pathGlob).filter((re): re is RegExp => Boolean(re));
 }
 const asGlobPath = (file: string): string => file.split(path.sep).join('/').replace(/^\//, '');
+// A linked rule is out where a pattern matches its own path or the file it links to.
+const isExcluded = (file: string, excludes: readonly RegExp[]): boolean => excludes.length > 0
+    && [file, realOf(file)].some((at) => excludes.some((re) => re.test(asGlobPath(at))));
 
 // The rule files of one folder that count, as { always, scoped }: a `paths:` frontmatter makes a rule scoped; an excluded one is out.
 function countRules(root: string, excludes: readonly RegExp[]): RuleCounts
@@ -60,7 +53,7 @@ function countRules(root: string, excludes: readonly RegExp[]): RuleCounts
     for (const f of mdFiles(dir))
     {
         const file = path.join(dir, f);
-        if (excludes.some((re) => re.test(asGlobPath(file)))) continue;
+        if (isExcluded(file, excludes)) continue;
         let text = '';
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
         counts[pathsOf(text).length ? 'scoped' : 'always'] += 1;
@@ -81,7 +74,7 @@ function ancestorsOf(start: string, env: Env): string[]
 export function levelsOf(start: string, env: Env = process.env): RuleLevel[]
 {
     const folders = ancestorsOf(start, env);
-    const excludes = excludesOf([realOf(start)]);
+    const excludes = excludesOf(realOf(start), env);
     return folders.map((root) => ({ root, name: path.basename(root), ...countRules(root, excludes) })).filter((l) => l.always + l.scoped > 0);
 }
 
@@ -91,7 +84,7 @@ export function touchedOf(project: string, sessionId: unknown, env: Env = proces
 {
     try
     {
-        const list = readJson((require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).statePath(project, 'sessions', touchFile(sessionId), env));
+        const list = readJson(layoutModule().statePath(project, 'sessions', touchFile(sessionId), env));
         return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
     }
     catch { return []; }
@@ -130,7 +123,7 @@ export function noteTouch(project: string, sessionId: unknown, file: string, env
             if (mdFiles(path.join(at, ...RULE_FILES)).length) found.push(at);
         const fresh = found.filter((root) => !kept.includes(root));
         if (!fresh.length) return;
-        const target = (require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).statePath(project, 'sessions', touchFile(sessionId), env);
+        const target = layoutModule().statePath(project, 'sessions', touchFile(sessionId), env);
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, JSON.stringify([...kept, ...fresh]));
         sweepOld(path.dirname(target), TOUCH_PREFIX);
@@ -146,7 +139,7 @@ export function summaryLine(start: string, sessionId: unknown, env: Env = proces
         const levels = levelsOf(start, env);
         if (!levels.length) return '';
         const shown = new Set(levels.map((l) => l.root));
-        const excludes = excludesOf([realOf(start)]);
+        const excludes = excludesOf(realOf(start), env);
         const touched = touchedOf(start, sessionId, env).filter((root) => !shown.has(root)).map((root) =>
         {
             const n = countRules(root, excludes);
@@ -157,8 +150,6 @@ export function summaryLine(start: string, sessionId: unknown, env: Env = proces
     catch { return ''; }
 }
 
-const posixRelative = (from: string, to: string): string => path.relative(from, to).split(path.sep).join('/');
-
 // The path rules of `folder` that match `real` (the file's real path), as '- <name>: <key line>' lines; an excluded rule is out.
 function matchingRules(folder: string, real: string, excludes: readonly RegExp[]): string[]
 {
@@ -168,7 +159,7 @@ function matchingRules(folder: string, real: string, excludes: readonly RegExp[]
     for (const f of mdFiles(dir))
     {
         const file = path.join(dir, f);
-        if (excludes.some((re) => re.test(asGlobPath(file)))) continue;
+        if (isExcluded(file, excludes)) continue;
         let text = '';
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
         const hit = pathsOf(text).some((glob) => { const re = pathGlob(glob); return re && re.test(rel); });
@@ -189,7 +180,7 @@ export function editReminder(file: string, start: string, env: Env = process.env
         const session = realOf(start);
         const real = path.join(realFolderOf(file), path.basename(file));
         if (!isBelow(session, real)) return '';   // a file outside the session folder: Claude Code loaded none of that tree's rules
-        const excludes = excludesOf([session]);
+        const excludes = excludesOf(session, env);
         const lines: string[] = [];
         let child = '';
         for (let at = path.dirname(real); at === top || isBelow(top, at); at = path.dirname(at))
@@ -209,7 +200,7 @@ export function editNote(project: string, sessionId: unknown, actor: unknown, fi
 {
     try
     {
-        const target = (require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).statePath(project, 'sessions', editFile(sessionId, actor), env);
+        const target = layoutModule().statePath(project, 'sessions', editFile(sessionId, actor), env);
         const kept = readJson(target);
         const sent = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : [];
         const real = path.join(realFolderOf(file), path.basename(file));
@@ -228,7 +219,7 @@ export function editNote(project: string, sessionId: unknown, actor: unknown, fi
 // the user's own docs, so its rules attach. A copy without layout.mts attaches as before.
 function isPluginState(project: string, file: string): boolean
 {
-    try { return (require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).underStateOnly(project, file); }
+    try { return layoutModule().underStateOnly(project, file); }
     catch { return false; }
 }
 

@@ -10,44 +10,36 @@
 // memory instead.
 import fs from 'node:fs';
 import path from 'node:path';
+import { AGENTS_PART, FENCE, KEYS, SKILLS_PART } from './pins-constants.mts';
+import type { Log, PinFilesOptions, PinSnapshot } from './pins-types.mts';
 
-type Log = (line: string) => void;
-type PinSnapshot = Map<string, Record<string, string>>;
-interface PinFilesOptions { projectRoot: string; skillsDir: string; agentsDir?: string; agents?: readonly unknown[]; skills?: readonly unknown[] }
+const linesOf = (file: string): string[] | null => { try { return fs.readFileSync(file, 'utf8').split('\n'); } catch { return null; } };
 
-// The value of one key from the LEADING frontmatter block - never from the body, where the same
-// word can appear in prose.
-export function readPin(file: string, key: string): string
+// The index of the key's line in the LEADING frontmatter block, -1 where it has none - never a line of the body, where the
+// same word can appear in prose.
+function pinLine(lines: readonly string[], key: string): number
 {
-    let text: string;
-    try { text = fs.readFileSync(file, 'utf8'); }
-    catch { return ''; }
-    const lines = text.split('\n');
-    if (!/^---\s*$/.test(lines[0] || '')) return '';
-    for (let i = 1; i < lines.length; i += 1)
-    {
-        const line = lines[i] ?? '';
-        if (/^---\s*$/.test(line)) return '';
-        if (line.startsWith(`${key}:`)) return line.slice(key.length + 1).trim();
-    }
-    return '';
+    if (!FENCE.test(lines[0] ?? '')) return -1;
+    const at = lines.findIndex((line, i) => i > 0 && (FENCE.test(line) || line.startsWith(`${key}:`)));
+    return at > 0 && !FENCE.test(lines[at] ?? '') ? at : -1;
 }
 
-// Rewrite the key's line INSIDE the frontmatter block only.
+// The value of one key in the file's frontmatter, '' where the file or the key is not there.
+export function readPin(file: string, key: string): string
+{
+    const lines = linesOf(file) ?? [];
+    return (lines[pinLine(lines, key)] ?? '').slice(key.length + 1).trim();
+}
+
+// Rewrites the key's line in the frontmatter; false where there is none to rewrite.
 export function writePin(file: string, key: string, value: string): boolean
 {
-    let text: string;
-    try { text = fs.readFileSync(file, 'utf8'); }
-    catch { return false; }
-    const lines = text.split('\n');
-    if (!/^---\s*$/.test(lines[0] || '')) return false;
-    for (let i = 1; i < lines.length; i += 1)
-    {
-        const line = lines[i] ?? '';
-        if (/^---\s*$/.test(line)) return false;
-        if (line.startsWith(`${key}:`)) { lines[i] = `${key}: ${value}`; fs.writeFileSync(file, lines.join('\n')); return true; }
-    }
-    return false;
+    const lines = linesOf(file) ?? [];
+    const at = pinLine(lines, key);
+    if (at < 0) return false;
+    lines[at] = `${key}: ${value}`;
+    fs.writeFileSync(file, lines.join('\n'));
+    return true;
 }
 
 // Every locally-installed pin-bearing target: the manifest's agents, and each selected skill's
@@ -69,8 +61,6 @@ export function pinFiles({ projectRoot, skillsDir, agentsDir = path.join(project
     return out;
 }
 
-const KEYS = ['model', 'effort'];
-
 export function snapshotPins({ files, log = () => {} }: { files: readonly string[]; log?: Log }): PinSnapshot
 {
     const snapshot: PinSnapshot = new Map();
@@ -87,10 +77,10 @@ export function snapshotPins({ files, log = () => {} }: { files: readonly string
 const display = (file: string): string =>
 {
     const at = file.replace(/\\/g, '/');
-    const agents = at.indexOf('/.claude/agents/');
-    if (agents >= 0) return `agents/${at.slice(agents + 16)}`;
-    const skills = at.indexOf('/skills/');
-    if (skills >= 0) return `skills/${at.slice(skills + 8)}`;
+    const agents = at.indexOf(AGENTS_PART);
+    if (agents >= 0) return `agents/${at.slice(agents + AGENTS_PART.length)}`;
+    const skills = at.indexOf(SKILLS_PART);
+    if (skills >= 0) return `skills/${at.slice(skills + SKILLS_PART.length)}`;
     return file;
 };
 

@@ -1,23 +1,23 @@
-// docs-read.mts - the section reader: the parse of a doc file, the overlay and conflict views and the committed blobs. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
+// docs-read.mts - the section reader: the parse of a doc file, the overlay and conflict views, the three-way merge and the committed blobs. Part of the docs engine, copied beside docs-command.mts (the 350-line cap).
 // Every function that reads the instance's state takes it as its first parameter (ctx): this part holds no state of its own.
-import { COVERS, HEAD_SNIFF_CHARS, HISTORY, ID, PORCELAIN_CAP, STAMP, globList, key, matches, messageOf, norm, safe, safeRead, slug } from './docs-base.mts';
-import type { Heading, OverrideRange, Section } from './docs-base.mts';
+import { COVERS, HEAD_SNIFF_CHARS, HISTORY, ID, PORCELAIN_CAP, STAMP } from './docs-constants.mts';
+import { docLines, globList, key, matches, messageOf, norm, safe, safeRead, slug } from './docs-base.mts';
+import type { Heading, MergeResult, OverrideRange, Section } from './docs-types.mts';
 import { ensureHeadingAndId, fencer, metaUnder, parseWith, sectionId, stampLineOf, stripStamp, trailingBlanks, withStamp } from './docs-sections.mts';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import type { DocsCtx } from './docs-ctx.mts';
-import { fileDomain, findFile, overlayDir, relKey } from './docs-versioning.mts';
-import { overlayParts } from './docs-write.mts';
-import { merge3 } from './docs-promote.mts';
-import { branch, git, outOfTime } from './docs-repo.mts';
-import { loadWatch } from './docs-watch.mts';
+import { docFiles, fileDomain, findFile, loadWatch, overlayDir, overlayParts, relKey } from './docs-versioning.mts';
+import { branch, budgetMs, git, noteTimeout, outOfTime } from './docs-repo.mts';
 
 export const isHistory = (ctx: DocsCtx, file: string) => relKey(ctx, file).startsWith('history/') || HISTORY.test(safeRead(file).slice(0, HEAD_SNIFF_CHARS));
 
 // Sections run from one heading (## to ####) to the next heading at the same or a higher level; a section's OWN text
 // stops at its first child heading, trailing blank lines dropped, and that is what the size budget measures.
 export function parse(ctx: DocsCtx, file: string, raw: string): Section[] {
-  const lines = raw.split('\n');
+  const lines = docLines(raw.replace(/^\uFEFF/, '')); // a byte order mark would hide a heading on the first line
   const heads: Heading[] = [];
   const inFence = fencer();
   lines.forEach((line, i) => {
@@ -53,6 +53,20 @@ export function sectionOverrides(ctx: DocsCtx, file: string, dir: string | null)
   if (!fs.existsSync(sdir)) return new Map();
   return new Map(fs.readdirSync(sdir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => [e.name.slice(0, -3), path.join(sdir, e.name)]));
 }
+// Three-way merge of three texts through git merge-file; conflicts come back as marked text.
+export function merge3(ctx: DocsCtx, ours: string, base: string, theirs: string, name: string): MergeResult {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-merge-'));
+  try {
+    const trim = (t: unknown) => `${String(t).replace(/\n+$/, '')}\n`;
+    const [a, o, b] = (['mainline', 'base', 'branch'].map((n, i) => { const p = path.join(tmp, n); fs.writeFileSync(p, trim([ours, base, theirs][i])); return p; }) as [string, string, string]);
+    const r = spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-file', '-p', '-L', 'mainline', '-L', 'base', '-L', name, a, o, b], { encoding: 'utf8', timeout: budgetMs(ctx) || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
+    noteTimeout(ctx, r.error);
+    if (r.status === null || r.status > 127) return { error: (r.stderr || 'git merge-file failed').trim() };
+    return { text: r.stdout, conflicts: r.status };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
 const baseText = (ctx: DocsCtx, dir: string, file: string, id: string) => safeRead(path.join(dir, '.base', ...overlayParts(ctx, file, id)));
 
 // What a branch reads for a section it overrides: its own text while mainline still holds the base it started from;
@@ -70,7 +84,7 @@ function withSectionOverrides(ctx: DocsCtx, file: string, raw: string, dir: stri
   const over = sectionOverrides(ctx, file, dir);
   if (!over.size) return { raw, ranges: [] };
   const secs = parse(ctx, file, raw);
-  const lines = raw.split('\n');
+  const lines = docLines(raw);
   const chosen: { s: Section, id: string }[] = [];
   const seen = new Set();
   for (const s of secs) {
@@ -84,21 +98,22 @@ function withSectionOverrides(ctx: DocsCtx, file: string, raw: string, dir: stri
   const ranges: OverrideRange[] = [];
   let at = 0;
   for (const { s, id } of chosen) {
-    out.push(...lines.slice(at, s.start));
+    for (const line of lines.slice(at, s.start)) out.push(line);
     const served = servedText(ctx, (dir as string), file, id, s.text, (over.get(id) as string));
     const body = ensureHeadingAndId(served.text, id, (lines[s.start] as string));
     ranges.push({ start: out.length, end: out.length + body.length, id, path: over.get(id), conflict: served.conflict });
-    out.push(...body, ...Array(trailingBlanks(lines.slice(s.start, s.end))).fill(''));
+    for (const line of body) out.push(line);
+    for (let n = trailingBlanks(lines.slice(s.start, s.end)); n > 0; n -= 1) out.push('');
     at = s.end;
   }
-  out.push(...lines.slice(at));
+  for (const line of lines.slice(at)) out.push(line);
   for (const [id, p] of over) {
     if (seen.has(id)) continue;
     const orphan = Boolean(norm(baseText(ctx, (dir as string), file, id)));
     const body = ensureHeadingAndId(fs.readFileSync(p, 'utf8'), id, `## ${id}`);
     if (out.length && out[out.length - 1] !== '') out.push('');
     ranges.push({ start: out.length, end: out.length + body.length, id, path: p, orphan, added: !orphan });
-    out.push(...body);
+    for (const line of body) out.push(line);
   }
   return { raw: out.join('\n'), ranges };
 }
@@ -131,11 +146,21 @@ export function conflictView(ctx: DocsCtx, ref: unknown, branchName?: string): s
   if (m.error) return `cannot merge: ${m.error}`;
   return `${key(file)}#${id} - mainline against ${label}${m.conflicts ? '' : ' (no conflict left)'}\nSave the reconciled section with: node .claude/hooks/docs.js set ${key(file)}#${id}\n\n${m.text}`;
 }
+// `git status` names a path from the repository's top whatever folder it runs in, and every reader here joins a path to
+// ROOT: in a project below that top the prefix is cut, and a path outside the project is left out.
+export const repoPrefix = (ctx: DocsCtx): string => {
+  if (ctx.PREFIX_CACHE === undefined) ctx.PREFIX_CACHE = fs.existsSync(path.join(ctx.ROOT, '.git')) ? '' : git(ctx, ['rev-parse', '--show-prefix']) || '';
+  return ctx.PREFIX_CACHE;
+};
+// A rename row ('R  old -> new') carries both sides: the old path is otherwise never seen again, so a caller
+// watching it would miss its disappearance. Every other row still yields its one path.
 export const porcelainPaths = (ctx: DocsCtx): string[] => {
+  const prefix = repoPrefix(ctx);
   const all = (git(ctx, ['status', '--porcelain', '--untracked-files=all'], { raw: true }) || '')
     .split('\n').filter(Boolean).flatMap((l) => {
       const rest = l.slice(3);
-      return (rest.includes(' -> ') ? rest.split(' -> ') : [rest]).map((p) => p.replace(/^"|"$/g, ''));
+      return (rest.includes(' -> ') ? rest.split(' -> ') : [rest]).map((p) => p.replace(/^"|"$/g, ''))
+        .filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
     });
   if (all.length <= PORCELAIN_CAP) return all;
   let w = null;
@@ -151,7 +176,7 @@ export const porcelainPaths = (ctx: DocsCtx): string[] => {
 export const blobOf = (ctx: DocsCtx, f: string) => (fs.existsSync(path.join(ctx.ROOT, f)) ? (git(ctx, ['hash-object', f]) || '').slice(0, 12) : '-');
 // One `git hash-object` per file is one PROCESS per file - 800 dirty files measured 4.5s for the snapshot alone,
 // and Stop pays changedSince at the END of every turn until a watch entry hits, so past roughly a thousand dirty
-// files the wired 10s timeout kills the hook and the end-of-session ask silently never fires. `--stdin-paths`
+// files the time limit of the hook ends it and the end-of-session ask silently never fires. `--stdin-paths`
 // hashes the whole list in one process (the same 800 measured at 24ms). A path that is gone never reaches git:
 // ONE missing path fails the whole batch.
 export function blobsOf(ctx: DocsCtx, files: Iterable<string>): Map<string, string> {
@@ -161,7 +186,8 @@ export function blobsOf(ctx: DocsCtx, files: Iterable<string>): Map<string, stri
     if (out.has(f)) continue;
     const there = fs.existsSync(path.join(ctx.ROOT, f));
     out.set(f, there ? '' : '-');
-    if (there) live.push(f);
+    // a nested repository or a moved submodule is a row too: a folder has no blob, and one of them fails the batch
+    if (there && !fs.statSync(path.join(ctx.ROOT, f)).isDirectory()) live.push(f);
   }
   if (!live.length) return out;
   // `--stdin-paths` reads one path per LINE, so a name holding a newline cannot be batched at all.
@@ -171,10 +197,13 @@ export function blobsOf(ctx: DocsCtx, files: Iterable<string>): Map<string, stri
     : git(ctx, ['hash-object', '--stdin-paths'], { raw: true, input: `${live.join('\n')}\n`, stdio: ['pipe', 'pipe', 'ignore'] });
   const rows = hashed === null ? [] : hashed.split('\n').filter(Boolean);
   if (rows.length === live.length) { live.forEach((f, i) => out.set(f, (rows[i] as string).slice(0, 12))); return out; }
-  // git refuses the WHOLE batch over one path it cannot hash (a directory, an unreadable file). One call per file
+  // git refuses the WHOLE batch over one path it cannot hash (an unreadable file). One call per file
   // then: a hiccup costs time rather than reporting every file in the tree as changed.
   // A batch git gave up on for time is no refusal: one process per file then cost the start 31s (a large checkout,
   // 2026-11-23). Past the budget each file keeps '' - unknown - and the caller, reading outOfTime(), uses none of it.
   for (const f of live) { if (outOfTime(ctx)) break; out.set(f, blobOf(ctx, f)); }
   return out;
+}
+export function allSections(ctx: DocsCtx): Section[] {
+  return docFiles(ctx).flatMap((f) => sections(ctx, f));
 }

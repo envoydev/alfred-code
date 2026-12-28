@@ -6,9 +6,9 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { appendedCopy } from '../scripts/seed-sandbox.mts';
 import { spawnSync } from 'node:child_process';
-import { G, HOOKS, TMP, shell } from './shell-writes-fixture.mts';
+import { G, TMP, shell } from './shell-writes-fixture.mts';
 
 // Review 14 (fresh Opus review of 010935fa..2c0a6743), each shape checked against bash 3.2, zsh 5.9, sh and dash with a
 // fake git that logs what ran. `ran(c, sub)`: gitText reads the sub, or marks the command unread (the gates' push).
@@ -100,12 +100,11 @@ test('review 15, 7: a reader failure reaches every consumer as unread', () => {
   const unread = shell.carriedScripts('bash -c "git push"', bad).unread ?? [];
   assert.ok(unread.length && unread.every((u) => u.force), 'the carried entry is forced');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r15-'));
-  const stub = path.join(dir, 'stub.mjs');
-  // an ES module's exports cannot be replaced from outside: a load hook appends the reassignment to the module's own source
+  // an ES module's exports cannot be replaced from outside: the reassignment is appended to the module in a copy of the hooks
   const swapped = "\n;gitText = (raw, cwd) => failedRead(raw, cwd, new RangeError('x'));\n";
-  fs.writeFileSync(stub, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/stack/hooks/shell-writes.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(swapped)} } : r; } });\n`);
+  const copy = path.join(appendedCopy(path.join(dir, 'copy'), 'stack/hooks/shell-writes-git-text.mts', swapped, ['stack/hooks']), 'stack', 'hooks');
   // run in a project of its own, so a block row lands in the temp dir, never the checkout's ledger
-  const guard = (command: string) => verdictOf(spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, path.join(HOOKS, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
+  const guard = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(copy, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
   try {
     assert.strictEqual(guard('git push --force origin main'), 'ask', 'a failed read of a push blocks');
     assert.strictEqual(guard('npm test'), 0, 'a failed read naming no push passes');
@@ -154,6 +153,19 @@ test('stage 1 A4: the dead exports are gone', () => {
 // does not move to <dir>, and `D=<dir> node -e "... '$D/f' ..."` writes no file under <dir>. shellVars leaves a prefix
 // assignment unknown; gitText's callDir and the runtime-script reader must too, or a commit in the project reads as one
 // in a detached scratch checkout and passes ungated.
+// Audit 2026-12-25 B7-6: these wrote into a sibling folder and named no target, where cp, tar and git clone named one.
+test('ditto, zip, 7z and gh repo clone name their destination', () => {
+  const raws = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string }) => t.raw);
+  for (const [c, want] of [
+    ['ditto src ../sib/src', '../sib/src'], ['ditto -c -k src ../sib/a.zip', '../sib/a.zip'], ['ditto a b ../sib/all', '../sib/all'],
+    ['zip -r ../sib/a.zip src', '../sib/a.zip'], ['zip -t 2026-01-01 -r ../sib/a.zip src', '../sib/a.zip'], ['zip --password pw --temp-path /x -r ../sib/a.zip src', '../sib/a.zip'],
+    ['zip a.zip src --out ../sib/b.zip', '../sib/b.zip'], ['7z a -mx9 ../sib/a.7z src', '../sib/a.7z'], ['zip -r out.zip src', 'out.zip'], ['ditto -c -k src out.zip', 'out.zip'],
+    ['zip ../sib/a.zip a b', '../sib/a.zip'],
+    ['gh repo clone o/r ../sib/r', '../sib/r'], ['gh repo clone o/r ../sib/r -- --depth 1', '../sib/r'], ['gh repo clone -u up o/r ../sib/r', '../sib/r'],
+  ] as const) assert.deepStrictEqual(raws(c), [want], c);
+  for (const c of ['ditto --help', 'ditto src', 'zip -r - src', '7z l ../sib/a.7z', '7z x a.7z', 'gh repo clone o/r', 'gh repo clone o/r -- --depth 1', 'gh repo view o/r', 'gh pr list']) assert.deepStrictEqual(raws(c), [], c);
+});
+
 test('a prefix assignment is no literal for the words of its own command', () => {
   // by its long name: the guard resolves a directory natively, and CI's Windows temp is the 8.3 RUNNER~1
   const dir = realLong(fs.mkdtempSync(path.join(TMP, 'prefix-')));

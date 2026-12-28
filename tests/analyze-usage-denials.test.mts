@@ -299,6 +299,19 @@ test('report joins: a folded companion, an unattributed denial, the biggest resu
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// A call's own label can hold a pipe - a Grep alternation, a shell pipeline - and an unescaped one opens a new cell, so the
+// result size landed under the wrong heading.
+test('--report-md: a pipe in a result\'s label stays inside its own cell', () => {
+    const dir = tmp();
+    const file = path.join(dir, 'sess.jsonl');
+    fs.writeFileSync(file, line({ type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z', message: { id: 'm1', model: 'claude-opus-5', usage: usage(1, 0, 10, 1), content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'alpha|beta' } }] } })
+        + line({ type: 'user', timestamp: '2026-07-15T07:00:01.000Z', message: { content: [{ type: 'tool_result', tool_use_id: 'g1', content: 'x'.repeat(4000) }] } }));
+    const md = execFileSync('node', [SCRIPT, file, '--report-md', '--no-conformance'], { encoding: 'utf8' });
+    const row = md.split('\n').find((l) => l.startsWith('| Grep | alpha'));
+    assert.strictEqual(row, '| Grep | alpha\\|beta | ~1.0k | 2026-07-15T07:00:01.000Z |');
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('the window tier names its source, and an abandoned session says so', () => {
     const dir = tmp();
     const file = path.join(dir, 'sess.jsonl');

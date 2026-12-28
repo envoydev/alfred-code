@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Compiled, Dict, ForgeResult, McpOptions, ToolAdapters } from './forge-types.mts';
-import { BRANCH, MERGE, METHODS, PIPELINE, RELEASE, WATCH, armedBy, baseLexicon, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
+import { BRANCH, DOWNLOAD_WORDS, MERGE, METHODS, NUMBER_RE, PIPELINE, RELEASE, WATCH } from './forge-constants.mts';
+import { baseLexicon } from './forge-lexicon.mts';
+import { armedBy, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 import { classifyApi } from './forge-api.mts';
 const require = createRequire(import.meta.url);
 
@@ -45,6 +47,8 @@ function coordinates(inp: Dict): boolean {
   return ['repositoryId', 'repository_id', 'repoId', 'repo_id'].some((k) => (typeof inp[k] === 'string' && inp[k]) || typeof inp[k] === 'number');
 }
 const localOnly = (inp: Dict): boolean => Object.entries(inp).some(([k, v]) => typeof v === 'string' && (LOCAL_KEY.test(k) || (/path|repo|dir/i.test(k) && ABS_PATH.test(v))));
+// Whether any input value, however deep (`{ ids: [3] }`, `{ target: { id: 3 } }`), is a number.
+const numbered = (v: unknown): boolean => typeof v === 'number' || (typeof v === 'string' && NUMBER_RE.test(v)) || (v !== null && typeof v === 'object' && Object.values(v).some(numbered));
 const serverKey = (s: unknown): string => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
 function forgeShaped(c: Compiled, serverName: string, inp: Dict, opts: McpOptions): boolean {
   if (coordinates(inp)) return true;
@@ -67,8 +71,8 @@ export function classifyMcp(c: Compiled, toolName: string, input: unknown, serve
   const selectorWords: string[] = [];
   const flagWords: string[] = [];
   for (const k of Object.keys(inp)) {
-    if (c.selectors.has(k) && typeof inp[k] === 'string') selectorWords.push(...tokens(inp[k]));
-    else if (inp[k] === true) flagWords.push(...tokens(k), k.toLowerCase());
+    if (c.selectors.has(k) && typeof inp[k] === 'string') { for (const word of tokens(inp[k])) selectorWords.push(word); }
+    else if (inp[k] === true) { for (const word of tokens(k)) flagWords.push(word); flagWords.push(k.toLowerCase()); }
   }
   // Every result leaves through here: a ref or release act needs a forge-shaped server; a release is read by its tag, a
   // merge that lands later is armed.
@@ -110,7 +114,11 @@ export function classifyMcp(c: Compiled, toolName: string, input: unknown, serve
     if (!other.length || other.some((w) => c.nounOf.get(w) === 'ref' || c.nounOf.get(w) === 'file' || c.nounOf.get(w) === 'change')) return result(BRANCH, 'known', 'mcp', label, extra);
     return null;
   }
-  if (!verb) return done(unknownOf(nouns, 'mcp', `${label}: names a forge object but no known verb`, extra));
+  // A bare 'pull' downloads ('git_pull', 'pull_image') where nothing else names a change request.
+  // A selector, a number in any input or a tool word of its own may name a change: it is judged.
+  const downloads = nouns.change === 'pull' && extra.change === null && !selectorWords.length && toolWords.every((w) => DOWNLOAD_WORDS.has(w))
+    && !numbered(inp);
+  if (!verb) return done(unknownOf(downloads ? { ...nouns, change: undefined } : nouns, 'mcp', `${label}: names a forge object but no known verb`, extra));
   const concept = conceptOf(verb.cls, nouns, true);
   return concept ? done(result(concept, 'known', 'mcp', label, extra)) : null;
 }

@@ -1,14 +1,13 @@
-// guard-read-whole-file-entry.mts - the steps lifted out of the Shell matcher of guard-read-whole-file-command.mts (Rule L3 of the file-splits plan, task H10).
-// A part of that command: each function is a run of statements, or a nested function, that stood in the matcher's `if`. The statements that block a call (blockCall), the shell-writes.mts requires and the telemetry stay in the command file.
-// The parts hold no state of their own: the command file is imported afresh on every run, so a step reaches per-run state through the cell and takes the locals of the block it came from as parameters.
-import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
+// guard-read-whole-file-entry.mts - the first steps of guard-read-whole-file-shell.mts: the rule notice, the loop sweep, PowerShell's file words and the range cap's spans.
+// A part of guard-read-whole-file-command.mts: it reads the run's cell and keeps no state of its own.
 import { isVar } from './guard-read-whole-file-base.mts';
-import { announceRules, rangeCap } from './guard-read-whole-file-rules.mts';
-import type { CdMatch, SpanFile } from './guard-read-whole-file-types.mts';
+import { GC_BOUND, LOOP_RE, SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
 import { stripHeredocsOf } from './guard-read-whole-file-heredoc.mts';
-import { resolvedPath, lineCountOf, smallLiteralLoop } from './guard-read-whole-file-size.mts';
-import { SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
-import { GC_BOUND, headTailSpan } from './guard-read-whole-file-spans.mts';
+import { announceRules, rangeCap } from './guard-read-whole-file-rules.mts';
+import { builtLoopFiles, lineCountOf, resolvedPath, smallFiles, smallLiteralLoop } from './guard-read-whole-file-size.mts';
+import { headTailSpan } from './guard-read-whole-file-spans.mts';
+import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
+import type { CapSpan, CdMatch, SpanFile } from './guard-read-whole-file-types.mts';
 
 // Runs FIRST and on EVERY Bash call: the convention rules the write targets name, announced once per session.
 export function announceWrites() {
@@ -23,6 +22,7 @@ export function announceWrites() {
     announceRules(stripHeredocsOf(String((guardReadWholeFileState.payload.tool_input || {}).command || '')), extra, cds);
   } catch { /* an injection never breaks the gate */ }
 }
+// The text with every quoted span blanked, index for index.
 export function blankQuoted(text: string) {
   const chars = text.split('');
   for (const [a, b] of guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.quotedSpans(text) : []) for (let i = a; i < b; i++) if (chars[i] !== '\n') chars[i] = ' ';
@@ -56,12 +56,13 @@ export function countedFrom(masked: string, from: number) {
 // The shell loop of a command that cats its own variable over a gated list - the sweep the loop test names - or null.
 export function sweepLoopOf(command: string) {
   const masked = blankQuoted(command);
-  const LOOP_RE = /\bfor\s+([A-Za-z_]\w*)\s+in\b((?:(?!\bdo\b)[\s\S])*?)\bdo\b((?:(?!\bdone\b)[\s\S])*)/dgi;
   for (const m of masked.matchAll(LOOP_RE)) {
     const [listFrom, listTo] = ((m.indices as RegExpIndicesArray)[2] as [number, number]);
     const [bodyFrom, bodyTo] = ((m.indices as RegExpIndicesArray)[3] as [number, number]);
     const list = command.slice(listFrom, listTo);
     const body = masked.slice(bodyFrom, bodyTo);
+    const built: string[] = []; // the files every `cat <dir>/$f<ext>` of the body prints, sized together
+    let first: { var: string, operand: string } | null = null;
     for (const c of body.matchAll(/(?:^|[;&|({\n]|\bthen\b|\belse\b)\s*cat\b/g)) {
       const from = bodyFrom + c.index + c[0].length;
       const stop = masked.slice(from, bodyTo).search(/[;&|<>)\n]/);
@@ -69,16 +70,24 @@ export function sweepLoopOf(command: string) {
       // sized per file only when cat reads the variable itself (`cat "$f"`), never a path built on it (`${d}/SKILL.md`)
       const bare = new RegExp(`^(?:-\\w+\\s+)*["']?\\$(?:\\{${m[1]}\\}|${m[1]}\\b)["']?$`).test(operand);
       if (new RegExp(`\\$\\{?${m[1]}\\b`).test(operand) && (SWEEP_EXT_ANY.test(list) || SWEEP_EXT_ANY.test(operand))
-        && !(bare && smallLiteralLoop(list)) && !countedFrom(masked, from))
-        return { var: m[1], operand: operand.slice(0, 120) };
+        && !(bare && smallLiteralLoop(list)) && !countedFrom(masked, from)) {
+        const sweep = { var: m[1] as string, operand: operand.slice(0, 120) };
+        // the `2` of a `2>/dev/null` behind the operand is the redirect's
+        const files = bare ? null : builtLoopFiles(command, list, m[1] as string, masked[from + stop] === '>' ? operand.replace(/\s+2$/, '') : operand, body);
+        if (!files) return sweep;
+        first ??= sweep;
+        built.push(...files);
+      }
     }
+    if (first && !smallFiles(built)) return first;
   }
   return null;
 }
-// PowerShell's reader: the words after Get-Content / gc / type name the files it prints, or the span it bounds.
+// PowerShell's reader: the words after Get-Content / gc / type (and `cat` on the PowerShell tool) name the files it prints,
+// or the span it bounds. A comma parts two paths, and a `\` is PowerShell's folder separator on every system.
 export function gcFilesOf(gcM: RegExpMatchArray | null, files: string[], gcSpans: SpanFile[]) {
   if (gcM) {
-    const words = (gcM[1] as string).trim().match(/"[^"]+"|'[^']+'|\S+/g) || [];
+    const words = (gcM[1] as string).match(/"[^"]+"|'[^']+'|[^\s,"']+/g) || [];
     // A count is a span like head -n / tail -n (B7-RG1): past THRESHOLD lines it is the dump its Bash twin is, and under
     // it the span joins the range cap; a count that is no number stays a bound, as before.
     const at = words.findIndex((w) => GC_BOUND.test(w));
@@ -90,13 +99,14 @@ export function gcFilesOf(gcM: RegExpMatchArray | null, files: string[], gcSpans
         if (/^-(?:path|literalpath|lp|pspath)$/i.test(w)) continue;
         if (GC_BOUND.test(w)) { k++; continue; }
         if (/^-/.test(w)) { if (/^-(?:encoding|delimiter|readcount|filter|include|exclude|stream|credential)$/i.test(w)) k++; continue; }
-        const file = w.replace(/(?<!\))\)+$/, '').replace(/^["']|["']$/g, '');
+        const file = w.replace(/(?<!\))\)+$/, '').replace(/^["']|["']$/g, '').replace(/\\/g, '/');
         if (bound) gcSpans.push({ f: file, printed: bound, range: bound.range }); else files.push(file);
       }
     }
   }
 }
-export function capSpansOf(capSpans: Array<{ f: string, range: (lc: number) => [number, number] }>) {
+// The literal spans a segment prints, each a row of the range cap where its file is past the threshold.
+export function capSpansOf(capSpans: CapSpan[]) {
   for (const { f, range } of capSpans) {
     const at = resolvedPath(f);
     if (!at) continue;

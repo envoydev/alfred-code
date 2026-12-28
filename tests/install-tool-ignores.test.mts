@@ -5,7 +5,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ensureToolIgnores, removeToolIgnores, prettierUsed, MARK, END } from '../scripts/install/tool-ignores.mts';
+import { ensureToolIgnores, removeToolIgnores, prettierUsed } from '../scripts/install/tool-ignores.mts';
+import { MARK, END } from '../scripts/install/tool-ignores-constants.mts';
 import * as stampModule from '../scripts/install/stamp-command.mts';
 
 const { readToolIgnores } = stampModule;

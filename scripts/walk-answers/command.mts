@@ -13,17 +13,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SESSION_ENV, SESSION_ID_RE } from '../context-gate/constants.mts';
-import { rowKey, readAnswers, readText, today, writeAnswers } from './store.mts';
+import { SESSION_ID_RE } from '../context-gate/constants.mts';
+import { SESSION_ENV } from '../install/run-session-constants.mts';
+import { rowKey, readAnswers, today, writeAnswers } from './store.mts';
 import { rowsOf, stacksLine, unseenRows } from './check.mts';
-import { COMMANDS, FLAG, USAGE } from './constants.mts';
-import type { Env, WalkAnswers } from './types.mts';
+import { COMMANDS, EXIT, FLAG, USAGE } from './constants.mts';
+import type { Args, Env, Out, WalkAnswers } from './types.mts';
+import { readTextOrNull } from '../core/disk-reads.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('../walk-answers.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
-
-type Out = (line: string) => void;
-interface Args { command: (typeof COMMANDS)[number], root: string, found?: string, rows?: string, runHere?: string }
 
 // `--run-here` with no value after it takes the session id from CLAUDE_CODE_SESSION_ID (unset reads as ''): the walk text
 // spells the flag bare, since a call that expands a variable is a call the run-dir gate does not pass.
@@ -62,7 +61,7 @@ function parseArgs(argv: readonly string[], env: Env): Args | null
 // The scan's `stacks` list from a found.json, or null when the file is unreadable or has no such list.
 function stacksOf(file: string): string[] | null
 {
-    const text = readText(file);
+    const text = readTextOrNull(file);
     if (text === null) return null;
     try
     {
@@ -79,14 +78,14 @@ function recordRun(args: Args, answers: WalkAnswers, out: Out): number
     if (args.found !== undefined)
     {
         const stacks = stacksOf(args.found);
-        if (stacks === null) { out(`walk-answers: ${args.found} holds no stacks list`); return 2; }
+        if (stacks === null) { out(`walk-answers: ${args.found} holds no stacks list`); return EXIT.usage; }
         writeAnswers(args.root, { ...answers, stacks: { set: [...new Set(stacks)].sort(), at: today() } });
         out(`recorded: stacks ${stacks.length ? stacks.join(', ') : 'none'}`);
     }
     else if (args.rows !== undefined)
     {
-        const text = readText(args.rows);
-        if (text === null) { out(`walk-answers: ${args.rows} is unreadable`); return 2; }
+        const text = readTextOrNull(args.rows);
+        if (text === null) { out(`walk-answers: ${args.rows} is unreadable`); return EXIT.usage; }
         const keys = rowsOf(text).map(rowKey);
         writeAnswers(args.root, { ...answers, leftRows: addAll(answers.leftRows, keys) });
         out(`recorded: ${keys.length} left rows`);
@@ -95,11 +94,11 @@ function recordRun(args: Args, answers: WalkAnswers, out: Out): number
     {
         const id = args.runHere ?? '';
         // An unset variable arrives as an empty word: nothing to record, and no failure for the walk.
-        if (!SESSION_ID_RE.test(id)) { out('recorded: no run-here (no valid session id)'); return 0; }
+        if (!SESSION_ID_RE.test(id)) { out('recorded: no run-here (no valid session id)'); return EXIT.ok; }
         writeAnswers(args.root, { ...answers, runHere: addAll(answers.runHere, [id]) });
         out('recorded: run here');
     }
-    return 0;
+    return EXIT.ok;
 }
 
 function checkRun(args: Args, answers: WalkAnswers, out: Out): number
@@ -107,14 +106,14 @@ function checkRun(args: Args, answers: WalkAnswers, out: Out): number
     if (args.found !== undefined)
     {
         const stacks = stacksOf(args.found);
-        if (stacks === null) { out(`walk-answers: ${args.found} holds no stacks list`); return 2; }
+        if (stacks === null) { out(`walk-answers: ${args.found} holds no stacks list`); return EXIT.usage; }
         out(stacksLine(answers, stacks));
-        return 0;
+        return EXIT.ok;
     }
-    const text = readText(args.rows ?? '');
-    if (text === null) { out(`walk-answers: ${args.rows ?? ''} is unreadable`); return 2; }
+    const text = readTextOrNull(args.rows ?? '');
+    if (text === null) { out(`walk-answers: ${args.rows ?? ''} is unreadable`); return EXIT.usage; }
     for (const line of unseenRows(text, answers.leftRows, rowKey)) out(line);
-    return 0;
+    return EXIT.ok;
 }
 
 export function run(argv: readonly string[], out: Out = (line) => process.stdout.write(`${line}\n`), env: Env = process.env): number
@@ -123,7 +122,7 @@ export function run(argv: readonly string[], out: Out = (line) => process.stdout
     if (args === null)
     {
         console.error(USAGE);
-        return 2;
+        return EXIT.usage;
     }
     const answers = readAnswers(args.root);
     return args.command === 'check' ? checkRun(args, answers, out) : recordRun(args, answers, out);

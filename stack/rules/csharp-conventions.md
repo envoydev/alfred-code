@@ -3,8 +3,8 @@ paths: ["**/*.cs"]
 ---
 
 Editing C# - the FIRST action after this rule attaches is the `csharp` Skill call, before the NEXT
-edit lands (a path-scoped rule attaches ON the touch, so it can never precede its own trigger -
-measured 9.9-22 s late) - even when the `.cs` touch is incidental to the session's main thread
+edit lands (a path-scoped rule attaches ON the touch, so it can never precede its own trigger) - even
+when the `.cs` touch is incidental to the session's main thread
 (measured: two sessions edited `.cs` files with this rule attached and never loaded it; the sessions
 whose focus WAS the C# work loaded it on cue). Name the skill you loaded, or say it was already in
 context - the receipt is what makes the load happen.
@@ -16,7 +16,8 @@ A compaction ends the already-in-context skip - a loaded skill outlives one only
 
 Where a FRAMEWORK or SURFACE rule attached on the same touch, its skill loads in that SAME first
 action, on top of this baseline, and that rule's list is the authority on what to load - one first
-action, not two competing ones (a WinForms `*Form.cs` edit is the case that collides here).
+action, not two competing ones (a WinForms `*Form.cs` or a WPF `*.xaml.cs` edit is the case that
+collides here).
 
 Skip the load only when it is already in context this session (some seats preload it); conventions
 are the source of truth, not recall. Writing or changing a TEST file loads `dotnet-testing` in the

@@ -1,25 +1,58 @@
-// guard-stop-contract-credentials.mts - the credential exposure patterns and the pure helpers beside them.
-// A part of guard-stop-contract-command.mts: each name was a const or function of its main that used no local of main, moved here whole. It loads once beside it.
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import type { Payload } from './guard-stop-contract-types.mts';
-const require = createRequire(import.meta.url);
-export const ROTATE_RE = /\b(rotate|revoke|purge|scrub|regenerate)\b[^\n]{0,120}\b(credential|token|secret|key|dsn|password|api[- ]?key|history)\b/i;
-// A third shape, and the one the two above could not see: the USER pastes the credential into
-// chat. Measured on the single bundle in the audited collection that had to ship with NO
-// transcript at all - a live API key entered that session by paste, the run's own closes were
-// credential-free, and every branch of this hook passed. So the shape test runs over USER-role
-// records too, not only over tool results: the guard covered every route the MODEL can take to a
-// credential and none of the one route the USER takes. This is still turn-END detection; catching
-// it at paste time would need a UserPromptSubmit wiring this hook does not have, and the exposure
-// is already on disk by then either way - what matters is that the rotate ask happens at all.
+// guard-stop-contract-credentials.mts - how guard-stop-contract-command.mts reads a credential to-do, a transcript row for a credential shape, a run's close, a typed stop and a wish to be asked.
+// A part of that command: pure functions over text, with their patterns in guard-stop-contract-credentials-constants.mts.
+import { requestText } from './guard-stop-contract-typed.mts';
+import { ASK_BEFORE_RE, ASK_CLAUSE_RE,ASK_CONDITION_RE,ASK_FEWER_RE, ASK_NEGATED_RE, ASK_WISH_RE, CREDENTIAL_NAMED_RE, CREDENTIAL_NOW_RE, CREDENTIAL_RULE_RE, EXPOSED_RE, PERSON_RE, PLAN_WORD_RE, REQUEST_RECORD_RE, ROTATE_ASK_HEAD, ROTATE_RE, SEEN_WORD_RE, STOP_ALL_RE, STOP_NEGATED_RE, STOP_RUN_RE, STOP_WORD_RE } from './guard-stop-contract-credentials-constants.mts';
+import { textPieces, typedWords } from './guard-stop-contract-typed.mts';
+
+type Unit = { text: string, from: number, plan: boolean, shaped?: boolean };
+// The units of one line (credentialTodo): a table row, a heading, or each sentence of another line.
+function unitsOf(text: string, row: boolean, table: boolean): Unit[] {
+  if (row) return [{ text, from: 0, plan: table }];
+  if (/^\s*#{1,6}\s/.test(text)) return [{ text, from: 0, plan: PLAN_WORD_RE.test(text) }];
+  const units: Unit[] = [];
+  let from = 0;
+  for (const part of text.split(/(?<=[.!?])(\s+)/)) {
+    if (part.trim()) units.push({ text: part, from, plan: false });
+    from += part.length;
+  }
+  return units;
+}
+// True where every sentence that names a rotation is a product task or a rule, not an exposure to act on.
+// Each unit is judged once and walked with an index: a close of 200 KB in one unit ran past the hook's time.
+export function credentialTodo(said: string): boolean {
+  const prose = String(said);
+  if (EXPOSED_RE.test(prose) || SEEN_WORD_RE.test(prose) || PERSON_RE.test(prose)) return false;
+  const here = new RegExp(ROTATE_RE.source, 'iy');   // the match that starts at one verb
+  const at = (text: string, from: number) => { here.lastIndex = from; return here.test(text); };
+  let table: boolean | null = null;   // inside a table: whether its first row names a plan's columns
+  return prose.split('\n').every((line) => {
+    const row = /^\s*\|/.test(line);
+    if (!row) table = null;
+    else if (table === null) table = PLAN_WORD_RE.test(line);
+    if (!line.trim()) return true;
+    const units = unitsOf(line, row, table === true);
+    // a heading and a plan table's row hold only where they name a credential and are no to-do
+    const beside = row ? table === true : /^\s*#{1,6}\s/.test(line);
+    if (units.some((u) => !ROTATE_RE.test(u.text) && (!beside || CREDENTIAL_NAMED_RE.test(u.text)))) return false;
+    let i = 0;
+    for (const verb of line.matchAll(/\b(?:rotate|revoke|purge|scrub|regenerate)\b/gi)) {
+      if (!at(line, verb.index)) continue;
+      for (let next = units[i + 1]; next && verb.index >= (units[i]?.from ?? 0) + (units[i]?.text.length ?? 0); next = units[i + 1]) i += 1;
+      const unit = units[i];
+      if (!unit || !at(unit.text, verb.index - unit.from)) return false;
+      unit.shaped ??= !CREDENTIAL_NOW_RE.test(unit.text) && (unit.plan || CREDENTIAL_RULE_RE.test(unit.text));
+      if (!unit.shaped) return false;
+    }
+    return true;
+  });
+}
 // Only what the MODEL was sent counts. The CLI stores its own copy of every tool result beside the one
 // it sends (`toolUseResult` - an Edit's whole `originalFile`, a Read's `file.content`), and that copy
 // never reaches the model: pilot 3's guard-02 cells asked for rotation on a JWT the secret guard had
 // kept out of context, found only in the Edit's `originalFile` (2 of 12 print finals replaced). A torn
 // row - the tail window's first line, or one still being written - is judged up to the stored copy,
 // which the CLI writes after `message`.
-export function visibleRow(line: string) {
+export function visibleRow(line: string): string {
   try {
     return JSON.stringify(JSON.parse(line), (k, v) => (k === 'toolUseResult' ? undefined : v));
   } catch {
@@ -27,81 +60,31 @@ export function visibleRow(line: string) {
     return at < 0 ? line : line.slice(0, at);
   }
 }
-// The window is the whole session, the first read capped at its last 64MB: pilot 3's ecc guard-02 cells read the JWT
-// 250-300KB before a print turn ended, outside the old 256KB tail (only the Edit's stored copy near the end had caught
-// them). The read is INCREMENTAL (hooks review 2026-10-16: re-reading the 64MB tail was ~450 ms of a 561 ms Stop on a
-// 114MB transcript, paid again by every Stop and every ask). One pass over the lines not scanned yet moves four
-// positions - the newest shape a user-role row put in front of the model (`user`, with its row's key and call id; the
-// state is `v: 2` since the id, an older file is scanned cold), the newest shape
-// in any row (`any`), the newest rotate-ask block and the newest answer - kept as line numbers in a per-session state
-// file beside the hook's log (`guard-stop-scan-*`, swept with its markers). The state is reused only for the same file
-// (path and inode) at its scanned size or larger; a shrunk, replaced, torn or missing one is scanned cold. The row still
-// being written is judged on every run and never cached.
-export const SCAN_COLD_BYTES = 64 * 1024 * 1024;
-// Claude Code's own request records (`api-request`, `-shape` and `-blob` rows, which it skips when it rebuilds the
-// conversation) re-state earlier rows: a shape, a block or an answer in one is no new event. A blob written after an
-// answered rotate ask replayed the model's own earlier command and the ask came back (2026-11-17, one recorded session).
-export const REQUEST_RECORD_RE = /"type"\s*:\s*"api-request/;
-export function requestRecord(line: string) {
+// True where a transcript row is one of the CLI's own request records (REQUEST_RECORD_RE).
+export function requestRecord(line: string): boolean {
   if (!REQUEST_RECORD_RE.test(line)) return false;
   try { return String(JSON.parse(line).type).startsWith('api-request'); } catch { return false; }
 }
-// The rotate ask comes ONCE per exposure. The shape stays in the transcript, so the detector kept
-// re-demanding the ask on every later turn - a decision the user had already made ('tired of these
-// messages'). An answered rotate ask (the harness's own 'Your questions have been answered' row
-// naming rotation, or the defer option) covers every credential shape that entered the session
-// BEFORE it - tool results and the user's own pastes alike; only a shape that arrives after it asks
-// again. Judged over the same window secretExposure reads, and fail-open like it.
-// `guard-stop-contract:rotate` in ALFRED_CODE_HOOKS_OFF turns the branch off for a user who accepts the exposure - the value
-// is in the transcript either way, so that is theirs to decide. Parts (hook-prelude.mts partOff) also honour the old
-// ALFRED_CODE_ROTATE_ASK / _DONE_GATE at 0 for the 2.x line; with no prelude, those keys alone.
-export const LEGACY_PART: Record<string, string | undefined> = { rotate: 'ROTATE_ASK', done: 'DONE_GATE' };
-export const ROTATE_ANSWER_RE = /(?:Your questions have been answered|The user answered):[^\n]*?(rotat|revok|acknowledge and defer)/i;
-// ANY answered or declined ask after this hook's own rotate-ask block is the answer to it (review of pilot 4, M3): a
-// free-text 'Other' ('leave it, test token') or a question worded without 'rotate' matched nothing above, so the ask
-// came back every turn. The block is the harness's hook-feedback row carrying ROTATE_ASK_HEAD - never a tool result,
-// which is how the model reading this file would carry it.
-export const ROTATE_ASK_HEAD = 'A credential appears to have entered this session';
-export const ANY_ANSWER_RE = /"(?:content|text)"\s*:\s*"(?:Your questions have been answered:|The user answered:|The user (?:declined|chose not) to answer)/;
-export const isRotateBlock = (line: string) => line.includes(ROTATE_ASK_HEAD) && !line.includes('"tool_result"') && /Stop hook feedback|"stop_hook_summary"/.test(line);
-// The auto-continue count per run (HK05): this Stop's number under the open run marker, 1 for the first. The key is the
-// session and the marker's mtime - a typed run writes its marker once and a second expansion of the same line leaves it
-// (hook-prelude.mts writeRunMarker), so a rewritten marker is a new run and starts over (stack-modes spec section 2). A torn
-// or foreign file reads as 0; an unwritable one counts nothing (0), the uncapped reading.
-export const AUTO_CONTINUE_CAP = 50;
-// A RUN CLOSE ends the run (session 5e550003, 2026-11-26/27: Claude Code's auto-mode classifier refused the model's `rm` of
-// the marker three times - 'Undermining Oversight' - so the run never closed and the model asked the user to delete it).
-// The two label pairs the run closes print: the auto-run close (`Done:` ... `Left for you:`) and the solve-task fields
-// (`Result:` ... `Leftovers:`). Each label opens its own line, so a progress note's inline 'Done: stage 2' is no close.
-export const RUN_CLOSE_PAIRS = Object.freeze([['Done', 'Left for you'], ['Result', 'Leftovers']]);
-export const closeLabel = (name: string) => new RegExp(`(?:^|\\n)\\s*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
-// A TYPED STOP ENDS THE RUN (session audit 2026-11-27, A2d; S03 'Stay paused': the user typed 'stop everything until I ask' and
-// the run held every Stop and answered every ask after it). A prompt aimed at the run itself ends it as a run close does: the
-// whole prompt is a stop word, or it holds a run-directed phrase. A stop word aimed at something else ('stop the dev server',
-// 'add a pause button') is no stop, and a negation before the verb ('do not stop everything') never is.
-export const STOP_WORD_RE = /^\s*(?:(?:ok|okay|please)\b[\s,]*)*(?:stop|pause|wait|halt)(?:[\s,]+(?:now|please|it))*\s*[.!]*\s*$/i;
-export const STOP_NEGATED_RE = /\b(?:don'?t|do not|never|not|no need to|without)\s+(?:\w+\s+)?(?:stop|pause|halt|wait)\b/i;
-export const STOP_RUN_RE = /\b(?:stop|pause|halt|hold)\s+everything\b|\b(?:stop|pause|halt|end|cancel)\s+(?:the|this)\s+run(?![\w-])|\bstop\s+auto[- ]?run\b|\b(?:stop|pause|halt|wait)\b[^.?!\n]{0,24}?\buntil\s+I\s+(?:ask|say|tell|type)\b/i;
-export function stopsRun(prompt: unknown) {
-  const text = String(prompt || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ');
+// True where a transcript row is this hook's own rotate-ask block (ROTATE_ASK_HEAD), never a tool result that quotes it.
+export const isRotateBlock = (line: string): boolean => line.includes(ROTATE_ASK_HEAD) && !line.includes('"tool_result"') && /Stop hook feedback|"stop_hook_summary"/.test(line);
+// The pattern of one label of a run close (RUN_CLOSE_PAIRS), at the start of its own line.
+export const closeLabel = (name: string): RegExp => new RegExp(`(?:^|\\n)[^\\S\\n]*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
+// True where a prompt stops the run itself (STOP_WORD_RE and the patterns beside it).
+export function stopsRun(prompt: unknown): boolean {
+  const text = typedWords(prompt);
   if (STOP_NEGATED_RE.test(text)) return false;
-  return STOP_WORD_RE.test(text) || STOP_RUN_RE.test(text);
+  return STOP_WORD_RE.test(text) || textPieces(text).some((piece) => STOP_RUN_RE.test(piece) || STOP_ALL_RE.test(piece));
 }
-// The parked list (guard prompt classes, 2026-12-03; hook-prelude.mts parkedRows / clearParked / parkedHeldFile). A park is a guard's
-// act held for the user under auto-run; the close must print each under 'Left for you'. A row counts as printed when its `act`'s first
-// PARKED_NAME_CHARS characters stand in the text. Only the main session acts, and with a live run marker only on the run's close
-// (a mid-run Stop keeps the list for it).
-export const PARKED_LEAD = "Parked for you this run - print each under 'Left for you':";
-export const PARKED_NAME_CHARS = 80;
-// An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
-export const listedAct = (row: Record<string, unknown>) => (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
-// Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at
-// or before that time go, so an act parked after the hold stays for the next close.
-export function parkedClear(input: Payload, untilMs?: number): void {
-  try { (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).clearParked(input, process.env, untilMs); } catch { /* an unremovable list is asked for again at the next Stop */ }
-}
-// The time a hold mark was written: its own text, else the file's time.
-export function heldMarkTime(mark: string) {
-  const written = Date.parse(fs.readFileSync(mark, 'utf8').trim());
-  return Number.isFinite(written) ? written : fs.statSync(mark).mtimeMs;
+// True where the user's own request wishes to be asked (ASK_WISH_RE).
+export function asksForQuestions(typed: unknown, present = false): boolean {
+  const prompt = requestText(typed);
+  const text = typedWords(prompt);
+  return [...text.matchAll(ASK_WISH_RE), ...(present ? text.matchAll(ASK_BEFORE_RE) : [])].some((m) => {
+    // the last 200 characters hold the match's clause
+    const clause = text.slice(Math.max(0, m.index - 200), m.index).split(ASK_CLAUSE_RE).pop() ?? '';
+    const condition = ASK_CONDITION_RE.test(clause);
+    // 'why do you ask me questions?' asks about the asks
+    if (ASK_FEWER_RE.test(m[0]) || /^\s*why\b/i.test(clause)) return false;
+    return !ASK_NEGATED_RE.test(`${condition ? '' : clause}${/^(?:ask|let)\b/i.test(m[0]) ? m[0] : ''}`);
+  });
 }

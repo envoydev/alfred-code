@@ -158,7 +158,8 @@ the composition rule, and the `BinaryFormatter` migration bridge.
 - Reach other elements with `ElementName` or `RelativeSource` (`Self`, `FindAncestor`), not by
   walking `VisualTreeHelper` from code-behind.
 - WPF binds with `{Binding}`. Compiled bindings (`x:Bind`) are a UWP/WinUI feature that WPF does not
-  have - do not reach for it. Set `x:DataType` only where a tooling analyzer you use consumes it.
+  have - do not reach for it. Nor does it have `x:DataType`: the markup
+  compiler rejects it (`MC3005`). A `DataTemplate` names its type with the plain `DataType`.
 
 Prove a XAML or ViewModel change with `dotnet build` and quote the summary line - an `MC####` error is a markup-compile failure, not a C# one.
 

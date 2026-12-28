@@ -1,5 +1,9 @@
 // The permission-park hook's shapes. Nothing here runs.
 
+// A PermissionRequest payload as it arrives, no member checked, and the environment it is read with.
+export type Payload = Record<string, unknown>;
+export type Env = NodeJS.ProcessEnv;
+
 // What the decision says: nothing (the prompt shows as today), answer the prompt with an allow, or park the call.
 export type ParkVerdict = 'none' | 'allow' | 'park';
 
@@ -19,7 +23,7 @@ export interface ParkFacts
     cwd: string;                    // absolute
     agent: boolean;                 // payload agent_id present
     autoRun: boolean;               // prelude autoRunFor(payload)
-    away: boolean;                  // prelude userAway(payload) - never guard level low
+    away: boolean;                  // prelude userAway(payload) and not heardLately(payload) - never guard level low
     level: string;                  // prelude guardLevel(env)
     walk: boolean;                  // prelude pluginWalkNow(payload) !== ''
     askRule: boolean;               // askRuleIn over every scope
@@ -28,6 +32,7 @@ export interface ParkFacts
     dataRoot: string;               // absolute real path (layout.dataRoot, ALFRED_CODE_DATA_PATH honoured)
     awarenessDir: string | null;    // <docs root>/awareness, real path, when outside dataRoot
     accountSkills: string;          // <config dir>/skills, real path
+    settingsTargets: readonly string[]; // the settings files, real paths: a link's target is where the settings are
     scripts: Record<string, string> | null;   // root package.json scripts; null missing or unparseable
     runBook: string[][];            // allowed run book commands, each [name, ...argv]
     credential: (abs: string) => boolean;     // the secret guard's by-name test
@@ -43,4 +48,13 @@ export interface FlagSpec
     long: readonly string[];
     cluster: RegExp;
     values: Readonly<Record<string, RegExp>>;
+}
+
+// One command of a shell call: its name as the reader gives it (no folder, lower case), its name as written, and its words.
+export interface Call
+{
+    name: string;
+    rawName: string;
+    argv: string[];
+    raw: string[];
 }

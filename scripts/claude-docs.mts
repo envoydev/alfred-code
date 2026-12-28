@@ -1,4 +1,4 @@
-// The repo's own instructions are split: a lean AGENTS.md hub (CLAUDE.md until 2026-11-15) plus path-scoped rules (.claude/rules/repo-*.md)
+// The repo's own instructions are split: a lean AGENTS.md hub plus path-scoped rules (.claude/rules/repo-*.md)
 // that hold the mechanism notes. A test that pins a sentence of those notes reads them through here, so the
 // sentence may live in any of the files. Order is fixed: the hub first, then the rules by name.
 import fs from 'node:fs';

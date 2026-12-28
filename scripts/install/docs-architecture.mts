@@ -1,28 +1,34 @@
-// The docs layer, awareness and architecture: migrateAwareness, the inventory doc, migrateArchitecture and the watch merge.
+// The docs layer, awareness: the awareness layout's move, the inventory doc, the architecture map's move and its watch merge.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { reasonOf } from '../core/ignore-file.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { DATA_ROOT_DEFAULT } from '../../stack/mcp/data-root.mts';
 import { LAYOUT_MOVES, type LayoutMove } from '../../stack/hooks/layout.mts';
-import type { Log, Homes, WatchFile } from './docs-types.mts';
-import { moveKeepingHistory, removeKeepingHistory } from './docs-plans.mts';
-import { moveOverlays, removeOldDomain } from './docs-shipped.mts';
+import type { Log, Homes, KeepFor, WatchFile } from './docs-types.mts';
+import { AGENTS_DOC, ARCH, ARCH_KEYS, ARCH_PENDING, ARCH_SUBS, AWARENESS, AWARENESS_HOMES, AWARENESS_SCRIPT, INVENTORY_RULE, KEY_RENAMES, OLD_AWARENESS_FOLDERS, OLD_DOMAIN_DOCS, OLD_DOMAIN_OTHERS, WATCH_FILE } from './docs-constants.mts';
+import { relPosix } from '../core/paths.mts';
+import { asLf, docsBaseOf, slashed } from './docs-text.mts';
+import { moveKeepingHistory, removeKeepingHistory } from './docs-disk.mts';
+import { moveOverlays, removeOldDomain } from './docs-old-homes.mts';
 import { migrateLayout } from './docs-layout.mts';
-import { respellKeys, keyHits, completedKeys, KEY_RENAMES, ARCH_KEYS, respellFiles, respellTargets, lateKeep, sameNamedFiles, nameForeignRefs, AWARENESS } from './docs-preferences.mts';
+import { keyHits, respellKeys } from './docs-keys.mts';
+import { completedKeys, lateKeep, nameForeignRefs, respellFiles, respellTargets, sameNamedFiles } from './docs-respell.mts';
 
-// Call-time requires, as in docs.mts (an import cycle).
+// The capture's script is loaded at the call: a snapshot may not have the skill.
 const require = createRequire(import.meta.url);
 
-const AGENTS_DOC = 'AGENTS-AWARENESS.md';
-
-const AWARENESS_SCRIPT = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state-command.mts');
-// Each awareness doc's earlier homes, as `[folder, file key]` - newest last, the order the moves above ran.
-const AWARENESS_HOMES: Record<string, Homes> = {
-    'RUN-AND-DEBUG-AWARENESS': [['project-capabilities', 'PROJECT-CAPABILITIES'], ['project-awareness', 'PROJECT-AWARENESS'], ['awareness', 'PROJECT-AWARENESS']],
-    'RELATED-PROJECTS-AWARENESS': [['related-projects', 'RELATED-PROJECTS']],
-};
-const INVENTORY_RULE = 'alfred-agent-awareness.md';
-
+// THE AWARENESS LAYOUT (the user's ruling of 2026-10-16): the inventory, the run book and the sibling doc live in ONE
+// domain, `awareness/`, which ONE generated rule, `alfred-awareness.md`, imports into every session. The file moves are
+// DOCS_MIGRATIONS'; what a plain move leaves broken is here, once each doc sits at its new home and not its old one: the
+// section ids its watch.json and its own text name take the new file key (`PROJECT-CAPABILITIES#build`,
+// `RELATED-PROJECTS#acme`), the branch versions under `.branches/` (local versioning) move to the folder the engine now
+// composes, and an old folder holding nothing else goes. Then the inventory: the capabilities rule's body becomes
+// AGENTS-AWARENESS.md, since a capture never re-runs by itself. Last the rule, written by the capture's own script
+// (`--rule`), so an update and a capture write the same bytes; it removes each rule it supersedes only when that rule
+// still holds the capture's own text - one the user changed is named and kept.
+//
 // `renamed`: this run gave the run book its new name, so the lines a respell leaves (a sibling's first_read:, a file the
 // stack does not own) are named now, once.
 export function migrateAwareness({ projectRoot, base, docsPath, rules = [], renamed = false, log = () => {} }: { projectRoot: string, base: string, docsPath?: string | null | undefined, rules?: string[] | undefined, renamed?: boolean | undefined, log?: Log | undefined })
@@ -34,30 +40,22 @@ export function migrateAwareness({ projectRoot, base, docsPath, rules = [], rena
     out.overlays = moveOverlays(base, keys, AWARENESS, 'awareness', log);
     out.respelled = respellFiles(respellTargets(base, rules), keys, AWARENESS, { projectRoot, label: 'awareness', fix: 're-run /capture-awareness', log, nameHeld: renamed });
     if (renamed) nameForeignRefs({ projectRoot, base, keys: completedKeys(base, AWARENESS, { 'RUN-AND-DEBUG-AWARENESS': KEY_RENAMES['RUN-AND-DEBUG-AWARENESS'] }), log });
-    for (const folder of ['project-capabilities', 'project-awareness', 'related-projects'])
+    for (const folder of OLD_AWARENESS_FOLDERS)
         removeOldDomain(path.join(base, folder), log, { label: 'awareness', docs: OLD_DOMAIN_DOCS, others: OLD_DOMAIN_OTHERS });
     out.agents = inventoryToDoc({ projectRoot, dir, rules, log });
     out.rule = awarenessRule({ projectRoot, docsPath, log });
     return out;
 }
 
-// An old domain folder goes once its doc moved: a `{}` watch.json is the stack's own switch-on (no capture writes an
-// entry into the sibling domain), and an empty `references/` folder holds nothing. Anything else keeps it, and is named
-// - a folder left silently looked like a live domain (the 2026-10-16 matrix: a 0-byte watch.json). Not named: a doc
-// still there (`docs` - its move row said why), and `others` - the run book's credentials file and nested .gitignore,
-// which adoptCredentials and pruneNestedIgnores take later in the run.
-const OLD_DOMAIN_OTHERS = new Set(['credentials.local.env', '.gitignore']);
-const OLD_DOMAIN_DOCS = new Set(['PROJECT-CAPABILITIES.md', 'PROJECT-AWARENESS.md', 'RELATED-PROJECTS.md']);
-
 // 'none' (no inventory rule), 'present' (the doc is there already), 'moved', 'yours' (named), 'failed'. The body moves
 // whole, its frontmatter dropped - the doc is imported, so a frontmatter block would reach every session as text.
-export function inventoryToDoc({ projectRoot, dir, rules = [], log = () => {} }: { projectRoot: string, dir: string, rules?: string[] | undefined, log?: Log | undefined }): 'none' | 'present' | 'moved' | 'yours' | 'failed'
+function inventoryToDoc({ projectRoot, dir, rules = [], log = () => {} }: { projectRoot: string, dir: string, rules?: string[] | undefined, log?: Log | undefined }): 'none' | 'present' | 'moved' | 'yours' | 'failed'
 {
     const file = rules.find((f) => path.basename(f) === INVENTORY_RULE);
     if (!file) return 'none';
     const doc = path.join(dir, AGENTS_DOC);
     if (fs.existsSync(doc)) return 'present';
-    const shown = path.relative(projectRoot, file).split(path.sep).join('/');
+    const shown = relPosix(projectRoot, file);
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch { return 'none'; }
     if (!/<!--\s*policy-rev:/.test(text))
@@ -65,10 +63,10 @@ export function inventoryToDoc({ projectRoot, dir, rules = [], log = () => {} }:
         log(`  !! ${shown} carries no policy stamp, so it is not the capture's own text and was not moved - re-run /capture-awareness`);
         return 'yours';
     }
-    const body = text.replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n+/, '');
+    const body = asLf(text).replace(/^---\n[\s\S]*?\n---\n+/, '');
     try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(doc, body); }
-    catch (err) { log(`  !! docs migration (awareness): ${shown} could not become ${AGENTS_DOC} (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - re-run /capture-awareness`); return 'failed'; }
-    log(`  docs migration (awareness): ${shown} -> ${path.relative(projectRoot, doc).split(path.sep).join('/')} (its body; the rule goes once alfred-awareness.md imports it)`);
+    catch (err) { log(`  !! docs migration (awareness): ${shown} could not become ${AGENTS_DOC} (${reasonOf(err)}) - re-run /capture-awareness`); return 'failed'; }
+    log(`  docs migration (awareness): ${shown} -> ${relPosix(projectRoot, doc)} (its body; the rule goes once alfred-awareness.md imports it)`);
     return 'moved';
 }
 
@@ -77,9 +75,9 @@ function awarenessRule({ projectRoot, docsPath, log = () => {} }: { projectRoot:
 {
     let script;
     try { script = require(AWARENESS_SCRIPT) as typeof import('../../stack/skills/capture-awareness/scripts/awareness-state-command.mts'); }
-    catch (err) { log(`  !! awareness: the capture's script could not be loaded (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - re-run /capture-awareness to write .claude/rules/alfred-awareness.md`); return 'failed'; }
+    catch (err) { log(`  !! awareness: the capture's script could not be loaded (${reasonOf(err)}) - re-run /capture-awareness to write .claude/rules/alfred-awareness.md`); return 'failed'; }
     const said: [string, string][] = [];
-    const docs = String(docsPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const docs = slashed(docsPath);
     const result = script.writeAwarenessRule(projectRoot, { docs, print: false, say: (label: string, value: string) => said.push([label, value]) });
     // The size lines go with a rule this run wrote; an unchanged rule says nothing, but a doc over its budget, every run.
     const wrote = said.some(([label, value]) => label === 'RULE' && /^(?:created|refreshed)\b/.test(value));
@@ -108,12 +106,10 @@ function awarenessRule({ projectRoot, docsPath, log = () => {} }: { projectRoot:
 // branch version the merge brought back under architecture/ (351-m5), and names a path to the old file in a file it does not
 // own (`.alfred/docs/architecture/ARCHITECTURE.md#x`, `../architecture/...` - 351-m4), never rewriting one. No marker, watch
 // merge or rule write. Returns { moved, kept, merged, overlays, respelled, removed }.
-const ARCH = 'architecture';
-const ARCH_PENDING = ['state', 'migrations', 'architecture-move.pending'];
 export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [], log = () => {} }: { projectRoot: string, docsPath?: string | null | undefined, dataPath?: string | null | undefined, rules?: string[] | undefined, log?: Log | undefined })
 {
-    const base = path.resolve(projectRoot, String(docsPath || '').replace(/\/+$/, ''));
-    const marker = path.resolve(projectRoot, String(dataPath || '.alfred'), ...ARCH_PENDING);
+    const base = docsBaseOf(projectRoot, docsPath);
+    const marker = path.resolve(projectRoot, String(dataPath || DATA_ROOT_DEFAULT), ...ARCH_PENDING);
     const old = path.join(base, ARCH);
     const out: { moved: string[], kept: string[], merged: string, overlays: string[], respelled: string[], removed: boolean } = { moved: [], kept: [], merged: 'none', overlays: [], respelled: [], removed: false };
     let isDir = false;
@@ -124,7 +120,7 @@ export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [
         const keys = completedKeys(base, AWARENESS, ARCH_KEYS);
         if (!keys.length) return out;
         const opts = { projectRoot, label: 'awareness', fix: 're-run /alfred-code:update', log };
-        const subs = ['references', 'history'].map((sub) => ([sub, [[ARCH, sub]]] as [string, Homes]));
+        const subs = ARCH_SUBS.map((sub) => ([sub, [[ARCH, sub]]] as [string, Homes]));
         // a branch version a teammate's merge brought back under architecture/ moves first, so the respell reaches it (351-m5)
         out.overlays = moveOverlays(base, [...keys, ...subs], AWARENESS, 'awareness', log);
         const targets = respellTargets(base, rules);
@@ -132,12 +128,12 @@ export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [
         const answered = lateKeep(projectRoot, base);
         const elsewhere = sameNamedFiles(projectRoot, base, [...new Set(keys.flatMap(([, homes]) => homes.map(([, old]) => old)))]);
         const teamFile = (spelled: string): string | undefined => elsewhere.find((rel) => rel === `${spelled}.md` || rel.endsWith(`/${spelled}.md`));
-        const keep = (file: string): (spelled: string) => boolean => (spelled) => answered(file)(spelled) || Boolean(teamFile(spelled));
+        const keep: KeepFor = (file) => (spelled) => answered(file)(spelled) || Boolean(teamFile(spelled));
         // a sub-folder ref a project folder of that name answers (`architecture/references/`) stays as written
-        const subKeep = (file: string): (spelled: string) => boolean => (spelled) => [path.dirname(file), projectRoot].some((dir) => fs.existsSync(path.join(dir, ...spelled.split('/'))));
+        const subKeep: KeepFor = (file) => (spelled) => [path.dirname(file), projectRoot].some((dir) => fs.existsSync(path.join(dir, ...spelled.split('/'))));
         out.respelled = [...new Set([...respellFiles(targets, keys, AWARENESS, { ...opts, late: true, keep }),
             ...respellFiles(targets, subs, AWARENESS, { ...opts, sub: true, keep: subKeep })])];
-        const rel = (file: string): string => path.relative(projectRoot, file).split(path.sep).join('/');
+        const rel = (file: string): string => relPosix(projectRoot, file);
         for (const file of targets)
         {
             let text;
@@ -161,7 +157,7 @@ export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [
     {
         fs.mkdirSync(path.dirname(marker), { recursive: true });
         fs.writeFileSync(marker, `${new Date().toISOString()}\n`);
-        const layout = migrateLayout({ projectRoot, docsPath, dataPath, log, moves: [({ ...row, lintOnly: false } as LayoutMove)], leave: ['watch.json'], tail: false });
+        const layout = migrateLayout({ projectRoot, docsPath, dataPath, log, moves: [({ ...row, lintOnly: false } as LayoutMove)], leave: [WATCH_FILE], tail: false });
         out.moved = layout.moved;
         out.kept = layout.kept;
     }
@@ -183,7 +179,7 @@ export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [
     step(3, () =>
     {
         const keys = [...completedKeys(base, AWARENESS, ARCH_KEYS),
-            ...['references', 'history'].filter((sub) => !fs.existsSync(path.join(old, sub))).map((sub) => ([sub, [[ARCH, sub]]] as [string, Homes]))];
+            ...ARCH_SUBS.filter((sub) => !fs.existsSync(path.join(old, sub))).map((sub) => ([sub, [[ARCH, sub]]] as [string, Homes]))];
         out.overlays = moveOverlays(base, keys, AWARENESS, 'awareness', log);
     });
     step(4, () =>
@@ -191,7 +187,7 @@ export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [
         const keys = completedKeys(base, AWARENESS, ARCH_KEYS);
         out.respelled = respellFiles(respellTargets(base, rules), keys, AWARENESS, { projectRoot, label: 'awareness', fix: 're-run /alfred-code:update', log, strict: true, nameHeld: naming });
         // the moved sub-folders' domain-qualified refs, with step 3's pairs (final review I1)
-        const subs = ['references', 'history'].filter((sub) => !fs.existsSync(path.join(old, sub))).map((sub) => ([sub, [[ARCH, sub]]] as [string, Homes]));
+        const subs = ARCH_SUBS.filter((sub) => !fs.existsSync(path.join(old, sub))).map((sub) => ([sub, [[ARCH, sub]]] as [string, Homes]));
         const more = respellFiles(respellTargets(base, rules), subs, AWARENESS, { projectRoot, label: 'awareness', fix: 're-run /alfred-code:update', log, sub: true });
         out.respelled = [...new Set([...out.respelled, ...more])];
         if (naming) nameForeignRefs({ projectRoot, base, keys, log });
@@ -210,8 +206,8 @@ export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [
 // the moved map sits in a domain the engine reads. Returns 'none' | 'moved' | 'merged' | 'kept'.
 function mergeArchWatch({ base, log }: { base: string, log: Log }): 'none' | 'kept' | 'moved' | 'merged'
 {
-    const archFile = path.join(base, ARCH, 'watch.json');
-    const awFile = path.join(base, AWARENESS, 'watch.json');
+    const archFile = path.join(base, ARCH, WATCH_FILE);
+    const awFile = path.join(base, AWARENESS, WATCH_FILE);
     const exists = (f: string): boolean => { try { fs.lstatSync(f); return true; } catch { return false; } };
     const absentOnly = () => { if (!exists(awFile)) { fs.mkdirSync(path.dirname(awFile), { recursive: true }); fs.writeFileSync(awFile, '{}\n'); } };
     const read = (f: string): string | null => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };

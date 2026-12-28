@@ -127,9 +127,8 @@ test('skills S-10 / S-11 / S-14 / S-19 / S-25: the flow and convention lines say
     assert.doesNotMatch(eslint, /ESLint v9\+\)/, 'S-11: the floor defineConfig needs');
     assert.match(eslint, /ESLint 9\.22\+/);
     assert.match(flat('stack/skills/task-verify-code/references/commit-gate-receipt.md'), /written only after the commit checkpoint's security half ran \(alfred-security\.md\)/, 'S-14');
-    const coverage = flat('stack/skills/loop-test-coverage-quality/SKILL.md');
-    const acts = coverage.slice(coverage.indexOf('Each substantial item runs'));
-    assert.match(acts, /^Each substantial item runs five acts in order:/, 'S-19');
+    const acts = flat('stack/skills/loop-quality/references/substantial-tier.md');
+    assert.match(acts, /five steps in order, none of them optional/, 'S-19');
     assert.match(flat('stack/skills/capture-usage-report/SKILL.md'), /\(init, update, configure, validate, status, uninstall; `setup` before 2026-10-17\)/, 'S-25');
 });
 
@@ -143,7 +142,7 @@ test('commands T2-09: status prints the Environment rows from meta/environment.j
     for (const row of JSON.parse(read('meta/environment.json')).env) assert.doesNotMatch(t, new RegExp(`^\\| ${row.key} \\|`, 'm'), `${row.key} is copied`);
     assert.doesNotMatch(t, /^\| autoMemoryEnabled \|/m);
     assert.doesNotMatch(t, /^\| CONTEXT7_API_KEY \(account env\) \|/m);
-    assert.match(read('scripts/status-tables-report.mts'), /'meta', 'environment\.json'/);
+    assert.match(read('scripts/status-tables/report.mts'), /'meta', 'environment\.json'/);
 });
 
 // commands T2-13: validate's step 2 carried a near-verbatim copy of init's stack-marker list, a second home that drifts.
@@ -155,5 +154,5 @@ test('commands T2-13: the stack-marker list has one home, read by init and valid
         assert.doesNotMatch(t, /^- `\*\.csproj` \/ `\*\.sln` -> \.NET/m, `${rel} still copies the list`);
         assert.match(t, /references\/stack-detection\.md/, `${rel} reads the list`);
     }
-    assert.match(read('setup-plugin/commands/init.md'), /init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md` in ONE Bash `cat`/);
+    assert.match(read('setup-plugin/commands/init.md'), /init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md`(?: and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/agents-ask\.md`)? in ONE Bash `cat`/);
 });

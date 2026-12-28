@@ -183,8 +183,16 @@ test('explain-topic: the walkthrough itself is written to the ASD-STE100 writing
 
 test('interaction rule: a topic explanation that did not land goes to the explainer\'s second try', () => {
   const r = flat(read('stack/rules/alfred-interaction.md'));
-  assert.match(r, /When the user does not understand a topic explained to them, in any words \('I don't get it', 'explain it simpler'\), the FIRST action is the `habits-explain-topic` Skill call: its second try asks the format \(a page with diagrams, chat or a video\) and leads with the picture\. After a status, a plan or a design answer, 'I haven't understood' means plainer at the same length\./);
+  assert.match(r, /When the user does not understand a topic explained to them, in any words \('I don't get it', 'explain it simpler'\), the FIRST action is the `habits-explain-topic` Skill call\. After a status, a plan or a design answer, 'I haven't understood' means plainer at the same length\./);
 });
+
+// A browser tool refuses a `file:` page, so the render step leads with the headless screenshot and ends by closing
+// what it opened - in both places the step stands.
+for (const file of ['SKILL.md', 'references/plan-page.md']) {
+  test(`explain-topic: the ${file} render step names the headless screenshot first and closes each browser`, () => {
+    assert.match(flat(read(`${SKILL}/${file}`)), /4\. Render it where the run can: take a screenshot with a headless browser first\. A browser tool can refuse a `file:` page\. Look at it, then close each browser this run opened, with no ask\./);
+  });
+}
 
 // 2026-11-19: the explainer names the house budget exactly and uses the three labels of the interaction rule.
 test('explain-topic: the budget is named exactly and the confidence labels match the rule', () => {

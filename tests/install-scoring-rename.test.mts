@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { variablesOf } from '../stack/hooks/layout.mts';
 import { seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
+import { heldFile, heldValues } from './variables-fixture.mts';
 
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
 type Json = ReturnType<typeof JSON.parse>;
@@ -24,6 +25,17 @@ const KEPT = ['SCORER_s1', 'SCORING-s1', 'scoring', 'scorer-notes', 'scorers', '
 const readJson = (file: string): Json => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
 const writeJson = (file: string, v: unknown): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(v, null, 2)}\n`); };
 const OLD = /ALFRED_CODE_SCORER/;
+// The file an older install held: this tree's install writes variables.json, so the case turns it into the dotenv .variables of 3.28.0
+// and earlier (the same values but the scoring keys, then `extra` lines) - the old state the update must carry on reading. Returns its path.
+const asOldInstall = (repo: string, extra: string): string =>
+{
+    const dir = path.join(repo, '.alfred');
+    const values = Object.entries(heldValues(dir)).filter(([key]) => !/^ALFRED_CODE_SCOR(?:ING|ER)_(?:LEVEL|OUTPUTS)$/.test(key));
+    fs.rmSync(heldFile(dir));
+    const old = path.join(dir, '.variables');
+    fs.writeFileSync(old, `${values.map(([key, value]) => `${key}=${value}`).join('\n')}\n${extra}`);
+    return old;
+};
 
 test('an update removes the session state written under the old names, and nothing beside it', POSIX_ONLY, () =>
 {
@@ -95,8 +107,7 @@ test('an update renames the four variables in every file that holds them', POSIX
             if (i === 0)
             {
                 // as an older install holds them: no new key in the file this tree's install seeded, so none shadows a planted old one
-                const text = fs.readFileSync(vars, 'utf8').split('\n').filter((l) => !/^ALFRED_CODE_SCOR(?:ING|ER)_(?:LEVEL|OUTPUTS)=/.test(l)).join('\n');
-                fs.writeFileSync(vars, `${text.replace(/\n*$/, '\n')}ALFRED_CODE_SCORER_LEVEL=90\n`);
+                asOldInstall(repo, 'ALFRED_CODE_SCORER_LEVEL=90\n');
                 const l = readJson(local); l.env = { ...(l.env || {}), ALFRED_CODE_SCORER_ROUNDS: '5' }; writeJson(local, l);
                 const s = readJson(shared); s.env = { ...(s.env || {}), ALFRED_CODE_SCORER_OUTPUTS: 'root-cause' }; writeJson(shared, s);
                 return null;
@@ -158,8 +169,7 @@ test('a local-scope update over a tracked .variables leaves the file alone', POS
             const local = path.join(repo, '.claude', 'settings.local.json');
             if (i === 0)
             {
-                const text = fs.readFileSync(vars, 'utf8').split('\n').filter((l) => !/^ALFRED_CODE_SCOR(?:ING|ER)_LEVEL=/.test(l)).join('\n');
-                fs.writeFileSync(vars, `${text.replace(/\n*$/, '\n')}ALFRED_CODE_SCORER_LEVEL=90\n`);
+                asOldInstall(repo, 'ALFRED_CODE_SCORER_LEVEL=90\n');
                 git(repo, 'add', '-f', '--', vars);
                 git(repo, 'commit', '-qm', 'vars');
                 return fs.readFileSync(vars);

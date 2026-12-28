@@ -1,24 +1,22 @@
 // The generated rules, and the re-spelling of renamed names in a project's files.
 import fs from 'node:fs';
 import path from 'node:path';
-import { respellKeys, ownFileRef, respellTargets } from './docs.mts';
+import { respellKeys, ownFileRef } from './docs.mts';
 import type { Logger } from './plugins-command.mts';
 import { INSTRUCTION_FILES } from './seeds-constants.mts';
 import type { Keys } from './docs.mts';
-import { GENERATED_FILES, LEGACY_GENERATED, AWARENESS_SUCCEEDS } from './selection-constants.mts';
-import { escapeRegExp } from './selection-lines.mts';
-import type { Renamed, PlanRow, Dirent } from './selection-types.mts';
+import { AWARENESS_DOCS, AWARENESS_SUCCEEDS, DESKTOP_CALLS, GENERATED_FILES, GENERATED_RULES, LEGACY_GENERATED } from './selection-constants.mts';
+import type { Renamed, PlanRow } from './selection-types.mts';
+import { relPosix } from '../core/paths.mts';
+import { escapeRegExp } from '../core/values.mts';
+import { AGENTS_DOC } from './docs-constants.mts';
 
-// The awareness docs an update re-spells beside the generated rules: the capture writes them, so they name the stack's
-// own skills and docs root too - the run book under either name (the 2026-10-29 split renamed it), never the user's own
-// USER-AWARENESS.md, which the stack never writes. `agentsOnly`: the inventory alone, which names the seats.
-const AWARENESS_DOCS = ['AGENTS-AWARENESS.md', 'PROJECT-INFO-AWARENESS.md', 'RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md', // the run book's legacy name
-    'RESOURCES-AWARENESS.md', 'RELATED-PROJECTS-AWARENESS.md'];
+// The awareness docs on disk (AWARENESS_DOCS). `agentsOnly`: the inventory alone, which names the seats.
 export function awarenessDocs(projectRoot: string, docsPath: string | null | undefined, { agentsOnly = false }: { agentsOnly?: boolean | undefined } = {}): string[]
 {
     if (!docsPath) return [];
     const dir = path.resolve(projectRoot, String(docsPath), 'awareness');
-    return (agentsOnly ? ['AGENTS-AWARENESS.md'] : AWARENESS_DOCS)
+    return (agentsOnly ? [AGENTS_DOC] : AWARENESS_DOCS)
         .map((n) => path.join(dir, n)).filter((p) => fs.existsSync(p));
 }
 
@@ -140,7 +138,7 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
     {
         let text: string;
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
-        const rel = path.relative(projectRoot, file).split(path.sep).join('/');
+        const rel = relPosix(projectRoot, file);
         const lines = text.split('\n');
         lines.forEach((before, i) =>
         {
@@ -158,28 +156,7 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
     return plan;
 }
 
-// The files a section-key respell names and never rewrites: the project's AGENTS.md / CLAUDE.md and every .md under the
-// docs root that is no domain doc, generated rule or branch version the update rewrites itself (docs.mts respellTargets) -
-// a plan, the work folders, the user's own USER-AWARENESS.md.
-export function foreignRefFiles(projectRoot: string, docsBase: string): string[]
-{
-    const own = new Set(respellTargets(docsBase));
-    const out: string[] = [];
-    const walk = (dir: string) =>
-    {
-        let entries: Dirent[];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)))
-        {
-            const at = path.join(dir, e.name);
-            if (e.isDirectory()) { if (!(dir === docsBase && e.name === '.branches')) walk(at); }
-            else if (e.isFile() && e.name.endsWith('.md') && !own.has(at)) out.push(at);
-        }
-    };
-    walk(docsBase);
-    return [...instructionFiles(projectRoot), ...out];
-}
-
+// Writes a plan's lines. A line that no longer reads as planned (edited since the dry run) is left alone and named in `stale`.
 export function respellOwnApply({ projectRoot, plan }: { projectRoot: string; plan: PlanRow[] }): { file: string; lines: number; stale: number[] }[]
 {
     const byFile = new Map<string, PlanRow[]>();
@@ -189,7 +166,6 @@ export function respellOwnApply({ projectRoot, plan }: { projectRoot: string; pl
     {
         const file = path.join(projectRoot, ...rel.split('/'));
         const lines = fs.readFileSync(file, 'utf8').split('\n');
-        // A line that no longer reads as planned (edited since the dry run) is left alone and named.
         const stale = rows.filter((r) => lines[r.line - 1] !== r.before);
         for (const r of rows) if (lines[r.line - 1] === r.before) lines[r.line - 1] = r.after;
         fs.writeFileSync(file, lines.join('\n'));
@@ -213,11 +189,11 @@ export function respellRenamed({ projectRoot, renamed, docsPath = '', owned = ()
     const patterns = respellPatterns(renamed);
     if (!patterns) return 0;
     const { re, nameRe, swap } = patterns;
-    const rel = (file: string): string => path.relative(projectRoot, file).split(path.sep).join('/');
+    const rel = (file: string): string => relPosix(projectRoot, file);
     const instructions = instructionFiles(projectRoot);
     let total = 0;
     // removed as a superseded rule, never re-spelled (spec 2026-10-29 5 step 7)
-    const kept = generatedRules(projectRoot).filter((file) => path.basename(file) !== 'alfred-architecture.md'); // the retired marker
+    const kept = generatedRules(projectRoot).filter((file) => path.basename(file) !== `${GENERATED_RULES.architecture}.md`); // the retired marker
     for (const file of [...instructions, ...kept, ...awarenessDocs(projectRoot, docsPath)])
     {
         let text: string;
@@ -249,8 +225,8 @@ export function respellRenamed({ projectRoot, renamed, docsPath = '', owned = ()
 export function respellRosterSeats({ projectRoot, core, docsPath = '', log = () => {}, note = () => {} }: { projectRoot: string; core: string; docsPath?: string | undefined; log?: Logger | undefined; note?: Logger | undefined }): number
 {
     // The inventory doc since 2026-10-16; the rule it replaced while an update has not moved it yet.
-    const file = awarenessDocs(projectRoot, docsPath, { agentsOnly: true })[0] || path.join(projectRoot, '.claude', 'rules', 'alfred-agent-awareness.md');
-    const shown = path.relative(projectRoot, file).split(path.sep).join('/');
+    const file = awarenessDocs(projectRoot, docsPath, { agentsOnly: true })[0] || path.join(projectRoot, '.claude', 'rules', `${GENERATED_RULES['agent-capabilities']}.md`);
+    const shown = relPosix(projectRoot, file);
     let text: string;
     try { text = fs.readFileSync(file, 'utf8'); } catch { return 0; }
     const lines = text.split('\n');
@@ -273,5 +249,64 @@ export function respellRosterSeats({ projectRoot, core, docsPath = '', log = () 
     try { fs.writeFileSync(file, lines.join('\n')); }
     catch (err) { note(`${shown} names ${changed} seat(s) under the old ${core}:<seat> spelling and could not be re-spelled (${(err as Error).message}) - re-run /capture-awareness`); return 0; }
     log(`  roster: ${shown} - ${changed} seat name(s) re-spelled bare, as the linked seats resolve`);
+    return changed;
+}
+
+// THE DESKTOP ROWS' GUARD CLAIM. The captures of 3.11.0 to 3.28.0 stamped 'no guard' into the inventory's two desktop rows,
+// though `guard-web-command.js`, where the project installs it, judges part of both calls (downloaded, pasted and encoded
+// code). Only a capture rewrites that doc, so an update swaps the phrase for the one the capture's routing map
+// (`references/agents.md`) holds now. A phrase the user reworded, any other line and the line ends stay as written, and a
+// second run finds nothing.
+// A temp file beside the doc, then a rename over it: a write that fails midway keeps the old doc. A link is written
+// through to its real file, and the file keeps its mode. A read-only file is the user's mark: a rename would get round it.
+function replaceFile(file: string, bytes: Buffer): void
+{
+    const target = fs.realpathSync(file);
+    fs.accessSync(target, fs.constants.W_OK);
+    const mode = fs.statSync(target).mode & 0o7777;
+    const temp = `${target}.${process.pid}.tmp`;
+    const fd = fs.openSync(temp, 'wx', mode); // a temp file already there is not this call's: it stays
+    try
+    {
+        try { fs.writeFileSync(fd, bytes); }
+        finally { fs.closeSync(fd); }
+        fs.chmodSync(temp, mode); // the open takes the umask
+        fs.renameSync(temp, target);
+    }
+    catch (err)
+    {
+        try { fs.rmSync(temp, { force: true }); } catch { /* the first failure is the one reported */ }
+        throw err;
+    }
+}
+export function respellDesktopRows({ projectRoot, docsPath = '', log = () => {}, note = () => {} }: { projectRoot: string; docsPath?: string | undefined; log?: Logger | undefined; note?: Logger | undefined }): number
+{
+    const file = awarenessDocs(projectRoot, docsPath, { agentsOnly: true })[0];
+    if (!file) return 0;
+    const shown = relPosix(projectRoot, file);
+    let changed = 0;
+    let inRouting = false;
+    let fence = '';
+    try
+    {
+        // latin1 maps each byte to one character, so a byte that is not UTF-8 survives the round trip; the phrases are ASCII
+        const out = fs.readFileSync(file, 'latin1').split('\n').map((line) =>
+        {
+            // a fenced block is quoted text; its closer is as long as the opener and carries no info string
+            const [, mark, info] = /^\s*(`{3,}|~{3,})([\s\S]*)$/.exec(line) ?? [];
+            if (fence) { if (mark?.startsWith(fence) && !info?.trim()) fence = ''; return line; }
+            if (mark) { fence = mark; return line; }
+            if (/^## /.test(line)) inRouting = /^## MCP routing\s*$/.test(line);
+            const call = inRouting && DESKTOP_CALLS.find(([row]) => line.startsWith(row))?.[1];
+            if (!call) return line;
+            const now = line.replaceAll(`${call} with no guard in front of it - only on the user's ask`, () => `${call} with at most the web-command guard in front of it - only on the user's ask`);
+            if (now !== line) changed += 1;
+            return now;
+        });
+        if (!changed) return 0;
+        replaceFile(file, Buffer.from(out.join('\n'), 'latin1'));
+    }
+    catch (err) { note(`${shown} may still say that no guard judges the desktop servers' calls and could not be updated (${(err as Error).message}) - re-run /capture-awareness`); return 0; }
+    log(`  desktop rows: ${shown} - ${changed} row(s) now name the web-command guard`);
     return changed;
 }

@@ -16,7 +16,7 @@ const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 const verifierOf = (stack: string): string => `stack/agents/${stack}-verifier.md`;
 const VERIFIERS: readonly [string, string, string] = [verifierOf('browser-extension'), verifierOf('web-angular'), verifierOf('ionic-angular')];
 const PROTOCOL = 'stack/skills/task-solve-cross/references/domain-trio-protocol.md';
-const VENDORED_IN = ['loop-code-quality', 'loop-architecture-quality', 'loop-test-coverage-quality', 'task-build-from-scratch'];
+const VENDORED_IN = ['loop-quality', 'task-build-from-scratch'];
 const OUTPUT_PROTOCOL = 'stack/skills/task-solve-cross/references/agent-output-protocol.md';
 const FIXTURE = 'verifier-e2e-deferred';
 const AGENT_DESCRIPTION_CAP = 300;

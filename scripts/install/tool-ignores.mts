@@ -13,40 +13,10 @@
 // is rewritten.
 import fs from 'node:fs';
 import path from 'node:path';
-import * as jsonFile from './json-file.mts';
+import { readJson } from './json-file.mts';
+import { END, MARK, PRETTIER_CONFIGS } from './tool-ignores-constants.mts';
+import type { Block, EnsureOptions, RemoveOptions, Tool } from './tool-ignores-types.mts';
 
-const { readJson } = jsonFile;
-
-type Say = (message: string) => void;
-interface Tool {
-    file: string;
-    create?: (projectRoot: string) => boolean;
-}
-interface Block {
-    at: number;
-    end: number;
-}
-interface EnsureOptions {
-    projectRoot: string;
-    root: string;
-    prior?: Record<string, string>;
-    skipTracked?: boolean;
-    tracked?: (file: string) => boolean;
-    log?: Say;
-    note?: Say;
-}
-interface RemoveOptions {
-    projectRoot: string;
-    record?: Record<string, string>;
-    log?: Say;
-    note?: Say;
-}
-
-export const MARK = "# alfred-code: the stack's data and copies, never this project's code - the installer keeps this block";
-export const END = '# alfred-code: end';
-
-const PRETTIER_CONFIGS = ['.prettierrc', ...['json', 'json5', 'yaml', 'yml', 'toml', 'js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].map((x) => `.prettierrc.${x}`),
-    ...['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].map((x) => `prettier.config.${x}`)];
 export function prettierUsed(projectRoot: string): boolean
 {
     if (PRETTIER_CONFIGS.some((f) => fs.existsSync(path.join(projectRoot, f)))) return true;

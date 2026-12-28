@@ -21,22 +21,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { BRAND } from './brand.mts';
-
-type PluginsRootReader = typeof import('../../stack/skills/capture-preferences/scripts/plugins-root.mts');
-type Env = NodeJS.ProcessEnv;
-interface Revision { sha: string; ref: string }
-export interface Snapshot
-{
-    dir: string; owned: boolean; route: 'provided' | 'plugin-cache' | 'release-archive' | 'clone'; sha: string; ref: string; repoUrl: string | undefined;
-}
-export interface SourceOptions
-{
-    configDir: string; sourceDir?: string | undefined; repoUrl: string; env?: Env | undefined;
-    log?: ((line: string) => void) | undefined; note?: ((line: string) => void) | undefined;
-    fetchArchive?: (() => string | null) | undefined;
-    clone?: (() => { dir: string; sha?: string; ref?: string } | null) | undefined;
-    gitRevision?: ((dir: string) => { sha: string; ref: string; remote: string } | null) | undefined;
-}
+import { ORPHAN_MARK, RELEASE_SOURCE_FILE } from './source-constants.mts';
+import type { Env, PluginsRootReader, Revision, Snapshot, SourceOptions } from './source-types.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -81,7 +67,7 @@ function readReleaseSource(dir: string): Revision
 {
     try
     {
-        const text = fs.readFileSync(path.join(dir, 'RELEASE-SOURCE'), 'utf8');
+        const text = fs.readFileSync(path.join(dir, RELEASE_SOURCE_FILE), 'utf8');
         const field = (k: string) => (text.match(new RegExp(`^${k}:\\s*(.+)$`, 'm')) || [])[1]?.trim() || '';
         return { sha: field('sha'), ref: field('ref') };
     }
@@ -111,11 +97,6 @@ function readRevision(dir: string): Revision
     return { sha: tag, ref: tag };
 }
 
-// The newest valid entry across EVERY marketplace. A machine can have the stack cached under more
-// than one marketplace name, and the newest of them is the one the enabled plugins run from.
-//
-// An orphaned dir (the CLI marks one `.orphaned_at` but keeps its files) is never the snapshot - a
-// stale copy would install the release this run is replacing.
 // The plugins root Claude Code keeps the cache, known_marketplaces.json and installed_plugins.json under: <config>/plugins
 // unless CLAUDE_CODE_PLUGIN_CACHE_DIR moves it (E-batch READER-1 / READER-3). The one reader is plugins-root.mts, which sits
 // in every snapshot the installer runs from (the plugin cache, the release archive and a clean export are the whole repo);
@@ -129,6 +110,11 @@ export function pluginsBase(configDir: string, env: Env = process.env): string
     return reader && typeof reader.pluginsRoot === 'function' ? reader.pluginsRoot(env, configDir) : path.join(configDir, 'plugins');
 }
 
+// The newest valid entry across EVERY marketplace. A machine can have the stack cached under more
+// than one marketplace name, and the newest of them is the one the enabled plugins run from.
+//
+// An orphaned dir (the CLI marks one `.orphaned_at` but keeps its files) is never the snapshot - a
+// stale copy would install the release this run is replacing.
 export function pluginCache(configDir: string, env: Env = process.env): string | null
 {
     const base = path.join(pluginsBase(configDir, env), 'cache');
@@ -148,7 +134,7 @@ export function pluginCache(configDir: string, env: Env = process.env): string |
         {
             if (!v.isDirectory()) continue;
             const dir = path.join(entryDir, v.name);
-            if (!isValidSource(dir) || fs.existsSync(path.join(dir, '.orphaned_at'))) continue;
+            if (!isValidSource(dir) || fs.existsSync(path.join(dir, ORPHAN_MARK))) continue;
             if (!best || compareVersions(v.name, bestVersion) > 0) { best = dir; bestVersion = v.name; }
         }
     }

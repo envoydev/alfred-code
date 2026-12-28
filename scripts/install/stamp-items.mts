@@ -2,18 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson } from './json-file.mts';
+import { ITEM_NAME } from './stamp-constants.mts';
 
 // N1 (R58 fix round 2, security): a stamp is a project file a clone can fill with ANY text, so a
 // name it records - a skill, a seat or a rule - is validated before it ever reaches a path join, a
-// copy, a printed 'rm -rf' or a selection line: library-check.js's rows,
-// library-stamp.js's session echo, derive-state-command.mts's stampCarried. One path segment, the shape the
+// copy, a printed 'rm -rf' or a selection line: library-check-command.mts's rows,
+// library-stamp.js's session echo, derive-state/effects.mts's stampCarried. One path segment, the shape the
 // installer itself gives an item name (lowercase letters, digits, dot, underscore, hyphen, starting
 // with a letter or digit); never empty, never '.' or '..', no '/' or '\'. The regex alone already
 // excludes a traversal segment, but the containment check is what actually gates behaviour - a name
 // that passes the shape check is checked AGAIN after joining, so a resolved path landing anywhere
 // but directly inside the dir it was joined into is rejected too. With no dir (a name that becomes
 // a selection line, not a path) the shape check is the whole test.
-const ITEM_NAME = /^[a-z0-9][a-z0-9._-]*$/;
 export function validItemName(name: unknown, dir?: string)
 {
     if (typeof name !== 'string' || name === '.' || name === '..' || !ITEM_NAME.test(name)) return false;

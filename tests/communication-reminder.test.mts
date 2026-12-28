@@ -91,9 +91,11 @@ test('UserPromptSubmit injects the answer budget as additionalContext', () => {
     assert.strictEqual(ctx.split('A list of items is a table').length, 2, 'one copy');
     // 2026-11-22 (the user's ruling): a question gets the answer, never the work; the rule holds the rest.
     assert.ok(ctx.includes('A list of items is a table, one short row each. A question gets an answer, not the work.'), 'the question clause rides every prompt');
+    assert.ok(ctx.includes('A question gets an answer, not the work. So does a discussion - an idea, an opinion, an observation or thinking aloud - with at most read-only checks.'), 'the discussion clause rides every prompt');
     const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8');
-    for (const clause of ['A question gets an answer, not the work**', 'a request in question form (\'can you fix X?\') is a request', 'Make no edit, commit, sync or push, and dispatch no agent that edits',
-        'Start work only on the user\'s word', 'Name a fix in one line at most', 'Under auto-run, answer a mid-run question as above, then go on with the work.'])
+    for (const clause of ['A question or a discussion (an idea, opinion, observation, thinking aloud) gets an answer, not the work**', 'Make no edit, commit, sync or push, and dispatch no agent that edits',
+        'Start work only on the user\'s word', 'Name a fix in one line at most', 'Under auto-run, answer either mid-run, then go on with the work.',
+        'if unsure, it is a discussion.', 'A request names an act in any form (\'add X\', \'can you fix X?\')'])
         assert.ok(rule.includes(clause), `the rule carries: ${clause}`);
     // Ruling S9 (the user's, 2026-10-20): 'step by step' lifts the budget like the other depth words.
     assert.match(ctx, /\(in detail \/ walk me through \/ step by step \/ teach me \/ ELI5 \/ write a plan, or the same ask in any language\)/, 'the lift list names step by step');
@@ -291,6 +293,20 @@ test('the correction test needs an answer before it, a typed turn and at most 20
     assert.deepStrictEqual(correctionRows('nudge-none'), [], 'no transcript, no answer to correct - fail-open');
 });
 
+// Audit 2026-12-25 B11-6: a compaction's summary and a side agent's note are user rows nobody typed, and each hid the user's last turn.
+test('a compaction summary or a side note between two typed turns is no turn', () => {
+    const user = (text: string, more: Record<string, unknown> = {}) => ({ type: 'user', message: { role: 'user', content: text }, ...more });
+    const answer = (id: string) => ({ type: 'assistant', message: { id, role: 'assistant', content: [{ type: 'text', text: 'It runs lint and tests.' }] } });
+    const question = 'why does the build fail on the server?';
+    for (const between of [user('This session is being continued from a previous conversation.', { isCompactSummary: true }), user('Here is a note offered by a side agent: the build is red'),
+        user('[SYSTEM NOTIFICATION - NOT USER INPUT] a task ended'), user('a reminder', { isMeta: true })]) {
+        assert.strictEqual(prompted('no, the other workflow', { rows: [user('set up the pipeline'), answer('a1'), between] }).rows.length, 1, `a correction: ${JSON.stringify(between)}`);
+        assert.match(prompted(question, { rows: [user(question), answer('a1'), between, answer('a2')] }).ctx, /VERBATIM RE-ASK/, `a re-ask: ${JSON.stringify(between)}`);
+    }
+    const typed = [user(question), answer('a1'), user('and on Windows?'), answer('a2')];
+    assert.doesNotMatch(prompted(question, { rows: typed }).ctx, /VERBATIM RE-ASK/, 'a typed turn between them still counts');
+});
+
 test('ALFRED_CODE_CORRECTION_NUDGE: log writes the row only, inject adds the save line, 0 is off', () => {
     const LINE = /this reads as a correction - keep what it teaches before continuing/;
     const log = prompted('no, shorter');
@@ -307,6 +323,7 @@ test('ALFRED_CODE_CORRECTION_NUDGE: log writes the row only, inject adds the sav
     assert.doesNotMatch(inject.ctx, /mcp__|memory_store/, 'the save line names no server');
     // 5e550024 (audit 2026-10-10, T5 cross-track): a stated project fact rode a correction and was never stored
     assert.match(inject.ctx, /a project fact it states \(a branch, an environment, a version pairing\) in Claude Code's own memory/, 'the save line names the fact\'s home too');
+    assert.match(inject.ctx, /own memory, or, where the same fact about this code was wrong before, as a line of the project's instruction file/, 'a repeated mistake goes to the instruction file');
     assert.doesNotMatch(prompted('how much time is left?', { env: { ALFRED_CODE_CORRECTION_NUDGE: 'inject' } }).ctx, LINE, 'no correction, no line');
     for (const off of ['0', 'off']) {
         const o = prompted('no, shorter', { env: { ALFRED_CODE_CORRECTION_NUDGE: off } });
@@ -348,6 +365,15 @@ test('an answer typed into an ask is logged, a correction in it counts, a path i
     assert.strictEqual(dir.rows[0].detail.path, true);
     const multi = answered({ 'Which?': 'A, B' }, { questions: [{ question: 'Which?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }] });
     assert.deepStrictEqual(multi.rows, [], 'a multi-select pick of offered labels is no typed answer');
+    // Audit 2026-12-25 B11-4: a label that holds a comma was split at it, and the pick read as typed
+    const commas = [{ question: 'Which?', multiSelect: true, options: [{ label: 'Lint, types and tests' }, { label: 'Lint' }, { label: 'Docs' }] }];
+    for (const picks of ['Lint, types and tests', 'Lint, types and tests, Docs', 'Lint, Docs', 'Docs, Lint, types and tests']) assert.deepStrictEqual(answered({ 'Which?': picks }, { questions: commas }).rows, [], picks);
+    for (const own of ['Lint, but later', 'Lint, types and tests, and the docs', 'Linting']) assert.strictEqual(answered({ 'Which?': own }, { questions: commas }).rows.length, 1, own);
+    // B11-5: a path outside ASCII was cut or missed, a Windows one missed, and a date was a path to open
+    for (const named of ['docs/planung/Übersicht/plan.md', 'docs/плани/тест.md', 'C:\\work\\api\\notes.md', '~/work/api/notes.md'])
+        assert.ok(answered({ 'Run the demo login?': `see ${named} first` }).ctx.includes(`names a path (${named}).`), named);
+    assert.strictEqual(answered({ 'Run the demo login?': 'after 24/12/2026, please' }).ctx, '', 'a date is no path');
+    assert.match(answered({ 'Run the demo login?': 'it is in 2026/12/24/notes.md' }).ctx, /names a path \(2026\/12\/24\/notes\.md\)/, 'a folder per day is one');
     const textForm = answered(null, { text: 'The user answered: "Run the demo login?"="no, wrong account". Read the answers carefully.' });
     assert.deepStrictEqual(textForm.rows.map((r) => r.kind), ['ask-answer-typed', 'correction'], 'the text form of the result is read too');
     const off = answered({ 'Run the demo login?': 'no, wrong account' }, { env: { ALFRED_CODE_CORRECTION_NUDGE: '0' } });
@@ -610,12 +636,12 @@ const clearStamp = () => fs.rmSync(APPROVAL, { force: true });
 test('ON line: lists exactly the modes on, on the prompt that turns one on or off, /mode-auto-run fix X included (AC8)', () => {
     clearStamp();
     assert.strictEqual(msgOf('e1', 'plain', OFF), undefined, 'nothing on - no message');
-    assert.strictEqual(msgOf('e1', `${AUTO_CMD} on`, OFF), 'Modes ON: auto-run, auto-compact');
+    assert.strictEqual(msgOf('e1', `${AUTO_CMD} on`, OFF), undefined, 'the switching prompt: the start hook says what became of it');
     assert.strictEqual(msgOf('e2', '/mode-auto-run fix X', OFF), 'Modes ON: auto-run, auto-compact');
     assert.strictEqual(msgOf('e3', `${SCORING} on`, OFF), 'Modes ON: scoring 80 rounds 3');
     assert.strictEqual(msgOf('e3', 'next', OFF), 'Modes ON: scoring 80 rounds 3');
     clearMode();   // the scoring command wrote the mode file, which outranks the env the lines below set
-    assert.strictEqual(msgOf('e4', `${AUTO_CMD} on`, { ALFRED_CODE_SCORING_LEVEL: '90' }), 'Modes ON: auto-run, scoring 90 rounds 3, auto-compact');
+    assert.strictEqual(msgOf('e4', `${AUTO_CMD} on`, { ALFRED_CODE_SCORING_LEVEL: '90' }), 'Modes ON: scoring 90 rounds 3');
     autoStamp('e5');
     assert.strictEqual(msgOf('e5', 'next', ON), 'Modes ON: auto-run, scoring 80 rounds 3, auto-compact');
     assert.ok(prompt('e5', 'next', OFF).endsWith(` ${AUTO_LINE}`));
@@ -644,11 +670,11 @@ test('ON line: a plugin walk turn says auto-run does not answer its asks - the t
     assert.ok(prompt('w1', 'next', OFF).endsWith(` ${AUTO_LINE}`), 'no walk in the transcript');
     clearStamp();
 });
-test('ON line: auto-compact is listed for the variable, auto-run and a typed on; a typed off takes it out', () => {
+test('ON line: auto-compact is listed for the variable and auto-run, never on the prompt that switches it', () => {
     clearStamp();
     const COMPACT = '/alfred-code:mode:auto-compact';
     assert.strictEqual(msgOf('p1', 'plain', { ...OFF, ALFRED_CODE_AUTO_COMPACT: '1' }), 'Modes ON: auto-compact', 'the variable is the mode now');
-    assert.strictEqual(msgOf('p1', `${COMPACT} on`, OFF), 'Modes ON: auto-compact', 'on the very prompt that types it, before the write');
+    assert.strictEqual(msgOf('p1', `${COMPACT} on`, OFF), undefined, 'the start hook writes and says it');
     assert.strictEqual(msgOf('p1', `${COMPACT} on`, { ...OFF, ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start' }), undefined, 'the writer is off: nothing is stored');
     assert.strictEqual(msgOf('p1', `${COMPACT} off`, { ...OFF, ALFRED_CODE_AUTO_COMPACT: '1' }), undefined, 'the typed off, before the write');
     putMode({ env: { ALFRED_CODE_AUTO_COMPACT: '1' } });
@@ -660,14 +686,14 @@ test('ON line: with the start hook switched off a typed on claims no auto-run, s
     const startOff = { ...OFF, ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start' };
     assert.strictEqual(msgOf('r92', `${AUTO_CMD} on`, startOff), undefined);
     autoStamp('r92');
-    assert.strictEqual(msgOf('r92', `${AUTO_CMD} on`, startOff), 'Modes ON: auto-run, auto-compact', 'a live stamp still reads');
+    assert.strictEqual(msgOf('r92', 'next', startOff), 'Modes ON: auto-run, auto-compact', 'a live stamp still reads');
     clearStamp();
 });
 test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists auto-run and carries its line', async () => {
     const real = path.dirname(HOOK);
     const dir = fs.mkdtempSync(path.join(TMP, 'old-prelude-'));
     ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) for (const name of fs.readdirSync(path.dirname(code)).filter((n) => /^communication-reminder-.+\.mts$/.test(n))) fs.copyFileSync(path.join(path.dirname(code), name), path.join(path.dirname(to), name)); })(HOOK, path.join(dir, 'communication-reminder.js'));
-    for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts']) {
+    for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts', 'hook-prelude-scoring-constants.mts', 'mode-words-constants.mts']) {
         fs.writeFileSync(path.join(dir, name), `export * from ${JSON.stringify(pathToFileURL(path.join(real, name)).href)};\n`);
         assert.ok(Object.keys(await import(pathToFileURL(path.join(dir, name)).href)).length > 0, `the ${name} stand-in loads`);
     }
@@ -693,7 +719,7 @@ test('ON line: a refused start (another session running, empty /mode-auto-run) d
     fs.mkdirSync(path.dirname(APPROVAL), { recursive: true });
     fs.writeFileSync(APPROVAL, 'AUTO - "/alfred-code:mode:auto-run on"\nsession: other-sid\nskill: alfred-code:mode:auto-run\n');
     assert.strictEqual(msgOf('f2', '/mode-auto-run fix X', OFF, { transcript_path: path.join(tdir, 'f2.jsonl') }), undefined, 'another session running');
-    assert.strictEqual(msgOf('f2', `${AUTO_CMD} on`, OFF, { transcript_path: path.join(tdir, 'f2.jsonl') }), 'Modes ON: auto-run, auto-compact', 'D4: the variable');
+    assert.strictEqual(msgOf('f2', `${AUTO_CMD} on`, OFF, { transcript_path: path.join(tdir, 'f2.jsonl') }), undefined, 'D4: the start hook says the command\'s own outcome');
     clearStamp();
 });
 // A folder's mode bits do not make it read-only on Windows, and root writes through them.
@@ -711,8 +737,8 @@ test('ON line: the typed line beats the stored state, so the parallel start hook
     assert.strictEqual(msgOf('g1', `${AUTO_CMD} off`, OFF), undefined);
     assert.doesNotMatch(prompt('g1', `${AUTO_CMD} off`, OFF), /auto-run: on/);
     clearStamp();      // no stamp yet: the start hook's write has not landed
-    assert.strictEqual(msgOf('g2', `${AUTO_CMD} on`, OFF), 'Modes ON: auto-run, auto-compact');
-    assert.ok(prompt('g2b', `${AUTO_CMD} on`, OFF).endsWith(` ${AUTO_LINE}`));
+    assert.strictEqual(msgOf('g2', `${AUTO_CMD} on`, OFF), undefined);
+    assert.doesNotMatch(prompt('g2b', `${AUTO_CMD} on`, OFF), /auto-run: on/);
     assert.strictEqual(fs.existsSync(APPROVAL), false, 'communication-reminder writes no stamp');
 });
 test('ON line: a seat or a harness prompt gets no message', () => {
@@ -734,11 +760,14 @@ test('compaction: both context lines come back, no systemMessage', () => {
 const statusPath = (sid: string) => path.join(ROOT, '.alfred', 'state', 'sessions', 'status', `${sid}.json`);
 const statusRead = (sid: string) => JSON.parse(fs.readFileSync(statusPath(sid), 'utf8'));
 const typed = (sid: string, text: string, env: NodeJS.ProcessEnv = {}) => run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid }, { ...SCORING_CFG, CLAUDE_CONFIG_DIR: statusAccount(), ...env });
+// An auto-run switch is written and put in the status file by the start hook, which applies it.
+const START = path.join(path.dirname(HOOK), 'guard-fresh-session-start.js');
+const switched = (sid: string, text: string) => spawnSync(process.execPath, [START], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, cwd: ROOT }), encoding: 'utf8', env: { ...process.env, ...SCORING_CFG, CLAUDE_CONFIG_DIR: statusAccount() } });
 test('T4 autoRun at the prompt', () => {
     clearStamp();
-    typed('st1', `${AUTO_CMD} on`);
+    switched('st1', `${AUTO_CMD} on`);
     assert.strictEqual(statusRead('st1').autoRun, true, 'written at the prompt that turns it on');
-    typed('st1', `${AUTO_CMD} off`);
+    switched('st1', `${AUTO_CMD} off`);
     assert.strictEqual(statusRead('st1').autoRun, false);
     fs.mkdirSync(path.dirname(APPROVAL), { recursive: true });
     fs.writeFileSync(APPROVAL, 'AUTO - "x"\n');
@@ -760,9 +789,9 @@ test('T4 autoRun at the prompt', () => {
     assert.strictEqual(statusRead('st3').schema, 1, 'a garbage file is replaced by a full write');
     const kept = { ...statusRead('st3'), handoffPrompt: 'X' };
     fs.writeFileSync(statusPath('st3'), JSON.stringify(kept));
-    typed('st3', `${AUTO_CMD} on`);
+    switched('st3', `${AUTO_CMD} on`);
     assert.deepStrictEqual([statusRead('st3').autoRun, statusRead('st3').handoffPrompt], [true, 'X'], 'the file\'s handoffPrompt rides an auto-run flip');
-    typed('st3', `${AUTO_CMD} off`);
+    switched('st3', `${AUTO_CMD} off`);
     clearStamp();
     const plan = path.join(ROOT, '.alfred', 'docs', 'work', 'plans', 'st4.md');
     fs.mkdirSync(path.dirname(plan), { recursive: true });
@@ -886,7 +915,7 @@ test('guard level: the loader carries the saved key into a hook env', async () =
 test('guard level: the next prompt reads the saved level, and the Modes ON line lists it unless medium', () => {
     outOf('gl5', `${GUARD_LEVEL} low`);
     autoStamp('gl5');
-    assert.match(msgOf('gl5', `${AUTO_CMD} on`, OFF), /^Modes ON: auto-run, .*guard level low$/);
+    assert.match(msgOf('gl5', 'next', ON), /^Modes ON: auto-run, .*guard level low$/);
     assert.match(msgOf('gl5', 'next', OFF), /guard level low$/);
     outOf('gl5', `${GUARD_LEVEL} medium`);
     assert.doesNotMatch(msgOf('gl5', 'next', OFF), /guard level/);

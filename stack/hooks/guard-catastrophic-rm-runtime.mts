@@ -1,27 +1,16 @@
-import path from 'path';
-import type { GitRead, Payload } from './guard-catastrophic-rm-types.mts';
-import { reader } from './guard-catastrophic-rm-base.mts';
-import { isCatastrophic, targetWipes } from './guard-catastrophic-rm-target.mts';
-
-
-// ---- a recursive delete through a runtime or another shell API (audit 2026-10-30 HK-11) ----------------------------
+// A recursive delete through a runtime or another shell API (audit 2026-10-30 HK-11).
 // `python3 -c "shutil.rmtree(os.path.expanduser('~'))"`, `node -e "fs.rmSync(os.homedir(), {recursive: true})"`, perl's
 // `rmtree($ENV{HOME})`, ruby's `FileUtils.rm_rf(Dir.home)` and .NET's `[IO.Directory]::Delete($HOME, $true)` all passed:
 // the runtime's script is read here the way shell-writes.mts reads a runtime's write (`runtimeScripts`, the one reader of
 // them). A delete call that recurses, whose target the script names as the home directory, the cwd, the filesystem root
 // or a literal path judged like an rm operand above, is the rm case. A target the script computes is not judged; a call
 // inside a string literal is text.
-const RT_HOME = [
-    /^os\.path\.expanduser\(\s*(['"])~\1\s*\)$/, /^(?:pathlib\.)?Path\.home\(\s*\)$/, /^os\.environ\[\s*(['"])(?:HOME|USERPROFILE)\1\s*\]$/,
-    /^os\.(?:environ\.get|getenv)\(\s*(['"])(?:HOME|USERPROFILE)\1\s*\)$/, /^(?:require\(\s*(['"])(?:node:)?os\1\s*\)|os)\.homedir\(\s*\)$/,
-    /^process\.env(?:\.(?:HOME|USERPROFILE)|\[\s*(['"])(?:HOME|USERPROFILE)\1\s*\])$/, /^\$ENV\{\s*(['"]?)(?:HOME|USERPROFILE)\1\s*\}$/,
-    /^glob\(\s*(['"])~\1\s*\)$/, /^Dir\.home$/, /^ENV\[\s*(['"])(?:HOME|USERPROFILE)\1\s*\]$/, /^\$(?:HOME|env:(?:HOME|USERPROFILE))$/i,
-    /^\[(?:System\.)?Environment\]::GetFolderPath\(\s*(['"]?)UserProfile\1\s*\)$/i,
-];
-const RT_CWD = [/^os\.getcwd\(\s*\)$/, /^process\.cwd\(\s*\)$/, /^Dir\.pwd$/, /^\$PWD$/, /^\(?\s*Get-Location\s*\)?$/i, /^(?:pathlib\.)?Path\.cwd\(\s*\)$/];
-// The calls that delete a tree, each with whether it recurses on its own (`always`) or only when its options say so.
-// node's `rm` / `rmdir` on any receiver (`fs.`, `require('fs').`, `fsp.`): recursive only when its options say so.
-const RT_DELETE = /(?:\b(shutil\.rmtree|File::Path::rmtree|rmtree|remove_tree|rimraf(?:\.sync)?|(?:fse|fsExtra|fs)\.(?:removeSync|remove|emptyDirSync|emptyDir)|FileUtils\.(?:rm_rf|rm_r|remove_dir|remove_entry(?:_secure)?|rmtree))|((?<=[\w$)\]])\.(?:rmSync|rmdirSync|rm|rmdir))|(\[(?:System\.)?IO\.Directory\]::Delete|\bDirectory\.Delete))(\s*\(|[ \t]+(?=\S))/g;
+import path from 'node:path';
+import { reader } from './guard-catastrophic-rm-base.mts';
+import { RT_CWD, RT_DELETE, RT_HOME, RT_WORDS_RE } from './guard-catastrophic-rm-constants.mts';
+import { isCatastrophic, targetWipes } from './guard-catastrophic-rm-paths.mts';
+import type { GitRead, Payload } from './guard-catastrophic-rm-types.mts';
+
 // The argument list after an opening paren (to its close), or a paren-less call's words to the end of its statement.
 function callArgs(body: string, from: number, paren: boolean): string[] | null
 {
@@ -74,7 +63,7 @@ export function runtimeWipe(rawCommand: string, read: GitRead | null, payload: P
     for (const s of scripts)
     {
         const body = String(s.body || '');
-        if (!/rmtree|remove_tree|rimraf|rm_r|remove_dir|remove_entry|\brm(?:Sync|dir|dirSync)?\s*\(|remove(?:Sync)?\s*\(|emptyDir|Delete\s*\(/.test(body)) continue;
+        if (!RT_WORDS_RE.test(body)) continue;
         let inStr: (index: number) => boolean = () => false;
         try { inStr = reader().codeStrings(body); } catch { /* every match counts */ }
         let vars = null;

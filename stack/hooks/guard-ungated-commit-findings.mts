@@ -1,5 +1,5 @@
 // guard-ungated-commit-findings.mts - the findings rule of a COMMIT-GATE and a PUSH-GATE receipt, as the writer enforces it.
-// A part of guard-ungated-commit-command.mts. The writer is stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts, and the
+// A part of guard-ungated-commit-command.mts. The writer is stack/skills/habits-commit-checkpoint/scripts/receipt-findings.mts, and the
 // two must agree: a count above 0 passes only on `answered:` equal to the exact label of its gate (a typed `authorized:` never waives a
 // finding), and a push carries at least the open counts of the commits going out, which the writer keeps in the COMMIT-FINDINGS ledger
 // (one `<ISO time> <blocker> <material>` row per commit, summed on a push). Known limit: this guard reads the ledger and never writes it,
@@ -11,9 +11,9 @@ export const COMMIT_LABEL = 'Commit with the findings named';
 export const PUSH_LABEL = 'Push with the findings named';
 const LEDGER_ROW = /^\S+ (\d+) (\d+)$/;
 
-export interface OpenCounts { blocker: number; material: number }
+interface OpenCounts { blocker: number; material: number }
 
-// COPY of parseFindings in receipt-command.mts (a hook cannot import a skill script; tests/commit-findings-parity.test.mts runs both over
+// COPY of parseFindings in receipt-findings.mts (a hook cannot import a skill script; tests/commit-findings-parity.test.mts runs both over
 // one table of inputs). A findings value as counts: `none`, or each `<n> BLOCKER|MATERIAL|MINOR` read (case-insensitive, the number before
 // the word). Null for free text, and for a digit the severities do not explain (`2 CRITICAL` is not 0 open).
 export function parseFindings(v: string): OpenCounts | null {
@@ -34,7 +34,7 @@ export function parseFindings(v: string): OpenCounts | null {
 const openOf = (c: OpenCounts): string => `${c.blocker} BLOCKER, ${c.material} MATERIAL`;
 
 // The ledger's sum. Only a file that is truly absent (ENOENT) reads as none; any other read error, or a row that does not parse, is a problem.
-export function ledgerSum(file: string): OpenCounts | { problem: string } {
+function ledgerSum(file: string): OpenCounts | { problem: string } {
   let text: string;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
@@ -50,7 +50,7 @@ export function ledgerSum(file: string): OpenCounts | { problem: string } {
   return sum;
 }
 
-export interface FindingsCheck {
+interface FindingsCheck {
   gate: 'COMMIT-GATE' | 'PUSH-GATE';
   // the receipt's `findings:` value, null when it has no such line
   findings: string | null;

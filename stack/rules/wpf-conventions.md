@@ -1,5 +1,5 @@
 ---
-paths: ["**/*.xaml"]
+paths: ["**/*.xaml", "**/*.xaml.cs"]
 ---
 
 Editing or characterizing WPF XAML - load `dotnet-wpf`: the FIRST action after this rule attaches is
@@ -11,5 +11,6 @@ unverified 'divergence from the house skill' claim) - skip the load when it is a
 or say it was already in context - the receipt is what makes the load happen.
 A compaction ends the already-in-context skip - a loaded skill outlives one only within a shared budget.
 
-Governs the `.xaml` view + MVVM binding layer; the `.cs` view-models are C#, governed by `csharp`.
+Governs the `.xaml` view, its `.xaml.cs` code-behind (both skills load for it) and the MVVM binding layer;
+the `.cs` view-models are C#, governed by `csharp`.
 Skip one-line tweaks.

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { LineRedactor, Payload, PrintedValue, ValueSource } from './guard-secret-value-types.mts';
 import { docsRootEnv } from './guard-secret-value-base.mts';
-import { PEM_END, SECRET_SHAPE_G, maskFormatText, maskQuotedEmbedded, maskXmlLine, maskable, pgpassCut } from './guard-secret-value-mask.mts';
+import { ARMOUR_ONLY, SECRET_SHAPE_G, hideInlineKeys, hideKeyBlocks, maskFormatText, maskQuotedEmbedded, maskXmlLine, maskable, pgpassCut } from './guard-secret-value-mask.mts';
 import { HCL_ATTR, HTPASSWD_LINE, PPK_PRIVATE, SPACED_LINE, otherPairs, pgpassSplit } from './guard-secret-value-pairs.mts';
 import { accountDir, realOf } from './guard-secret-value-paths.mts';
 import { WORD_CHAR } from './guard-secret-value-stores.mts';
@@ -14,35 +14,41 @@ import { JSONISH_FILE, TRANSLATION_PATH, isKeyStore, jsonDoc, jsonPairs, readTex
 import { COMMENT_LINE, DOTENV_FILE, DOTENV_LINE, EMBEDDED_URL, GPG_PRIVATE, KEY_FILE, LINES, MAX_BYTES, PEM_PRIVATE, SECRET_SHAPE, SHORT_VALUE_MAX, TEMPLATE_FILE, baseOf, defaultOf, holdsCredential, hostCredential, isLive, isSecretsStore, keyHidesValue, kindByName, maskBearer, maskEmbedded, storeValueMasked, typeWord, unquote } from './guard-secret-value-words.mts';
 const require = createRequire(import.meta.url);
 // The output masker's line pass (`maskText` below). One per text: it carries the file a diff section is about (from
-// its header) and whether it is inside a PEM private key. Masked: a credential-shaped key's value in a JSON pair, a
+// its header). Masked: a credential-shaped key's value in a JSON pair, a
 // dotenv line, a YAML pair or an INI / properties / .npmrc pair - in a config file the diff header names, or anywhere
 // when no header was seen (`git show HEAD:<file>`) - a URL's password everywhere, a connection string's `Password=`
-// in config files, a known credential SHAPE anywhere, and every line between a PEM private key's BEGIN and END. A
+// in config files and a known credential SHAPE anywhere (a private key's lines are `hideKeyBlocks`', over the whole text). A
 // diff's own prefix (`+`, `-`, ` `, `< `, `> `) stays. A declaration, so `maskText` can call it; everything it
 // reads is initialised above this line.
 function lineRedactor(): LineRedactor {
   let masked = 0;
-  const mask = (v: string) => { masked++; return `<set (${v.length} chars)>`; };
+  let took: string[] = [];
+  const mask = (v: string) => { masked++; took.push(v); return `<set (${v.length} chars)>`; };
   // A3: a type word (`originKey: string,`) and a value of 1-3 characters are no credential in a line
   const lineMaskable = (k: string, v: unknown) => maskable(k, v) && !typeWord(v) && String(v).length > SHORT_VALUE_MAX;
   // a config file by its extension, a dotfile or a file with no extension (`.pgpass`, `.kube/config`, `credentials`)
   const CONFIG_FILE = /(?:^|\/)(?:\.env[^/]*|[^/.]+|\.[^/.]+|[^/]*\.(?:json|jsonc|json5|ya?ml|ini|toml|properties|conf|config|cfg|cnf|env|tfvars|tf|hcl|xml|pubxml|publishsettings|ppk))$/i;
-  const JSON_PAIR = /("((?:[^"\\]|\\.)*)"\s*:\s*")((?:[^"\\]|\\.)*)"/g;
-  const YAML_PAIR = /^(\s*(?:-\s+)?)(:?[A-Za-z_][\w.-]*|"[^"]*"|'[^']*')(\s*:\s+)(['"]?)([^\s'"#][^#]*?)\4(\s*(?:#.*)?)$/;
+  // From a quote to the next bare one, then the pair where `: "` follows. A quote with no pair takes its text with it: every
+  // quote in that text ends at the same bare one and fails too. Trying each cost the square of a line's length on a JSON
+  // string that holds JSON (review M1). The same pairs as before.
+  const JSON_PAIR = /"((?:[^"\\]|\\.)*)(?:("\s*:\s*")((?:[^"\\]|\\.)*)"|(?="|\\?$))/g;
+  // A value ends on a non-space: the tail is then tried once per run of blanks, not once per blank in it, which cost the
+  // square of a padded line's length (G2-16). The same matches as before.
+  // A .NET array item's name ends in `:<n>` (`Smtp:Password:1`), and only such a name holds a colon here.
+  const YAML_PAIR = /^(\s*(?:-\s+)?)([A-Za-z_][\w-]*(?::\d{1,4})+(?=\s*:)|:?[A-Za-z_][\w.-]*|"[^"]*"|'[^']*')(\s*:\s+)(['"]?)([^\s'"#][^#]*?)\4(?<!\s)(\s*(?:#.*)?)$/;
   const YAML_ENV_ITEM = /^(\s*-\s+)([A-Za-z_][\w.-]*)=(.*)$/;
-  const INI_STREAM_PAIR = /^(\s*)([A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*=\s*)(.*?)\s*$/;
+  const INI_STREAM_PAIR = /^(\s*)([A-Za-z_][\w-]*(?::\d{1,4})+(?=\s*=)|[A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*=\s*)((?:.*?\S)?)\s*$/;
   const NONE = new Set<string>();
   let file: string | null = null;
   let kind: string | null = null;
-  let pem = false;
   let gpg = false;
   let ppk = 0;
-  const reset = (f: string | null) => { file = f; kind = f ? kindByName(f) : null; pem = false; gpg = false; ppk = 0; };
+  const reset = (f: string | null) => { file = f; kind = f ? kindByName(f) : null; gpg = false; ppk = 0; };
   const keyLine = (pre: string, cr: string) => { masked++; return `${pre}<private key line>${cr}`; };
   // A line of the project's `.sensitive-data` (audit 2026-10-20 H3: a diff of it or a walk through it printed every value
   // raw, though the start line says a printed value is masked): every live value whatever its key, and a line that is no
   // `KEY=value` pair whole - the store is the user's, its format no promise.
-  const SENSITIVE_PAIR = /^(\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*)(.*?)\s*$/;
+  const SENSITIVE_PAIR = /^(\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*)((?:.*?\S)?)\s*$/;
   const SENSITIVE_PREFIX = /^(?:[A-Za-z]:)?(?:[^\s:]*:)?(?:[^\s:]*[\\/])?(\.sensitive-data|\.secrets|\.env(?:\.[^\s:\\/]+)?)(?::\d+){0,2}[:-]/;
   // A3: a pair of the data root's store (not a dotenv, not the key file) is masked only where its key names a credential or its value looks like one
   const sensitiveBody = (body: string, store: boolean = false) => {
@@ -64,11 +70,6 @@ function lineRedactor(): LineRedactor {
     if (sp && !TEMPLATE_FILE.test(sp[1] as string)) return `${sp[0]}${sensitiveBody(text.slice(sp[0].length), sp[1] !== KEY_FILE && !DOTENV_FILE.test(sp[1] as string))}${cr}`;
     const [, pre, body] = text.match(/^((?:[+\- ]|[<>] )?)([\s\S]*)$/) as [string, string, string];
     if (kind === 'sensitive') return `${pre}${sensitiveBody(body, isSecretsStore(file as string))}${cr}`;
-    if (pem) {
-      if (PEM_END.test(body)) pem = false;
-      else if (body.trim()) return keyLine(pre, cr);
-      return raw;
-    }
     if (gpg || ppk > 0) {
       if (ppk > 0) ppk--;
       return body.trim() ? keyLine(pre, cr) : raw;
@@ -94,7 +95,7 @@ function lineRedactor(): LineRedactor {
     }
     if (kind === 'xml') out = maskXmlLine(out, mask, NONE, file);
     if (file === null || CONFIG_FILE.test(file)) {
-      out = out.replace(JSON_PAIR, (all, head, k, v) => (lineMaskable(k, v) ? `${head}${mask(v)}"` : all));
+      out = out.replace(JSON_PAIR, (all, k, between, v) => (between && lineMaskable(k, v) ? `"${k}${between}${mask(v)}"` : all));
       // an HCL attribute only in an HCL file: a headerless `git show <rev>:install.sh` holds `    AUTH="oauth"   # ...`
       const h = kind === 'hcl' && out.match(HCL_ATTR);
       if (h && lineMaskable(unquote(h[2] as string), h[4])) out = `${h[1]}${h[2]}${h[3]}"${mask(h[4] as string)}"${h[5]}`;
@@ -116,22 +117,56 @@ function lineRedactor(): LineRedactor {
       out = maskBearer(out.replace(EMBEDDED_URL, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all)), mask);
     }
     out = out.replace(SECRET_SHAPE_G, (x) => mask(x));
-    if (PEM_PRIVATE.test(out) && !PEM_END.test(out)) pem = true;
     return `${pre}${out}${cr}`;
   };
   // A search prints `path:12:text` (or `path:text`, or `path-12-text` around a match): the pair rules read the text, so
   // a line the whole-line pass left alone is tried again past its prefix - unless that pass moved the reader's state
   // (a header, a PEM or key-block opening): the second try would read the opening line as the block's first line.
-  const GREP_PREFIX = /^(?:[A-Za-z]:)?[^\s:]+(?::\d+){0,2}[:-]/;
-  const state = () => `${file}\n${pem}${gpg}${ppk}`;
+  // never cut at the separator of a name's number: `--db-password-2=` reads on as `password-2=`, not as `2=`
+  const GREP_PREFIX = /^(?:[A-Za-z]:)?[^\s:]+(?::\d+){0,2}[:-](?!\d+\s*[=:])/;
+  const state = () => `${file}\n${gpg}${ppk}`;
+  const save = () => ({ file, kind, gpg, ppk, masked });
+  const restore = (to: ReturnType<typeof save>) => { ({ file, kind, gpg, ppk, masked } = to); };
+  // One reading of a line: what it shows, how many it masked, and the values those were.
+  const reading = (raw: string) => {
+    const from = masked;
+    took = [];
+    const shown = line(raw);
+    return { shown, values: took, count: masked - from };
+  };
+  // Whether every value one reading took stands inside a value the other took, and is shown no more often: a value on
+  // the line twice may be taken at one place only.
+  type Reading = ReturnType<typeof reading>;
+  const times = (shown: string, v: string) => shown.replace(/<set \(\d+ chars\)>/g, '<>').split(v).length;
+  const covers = (one: Reading, other: Reading) => other.values.every((v) => one.values.some((w) => w.includes(v)) && times(one.shown, v) <= times(other.shown, v));
+  // A line with a search's prefix has two readings, whole and past the prefix, and each can see a value the other does
+  // not: a later pair on the line made the whole reading count as done, and a value holding `-` or `:` looks like a
+  // prefix. The two are never merged: the reading that covers the other stands as it is, and where neither does, what
+  // follows the prefix is hidden.
   const grepLine = (raw: string) => {
-    const was = state();
-    const first = line(raw);
-    const m = first === raw && was === state() && GREP_PREFIX.exec(raw);
-    if (!m) return first;
+    const was = save();
+    const whole = reading(raw);
+    const m = GREP_PREFIX.exec(raw);
+    if (!m || was.file !== file || was.gpg !== gpg || was.ppk !== ppk) return whole.shown;
     const rest = raw.slice(m[0].length);
-    const masked2 = line(rest);
-    return masked2 === rest ? raw : m[0] + masked2;
+    // as before for a line the whole reading left alone: the reading past the prefix may move the state
+    if (whole.shown === raw) { const past = reading(rest); return past.shown === rest ? raw : m[0] + past.shown; }
+    // a mask that names no value (a store's line, a key's) is the whole reading's own
+    if (whole.count !== whole.values.length || SENSITIVE_PREFIX.test(raw)) return whole.shown;
+    const after = save();
+    restore(was);
+    const past = reading(rest);
+    const moved = was.file !== file || was.gpg !== gpg || was.ppk !== ppk;
+    restore(after);
+    if (moved || past.shown === rest) return whole.shown;
+    const prefixed = { ...past, shown: m[0] + past.shown };
+    if (covers(whole, prefixed)) return whole.shown;
+    if (covers(prefixed, whole)) { masked = was.masked + past.count; return prefixed.shown; }
+    masked = was.masked + 1;
+    const cr = raw.endsWith('\r') ? '\r' : '';
+    // a value of the whole reading that reaches into the prefix leaves no part of the line to keep
+    const kept = whole.shown.startsWith(m[0]) ? m[0] : '';
+    return `${kept}<set (${raw.length - cr.length - kept.length} chars)>${cr}`;
   };
   return { line: grepLine, masked: () => masked };
 }
@@ -156,18 +191,25 @@ export function appendRow(build: () => object): void {
 // credential verdicts): PostToolUseFailure takes no replacement output - a stated ceiling - and Cursor replaces
 // output for MCP tools alone.
 export const msOr = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-export const WITHHELD = 'output withheld: the masker ran out of time';
-export const WITHHELD_FAILED = 'output withheld: the masker failed';
+// It says first that the command ran: a model that saw no output could run an edit a second time (G2-16).
+export const WITHHELD = 'The command ran. Check the files it changed before you run it again. output withheld: the masker ran out of time';
+export const WITHHELD_FAILED = 'The command ran. Check the files it changed before you run it again. output withheld: the masker failed';
 export const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;
 // Cursor spells the event `postToolUse` (ruling 15)
 export const eventIs = (p: Payload, name: string) => { const e = String(p.hook_event_name || ''); return e.charAt(0).toUpperCase() + e.slice(1) === name; };
-// Observation of names, never a parse: script strings are included, and the 201st fragment is not read.
-export const pathFragments = (command: unknown) => String(command).split(/[\s"'`=:;|&<>(),]+/).filter((f) => /[/.~]/.test(f)).slice(0, 200);
+export const WITHHELD_UNSEEN = 'The command ran. Check the files it changed before you run it again. output withheld: a cd leads to a folder the guard cannot tell, and the project is too large to search for the file. Do not repeat the command for its output: print what you need alone, with the folder written out.';
+// Observation of names, never a parse: script strings are included. Each different word once, with no limit by count.
+export const commandNames = (command: unknown) => [...new Set(String(command).split(/[\s"'`=:;|&<>(),]+/))].filter(Boolean);
+export const pathFragments = (command: unknown) => commandNames(command).filter((f) => /[/.~]/.test(f));
 // What a print of one file would carry: [{ key, value }]. `every`: the command named the file.
 export function valuesOf(file: string, { every = false }: { every?: boolean } = {}): PrintedValue[] {
   const out: PrintedValue[] = [];
-  const put = (key: unknown, value: unknown, any: boolean = false) => { out.push({ key: String(key), value: String(value), any }); return ''; };
+  const keep = (key: unknown, value: unknown, any: boolean) => { out.push({ key: String(key), value: String(value), any }); };
+  // A password inside a value kept whole (a DSN under a credential name) is kept on its own too, since a print shows the
+  // part. It takes a part's limits, so a short everyday word in a DSN is not hidden in every output; a store's parts keep
+  // the store's own (L1-11, below).
+  const put = (key: unknown, value: unknown, any: boolean = false) => { keep(key, value, any); maskEmbedded(String(value), (x) => { keep(key, x, false); return ''; }); return ''; };
   if (TEMPLATE_FILE.test(baseOf(file)) || isKeyStore(file)) return out;
   let text;
   try { text = readText(file, MAX_BYTES); } catch { return out; }
@@ -192,12 +234,17 @@ export function valuesOf(file: string, { every = false }: { every?: boolean } = 
   const json = jsonDoc(text, file);
   const open = every && (JSON_CONFIG.test(String(file)) || realOf(file) === realOf(pathMod.join(accountDir(), 'settings.json')));
   const labels = TRANSLATION_PATH.test(String(file));
-  const walk = (node: unknown, key: string, parent: string, all: boolean): void => {
-    if (typeof node === 'string') {
-      if (all ? isLive(node) : (!labels && (maskable(key, node) || hostCredential(parent, key, node))) || SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node)) put(key, node);
-      else maskEmbedded(node, (x) => put(key, x));
-    } else if (Array.isArray(node)) node.forEach((x) => walk(x, all ? key : '', parent, all));
-    else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) walk(v, k, key, all || (open && /^(?:env|headers)$/.test(k)));
+  // a list of what is left, never a call per level, so the depth of a document does not matter
+  const walk = (from: unknown, name: string, under: string, whole: boolean): void => {
+    const left: Array<[unknown, string, string, boolean]> = [[from, name, under, whole]];
+    for (let next = left.pop(); next; next = left.pop()) {
+      const [node, key, parent, all] = next;
+      if (typeof node === 'string') {
+        if (all ? isLive(node) : (!labels && (maskable(key, node) || hostCredential(parent, key, node))) || SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node)) put(key, node);
+        else maskEmbedded(node, (x) => put(key, x));
+      } else if (Array.isArray(node)) for (let i = node.length - 1; i >= 0; i--) left.push([node[i], all ? key : '', parent, all]);
+      else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node).reverse()) left.push([v, k, key, all || (open && /^(?:env|headers)$/.test(k))]);
+    }
   };
   if (json === undefined) {
     // SG1-F2: a `.json` / `.jsonc` no lenient read parses (a truncated file) - each `"key": "value"` pair is judged as the
@@ -217,11 +264,24 @@ export function valuesOf(file: string, { every = false }: { every?: boolean } = 
 export function maskText(text: unknown, values: Map<string, ValueSource>): { text: string, count: number, hits: ValueSource[] } {
   const hits: ValueSource[] = [];
   let out = String(text);
-  const list = [...values.keys()].sort((a, b) => b.length - a.length);
+  const list = [...values.keys()].filter((v) => !ARMOUR_ONLY.test(v)).sort((a, b) => b.length - a.length);
   // a whole token only (card item 4): a mask inside a word left the letters around it, which gave the value away
   const token = (v: string) => `${WORD_CHAR.test(v[0] as string) ? '(?<![A-Za-z0-9_])' : ''}${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${WORD_CHAR.test(v[v.length - 1] as string) ? '(?![A-Za-z0-9_])' : ''}`;
   if (list.length) out = out.replace(new RegExp(list.map(token).join('|'), 'g'), (v) => { hits.push(values.get(v) as ValueSource); return `<set (${v.length} chars)>`; });
+  // a private key's body lines are known from the whole text (`hideKeyBlocks`) and a line that is one never reaches the
+  // line pass; a key on one line is hidden in what that pass leaves. A block counts as one value, none where the pass
+  // masked its BEGIN line.
+  const keys = out.includes('-----') ? hideKeyBlocks(out) : { text: out, whole: new Set<number>(), blocks: [] };
   const shapes = lineRedactor();
-  out = out.split('\n').map((l) => shapes.line(l)).join('\n');
-  return { text: out, count: hits.length + shapes.masked(), hits };
+  const taken = new Set<number>();
+  let inline = 0;
+  out = keys.text.split('\n').map((l, i) => {
+    if (keys.whole.has(i)) return l;
+    const was = shapes.masked();
+    const shown = hideInlineKeys(shapes.line(l));
+    if (shapes.masked() > was) taken.add(i);
+    inline += shown.count;
+    return shown.text;
+  }).join('\n');
+  return { text: out, count: hits.length + shapes.masked() + inline + keys.blocks.filter((begin) => !taken.has(begin)).length, hits };
 }

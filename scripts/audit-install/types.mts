@@ -1,7 +1,7 @@
 // The shapes of the install audit (scripts/audit-install/).
 import type { SEVERITY } from './constants.mts';
 
-export type Severity = (typeof SEVERITY)[keyof typeof SEVERITY];
+type Severity = (typeof SEVERITY)[keyof typeof SEVERITY];
 
 // One finding: the table row and the --json entry, in this key order.
 export interface Row

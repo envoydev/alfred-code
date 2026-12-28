@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { spawnRunner, type EnvRow } from '../scripts/variables-env.mts';
-import { configureView, validateView } from '../scripts/variables-env-view.mts';
+import { ASKED_BY_AGENTS_ROW, spawnRunner, type EnvRow } from '../scripts/variables-env.mts';
+import { CLAUDE_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
+import { configureView, validateView } from '../scripts/variables-env/view.mts';
 
 const row = (key: string, state: EnvRow['state'], o: Partial<EnvRow> = {}): EnvRow =>
     ({ key, state, detail: '', value: '', source: 'own', ridesWith: '-', what: `what ${key}`, ...o });
@@ -59,7 +60,7 @@ test('validate view: an old name moves the value; with a mode it names the mode 
     assert.deepStrictEqual(cells(plain, 'ALFRED_CODE_SCORING_LEVEL'), ['1', 'ALFRED_CODE_SCORING_LEVEL', 'OLD NAME', '75', 'move ALFRED_CODE_SCORER_LEVEL -> ALFRED_CODE_SCORING_LEVEL',
         'ALFRED_CODE_SCORER_LEVEL is the old name - accepting moves the value, nothing is reset']);
     const mode = validateView(view([row('ALFRED_CODE_SCORING', 'renamed-from', { detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } })]));
-    assert.match(mode, /ALFRED_CODE_SCORER is the old name - accepting moves the value, nothing is reset; then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/);
+    assert.match(mode, /ALFRED_CODE_SCORER is the old name - accepting moves the value, nothing is reset; then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/);
 });
 
 test('validate view: retired drops the key; a fold adds its entry to the csv first', () =>
@@ -82,7 +83,7 @@ test('validate view: a mode key is no row; it is reported under the table with i
 {
     const out = validateView(view([row('ALFRED_CODE_HISTORY', 'introduced', { value: '3', source: 'default', fix: '3' }), row('ALFRED_CODE_AUTO_RUN', 'mode', { detail: '/alfred-code:mode:auto-run', value: '', source: 'default' }),
         row('ALFRED_CODE_GUARD_LEVEL', 'mode', { detail: '/alfred-code:mode:guard-level', value: 'high', source: 'settings.local.json' })]));
-    assert.match(out, /^mode: ALFRED_CODE_AUTO_RUN = unset - \/alfred-code:mode:auto-run on\|off$/m);
+    assert.match(out, /^mode: ALFRED_CODE_AUTO_RUN = unset - \/alfred-code:mode:auto-run on \[present\|away\]\|off$/m);
     assert.match(out, /^mode: ALFRED_CODE_GUARD_LEVEL = high - \/alfred-code:mode:guard-level high\|medium\|low$/m);
     assert.match(out, /^total: 1 environment/m, 'a mode key is not counted');
     assert.strictEqual(validateView(view([row('ALFRED_CODE_AUTO_RUN', 'mode', { detail: '/alfred-code:mode:auto-run' })])).split('\n')[0], 'environment: nothing to reconcile');
@@ -192,7 +193,7 @@ test('configure view: no-seed, retired, leftover and other rows are neither aske
 test('configure view: a mode key is reported with its state and command, a secret by presence', () =>
 {
     const out = configureView(view([row('ALFRED_CODE_AUTO_RUN', 'mode', { detail: '/alfred-code:mode:auto-run', value: '1', source: 'settings.local.json' }), row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'set (12 chars)' })]));
-    assert.match(out, /ALFRED_CODE_AUTO_RUN\s+\| mode 1 - type \/alfred-code:mode:auto-run on\|off, alone on its line; nothing is written/);
+    assert.match(out, /ALFRED_CODE_AUTO_RUN\s+\| mode 1 - type \/alfred-code:mode:auto-run on \[present\|away\]\|off, alone on its line; nothing is written/);
     assert.match(out, /ALFRED_CODE_FETCH_TOKEN\s+\| set \(12 chars\)/);
     assert.match(out, /^asks: 0 in 0 calls/m);
 });
@@ -203,8 +204,25 @@ test('configure view: an old name is an ask that moves the value; with a mode it
         row('ALFRED_CODE_SCORING', 'renamed-from', { detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } })]));
     assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[3], '5 (old name ALFRED_CODE_OLD_HISTORY - accepting moves the value)');
     assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[4], 'keep (recommended); change - the new value via Other', 'no answer the body never gave');
-    assert.match(out, /ALFRED_CODE_SCORING\s+\| old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/);
+    assert.match(out, /ALFRED_CODE_SCORING\s+\| old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/);
     assert.match(out, /^asks: 1 in 1 calls/m);
+});
+
+test('configure view: a notServed row is no ask and is reported under no question: with its reason', () =>
+{
+    const out = configureView(view([row('ALFRED_CODE_AUTO_COMPACT', 'ok', { value: '1', notServed: CLAUDE_NOT_SERVED }), row('ALFRED_CODE_AGENTS', 'ok', { value: 'cursor', notServed: ASKED_BY_AGENTS_ROW }), row('ALFRED_CODE_HISTORY', 'ok', { value: '3' })]));
+    assert.match(out, /^asks: 1 in 1 calls/m, 'only the served row asks');
+    assert.ok(!cells(out, 'ALFRED_CODE_AUTO_COMPACT').includes('keep (recommended); change - the new value via Other'));
+    assert.match(out, /^no question:$/m);
+    assert.match(out, /ALFRED_CODE_AUTO_COMPACT\s+\| Claude Code is not served here \(ALFRED_CODE_AGENTS\) - no question asked/);
+    assert.match(out, /ALFRED_CODE_AGENTS\s+\| asked by the agents row - no question asked/);
+});
+
+test('configure view: a renamed-from mode row that is not served keeps its old-name text', () =>
+{
+    const out = configureView(view([row('ALFRED_CODE_AUTO_COMPACT', 'renamed-from', { detail: 'ALFRED_CODE_OLD_COMPACT; mode /alfred-code:mode:auto-compact', value: '1', notServed: CLAUDE_NOT_SERVED, old: { key: 'ALFRED_CODE_OLD_COMPACT', value: '0', source: 'own' } })]));
+    assert.match(out, /Claude Code is not served here \(ALFRED_CODE_AGENTS\) - no question asked; old name ALFRED_CODE_OLD_COMPACT - the installer moves it on its next run; type \/alfred-code:mode:auto-compact on\|off/);
+    assert.match(out, /^asks: 0 in 0 calls/m);
 });
 
 test('configure view: each key\'s what is in the ask column and the notes close the output', () =>
@@ -242,7 +260,14 @@ test('the CLI prints each view, and a bad --for value is a usage error', () =>
         const migrations = path.join(dir, 'migrations.json');
         fs.writeFileSync(migrations, JSON.stringify({ migrations: [] }));
         const entry = path.join(import.meta.dirname, '..', 'scripts', 'variables.js');
-        const call = (view: string) => spawnRunner([entry, 'env', '--root', root, '--catalog', catalog, '--migrations', migrations, '--for', view], { timeoutMs: 30000 });
+        // CLAUDE_CONFIG_DIR into the throwaway folder for the spawn: the developer's real ~/.claude/settings.json decides nothing.
+        const call = (view: string) =>
+        {
+            const before = process.env.CLAUDE_CONFIG_DIR;
+            process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'acct');
+            try { return spawnRunner([entry, 'env', '--root', root, '--catalog', catalog, '--migrations', migrations, '--for', view], { timeoutMs: 30000 }); }
+            finally { if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = before; }
+        };
         const validate = call('validate');
         assert.strictEqual(validate.status, 0, validate.stderr);
         assert.deepStrictEqual(cells(validate.stdout, 'ALFRED_CODE_HISTORY').slice(2), ['INVALID', '99', 'ALFRED_CODE_HISTORY=3', 'expected a whole number from 0 to 10']);

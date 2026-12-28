@@ -91,9 +91,9 @@ test('B8: Angular fake time follows the runner - fakeAsync under Karma/Jest, vi.
     assert.doesNotMatch(table, /`fakeAsync` with an honest `tick`/);
     assert.match(table, /honest fake time for the runner \(`fakeAsync` \+ `tick` under Karma\/Jest, `vi\.useFakeTimers\(\)` under Vitest\)/);
     const timing = squash(section(skill('angular-testing'), 'Timing and async'));
-    // stack audit 2026-10-20 row 14: angular.dev/api/core/testing/fakeAsync - 'requires Zone.js and cannot be used with the Vitest test runner'
-    assert.match(timing, /the fakeAsync family requires Zone\.js and cannot be used with the Vitest runner/);
-    assert.doesNotMatch(timing, /vitest-patch/);
+    // audit 2026-12-24: angular.dev/guide/testing/migrating-to-vitest names the `zone.js/plugins/vitest-patch` polyfill for existing fakeAsync specs, though the API page still says 'cannot be used with the Vitest test runner'
+    assert.match(timing, /the fakeAsync family requires Zone\.js/);
+    assert.match(timing, /a suite migrated with its `fakeAsync` specs runs them only with the `zone\.js\/plugins\/vitest-patch` polyfill/);
     assert.match(timing, /`vi\.useFakeTimers\(\)` \+ `vi\.advanceTimersByTime\(\)`/);
 });
 

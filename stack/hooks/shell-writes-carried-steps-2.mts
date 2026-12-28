@@ -1,14 +1,16 @@
-// shell-writes-carried-steps-2.mts - the print, expansion and stdin functions that carriedOf's nested functions were, lifted to module scope; each takes the call's context first.
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
+// shell-writes-carried-steps-2.mts - what carriedOf reads a word as: the text a command prints, a shell's stdin and a word's expansions; each takes the call's context first.
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
 import { shellWritesState } from './shell-writes-state.mts';
-import type { AssignEvent, Cmd, Elem, Expanded, ExpPart, Fetched, Heredoc, NameValue, PFrame, PosArgs, PutOpts, SetEntry } from './shell-writes-constants.mts';
+import type { AssignEvent, Cand, Cmd, Elem, Expanded, ExpPart, Fetched, Heredoc, NameValue, PFrame, PosArgs, PutOpts, SetEntry, Tok } from './shell-writes-types.mts';
+import { PRINT_DEPTH } from './shell-writes-constants.mts';
+import { ansiC } from './shell-writes-escapes.mts';
 import { lexShell } from './shell-writes-lex.mts';
 import { blankComments, blankHeredocs, bodyOf, dequote, heredocsOf, joinContinuations, subsIn } from './shell-writes-quote.mts';
-import { parseShell, type Tok } from './shell-writes-walk.mts';
-import type { Cand } from './shell-writes-words.mts';
+import { parseShell } from './shell-writes-walk.mts';
 import { heredocOwners } from './shell-writes-interp.mts';
-import { ansiC, fieldWord, lineEnd, outsideSubs, PRINT_DEPTH, reaches } from './shell-writes-carried.mts';
-import { levelOf } from './shell-writes-make.mts';
+import { fieldWord, outsideSubs } from './shell-writes-carried.mts';
+import { lineEnd, reaches } from './shell-writes-print.mts';
+import { frameWithin, levelOf } from './shell-writes-blocks.mts';
 import { shellVars } from './shell-writes-vars.mts';
 import { gitWord } from './shell-writes-git.mts';
 import type { CarriedContext } from './shell-writes-carried-context.mts';
@@ -17,7 +19,7 @@ import { fromFile, feedOf, producersAt, resetPrint, printText, boundIn, setsOf, 
 // What a list of commands prints into one stream, as far as the text shows it: echo, printf and a cat of a heredoc or
 // here-string, joined as the shell writes them - echo ends its line, printf adds nothing (the eleventh review:
 // `{ printf 'git '; echo push; } | sh` read as two scripts, `git` and `push`) - plus each file a cat prints, a script of its own
-export const printedBy = (ctx: CarriedContext, cmds: Cmd[], at: number) => {
+export const printedBy = (ctx: CarriedContext, cmds: Cmd[], at: number): Fetched[] => {
   let stream = '';
   let parts = 0;
   let only: Fetched | null = null; // a file that is all the stream holds stays whole, its own directory with it
@@ -40,7 +42,7 @@ export const printedBy = (ctx: CarriedContext, cmds: Cmd[], at: number) => {
 };
 // What a shell reading its stdin at `at` is fed: a heredoc anywhere in its pipeline, a here-string, a file on its
 // stdin, the stage before its pipe (walked back past tee and bare cat), or a group, a subshell or a command piped in
-export const stdinTexts = (ctx: CarriedContext, cmd: Cmd, el: Elem, at: number) => {
+export const stdinTexts = (ctx: CarriedContext, cmd: Cmd, el: Elem, at: number): Fetched[] => {
   const texts: Fetched[] = [];
   resetPrint(ctx);
   for (const h of ctx.docsByElem.get(el) || []) texts.push({ text: bodyText(ctx, ctx.raw, h, 0) });
@@ -56,15 +58,20 @@ export const stdinTexts = (ctx: CarriedContext, cmd: Cmd, el: Elem, at: number) 
     if (!prev) break;
     const pargs = prev.argv.filter((a: string) => !a.startsWith('-'));
     if (prev.name === 'tee' || (prev.name === 'cat' && !pargs.length)) continue;
-    texts.push(...printedBy(ctx, [(stages[j] as Cmd)], at));
+    for (const text of printedBy(ctx, [(stages[j] as Cmd)], at)) texts.push(text);
     break;
   }
   const p = feedOf(ctx, cmd);
-  if (p >= 0) texts.push(...printedBy(ctx, producersAt(ctx, p), at));
+  if (p >= 0) for (const text of printedBy(ctx, producersAt(ctx, p), at)) texts.push(text);
   const seen = new Set<string>();
   return texts.filter((t) => !seen.has(t.text) && seen.add(t.text));
 };
-const printOf = (ctx: CarriedContext, src: string, a: number, e: number, depth: number) => {
+// What the substitution at [a, e) of `src` prints through echo, printf or a cat of a heredoc or here-string - the one
+// stream its own commands write (never those of a substitution inside it, already in place), its trailing newlines
+// removed as a substitution removes them: null when none prints. Prints nested past PRINT_DEPTH, or past the parser's
+// nesting limit, are unread (`deepPrint`); each level parses its text once, and what it parses and makes is charged to the
+// scan budget, so no nest of prints grows past it unread
+const printOf = (ctx: CarriedContext, src: string, a: number, e: number, depth: number): string | null => {
   const bt = src[a] === '`';
   let inner = src.slice(a + (bt ? 1 : 2), e - 1);
   if (bt) inner = inner.replace(/\\([$`\\])/g, '$1');
@@ -92,7 +99,10 @@ const printOf = (ctx: CarriedContext, src: string, a: number, e: number, depth: 
   if (!ctx.run.budget.take(out.length)) { ctx.deepPrint = true; return null; }
   return out;
 };
-const bodyText = (ctx: CarriedContext, src: string, h: Heredoc, depth: number) => {
+// A heredoc body as its command reads it: an unquoted one with each `$( )` and backtick replaced by what it prints, where
+// that is an echo, printf or cat (the eleventh review: `sh <<E` holding `$(echo git push)` fed sh a push); another program's
+// output stays as written
+const bodyText = (ctx: CarriedContext, src: string, h: Heredoc, depth: number): string => {
   const body = bodyOf(src, h);
   if (h.quoted || !/[$`]/.test(body)) return body;
   if (depth > PRINT_DEPTH) { ctx.deepPrint = true; return body; }
@@ -110,7 +120,7 @@ const bodyText = (ctx: CarriedContext, src: string, h: Heredoc, depth: number) =
 };
 // A here-string's text: its word expanded with no splitting, a substitution's output in place (the eleventh review:
 // `bash <<<"$(echo git push)"` ran a push read as the text `$(echo git push)`)
-const hereString = (ctx: CarriedContext, src: string, t: Tok, depth: number) => {
+const hereString = (ctx: CarriedContext, src: string, t: Tok, depth: number): string => {
   const p = /[$`]/.test(t.raw) ? subPrintIn(ctx, src, t, depth, true) : null;
   if (p !== null) return p;
   if (src === ctx.raw && /[$`]/.test(t.raw)) {
@@ -129,7 +139,7 @@ const hereString = (ctx: CarriedContext, src: string, t: Tok, depth: number) => 
 };
 // A word holding substitutions (`"$(cat <<'EOF' ... EOF)"`, `"eval "$(echo x)""`, a backtick): its text with each one
 // replaced by what it prints - null when any one is another program's, whose output does not exist until it runs
-const subPrintIn = (ctx: CarriedContext, src: string, t: Tok | null | undefined, depth: number, whole?: boolean | undefined) => {
+const subPrintIn = (ctx: CarriedContext, src: string, t: Tok | null | undefined, depth: number, whole?: boolean): string | null => {
   if (!t || !t.lex) return null;
   if (depth > PRINT_DEPTH) { ctx.deepPrint = true; return null; }
   const m = subsIn(t.lex, t.s, t.e);
@@ -169,7 +179,10 @@ const printedWords = (ctx: CarriedContext, src: string, k: Cmd, c: Cand, depth: 
   const p = /[$`]/.test(t.raw) ? subPrintIn(ctx, src, t, depth) : null;
   return p !== null ? p : dequote(src.slice(t.s, t.e), process.platform, t.lex && /[$`]/.test(t.raw) ? subsIn(t.lex, t.s, t.e) : null);
 });
-export const subPrint = (ctx: CarriedContext, t: Tok) => subPrintIn(ctx, ctx.raw, t, 0);
+export const subPrint = (ctx: CarriedContext, t: Tok): string | null => subPrintIn(ctx, ctx.raw, t, 0);
+// A set's words, read oldest set first: a `"$@"` in one reads the set before it, already read, so a chain of
+// `set -- "$@" a` costs one level of recursion, never one per set (review 14, 2: 2,000 sets overflowed the stack and
+// every guard failed open)
 const argsOf = (ctx: CarriedContext, st: SetEntry): PosArgs => {
   if (st.args) return st.args;
   const list = setsOf(ctx);
@@ -184,7 +197,7 @@ const argsOne = (ctx: CarriedContext, st: SetEntry): PosArgs => {
   for (const t of st.words) {
     if (!/[$`]/.test(t.raw)) { list.push(dequote(t.raw)); continue; }
     const y = expandWord(ctx, t, t.s, st.frame);
-    if (y && y.fields) list.push(...y.fields);
+    if (y && y.fields) { for (const field of y.fields) list.push(field); }
     else if (y && y.unknown) { unknown = { unknown: true, git: y.git || gitWord(t.raw) }; break; }
     else list.push(dequote(t.raw));
   }
@@ -198,7 +211,7 @@ const positionalAt = (ctx: CarriedContext, at: number, frame: PFrame | null): Po
   let hi = list.length - 1;
   let i = -1;
   while (lo <= hi) { const mid = (lo + hi) >> 1; if ((list[mid] as SetEntry).at < at) { i = mid; lo = mid + 1; } else hi = mid - 1; }
-  for (let n = 0; i >= 0 && n < 64; i--, n++) if ((list[i] as SetEntry).end <= at && ctx.within(frame, (list[i] as SetEntry).frame)) return argsOf(ctx, list[i] as SetEntry);
+  for (let n = 0; i >= 0 && n < 64; i--, n++) if ((list[i] as SetEntry).end <= at && frameWithin(frame, (list[i] as SetEntry).frame)) return argsOf(ctx, list[i] as SetEntry);
   return i >= 0 ? { unknown: true, git: true } : null; // past 64 sets in other frames: not read, so judged as naming git (review 14, 8)
 };
 const assignedPrint = (ctx: CarriedContext, ev: AssignEvent, name: string) => {
@@ -228,6 +241,15 @@ const nameValue = (ctx: CarriedContext, name: string, at: number): NameValue => 
   const p = assignedPrint(ctx, ev, name);
   return p !== null ? { v: p } : { unknown: true, git: gitWord(r) };
 };
+// A command word's expansions, as the shell makes them into fields (the twelfth review, 4: `cmd=(git push); "${cmd[@]}"`,
+// `set -- git push; "$@"`, `x=$(echo git push); $x`, `${x:-git push}`, zsh's `${=x}`, `IFS=,` and `$x$y` each ran a
+// push read as one word, or as none). Read: a bound literal, an array `${a[@]}` / `${a[*]}` (`$a` as every element, as
+// zsh), the positional words of the newest `set --`, a `:-` / `-` default, an assignment that is one print substitution
+// and a print substitution in place. An unquoted part is split on IFS (its bound literal, else blanks), a double-quoted
+// one is one field, `"${a[@]}"` and `"$@"` one per element. Returns { fields, plain, bound } - `plain` when the word
+// is only quoted variables, which the command's own name already reads - or { unknown, git } when a part is another
+// program's output or a value the command does not spell out, `git` when its binding or the word names git; null when
+// the word expands nothing.
 export const expandWord = (ctx: CarriedContext, tok: Tok, at: number, frame: PFrame | null, nosplit = false): Expanded | null => {
   const src = tok.raw;
   const subs: [number, number][] = tok.lex ? [...subsIn(tok.lex, tok.s, tok.e)].sort((x, y) => x[0] - y[0]) : [];
@@ -266,7 +288,7 @@ export const expandWord = (ctx: CarriedContext, tok: Tok, at: number, frame: PFr
     if (ch === '"') { dq = !dq; lit = lit || ''; continue; }
     if (ch !== '$') { lit = (lit || '') + ch; continue; }
     if (src[i + 1] === "'" && !dq) { const q = ansiC(src, i); lit = (lit || '') + q.text; i = q.end; continue; }
-    let body;
+    let body: string;
     if (src[i + 1] === '{') { // to its own `}`, past any `${...}` inside (`${x:-${y}}`)
       let j = i + 2;
       for (let d = 1; j < src.length; j++) {
@@ -277,7 +299,7 @@ export const expandWord = (ctx: CarriedContext, tok: Tok, at: number, frame: PFr
       i = j;
     }
     else { const m = /^(?:[A-Za-z_]\w*|[@*#?$!0-9-])/.exec(src.slice(i + 1, i + 256)); if (!m) { lit = (lit || '') + ch; continue; } body = m[0]; i += m[0].length; }
-    let m;
+    let m: RegExpExecArray | null;
     if ((m = /^([@*1-9])$/.exec(body))) {
       const st = positionalAt(ctx, at, frame);
       if (!st || st.unknown) { miss(st ? st.git : false); continue; }
@@ -333,7 +355,7 @@ export const expandWord = (ctx: CarriedContext, tok: Tok, at: number, frame: PFr
   return { fields, plain, bound: anyVar && !printed };
 };
 // each later word expanded too, so a re-read line never meets a name it cannot see (`${cmd[0]} ${cmd[1]}`)
-export const restOf = (ctx: CarriedContext, tok: Tok, c: Cand, cmd: Cmd) => {
+export const restOf = (ctx: CarriedContext, tok: Tok, c: Cand, cmd: Cmd): string => {
   let rest = '';
   let pos = tok.e;
   for (let w = c.at + 1; w < cmd.words.length; w++) {

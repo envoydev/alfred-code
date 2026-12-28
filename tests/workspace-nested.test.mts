@@ -9,8 +9,10 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
-import { SOURCE, WORKSPACE, SELECTION, COPY_ROUTE, PLUGINS, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested, seedRun } from '../scripts/nested-sandbox.mts';
+import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
+import { CURSOR_VERSIONING_IGNORE } from '../scripts/install/agent-folders/constants.mts';
+import { SOURCE, WORKSPACE, COPY_ROUTE, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested } from '../scripts/nested-sandbox.mts';
+import { SELECTION, PLUGINS } from '../scripts/hooks-off-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 interface RunResult { code: number | null; out: string; err: string }
@@ -77,6 +79,73 @@ test('remove-nested takes the folder\'s own stack files and keeps its edited cop
     assert.ok(got.excludeSame, 'git\'s exclude file is unchanged');
     assert.ok(got.accountSame, 'the account tree is unchanged');
     assert.strictEqual(got.newCalls, 0, 'no claude call was made');
+});
+
+// The developer's own agents value has no ledger row: a literal is the stack's to take back from a child too, any other is theirs.
+for (const [value, left] of [['cursor', undefined], ['Cursor', 'Cursor']] as const)
+    test(`remove-nested ${left === undefined ? 'takes a literal' : 'keeps a non-literal'} own agents value out of the child's settings.local.json`, POSIX_ONLY, () =>
+    {
+        const got = withNested((repo, run) =>
+        {
+            const local = path.join(repo, 'pkg', '.claude', 'settings.local.json');
+            const data = (fs.existsSync(local) ? JSON.parse(fs.readFileSync(local, 'utf8')) : {}) as { env?: Record<string, string> };
+            fs.writeFileSync(local, `${JSON.stringify({ ...data, env: { ...data.env, MY_KEY: 'mine', ALFRED_CODE_AGENTS: value } }, null, 2)}\n`);
+            const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+            return { ran, env: (JSON.parse(fs.readFileSync(local, 'utf8')) as { env?: Record<string, string> }).env ?? {} };
+        });
+        assert.strictEqual(got.ran.code, 0, got.ran.out);
+        assert.strictEqual(got.env.ALFRED_CODE_AGENTS, left, got.ran.out);
+        assert.strictEqual(got.env.MY_KEY, 'mine');
+    });
+
+// A literal the stack would take back stays where the file is not the run's to write: left on purpose, so the removal is done.
+// A linked file never gets here: the verb refuses it before anything moves (workspace-nested-hard.test.mts).
+// Read only by the POSIX_ONLY cases below: Windows has no /bin/sh, and a throw here would fail the whole file.
+const realGit = process.platform === 'win32' ? '' : execFileSync('/bin/sh', ['-c', 'command -v git || true'], { encoding: 'utf8' }).trim();
+const HELD_FILES: [string, RegExp, (local: string, repo: string, work: string) => void][] = [
+    ['tracked by git', /is tracked by git/, (local, repo) => void execFileSync('git', ['add', '-f', '--', local], { cwd: repo })],
+    ['unanswered by git', /git could not say whether \.claude\/settings\.local\.json is tracked - to take it out by hand/, (_local, _repo, work) =>
+        fs.writeFileSync(path.join(work, 'bin', 'git'),
+            `#!/bin/sh\ncase "$*" in *ls-files*--error-unmatch*settings.local.json*) exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 })],
+    ['not writable', /is not writable - to take it out by hand/, (local) => fs.chmodSync(local, 0o400)],
+];
+for (const [what, why, hold] of HELD_FILES)
+    test(`remove-nested finishes where the file holding the own agents value is ${what}`, POSIX_ONLY, () =>
+    {
+        const got = withNested((repo, run, work) =>
+        {
+            const pkg = path.join(repo, 'pkg');
+            const local = path.join(pkg, '.claude', 'settings.local.json');
+            // Nothing else of the stack's is in the file, so the value is the only thing the run would write it for.
+            fs.writeFileSync(local, '{ "env": { "ALFRED_CODE_AGENTS": "cursor" } }\n');
+            hold(local, repo, work);
+            const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+            return { ran, text: fs.readFileSync(local, 'utf8'), stampGone: !fs.existsSync(path.join(pkg, '.claude', 'alfred-code.stamp')) };
+        });
+        assert.strictEqual(got.ran.code, 0, got.ran.out);
+        assert.ok(got.stampGone, got.ran.out);
+        assert.match(got.ran.out, /^remove-nested: pkg kept pkg\/\.claude\/settings\.local\.json - env\.ALFRED_CODE_AGENTS /m);
+        assert.match(got.ran.out, why);
+        assert.doesNotMatch(got.ran.out, /^!! /m);
+        assert.match(got.text, /"ALFRED_CODE_AGENTS": "cursor"/);
+    });
+
+test('remove-nested keeps the stamp and exits 1 where a step failed beside a kept own agents value', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const pkg = path.join(repo, 'pkg');
+        const local = path.join(pkg, '.claude', 'settings.local.json');
+        fs.writeFileSync(local, '{ "env": { "ALFRED_CODE_AGENTS": "cursor" } }\n');
+        execFileSync('git', ['add', '-f', '--', local], { cwd: repo });
+        fs.writeFileSync(path.join(pkg, '.claude', 'settings.json'), '{ broken\n');
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, stampStays: fs.existsSync(path.join(pkg, '.claude', 'alfred-code.stamp')) };
+    });
+    assert.strictEqual(got.ran.code, 1, got.ran.out);
+    assert.ok(got.stampStays, got.ran.out);
+    assert.match(got.ran.out, /^!! remove-nested: pkg - .*settings\.json/m);
+    assert.match(got.ran.out, /a step above did not finish/);
 });
 
 test('remove-nested twice: the second run refuses with no stamp and changes nothing', POSIX_ONLY, () =>
@@ -216,7 +285,7 @@ test('remove-nested only unlinks an item-level link to the root\'s copy and leav
 test('remove-nested also takes the stamp\'s .mcp.json entries, mcp-denied rows and tool-ignore block, and names a kept .mcp.json', POSIX_ONLY, () =>
 {
     const { entryHash } = require('../scripts/install/stamp-command.mts') as typeof import('../scripts/install/stamp-command.mts');
-    const { MARK, END } = require('../scripts/install/tool-ignores.mts') as typeof import('../scripts/install/tool-ignores.mts');
+    const { MARK, END } = require('../scripts/install/tool-ignores-constants.mts') as typeof import('../scripts/install/tool-ignores-constants.mts');
     const got = withNested((repo, run, work) =>
     {
         const pkg = path.join(repo, 'pkg');
@@ -263,7 +332,7 @@ test('the guard allows a folder\'s own files, refuses a target whose folder is a
         assert.ok(!guard.canRemove(path.join(nested, '.claude', 'skills', 'x')), 'an item below a linked folder');
         assert.ok(!guard.canWrite(path.join(nested, '.claude', 'settings.json')), 'a write through a linked file');
         assert.ok(guard.canRemove(path.join(nested, '.claude', 'settings.json')), 'a linked file is only unlinked');
-        const ledger = { env: { 'a.json': { K: 'h' }, 'b.json': { K: 'h' } }, deny: [{ file: 'a.json', entry: 'e' }], hooks: [{ file: 'b.json', id: 'i' }], settings: {} };
+        const ledger = { env: { 'a.json': { K: 'h' }, 'b.json': { K: 'h' } }, deny: [{ file: 'a.json', entry: 'e' }], hooks: [{ file: 'b.json', hook: 'h', id: 'i' }], settings: {} };
         const left = ledgerWithout(ledger, ['a.json']);
         assert.deepStrictEqual([Object.keys(left.env ?? {}), left.deny?.length, left.hooks?.length], [['b.json'], 0, 1]);
     }
@@ -297,4 +366,159 @@ test('a joined child that lost its .git is no project row: plan prints it only a
     assert.doesNotMatch(got.cascade.out, /^!! /m);
     assert.match(got.cascade.out, /^cascade: done 0 updated, 0 failed, 0 skipped, 1 nested$/m);
     assert.ok(got.stampSame, 'no installer ran in the folder');
+});
+
+// Cursor rule files (Task 7): the nested install's `.mdc` copies go with it, and nothing outside its folder is touched.
+const CURSOR_AGENTS = ['--agents', 'claude,cursor'];
+const mdcNames = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.mdc')).sort() : []);
+
+test('remove-nested: the nested install\'s recorded .mdc copies and its .cursor/rules folder go, a user file stays', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const rules = path.join(repo, 'pkg', '.cursor', 'rules');
+        const copies = mdcNames(rules);
+        fs.writeFileSync(path.join(rules, 'mine.mdc'), '# mine\n');
+        const rootCursor = treeHash(path.join(repo, '.cursor'), repo);
+        const exclude = hashOf(path.join(repo, '.git', 'info', 'exclude'));
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return {
+            ran, copies, left: mdcNames(rules),
+            rootSame: JSON.stringify(treeHash(path.join(repo, '.cursor'), repo)) === JSON.stringify(rootCursor),
+            rootHadCopies: mdcNames(path.join(repo, '.cursor', 'rules')).length,
+            excludeSame: hashOf(path.join(repo, '.git', 'info', 'exclude')) === exclude,
+            stampGone: !fs.existsSync(path.join(repo, 'pkg', '.claude', 'alfred-code.stamp')),
+        };
+    }, CURSOR_AGENTS);
+    assert.ok(got.copies.length >= 1, 'the nested install wrote copies');
+    assert.deepStrictEqual(got.left, ['mine.mdc']);
+    assert.strictEqual(got.ran.code, 0, got.ran.out);
+    assert.match(got.ran.out, /^remove-nested: done pkg$/m);
+    assert.ok(got.stampGone);
+    assert.ok(got.rootHadCopies >= 1 && got.rootSame, 'the root\'s own .cursor/rules is unchanged');
+    assert.ok(got.excludeSame, 'the repository\'s exclude file is unchanged');
+});
+
+test('remove-nested: with no user file the .cursor/rules and .cursor folders the install made are gone too', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, rules: fs.existsSync(path.join(repo, 'pkg', '.cursor', 'rules')), cursor: fs.existsSync(path.join(repo, 'pkg', '.cursor')), root: mdcNames(path.join(repo, '.cursor', 'rules')).length };
+    }, CURSOR_AGENTS);
+    assert.strictEqual(got.ran.code, 0, got.ran.out);
+    assert.strictEqual(got.rules, false);
+    assert.strictEqual(got.cursor, false);
+    assert.ok(got.root >= 1, 'the root keeps its own');
+    assert.match(got.ran.out, /^remove-nested: done pkg$/m);
+});
+
+test('remove-nested: a link at the nested .cursor/rules removes nothing behind it', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run, work) =>
+    {
+        const rules = path.join(repo, 'pkg', '.cursor', 'rules');
+        const elsewhere = path.join(work, 'elsewhere');
+        fs.renameSync(rules, elsewhere);
+        fs.symlinkSync(elsewhere, rules);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, behind: mdcNames(elsewhere).length };
+    }, CURSOR_AGENTS);
+    assert.ok(got.behind >= 1, 'the files behind the link stay');
+    assert.match(got.ran.out, /^remove-nested: pkg kept pkg\/\.cursor\/rules - it is a link/m);
+});
+
+test('remove-nested: a local nested install names its exclude pairs and leaves the file', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const stamp = path.join(repo, 'pkg', '.claude', 'alfred-code.stamp');
+        fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^scope: .*$/m, 'scope: local'));
+        const names = mdcNames(path.join(repo, 'pkg', '.cursor', 'rules')).map((f) => f.slice(0, -'.mdc'.length));
+        const file = path.join(repo, '.git', 'info', 'exclude');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, names.map((n) => `# alfred-code: a local install's Cursor rule file\n/pkg/.cursor/rules/${n}.mdc\n`).join(''));
+        const before = hashOf(file);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, names, same: hashOf(file) === before };
+    }, CURSOR_AGENTS);
+    assert.ok(got.names.length >= 1);
+    assert.ok(got.same, 'the exclude file is byte for byte as it was');
+    for (const n of got.names) assert.ok(got.ran.out.includes(`exclude line left: /pkg/.cursor/rules/${n}.mdc in .git/info/exclude - the file is gone; remove the line by hand`), n);
+});
+
+// Fix round 1.
+test('remove-nested: the stack\'s own .cursor/.gitignore goes with the folder it made, a changed one stays', POSIX_ONLY, () =>
+{
+    const own = withNested((repo, run) =>
+    {
+        fs.writeFileSync(path.join(repo, 'pkg', '.cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, cursor: fs.existsSync(path.join(repo, 'pkg', '.cursor')) };
+    }, CURSOR_AGENTS);
+    assert.strictEqual(own.ran.code, 0, own.ran.out);
+    assert.strictEqual(own.cursor, false, 'the stack\'s .gitignore and the folder are both gone');
+    const mine = withNested((repo, run) =>
+    {
+        fs.writeFileSync(path.join(repo, 'pkg', '.cursor', '.gitignore'), 'mine\n');
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, kept: fs.readFileSync(path.join(repo, 'pkg', '.cursor', '.gitignore'), 'utf8') };
+    }, CURSOR_AGENTS);
+    assert.strictEqual(mine.kept, 'mine\n');
+});
+
+test('remove-nested: a link at .cursor removes nothing behind it, not even a stack .gitignore', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run, work) =>
+    {
+        const cursor = path.join(repo, 'pkg', '.cursor');
+        const elsewhere = path.join(work, 'elsewhere');
+        fs.renameSync(cursor, elsewhere);
+        fs.writeFileSync(path.join(elsewhere, '.gitignore'), CURSOR_VERSIONING_IGNORE);
+        fs.symlinkSync(elsewhere, cursor);
+        const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+        return { ran, behind: fs.readdirSync(elsewhere).sort(), linked: fs.lstatSync(cursor).isSymbolicLink() };
+    }, CURSOR_AGENTS);
+    assert.ok(got.behind.includes('.gitignore'), 'the file behind the link stays');
+    assert.ok(got.behind.includes('rules'), 'the folder behind the link keeps its rules folder');
+    assert.strictEqual(got.linked, true);
+});
+
+// Task 8, carried item (a): a .cursor the stack made that cannot be removed is a failure, so the stamp stays and the run says so.
+test('remove-nested: a .cursor that cannot be removed fails the run and keeps the stamp', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const pkg = path.join(repo, 'pkg');
+        fs.chmodSync(pkg, 0o555);
+        try
+        {
+            const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+            return { ran, stamp: fs.existsSync(path.join(pkg, '.claude', 'alfred-code.stamp')), cursor: fs.existsSync(path.join(pkg, '.cursor')) };
+        }
+        finally { fs.chmodSync(pkg, 0o755); }
+    }, CURSOR_AGENTS);
+    assert.strictEqual(got.cursor, true, 'the folder could not go');
+    assert.strictEqual(got.stamp, true, 'the stamp stays so a second run can finish');
+    assert.notStrictEqual(got.ran.code, 0, got.ran.out);
+    assert.match(got.ran.out, /\.cursor could not be removed \(EACCES\)/);
+});
+
+test('remove-nested: a .cursor/rules that is a file reads as not a folder, and a local install\'s lines are still named', POSIX_ONLY, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const stamp = path.join(repo, 'pkg', '.claude', 'alfred-code.stamp');
+        fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^scope: .*$/m, 'scope: local'));
+        const rules = path.join(repo, 'pkg', '.cursor', 'rules');
+        const names = mdcNames(rules).map((f) => f.slice(0, -'.mdc'.length));
+        fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), names.map((n) => `# alfred-code: a local install's Cursor rule file\n/pkg/.cursor/rules/${n}.mdc\n`).join(''));
+        fs.rmSync(rules, { recursive: true });
+        fs.writeFileSync(rules, 'a file\n');
+        return { ran: run(['remove-nested', '--root', '.', '--path', 'pkg']), names };
+    }, CURSOR_AGENTS);
+    assert.ok(got.names.length >= 1);
+    assert.doesNotMatch(got.ran.out, /cursor rules failed/);
+    assert.match(got.ran.out, /^remove-nested: pkg kept pkg\/\.cursor\/rules - it is not a folder/m);
+    for (const n of got.names) assert.ok(got.ran.out.includes(`exclude line left: /pkg/.cursor/rules/${n}.mdc`), n);
 });

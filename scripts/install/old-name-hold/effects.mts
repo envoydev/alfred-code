@@ -4,23 +4,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { MAX_SCAN_FILES, MAX_FILE_BYTES, MAX_SCAN_BYTES, NUL_PROBE_BYTES, EXTRA_FILES, SETTINGS_DIR, SETTINGS_FILE_PATTERN } from './constants.mts';
-import * as dataRoot from '../../../stack/mcp/data-root.mts';
+import { MAX_SCAN_FILES, MAX_FILE_BYTES, MAX_SCAN_BYTES, NUL_PROBE_BYTES, NUL, MAX_LIST_BYTES, LIST_TIMEOUT_MS, STOPPED_CODES, EXTRA_FILES, SETTINGS_DIR, SETTINGS_FILE_PATTERN } from './constants.mts';
+import { RUN_BOOKS } from '../../../stack/mcp/data-root.mts';
 import { oldNameReferences, isInstallerFile } from './references.mts';
-import type { InstalledPaths } from './installed.mts';
+import type { ReadFile, ScanOptions, ScanResult, TrackedList } from './types.mts';
 
-const { RUN_BOOKS } = dataRoot;
-
-interface ScanOptions { projectRoot: string; root: string; maxFiles?: number; maxBytes?: number; installed?: InstalledPaths | undefined }
-interface ScanResult { files: string[]; capped: boolean }
-interface ReadFile { text: string; bytes: number }
-
-const NUL = '\u0000';
-
-function trackedFiles(projectRoot: string): string[]
+// A git that answers no list - no repository, no git - leaves nothing tracked to read. One stopped by its time or size
+// limit does: the files it had not named yet may hold the old name.
+function trackedFiles(projectRoot: string): TrackedList
 {
-    const r = spawnSync('git', ['ls-files', '-z'], { cwd: projectRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20000, windowsHide: true });
-    return r.status === 0 ? r.stdout.split(NUL).filter(Boolean) : [];
+    const r = spawnSync('git', ['ls-files', '-z'], { cwd: projectRoot, encoding: 'utf8', maxBuffer: MAX_LIST_BYTES, timeout: LIST_TIMEOUT_MS, windowsHide: true });
+    const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== undefined && STOPPED_CODES.includes(code)) return { files: [], cut: true };
+    return { files: r.status === 0 ? r.stdout.split(NUL).filter(Boolean) : [], cut: false };
 }
 
 function settingsFiles(projectRoot: string): string[]
@@ -50,18 +46,19 @@ function readText(projectRoot: string, rel: string): ReadFile | null
 }
 
 // -> { files: [relative paths that name the old store], capped }. `capped` is true when more than `maxFiles` readable files were
-// found, or their text passed `maxBytes`: the scan stopped short, so the rename waits.
+// found, their text passed `maxBytes`, or git was stopped before its list ended: the scan stopped short, so the rename waits.
 // The stack's own files (`installed`, `RUN_BOOKS`) and the data root are skipped before they are read or counted.
 export function scanOldNameReferences({ projectRoot, root, maxFiles = MAX_SCAN_FILES, maxBytes = MAX_SCAN_BYTES, installed }: ScanOptions): ScanResult
 {
     const own = { runBooks: RUN_BOOKS, installed };
     const present = (rel: string): boolean => fs.existsSync(path.join(projectRoot, ...rel.split('/')));
-    const all = [...new Set([...EXTRA_FILES.filter(present), ...settingsFiles(projectRoot), ...trackedFiles(projectRoot)])].filter((rel) => !isInstallerFile(root, rel, own));
+    const tracked = trackedFiles(projectRoot);
+    const all = [...new Set([...EXTRA_FILES.filter(present), ...settingsFiles(projectRoot), ...tracked.files])].filter((rel) => !isInstallerFile(root, rel, own));
     // Only a file actually read - text, under the size cap - counts toward `maxFiles` and `maxBytes`; capped means one more was left unread.
     const found = new Set<string>();
     let read = 0;
     let bytes = 0;
-    let capped = false;
+    let capped = tracked.cut;
     for (const rel of all)
     {
         const file = readText(projectRoot, rel);

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert';
 import { test } from 'node:test';
-import { classifyChecks, maskQuotedShell, sessionsDirOf } from '../scripts/analyze-usage-command.mts';
+import { classifyChecks, maskQuotedShell } from '../scripts/analyze-usage-command.mts';
+import { sessionsDirOf } from '../scripts/usage-scope.mts';
 import { SCRIPT, bash, doneRow, endTurn, line, result, run, scAsst, scBash, scHuman, scT, tmp, toolRes, usage } from './analyze-usage-shared-fixture.mts';
 
 // The analyzer reads these keys from its environment, so a runner's own value would move the numbers the tests pin.
@@ -247,6 +248,17 @@ test('U02: node <suite>.test.[cm]?js and node --test forms score as test runs; a
     'node mobile.test.cjs.bak', 'cat mobile.test.cjs', 'grep -n x mobile.test.cjs']) {
     assert.deepStrictEqual(checks(cmd), [], cmd);
   }
+});
+
+// Node runs a TypeScript suite by type stripping, and this repo's own lint is `lint-skills.mts`: neither scored as a check.
+test('a TypeScript suite run by node scores as a test run, and the stack\'s own lint as lint', () => {
+  const checks = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds;
+  for (const cmd of ['node tests/a.test.mts', 'node a.test.ts', 'node b.test.cts 2>&1 | tail -5']) {
+    assert.deepStrictEqual(checks(cmd), [{ kind: 'test', scoped: true }], cmd);
+  }
+  assert.deepStrictEqual(checks('for f in tests/*.test.mts; do node "$f"; done'), [{ kind: 'test', scoped: false }], 'a loop over a glob runs the suite');
+  assert.deepStrictEqual(checks('node scripts/lint-skills.mts').map((k) => k.kind), ['lint']);
+  assert.deepStrictEqual(checks('node src/server.ts'), []);
 });
 
 // Audit 2026-11-03 m1: a node flag whose value is the next word (`-r ts-node/register`) ended the flag run, so the suite

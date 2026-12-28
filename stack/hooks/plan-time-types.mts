@@ -1,7 +1,7 @@
-// The shapes of plan-time.js: the kit's plan file, a flag of a call and the answers of the pure steps. Nothing here runs.
+// The shapes of plan-time.js: the kit's plan file, a flag of a call, the answers of the pure steps and the places a call works in. Nothing here runs.
 export type StepState = 'pending' | 'in_progress' | 'done' | 'skipped';
 
-export interface PlanStep
+interface PlanStep
 {
     id: string;
     title: string;
@@ -12,7 +12,7 @@ export interface PlanStep
     [key: string]: unknown;
 }
 
-export interface PlanChange { at: string; kind: string; source: string; step?: string; note?: string }
+interface PlanChange { at: string; kind: string; source: string; step?: string; note?: string }
 
 // The file `.alfred-mods/plans/<slug>.json`, in the format claude-kit's `solve-task` skill describes.
 export interface PlanFile
@@ -36,3 +36,6 @@ export type Parsed = { call: Call } | { refused: string };
 export type Applied = { plan: PlanFile } | { refused: string };
 export type Created = { plan: PlanFile } | { refused: string };
 export type Checked = { plan: PlanFile } | { why: string };
+
+// Where a call works: the document's real path, its plan file and that file's folder, and the project's real root.
+export interface Spot { real: string; planFile: string; dir: string; top: string }

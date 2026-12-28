@@ -10,12 +10,16 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 // Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
-import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from '../scripts/hook-test-env.mts';
+import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, blockText } from '../scripts/hook-test-env.mts';
 import { loadManifest } from '../scripts/install/manifest.mts';
-import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
+import { gitTimedOut } from '../stack/hooks/guard-ungated-commit-block.mts';
+import { GIT_BUDGET_MS } from '../stack/hooks/guard-ungated-commit-constants.mts';
 import { must } from '../scripts/test-assert.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { forty, runIn, scratchRepo } from './auto-run-fixture.mts';
+import { ask as askAway, picked } from './auto-run-away-fixture.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
+import { hookCpuMs } from './cpu-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
 isolateHookSuite({ ownTmp: true });
@@ -87,12 +91,16 @@ function pushReceipt(head: string, over: ReceiptPieces = {}) {
 const typedQuotes = new Set(['commit it', 'push it', 'commit and push']);
 const typedQuoteRows = () => [...typedQuotes].map((text) => JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: text } }));
 const typeQuoteOf = (body: string) => {
-  const said = /^authorized:\s*"(.*)"\s*$/m.exec(String(body))?.[1];
-  if (said === undefined || typedQuotes.has(said)) return;
-  typedQuotes.add(said);
-  typeQuotes();
+  for (const m of String(body).matchAll(/^(?:authorized:|WAIVED -|(?:format|findings): (?:skipped|WAIVED) -)\s*"(.*)"\s*$/gm)) {
+    const said = m[1] as string;
+    if (typedQuotes.has(said)) continue;
+    typedQuotes.add(said);
+    typeQuotes();
+  }
 };
-const typeQuotes = () => fs.writeFileSync(REVIEWED, `${[REVIEW_ROW, ...typedQuoteRows(), REVIEWED_TYPED].join('\n')}\n`);
+// Some rows quote a hold, so the last of them asks for the push again: the newest word on a push is a yes.
+const PUSH_AGAIN = JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: 'push it' } });
+const typeQuotes = () => fs.writeFileSync(REVIEWED, `${[REVIEW_ROW, ...typedQuoteRows(), PUSH_AGAIN, REVIEWED_TYPED].join('\n')}\n`);
 typeQuotes();
 const writeReceipt = (dir: string, name: string, body: string) => {
   const flow = path.join(dir, '.alfred', 'docs', 'flow');
@@ -533,6 +541,36 @@ test('audit 2026-10-08: a WAIVED quote must waive the review, in the user\'s wor
   assert.equal(r.status, 2, 'an option label this run wrote is the model\'s sentence, not the user\'s waiver');
 });
 
+test('a waiver quote the user never typed waives nothing: the commit, the push, the format: and the findings: line', () => {
+  const { dir, git } = pushRepo();
+  const QUOTE = 'skip the review';
+  fs.writeFileSync(path.join(dir, 'a.txt'), `${forty()}more\n`);
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty());
+  git('add', '-A');
+  const tp = path.join(dir, '..', 'waiver-typed.jsonl');
+  const row = (text: string) => JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: text } });
+  const judge = (name: string, body: string, command: string, typed: string[]) => {
+    fs.writeFileSync(tp, `${[REVIEW_ROW, ...typed.map(row)].join('\n')}\n`);
+    writeReceipt(dir, name, body);
+    return gateWith(dir, command, { transcript_path: tp });
+  };
+  const verified = (over: Record<string, string>) => commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', spec: 'spec: 2 files', ...over });
+  const cases: [string, string, string, RegExp][] = [
+    ['COMMIT-GATE', `WAIVED - "${QUOTE}"\n`, 'git commit -m x', /the WAIVED quote was not found in the user's messages/],
+    ['COMMIT-GATE', verified({ format: `format: skipped - "${QUOTE}"` }), 'git commit -m x', /carries no clean verdict/],
+    ['COMMIT-GATE', verified({ findings: `findings: skipped - "${QUOTE}"` }), 'git commit -m x', /with no waiver the user typed or picked/],
+    ['PUSH-GATE', `WAIVED - "${QUOTE}"\n`, 'git push', /the WAIVED quote was not found in the user's messages/],
+  ];
+  for (const [name, body, command, why] of cases) {
+    if (name === 'PUSH-GATE') git('commit', '-qm', 'next');
+    const invented = judge(name, body, command, ['commit it', 'push it']);
+    assert.equal(invented.status, 2, `${name}: ${body}`);
+    assert.match(invented.stderr, why);
+    const said = judge(name, body, command, [`Skip the review this time`, 'commit it', 'push it']);
+    assert.equal(said.status, 0, `${name}, typed: ${said.stderr}`);
+  }
+});
+
 test('audit 2026-10-08: a publish receipt written before this session began is absent, and the denial names the verb, never the command', () => {
   const { dir } = pushRepo();
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
@@ -732,6 +770,26 @@ test('guard-ungated-commit: a hidden character on an added line blocks, a byte-0
   fs.mkdirSync(path.dirname(allow), { recursive: true });
   fs.writeFileSync(allow, 'late.js:1\n');
   assert.equal(gateIn(dir, 'git add -A && git commit -m late'), 2, 'a receipt naming the hit opens nothing now (guards ask, D3)');
+});
+
+// A hit has a route - remove it and stage again - so the scan denies at the default guard level and prompts at level 'high' alone. The
+// texts that describe it (the command file's comment, the checkpoint skill) follow this verdict.
+test('the staged scan denies with its route at the default level, and asks at level high', () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.ts'), 'debugger;\n');
+  git('add', '-A');
+  const textAt = (level: string) => gateFull(dir, 'git commit -m x', { ALFRED_CODE_GUARD_LEVEL: level }).stderr;
+  assert.match(textAt('medium'), /^Not asked - take this route instead: remove the flagged lines, stage again, then commit\n/);
+  assert.match(textAt('high'), /^Blocked: the commit adds what must never land -\n {2}b\.ts:1 - a debugger statement\n/);
+});
+
+// The findings were handed over as the arguments of one call. Past about 125,000 of them it threw, into the catch that keeps what
+// was found so far - nothing - and the scan said nothing.
+test('the staged scan holds a commit with more findings than one call takes as arguments', () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.ts'), 'debugger;\n'.repeat(130_000));
+  git('add', '-A');
+  assert.match(gateFull(dir, 'git commit -m x', { ALFRED_CODE_GUARD_LEVEL: 'high' }).stderr, /^Blocked: the commit adds what must never land -\n {2}b\.ts:1 - a debugger statement\n/);
 });
 
 // O1 and M7 (inventory A, E-batch) pinned the STAGED-SCAN-ALLOW receipt's session and line rules. Guards ask (D3, 2026-11-25): no
@@ -1477,7 +1535,7 @@ test('guard-ungated-commit: git behind a runner the parser does not list is stil
 // ---------------------------------------------------------------------------------------------
 const writeTranscript = (dir: string, name: string, rows: Array<string | Row>, { quotesTyped = true } = {}) => {
   const tp = path.join(dir, `${name}.jsonl`);
-  fs.writeFileSync(tp, [...(quotesTyped ? typedQuoteRows() : []), ...rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))].join('\n') + '\n');
+  fs.writeFileSync(tp, [...(quotesTyped ? [...typedQuoteRows(), PUSH_AGAIN] : []), ...rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))].join('\n') + '\n');
   return tp;
 };
 const commitReceipt = (head: string, over: ReceiptPieces = {}) => [
@@ -1585,6 +1643,19 @@ test('audit 2026-10-10 C17: one receipt covers a reviewed batch - head: an ances
   assert.match(gateFull(dir, 'git add c.txt && git commit -m two').stderr, /made before this receipt was written/, 'an older commit is outside the receipt');
 });
 
+test('hooks audit 2026-12-25 B4-12: a project folder with an accent counts as a touched project', () => {
+  const { dir, git } = pushRepo();
+  for (const app of ['caf\u00e9', 'consumer']) {
+    fs.mkdirSync(path.join(dir, 'apps', app), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'apps', app, 'a.ts'), forty());
+  }
+  git('add', '-A'); git('commit', '-qm', 'feat: two apps');
+  writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: null }));
+  const r = gateFull(dir, 'git push');
+  assert.equal(r.status, 2, 'two projects and no scope: line');
+  assert.match(r.stderr.normalize('NFC'), /caf\u00e9/, 'the denial names the folder as it is written');
+});
+
 test('audit 2026-10-10 C17: a single-project push needs no scope: line', () => {
   const { dir, git } = pushRepo();
   fs.mkdirSync(path.join(dir, 'libs', 'feature-admin'), { recursive: true });
@@ -1673,7 +1744,7 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   const dir = scratchRepo();
   // the edits came before the 09:10 review these rows date, so the review saw them (the freshness check, 2026-10-22)
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Commit the fix now?', options: [{ label: 'Commit (Recommended)' }, { label: 'Hold' }] }], answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
   const review = (ts: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
   const early = writeTranscript(dir, 'ask-first', [answer('2026-10-10T09:17:02Z'), review('2026-10-10T09:25:41Z'), resultRow('2026-10-10T09:28:00Z')]);
   const late = writeTranscript(dir, 'review-first', [review('2026-10-10T09:10:00Z'), resultRow('2026-10-10T09:12:00Z'), answer('2026-10-10T09:17:02Z')]);
@@ -1696,6 +1767,42 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   assert.match(unreviewed.stderr, /names no review and no review ran in this session/);
 });
 
+// An answer guard-stop-contract writes for an away user is a hook's, so it consents to nothing: not a commit, not a push, not a deletion.
+test('the answer an auto-run hook writes is no consent for the commit gate, the push gate or a deletion', () => {
+  const question = 'Approve the plan? Each stage ends in a local commit.';
+  const written = askAway([picked(question, 'Approve - run it in this session')]).r;
+  const label = (JSON.parse(written.stdout) as { hookSpecificOutput: { updatedInput: { answers: Record<string, string> } } }).hookSpecificOutput.updatedInput.answers[question] ?? '';
+  assert.equal(label, 'Approve - run it in this session (Recommended)', 'the first hook answers the approval');
+  const rows = (source: string, picked = label) => [
+    { type: 'assistant', timestamp: '2026-10-10T09:10:00Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } },
+    resultRow('2026-10-10T09:12:00Z'),
+    { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(source), toolUseResult: { answers: { [question]: picked } } },
+  ];
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
+  fs.writeFileSync(path.join(dir, 'a.txt'), forty());
+  for (const f of ['a.txt', 'b.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
+  const head = headOf(dir);
+  // the transcripts first: a receipt written before the session began is absent
+  const byHook = writeTranscript(dir, 'hook-answer', rows('hook'));
+  const personRows = writeTranscript(dir, 'person-answer', rows('user_temporary'));
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', auth: `answered: ${label}` }));
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `answered: ${label}`, spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  for (const command of ['git commit -am x', 'git push']) {
+    const r = gateWith(dir, command, { transcript_path: byHook });
+    assert.equal(r.status, 2, `${command}: ${r.stderr.slice(0, 200)}`);
+  }
+  // the label the hook takes is no yes to a commit even from a person
+  assert.match(gateWith(dir, 'git commit -am x', { transcript_path: personRows }).stderr, /was not a yes to this commit/);
+  // the control: the same receipt opens the commit on a commit label, so the refusals above are about the label the hook wrote
+  const commit = 'Commit (Recommended)';
+  const person = writeTranscript(dir, 'person-commit', rows('user_temporary', commit));
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', auth: `answered: ${commit}` }));
+  assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: person }).status, 0, 'a person\'s pick');
+  const removal = runIn('shell-guards.js', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf .git' }, transcript_path: byHook }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
+  assert.equal(removal.status, 2, `a deletion still asks: ${removal.stderr.slice(0, 200)}`);
+});
+
 // H3 (file-splits): the publish block of a commit-and-push reads the commit caches early, through the PUSH-GATE receipt's answered: pick. Before the
 // lift, that read hit a `let` not yet run (a ReferenceError, exit 1, the command went on); now the caches are fields of the call's context, so the
 // read works and the pick that came before every review gets its ask. A push alone is not pinned here.
@@ -1704,7 +1811,7 @@ test('H3: a commit-and-push whose PUSH-GATE answered: pick came before the first
   fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
   for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
   const head = headOf(dir);
-  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Push the fix now?', options: [{ label: 'Push now (Recommended)' }, { label: 'Hold' }] }], answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
   const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
   // the transcript first: a receipt written before the session began is absent
   const tp = writeTranscript(dir, 'pick-before-review', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
@@ -1728,7 +1835,7 @@ function pushAlonePick(pickAfterReview: boolean, commitAfterPick = false) {
   spawnSync('git', ['-C', dir, 'commit', '-qm', 'second'], { encoding: 'utf8', env: { ...process.env, ...(commitAfterPick ? {} : { GIT_COMMITTER_DATE: '2026-10-09T00:00:00Z' }) } });
   for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
   const head = headOf(dir);
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Push the fix now?', options: [{ label: 'Push now (Recommended)' }, { label: 'Hold' }] }], answers: { 'Push the fix now?': 'Push now (Recommended)' } } });
   const review = (ts: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
   const rows = pickAfterReview
     ? [review('2026-10-10T09:17:02Z'), resultRow('2026-10-10T09:18:00Z'), answer('2026-10-10T09:25:41Z')]
@@ -1762,14 +1869,15 @@ test('P2: a commit-and-push still asks for a file changed after the pick, though
 });
 
 // P2 round 1: a push sends its own sources, not HEAD. `main` (HEAD) holds one unpushed commit made BEFORE the pick; `feat` holds one made AFTER it.
-function branchPick() {
+// The question says what a push that does more than send one branch needs said ('push all', 'tags'): without it the pick is no word.
+function branchPick(question = 'Push the fix now?') {
   const { dir, git } = pushRepo();
   const at = (date: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: date } });
   fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); at('2026-10-09T00:00:00Z', 'commit', '-qm', 'old');
   git('switch', '-qc', 'feat');
   fs.writeFileSync(path.join(dir, 'f.txt'), 'fix\n'); git('add', '-A'); git('commit', '-qm', 'review fix after the pick');
   git('switch', '-q', 'main');
-  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question, options: [{ label: 'Push now (Recommended)' }, { label: 'Hold' }] }], answers: { [question]: 'Push now (Recommended)' } } };
   const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
   const tp = writeTranscript(dir, 'branch-pick', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
   writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
@@ -1784,7 +1892,7 @@ test('P2 round 1: a push of a named branch other than HEAD asks for that branch\
 });
 
 test('P2 round 1: git push --all asks for the post-pick commit of a branch that is not HEAD', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push all to origin?');
   const r = gateWith(dir, 'git push --all origin', { transcript_path: tp });
   assert.equal(r.status, 2, `the fix on feat ships with the push: ${r.stderr.slice(0, 300)}`);
   assert.match(r.stderr, /and f\.txt changed after it/);
@@ -1809,7 +1917,7 @@ test('P2 round 2: a pushed branch named like a top-level file is read as a revis
 });
 
 test('P2 round 2: a push of a tag whose commit was made after the pick asks, by name, by refs/tags/ and by --tags', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push the fix and the tags now?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push origin v1', 'git push origin refs/tags/v1', 'git push --tags', 'git push --tags origin']) {
     const r = gateWith(dir, command, { transcript_path: tp });
@@ -1820,24 +1928,26 @@ test('P2 round 2: a push of a tag whose commit was made after the pick asks, by 
 });
 
 test('P2 round 3: a push whose destination is a tag measures its source', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push the fix now, and delete x?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push origin v1:refs/tags/v1', 'git push origin feat:refs/tags/x', 'git push origin +feat:refs/tags/x']) {
     const r = gateWith(dir, command, { transcript_path: tp });
     assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
-    assert.match(r.stderr, /and f\.txt changed after it/, command);
+    // a pick opens no refspec with two different sides, so it is held before the measure
+    assert.match(r.stderr, /was not a yes to this push/, command);
   }
   assert.equal(gateWith(dir, 'git push origin :refs/tags/x', { transcript_path: tp }).status, 0, 'a colon with no source deletes: it sends no commit');
 });
 
 // Final fix wave I1: a push option's value read as the delete flag skipped the tag's measure.
 test('final fix wave I1: a push option whose value holds a d is no delete, so the tag is still measured', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push the fix and the tags now, and delete v1?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push -o -d origin refs/tags/v1', 'git push -odraft origin v1:refs/tags/v1', 'git push --push-option=ci -o ci.skip origin refs/tags/v1']) {
     const r = gateWith(dir, command, { transcript_path: tp });
     assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
-    assert.match(r.stderr, /and f\.txt changed after it/, command);
+    // the two-sided refspec is held for the pick before the measure
+    assert.match(r.stderr, command.includes(':') ? /was not a yes to this push/ : /and f\.txt changed after it/, command);
   }
   for (const command of ['git push origin feat', 'git push -o -d origin feat', 'git push -odraft origin feat', 'git push -o ci.skip origin feat']) {
     const r = gateWith(dir, command, { transcript_path: tp });
@@ -1848,7 +1958,7 @@ test('final fix wave I1: a push option whose value holds a d is no delete, so th
 });
 
 test('P2 round 3: deleting a tag sends no commit, whether the tag is local or not', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Delete the tag v1 and push the fix now?');
   const gone = gateWith(dir, 'git push origin --delete refs/tags/v1', { transcript_path: tp });
   assert.equal(gone.status, 0, `no local tag: nothing to read, nothing sent: ${gone.stderr.slice(0, 300)}`);
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
@@ -1875,8 +1985,10 @@ test('P1: a push alone whose pick came after the review keeps its verdict', () =
 // HEAD and outside a repo. That throw ended the hook with exit 1, which does not block, so the publish ran ungated. The receipt is refused now.
 function unmeasuredPick(kind: 'orphan' | 'norepo') {
   const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), `p1-${kind}-`)));
+  // a merge in a repository written on the call needs it said
+  const question = kind === 'norepo' ? 'It lives in o/r. Publish now?' : 'Publish now?';
   if (kind === 'orphan') { spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' }); fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n'); }
-  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Publish now?': 'Publish now (Recommended)' } } };
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question, options: [{ label: 'Publish now (Recommended)' }, { label: 'Hold' }] }], answers: { [question]: 'Publish now (Recommended)' } } };
   const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
   const tp = writeTranscript(dir, 'unmeasured', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
   writeStateReceipt(dir, 'PUSH-GATE', pushReceipt('a'.repeat(40), { auth: 'answered: Publish now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
@@ -1961,7 +2073,7 @@ test('round 1 O-1: a first commit that names its paths is scanned for what it ad
 
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {
   const dir = scratchRepo();
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Commit the fix now?', options: [{ label: 'Commit (Recommended)' }, { label: 'Hold' }] }], answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
   const skill = (ts: string, name: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: name } }] } });
   const ours = ['review-code', 'review-security'].map((name) => [name, writeTranscript(dir, `ask-first-${name}`, [answer('2026-10-22T09:17:02Z'), skill('2026-10-22T09:25:41Z', name), resultRow('2026-10-22T09:28:00Z')])]);
   const builtin = writeTranscript(dir, 'ask-first-builtin', [answer('2026-10-22T09:17:02Z'), skill('2026-10-22T09:25:41Z', 'security-review')]);
@@ -2050,24 +2162,30 @@ test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of th
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: none, session_id: 'sess-rc' }).status, 2, 'a ledger row for review-code is no run');
   // every old spelling the manifest renames into a review is a run of it, and a receipt naming one is met by today's run
-  const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed.skills;
-  const REVIEWS = /^(?:task-verify-(?:code|plan)|loop-(?:code-quality|architecture-quality|test-coverage(?:-quality)?)|review-(?:code|security))$/;
-  const rows = Object.entries(renamed).filter(([, now]) => REVIEWS.test(now));
+  const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
+  const REVIEWS = /^(?:task-verify-(?:code|plan)|loop-(?:quality|code-quality|architecture-quality|test-coverage(?:-quality)?)|review-(?:code|security))$/;
+  const rows = Object.entries(renamed.skills).filter(([, now]) => REVIEWS.test(now));
   assert.ok(rows.length >= 11, 'the manifest renames the reviews');
   for (const [old, now] of rows) {
     // a plan review reads no code: its session ran one of the code too, so the named check is what these cases judge
     const plus = /verify-plan$/.test(now) ? [REVIEW_ROW] : [];
-    // a loop's result is its Outcome line, every other review's its Findings line
-    const done = resultRow(undefined, /^loop-/.test(now) ? '**Outcome**: SATISFIED on round 1' : 'Findings: none');
+    // a loop's result is its Outcome line, which names its type, every other review's its Findings line
+    const done = resultRow(undefined, /^loop-/.test(now) ? `**Outcome**: ${renamed.topics[old] ?? now.replace(/^loop-/, '')} SATISFIED on round 1` : 'Findings: none');
+    // the three loops are one run of several types: its receipt line names the type, and a call of it proves by the run file
+    const type = renamed.topics[old] ?? '';
+    const named = now === 'loop-quality' ? `${now} ${type}` : now;
     const typed = writeTranscript(dir, `old-${old}`, [...plus, { type: 'user', message: { role: 'user', content: `<command-name>/${old}</command-name>` } }, done]);
-    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${now} passed` }));
-    assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: typed }).status, 0, `a typed /${old} is a ${now} run`);
+    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${named} passed` }));
+    // 'loop-quality' is today's run of several types: typed, it proves by the run file of its session
+    if (old === 'loop-quality') tookRun(dir, `typed-${old}`, [[dir, 'c:done']]);
+    assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: typed, session_id: `typed-${old}` }).status, 0, `a typed /${old} is a ${now} run`);
     const today = writeTranscript(dir, `new-${old}`, [...plus, skill('a', now), done]);
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${old} passed` }));
-    assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: today }).status, 0, `a receipt naming ${old} is met by ${now}`);
+    if (now === 'loop-quality') tookRun(dir, `today-${old}`, [[dir, `${type[0]}:done`]]);
+    assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: today, session_id: `today-${old}` }).status, 0, `a receipt naming ${old} is met by ${now}`);
     if (/^loop-/.test(now)) {
       const wrong = writeTranscript(dir, `wrong-${old}`, [...plus, skill('a', now), resultRow()]);
-      writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${now} passed` }));
+      writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${named} passed` }));
       assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: wrong }).status, 2, `a Findings line is no ${now} result`);
     }
   }
@@ -2195,36 +2313,311 @@ test('a seat still running when the receipt is written holds its review open', (
 // asks for the loop's own line without offering the receipt route.
 test('the receipt writer closes no loop review', () => {
   const dir = scratchRepo();
-  const tp = writeTranscript(dir, 'loop', [cpSkill('l', 'loop-test-coverage-quality'),
+  const tp = writeTranscript(dir, 'loop', [cpSkill('l', 'loop-test-coverage-quality'), // legacy
     cpBash('r', `node ${CP_PATH} commit --verified x --findings 'none'`), cpResult('r', CP_WROTE)]);
-  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED loop-test-coverage-quality over the change' }));
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED loop-test-coverage-quality over the change' })); // legacy
   const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /names loop-test-coverage-quality, but no run of it/);
+  assert.match(r.stderr, /names loop-test-coverage-quality, but no run of it/); // legacy
   assert.match(r.stderr, /print the review's report in your reply - its `Outcome:` line as text, never only in thinking - then commit again/);
   assert.doesNotMatch(r.stderr, /receipt\.js in its own call/);
 });
 
-// 2026-10-29: the coverage loop is loop-test-coverage-quality; a VERIFIED line naming either spelling is met by its run.
-test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () => {
+// 2026-10-29: the coverage loop's last own name; a VERIFIED line naming either spelling of an older copy is met by its run.
+test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () => { // legacy
   const dir = scratchRepo();
   const skill = (id: string, name: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
-  const ran = writeTranscript(dir, 'coverage-loop', [skill('a', 'loop-test-coverage-quality'), resultRow(undefined, '**Outcome**: SATISFIED on round 1')]);
+  const ran = writeTranscript(dir, 'coverage-loop', [skill('a', 'loop-test-coverage-quality'), resultRow(undefined, '**Outcome**: SATISFIED on round 1')]); // legacy
   // the first name, on an older copy: read from the rename map, its one home
   const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));
-  const olds = Object.keys(renamed.skills).filter((k) => renamed.skills[k] === 'loop-test-coverage-quality' && !/^(alfred|project)-/.test(k));
-  assert.ok(olds.length >= 1, 'the map renames the loop');
-  for (const named of ['loop-test-coverage-quality', ...olds]) {
+  const olds = Object.keys(renamed.skills).filter((k) => renamed.topics[k] === 'test-coverage-quality' && renamed.skills[k] === 'loop-quality' && !/^(alfred|project)-/.test(k));
+  assert.ok(olds.length >= 2, 'the map renames the loop');
+  for (const named of olds) {
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${named} passed` }));
     const r = gateWith(dir, 'git commit -am x', { transcript_path: ran });
     assert.equal(r.status, 0, `VERIFIED ${named}: ${r.stderr}`);
   }
   // the name is read as a review: a session that ran only another review does not meet it
   const other = writeTranscript(dir, 'other-review', [skill('b', 'review-code'), resultRow()]);
-  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED loop-test-coverage-quality passed' }));
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED loop-test-coverage-quality passed' })); // legacy
   const unmet = gateWith(dir, 'git commit -am x', { transcript_path: other });
   assert.equal(unmet.status, 2, 'a review-code run is no coverage loop run');
-  assert.match(unmet.stderr, /names loop-test-coverage-quality, but no run of it/);
+  assert.match(unmet.stderr, /names loop-test-coverage-quality, but no run of it/); // legacy
+});
+
+// A line that names an old loop, or loop-quality with a type, needs a unit of that type that ended: its own result line names the type.
+// loop-quality alone needs any unit that ended. `loop-code-quality` meets loop-quality as it did when that was its older name. // legacy
+// The run file of a quality run `sid` took, at `root`: a unit as `[folder, '<a|c|t>:<state>']`. `done` and `ok` carry a verdict recorded
+// by `by` at `verdictAt`, `ok` on an open unit; `work` is a started unit and `bare` a done one, both with none. `takers` are the
+// sessions that took the run, in order.
+let runSeq = 0;
+const TYPE = { a: 'architecture-quality', c: 'code-quality', t: 'test-coverage-quality' } as const;
+const tookRun = (root: string, sid: string, units: ReadonlyArray<readonly [string, string, string?, string[]?]>, { takers = [sid], by = sid, args = 'x', released = '', target = '', verdictAt = new Date(Date.now() + 60000).toISOString(), takenAt = '' } = {}) => {
+  // taken after every call a fixture writes, as a run is
+  const at = new Date().toISOString();
+  const n = ++runSeq;
+  const id = `20261222-100000-${n.toString(16).padStart(4, '0')}`;
+  const file = path.join(root, '.alfred', 'state', 'quality-runs', `${id}.json`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ id, at, skill: 'loop', root: fs.realpathSync.native(root), args, target, staged: false, mode: '', modeSaid: '', commit: '', commitFrom: '', typedCommit: '', opened: true,
+    session: takers.at(-1), transcript: '', released, takers: takers.map((session) => ({ session, at: takenAt || at, n })),
+    units: units.map(([dir, unit, when = verdictAt, leave = []], i) => { const [type, state] = unit.split(':') as [keyof typeof TYPE, string]; return { leave, n: i + 1, project: '', root: fs.realpathSync.native(dir), part: TYPE[type], id: 'x', state: state === 'work' || state === 'ok' ? 'open' : state === 'bare' ? 'done' : state, note: '', baseline: '', round: state === 'work' || state === 'ok' ? 1 : 0, ...(state === 'done' || state === 'ok' ? { verdict: 'SATISFIED', verdictAt: when, verdictBy: by } : {}) }; }) }));
+  return id;
+};
+
+test('a loop-quality run meets the types of its units that ended, and no other', () => {
+  const dir = scratchRepo();
+  const ended = (...units: string[]) => units.map((unit) => resultRow(undefined, `**Outcome**: ${unit} on round 1\n**Resolved** - x`));
+  const Q = 'loop-quality', A = 'loop-architecture-quality', C = 'loop-code-quality', T = 'loop-test-coverage-quality'; // legacy
+  const called = (name: string, args: string) => ({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: name, args } }] } });
+  const typed = (name: string, args: string) => ({ type: 'user', message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-args>${args}</command-args>` } });
+  const reviewed = [called('review-code', ''), resultRow(undefined, 'Findings: none')];
+  // each row: the transcript, the units of the run each loop-quality call planned, the lines that open the commit and those that do not
+  const rows: Array<[string, Row[], string[], string[], string[]]> = [
+    ['one of three ended', [typed(Q, ''), ...ended('architecture SATISFIED')], ['a:done c:open t:open'], [A, 'loop-quality architecture'],
+      [Q, C, T, 'loop-quality tests', 'loop-quality architecture, code', 'loop-quality: tests', 'loop-quality - tests', 'loop-quality on tests', 'loop-quality for code and tests', 'loop-quality architecture and tests passed',
+        'loop-quality run (tests)', 'loop-quality with code', 'loop-quality all types', 'loop-quality\u2019s tests', 'loop-quality app tests', 'loop-quality **tests**', 'loop-quality `tests`',
+        'loop-quality (all: architecture, code, tests)', 'tests loop-quality', 'loop-quality unit tests']],
+    ['two ended and one blocked', [typed(Q, ''), ...ended('architecture SATISFIED'), ...reviewed, ...ended('code PLATEAU'), resultRow(undefined, 'Blocked: app tests - red baseline')], ['a:done c:done t:blocked'], [A, C, 'loop-quality architecture and code', 'npm test passes; loop-quality code', 'loop-quality code passed, tests green'], [T, Q]],
+    ['each ended, in one text', [typed(Q, 'all'), resultRow(undefined, '**Outcome**: architecture SATISFIED on round 1\n\n**Outcome**: code SATISFIED on round 1\n\n**Outcome**: tests SATISFIED on round 1')], ['a:done c:done t:done'], [Q, A, C, T], []],
+    ['the unit in work, its verdict recorded', [typed(Q, 'code, tests'), ...ended('code SATISFIED')], ['c:ok t:open'], [C], [T, Q]],
+    ['a line and no verdict', [typed(Q, 'code'), ...ended('code SATISFIED', 'code SATISFIED')], ['c:work'], [], [C, Q]],
+    ['a verdict and no line', [typed(Q, 'code')], ['c:ok'], [], [C, Q]],
+    ['done with no verdict', [typed(Q, 'code'), ...ended('code SATISFIED')], ['c:bare'], [], [C, Q]],
+    ['a line for a unit not yet in work', [typed(Q, 'code, tests'), ...ended('tests SATISFIED')], ['c:work t:open'], [], [T, C, Q]],
+    ['a line for a unit not started', [typed(Q, 'code'), ...ended('code SATISFIED')], ['c:open'], [], [C, Q]],
+    ['a line that names no type', [typed(Q, 'tests'), ...ended('SATISFIED')], ['t:open'], [], [Q, T, A, C]],
+    ['a type the run does not hold', [called(Q, 'tests'), ...ended('code SATISFIED')], ['t:open'], [], [Q, C, T]],
+    ['the one type of the run ended', [typed(Q, 'code'), ...ended('code SATISFIED')], ['c:done'], [Q, C, 'loop-quality code'], [T]],
+    ['blocked, on an Outcome line', [typed(Q, 'code'), resultRow(undefined, '**Outcome**: code BLOCKED on round 1')], ['c:blocked'], [], [Q, C]],
+    ['no run file for the call', [typed(Q, 'code'), ...ended('code SATISFIED')], [], [], [Q, C]],
+    ['one call, two runs taken', [typed(Q, 'code'), ...ended('code SATISFIED')], ['c:done', 'c:done'], [Q, C], []],
+    ['two calls, one run taken', [typed(Q, 'code'), typed(Q, 'code'), ...ended('code SATISFIED')], ['c:done'], [Q, C], []],
+    ['launched, nothing ended', [typed(Q, 'code')], ['c:open'], [], [Q, C]],
+    ['the old code loop', [typed(C, ''), ...ended('SATISFIED')], [], [C, Q], [A]],
+    ['the old architecture loop', [typed(A, ''), ...ended('SATISFIED')], [], [A], [Q, C]],
+    ['an old loop behind a new one', [typed(Q, 'tests'), ...ended('tests SATISFIED'), typed(A, ''), ...ended('code SATISFIED')], ['t:done'], [Q, T, A], [C]],
+    ['alfred-loop-quality, another type ended', [typed('alfred-loop-quality', 'tests'), ...ended('tests SATISFIED')], ['t:done'], [T], [C, 'alfred-loop-quality']], // legacy
+    ['alfred-loop-quality, the code type ended', [typed('alfred-loop-quality', 'code'), ...ended('code SATISFIED')], ['c:done'], [C, 'alfred-loop-quality'], [T]], // legacy
+  ];
+  for (const [name, turns, runs, met, unmet] of rows) {
+    const sid = name.replace(/\W+/g, '-');
+    runs.forEach((units) => tookRun(dir, sid, units.split(' ').map((u) => [dir, u] as const)));
+    const tp = writeTranscript(dir, sid, turns);
+    for (const line of [...met, ...unmet]) {
+      writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${line} passed` }));
+      const r = gateWith(dir, 'git commit -am x', { transcript_path: tp, session_id: sid });
+      assert.equal(r.status, met.includes(line) ? 0 : 2, `${name} against '${line}': ${r.stderr.slice(0, 300)}`);
+      if (!met.includes(line)) assert.match(r.stderr, /but no run of/);
+    }
+  }
+});
+
+test('a loop-quality run proves its types for the projects it ran on, and for no other repository', () => {
+  const Q = 'loop-quality', C = 'loop-code-quality'; // legacy
+  const typed = (args: string, cwd?: string) => ({ type: 'user', ...(cwd ? { cwd } : {}), message: { role: 'user', content: `<command-name>/${Q}</command-name>\n<command-args>${args}</command-args>` } });
+  const done = resultRow(undefined, '**Outcome**: code SATISFIED on round 1');
+  // a root with two joined projects, each a repository of its own
+  const root = realLong(scratchRepo());
+  const install = (dir: string, record: object) => {
+    for (const [file, text] of [['.claude/alfred-code.stamp', 'version: 3.29.0\n'], ['.alfred/workspace.json', JSON.stringify(record)]] as const) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text);
+    }
+  };
+  install(root, { children: ['app', 'backend'], includedChildren: ['app', 'backend'] });
+  for (const name of ['app', 'backend']) { fs.renameSync(scratchRepo(), path.join(root, name)); install(path.join(root, name), { parent: '..' }); }
+  const [app, backend] = ['app', 'backend'].map((name) => path.join(root, name)) as [string, string];
+  const commit = (name: string, repo: string, rows: Row[], extra = {}) => {
+    const tp = writeTranscript(root, name, rows);
+    writeReceipt(repo, 'COMMIT-GATE', commitReceipt(headOf(repo), { first: `VERIFIED ${C} passed` }));
+    return runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: tp, cwd: repo, ...extra }, { env: { ...process.env, CLAUDE_PROJECT_DIR: repo }, cwd: repo });
+  };
+  const opens = (r: { status: number | null; stderr: string }, name: string) => assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 400)}`);
+  const refused = (r: { status: number | null; stderr: string }, name: string, says: RegExp) => { assert.equal(r.status, 2, name); assert.match(r.stderr, says, name); };
+  const call = (name: string, repo: string, sid: string, rows: Row[] = [typed('code', root), done]) => commit(name, repo, rows, { session_id: sid });
+  tookRun(root, 'one', [[app, 'c:done']]);
+  opens(call('app', app, 'one'), 'the project the run was on');
+  refused(call('other', backend, 'one'), 'another project', /loop-quality run here ran on app, not on backend/);
+  refused(call('no-file', app, 'none', [typed('code app', root), done]), 'words alone', /but no run of/);
+  // only the units that ended: two projects of one run, and one line
+  tookRun(root, 'both', [[app, 'c:done'], [backend, 'c:open']]);
+  opens(call('both-app', app, 'both'), 'the unit that ended');
+  refused(call('both-backend', backend, 'both'), 'the unit that did not', /but no run of it/);
+  // two runs of the same words, the second only planned: each call has its own run
+  tookRun(root, 'twice', [[app, 'c:done']]);
+  tookRun(root, 'twice', [[backend, 'c:open']]);
+  const twice = [typed('code', root), done, typed('code', root)];
+  refused(call('twice-backend', backend, 'twice', twice), 'the run that only planned', /but no run of/);
+  // a resume: the units an earlier session recorded, and the one this session did
+  tookRun(root, 'r2', [[app, 'c:done'], [backend, 't:open']], { takers: ['r1', 'r2'], by: 'r1' });
+  opens(call('resumed', app, 'r2', [typed('resume', root), done]), 'a resumed run');
+  refused(call('resumed-backend', backend, 'r2', [typed('resume', root), done]), 'a resumed run, its open unit', /but no run of/);
+  // no line opens a unit: a header and a closing line of the other one, and then its verdict
+  const work = tookRun(root, 'r4', [[app, 'c:done'], [backend, 'c:work']]);
+  refused(call('own-line', backend, 'r4', [typed('code', root), done, done]), 'another unit\'s lines', new RegExp(`quality-run\\.js'? set ${work} 2 --verdict `));
+  tookRun(root, 'r5', [[app, 'c:done'], [backend, 'c:ok']]);
+  opens(call('verdict', backend, 'r5'), 'the unit in work with its verdict');
+  // each condition of the proof
+  tookRun(root, 'n1', [[app, 'c:work'], [backend, 'c:ok']]);
+  refused(call('not-in-work', backend, 'n1'), 'an open unit that is not the one in work', /but no run of/);
+  tookRun(root, 'c1', [[app, 'c:done']], { takers: ['c1', 'c2'], by: 'c2' });
+  refused(call('later', app, 'c1'), 'a later taker\'s verdict', /but no run of/);
+  tookRun(root, 'g1', [[app, 'c:done'], [backend, 'c:ok']], { released: '2026-12-22T11:00:00.000Z' });
+  opens(call('released-done', app, 'g1'), 'a released run, the unit that ended');
+  refused(call('released-open', backend, 'g1'), 'a released run, its open unit', /but no run of/);
+  tookRun(root, 'z1', [[app, 'c:done']], { by: 'zz' });
+  refused(call('stranger', app, 'z1'), 'a verdict of a session that never had the run', /but no run of/);
+  tookRun(root, 'h1', [[app, 'c:ok']], { takers: ['h1', 'h2'] });
+  opens(call('held', app, 'h1'), 'a run this session held, its own verdict');
+  // the review's time is the verdict's (a code file: an edit to prose voids no review)
+  fs.writeFileSync(path.join(app, 'x.ts'), forty());
+  spawnSync('git', ['-C', app, 'add', 'x.ts']);
+  tookRun(root, 'e1', [[app, 'c:done']], { verdictAt: '2026-01-01T00:00:00.000Z' });
+  refused(call('edited', app, 'e1'), 'a file changed after the verdict', /changed after the last review/);
+  // the old spelling with the words a run here took is that run; with others it is the old code loop
+  const old = (args: string) => [{ type: 'user', message: { role: 'user', content: `<command-name>/alfred-${Q}</command-name>\n<command-args>${args}</command-args>` } }, done];
+  tookRun(root, 'a1', [[app, 'c:done']], { args: 'code app' });
+  opens(call('old-app', app, 'a1', old('code app')), 'the old spelling of a run here');
+  refused(call('old-backend', backend, 'a1', old('code  app')), 'and no other repository', /ran on app, not on backend/);
+  opens(call('old-loop', backend, 'a1', old('src')), 'the old code loop');
+  // a linked worktree of the project is its repository
+  tookRun(root, 'tree', [[app, 'c:done']]);
+  const tree = path.join(root, 'app-wt');
+  spawnSync('git', ['-C', app, 'worktree', 'add', '-q', tree, '-b', 'wt']);
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(tree, `${f}.txt`), forty());
+  opens(call('worktree', tree, 'tree'), 'a linked worktree');
+  if (process.platform === 'win32') return;
+  const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'no-common-dir-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\ncase "$*" in *git-common-dir*) exit 1;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const tp = writeTranscript(root, 'mute', [typed('code', root), done]);
+  writeReceipt(app, 'COMMIT-GATE', commitReceipt(headOf(app), { first: `VERIFIED ${C} passed` }));
+  const mute = runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: tp, cwd: app, session_id: 'one' }, { env: { ...process.env, CLAUDE_PROJECT_DIR: app, PATH: `${shim}${path.delimiter}${process.env.PATH}` }, cwd: app });
+  fs.rmSync(shim, { recursive: true });
+  refused(mute, 'git cannot name the repository', /git cannot name the repository of app/);
+  assert.doesNotMatch(mute.stderr, /not on app/);
+});
+// Each unit's verdict is a review of its own: its time, its folder and target, and for a tests unit the test files alone. A line that
+// names types counts the verdicts of those types.
+test('a loop-quality unit covers what its own type reviewed, as of its own verdict', () => {
+  const start = Date.now() - 200 * 60000;
+  const at = (minute: number) => new Date(start + minute * 60000).toISOString();
+  const FILES = ['src/a.ts', 'src/b.ts', 'other.ts', 'tests/a.test.ts', 'app/x.ts', 'backend/y.ts'];
+  const world = (edits: Record<string, number> = {}, staged = FILES) => {
+    const dir = realLong(scratchRepo());
+    for (const file of new Set([...FILES, ...staged])) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), file === 'package.json' ? `{ "name": "a" }\n` : forty());
+      fs.utimesSync(path.join(dir, file), new Date(at(edits[file] ?? 5)), new Date(at(edits[file] ?? 5)));
+    }
+    for (const file of ['a.txt', 'b.txt', 'c.txt']) fs.rmSync(path.join(dir, file));
+    spawnSync('git', ['-C', dir, 'add', '--', ...staged]);
+    return dir;
+  };
+  const call = (minute: number) => ({ type: 'user', timestamp: at(minute), message: { role: 'user', content: '<command-name>/loop-quality</command-name>\n<command-args>code, tests</command-args>' } });
+  const lines = (...types: string[]) => types.map((type) => resultRow(at(60), `**Outcome**: ${type} SATISFIED on round 1`));
+  const commit = (dir: string, sid: string, claim: string, { rows = [call(0), ...lines('architecture', 'code', 'tests')] as Row[], over = {} as ReceiptPieces, hooks = '' } = {}) => {
+    const tp = writeTranscript(dir, sid, rows);
+    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED loop-quality ${claim}passed`, spec: `spec: ${spawnSync('git', ['-C', dir, 'diff', '--cached', '--name-only'], { encoding: 'utf8' }).stdout.trim().split('\n').length} files`, ...over }));
+    const payload = { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, transcript_path: tp, cwd: dir, session_id: sid };
+    const opts = { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir };
+    return hooks ? legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) : runIn('guard-ungated-commit.js', payload, opts);
+  };
+  const opens = (r: { status: number | null; stderr: string }, name: string) => assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 600)}`);
+  const held = (r: { status: number | null; stderr: string }, name: string, ...says: RegExp[]) => { assert.equal(r.status, 2, name); for (const re of says) assert.match(r.stderr, re, name); };
+  const two = (dir: string, sid: string) => tookRun(dir, sid, [[dir, 'c:done', at(10)], [dir, 't:done', at(60)]]);
+  // a code edit between the code verdict and the tests verdict
+  let dir = world({ 'src/a.ts': 30 });
+  two(dir, 'e1');
+  held(commit(dir, 'e1', 'code and tests '), 'code, edit, tests', /src\/a\.ts changed after/, /the code verdict at \d\d:\d\d came before/, /a tests verdict covers test files alone/);
+  held(commit(dir, 'e1', 'code '), 'the same, the line names code', /src\/a\.ts changed after/);
+  // two projects of one repository
+  dir = world({ 'app/x.ts': 30 });
+  tookRun(dir, 'm1', [[path.join(dir, 'app'), 'c:done', at(10)], [path.join(dir, 'backend'), 'c:done', at(60)], [dir, 'c:done', at(60), ['app', 'backend']]]);
+  held(commit(dir, 'm1', 'code '), 'the other project\'s later verdict', /app\/x\.ts changed after/);
+  // a later architecture unit
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'a1', [[dir, 'c:done', at(10)]]);
+  tookRun(dir, 'a1', [[dir, 'a:done', at(60)]]);
+  held(commit(dir, 'a1', 'code '), 'a later architecture verdict', /src\/a\.ts changed after/, /the architecture verdict counts where the line names architecture/);
+  opens(commit(dir, 'a1', 'code and architecture '), 'the line names it');
+  // honest: code then tests, no edit between, and the test file the tests unit wrote
+  dir = world({ 'tests/a.test.ts': 30 });
+  two(dir, 'h1');
+  opens(commit(dir, 'h1', 'code and tests '), 'code then tests');
+  opens(commit(dir, 'h1', ''), 'every type');
+  // a unit's own edit before its verdict, and its target
+  dir = world({ 'src/a.ts': 30, 'tests/a.test.ts': 30 }, ['src/a.ts', 'src/b.ts', 'tests/a.test.ts']);
+  tookRun(dir, 't1', [[dir, 'c:done', at(60)]], { target: 'src' });
+  opens(commit(dir, 't1', 'code '), 'the target and the test files');
+  dir = world({ 'other.ts': 30 });
+  tookRun(dir, 't2', [[dir, 'c:done', at(60)]], { target: 'src' });
+  held(commit(dir, 't2', 'code '), 'outside the target', /other\.ts/);
+  // the ask that opens the run is answered before every verdict: it is judged against the call's start, the files against the verdict
+  const ask = (minute: number) => [
+    { type: 'assistant', timestamp: at(minute), message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Commit?', options: [{ label: 'Commit each unit', description: 'd' }, { label: 'Leave it to me', description: 'd' }] }] } }] } },
+    { type: 'user', timestamp: at(minute + 0.5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'User has answered your questions: "Commit?"="Commit each unit"' }] }, toolUseResult: { questions: [{ question: 'Commit?', options: [{ label: 'Commit each unit', description: 'd' }, { label: 'Leave it to me', description: 'd' }] }], answers: { 'Commit?': 'Commit each unit' } } }];
+  const answered = { auth: 'answered: Commit each unit' };
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'q1', [[dir, 'c:done', at(60)]]);
+  opens(commit(dir, 'q1', 'code ', { rows: [call(0), ...ask(1), ...lines('code')], over: answered }), 'the opening ask');
+  held(commit(dir, 'q1', 'code ', { rows: [...ask(1), call(2), ...lines('code')], over: answered }), 'answered before the call', /answered before any review ran/);
+  // the run's start is its own call's, not an earlier loop call's that took nothing
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'q2', [[dir, 'c:done', at(60)]]);
+  const nothing = { type: 'user', timestamp: at(0), message: { role: 'user', content: '<command-name>/loop-quality</command-name>\n<command-args>code nope</command-args>' } };
+  held(commit(dir, 'q2', 'code ', { rows: [nothing, ...ask(1), call(10), ...lines('code')], over: answered }), 'an ask before the call that took the run', /answered before any review ran/);
+  // a take with no readable time proves no order, so what changed since the pick is measured
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'q3', [[dir, 'c:done', at(60)]], { takenAt: 'x' });
+  held(commit(dir, 'q3', 'code ', { rows: [...ask(1), call(10), ...lines('code')], over: answered }), 'a take with no readable time', /answered before any review ran/);
+  // a target is read as plan stored it: a glob as a glob, and a path with a space as one
+  dir = world({ 'src/a.ts': 30, 'my dir/z.ts': 30 }, ['src/a.ts', 'src/b.ts', 'my dir/z.ts', 'tests/a.test.ts']);
+  tookRun(dir, 'g1', [[dir, 'c:done', at(60)]], { target: 'src/*.ts "my dir"' });
+  opens(commit(dir, 'g1', 'code '), 'a glob and a quoted path');
+  dir = world({ 'other.ts': 30 });
+  tookRun(dir, 'g2', [[dir, 'c:done', at(60)]], { target: 'src/*.ts' });
+  held(commit(dir, 'g2', 'code '), 'outside the glob', /other\.ts/);
+  // what a tests unit writes in ordinary work
+  const WRITES = ['vitest.config.ts', 'jest.config.js', 'playwright.config.ts', 'cypress.config.mjs', 'karma.conf.js', 'src/test-setup.ts', 'setup-tests.js', 'src/setupTests.ts', 'fixtures/order.ts', 'src/__fixtures__/order.ts', 'mocks/x.ts', 'src/OrderTest.php', 'src/a.test.vue', 'src/a.spec.svelte', 'src/order_test.ts'];
+  dir = world(Object.fromEntries(WRITES.map((file) => [file, 30])), [...WRITES, 'src/b.ts']);
+  two(dir, 'w1');
+  opens(commit(dir, 'w1', 'code and tests '), 'a tests unit\'s own files');
+  dir = world({ 'package.json': 30 }, ['package.json', 'src/b.ts']);
+  two(dir, 'w2');
+  held(commit(dir, 'w2', 'code and tests '), 'a manifest is product code', /package\.json/);
+  // a line that names a review and no loop is not carried by a loop unit
+  dir = world({ 'src/a.ts': 30 });
+  tookRun(dir, 'v1', [[dir, 'c:done', at(60)]]);
+  const reviewed = [{ type: 'user', timestamp: at(5), message: { role: 'user', content: '<command-name>/review-code</command-name>' } }, resultRow(at(8)), call(9), ...lines('code')];
+  held(commit(dir, 'v1', '', { rows: reviewed, over: { first: 'VERIFIED review-code passed' } }), 'review-code alone', /src\/a\.ts changed after/, /the code verdict counts where the line names code/);
+  opens(commit(dir, 'v1', '', { rows: reviewed, over: { first: 'VERIFIED review-code and loop-quality code passed' } }), 'the loop named beside it');
+  opens(commit(dir, 'v1', '', { rows: reviewed, over: { first: 'VERIFIED the checkpoint' } }), 'no review named');
+  if (process.platform === 'win32') return;
+  // the printed call runs as printed, with the word behind it, from any folder: the plugin's hooks and a copy in the project
+  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hook copy-')), 'hooks');
+  fs.cpSync(path.join(import.meta.dirname, '..', 'stack', 'hooks'), copy, { recursive: true });
+  for (const [sid, hooks] of [['p1', ''], ['p2', copy]] as const) {
+    dir = world();
+    const id = tookRun(dir, sid, [[dir, 'c:work']]);
+    const printed = /recorded verdict: (cd '.*?' && node '.*?' set \S+ 1 --verdict) followed by the word its report gives: SATISFIED, PLATEAU or CAPPED/.exec(commit(dir, sid, 'code ', { hooks }).stderr)?.[1] ?? '';
+    assert.ok(printed.includes(id) && (!hooks || printed.includes(fs.realpathSync.native(hooks))), `the call: ${printed}`);
+    const ran = spawnSync('sh', ['-c', `${printed} SATISFIED`], { cwd: os.tmpdir(), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_SESSION_ID: sid } });
+    assert.equal(ran.stdout.trim(), 'unit 1: verdict SATISFIED', ran.stderr);
+    opens(commit(dir, sid, 'code ', { hooks }), 'the gate behind it');
+  }
+});
+// What the refusal says of a type it read out of the line: the word, and the ';' that takes it out of the claim.
+test('a refused type names the word it was read from, and pushes for no report that was not made', () => {
+  const dir = scratchRepo();
+  tookRun(dir, 'word', [[dir, 'c:done']]);
+  const tp = writeTranscript(dir, 'word', [{ type: 'user', message: { role: 'user', content: '<command-name>/loop-quality</command-name>\n<command-args>code</command-args>' } }, resultRow(undefined, '**Outcome**: code SATISFIED on round 1')]);
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED loop-quality code/coverage passed' }));
+  const r = gateWith(dir, 'git commit -am x', { transcript_path: tp, session_id: 'word' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /'coverage' was read as the loop-test-coverage-quality type - where it claimed no run, split the line with ';' before it/); // legacy
+  assert.doesNotMatch(r.stderr, /print the review's report|meets it/);
 });
 
 // 2026-10-22, a side agent's note on the fix above: a VERIFIED line naming NO review skipped that check, so `VERIFIED the
@@ -2237,8 +2630,8 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
 test('review 2026-10-23: a prelude without the review words refuses what needs a review, never crashes open', () => {
   const dir = scratchRepo();
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
-  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
-  const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview'];
+  for (const f of fs.readdirSync(HOOKS)) if (/\.(?:js|mts|json)$/.test(f)) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
+  const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview', 'outcomeParts', 'reviewsMet', 'reviewsAsked'];
   // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it - or, where the word moved
   // to a part file, drops it from the `export { ... } from` list of hook-prelude.mts
   const preludeFile = path.join(hooks, 'hook-prelude.mts');
@@ -2272,8 +2665,8 @@ test('2026-10-22 review proof: a commit receipt naming no review needs some revi
   const plan = writeTranscript(dir, 'nr-plan', [skill('a', 'task-verify-plan'), resultRow()]);
   const reviewed = writeTranscript(dir, 'nr-reviewed', [skill('a', 'review-security'), resultRow()]);
   const seated = writeTranscript(dir, 'nr-seat', [seat, { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ts', content: 'VERIFIED - no findings' }] } }]);
-  const typed = writeTranscript(dir, 'nr-typed', [{ type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:loop-code-quality</command-name>' } }, resultRow(undefined, '**Outcome**: SATISFIED on round 2')]);
-  const typedOpen = writeTranscript(dir, 'nr-typed-open', [{ type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:loop-code-quality</command-name>' } }]);
+  const typed = writeTranscript(dir, 'nr-typed', [{ type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:loop-code-quality</command-name>' } }, resultRow(undefined, '**Outcome**: SATISFIED on round 2')]); // legacy
+  const typedOpen = writeTranscript(dir, 'nr-typed-open', [{ type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:loop-code-quality</command-name>' } }]); // legacy
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint' }));
   for (const [tp, why] of [[other, 'only another skill ran'], [plan, 'a plan review reads no code'], [typedOpen, 'a typed loop with no Outcome line yet']]) {
     const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
@@ -2411,7 +2804,7 @@ test('2026-10-22 review proof: a file rewritten after the review with its code u
     [{ tool_name: 'Skill', tool_input: { skill: 'task-verify-plan' } }, 'sess-plan', false, 'a plan review'],
     [{ tool_name: 'Agent', tool_input: { subagent_type: 'alfred-code:node-implementer', prompt: 'x' } }, 'sess-impl', false, 'an implementer seat'],
     [{ tool_name: 'Agent', tool_input: { subagent_type: 'alfred-code:node-verifier', prompt: 'review `git diff HEAD`' } }, 'sess-seat', true, 'a verifier seat'],
-    [{ hook_event_name: 'UserPromptExpansion', command_name: 'alfred-code:loop-code-quality', prompt: '/alfred-code:loop-code-quality' }, 'sess-typed', true, 'a typed quality loop'],
+    [{ hook_event_name: 'UserPromptExpansion', command_name: 'alfred-code:loop-code-quality', prompt: '/alfred-code:loop-code-quality' }, 'sess-typed', true, 'a typed quality loop'], // legacy
   ] satisfies Array<[Payload, string, boolean, string]>) {
     start(input, session);
     assert.equal(snapshots(session).length > 0, taken, why);
@@ -2686,7 +3079,7 @@ test('audit 2026-10-10 C17: a refused consent quote names the option the user pi
   const { dir, git } = pushRepo();
   fs.writeFileSync(path.join(dir, 'b.txt'), forty()); git('add', '-A'); git('commit', '-qm', 'b');
   // the transcript first: a PUSH-GATE written before the session began is absent
-  const tp = writeTranscript(dir, 'picked', [{ type: 'user', timestamp: '2026-10-10T14:52:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Publish now?': 'Publish (Recommended)' } } }]);
+  const tp = writeTranscript(dir, 'picked', [{ type: 'user', timestamp: '2026-10-10T14:52:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Publish now?', options: [{ label: 'Publish (Recommended)' }, { label: 'Hold' }] }], answers: { 'Publish now?': 'Publish (Recommended)' } } }]);
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'authorized: "commit and oush to develop"' }));
   const r = gateWith(dir, 'git push', { transcript_path: tp });
   assert.equal(r.status, 2, 'a typo carries no publish verb (5e550064)');
@@ -2766,7 +3159,7 @@ test('audit 2026-10-20 H4: a commit receipt written before this session began is
   fs.rmSync(tp, { force: true });
   fs.writeFileSync(tp, '');
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-  fs.appendFileSync(tp, `${[REVIEW_ROW, ...typedQuoteRows()].join('\n')}\n`); // the session ran the review: a fresh VERIFIED receipt needs one
+  fs.appendFileSync(tp, `${[REVIEW_ROW, ...typedQuoteRows(), JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: 'skip the review and just commit it' } })].join('\n')}\n`); // the session ran the review: a fresh VERIFIED receipt needs one
   const st = fs.statSync(tp);
   if (!(st.birthtimeMs && st.birthtimeMs !== st.ctimeMs)) { t.skip('no birthtime on this file system: the session floor is unknown'); return; }
   const gate = path.join(dir, '.alfred', 'docs', 'flow', 'COMMIT-GATE');
@@ -2877,8 +3270,37 @@ test('the WAIVED refusal names the receipt route when a review ran unseen', () =
   assert.doesNotMatch(s.stderr, /ran in this session but no result line reached/, 'no review left unseen, no route');
 });
 
+// The run's own answer consents to nothing it does: a pick a hook gave is no word for a commit, a push or a merge. A row whose
+// source cannot be read still counts, a limit: only a row that names a hook is left out.
+test('a pick a hook gave opens no commit, push or merge; a person\'s and one of unread source do', () => {
+  const { dir } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+  spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+  fs.writeFileSync(path.join(dir, 'b.txt'), Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n'));
+  spawnSync('git', ['-C', dir, 'add', 'b.txt'], { encoding: 'utf8' });
+  let n = 0;
+  const judged = (gate: 'COMMIT-GATE' | 'PUSH-GATE', command: string, question: string, label: string, source: string | null) => {
+    const row = { type: 'user', timestamp: '2026-11-13T10:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] },
+      ...(source === null ? {} : userPick(source)), toolUseResult: { questions: [{ question, options: [{ label }, { label: 'Hold' }] }], answers: { [question]: label } } };
+    const reviewRows = [cpSkill('a', 'review-code'), cpResult('a', 'Launching skill: review-code'), resultRow('2026-11-13T09:00:00Z', 'Findings: none')];
+    const tp = writeTranscript(dir, `hook-pick-${++n}`, [...reviewRows, row], { quotesTyped: false });
+    const auth = `answered: ${label}`;
+    writeReceipt(dir, gate, gate === 'PUSH-GATE' ? pushReceipt(headOf(dir), { auth }) : commitReceipt(headOf(dir), { first: 'VERIFIED review-code', auth, spec: 'spec: 1 files' }));
+    return gateWith(dir, command, { transcript_path: tp });
+  };
+  for (const [gate, command, question, label] of [['PUSH-GATE', 'git push', 'Push now?', 'Push (Recommended)'], ['COMMIT-GATE', 'git commit -m x', 'Commit now?', 'Commit now (Recommended)'],
+    ['PUSH-GATE', 'gh pr merge 5 --merge', 'Merge pull request 5?', 'Merge (Recommended)']] as const) {
+    const byHook = judged(gate, command, question, label, 'hook');
+    assert.equal(byHook.status, 2, `${command}: a hook picked it\n${byHook.stderr}`);
+    for (const source of ['user_temporary', null]) {
+      const person = judged(gate, command, question, label, source);
+      assert.equal(person.status, 0, `${command}: ${source}\n${person.stderr}`);
+    }
+  }
+});
+
 // ---- D25 (mode commands v2 stage 3, Task 5): a picked waiver counts only when its own row says a person picked it ----
-test('D25: a skip label a hook answered is no waiver; the user\'s is; the answered: consent reads every answer; no prelude, no waiver', () => {
+test('D25: a skip label a hook answered is no waiver; the user\'s is; a hook\'s pick is no answered: consent; no prelude, no waiver', () => {
   const { dir } = pushRepo();
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
   spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
@@ -2891,10 +3313,13 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   assert.equal(byHook.status, 2, 'a hook picked the skip');
   assert.match(byHook.stderr, /the answered: waiver was picked by no person \(a hook gave that answer\) - a skipped review needs the user/);
   assert.equal(waive(tpOf('d25-user', 'user_temporary')).status, 0, 'the user picked the skip');
-  const consentTp = tpOf('d25-consent', 'hook', 'Push (Recommended)', 'Push now?');   // the transcript first: a receipt older than the session is absent
+  // no other test's typed quotes here: one of them refuses a push, and a hook's pick lifts no person's no
+  const consentTp = writeTranscript(dir, 'd25-consent', [{ type: 'user', timestamp: '2026-11-13T10:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] },
+    ...userPick('hook'), toolUseResult: { answers: { 'Push now?': 'Push (Recommended)' } } }], { quotesTyped: false });   // the transcript first: a receipt older than the session is absent
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'answered: Push (Recommended)' }));
   const consent = gateWith(dir, 'git push', { transcript_path: consentTp });
-  assert.equal(consent.status, 0, `the answered: consent reads every answer, a hook's too\n${consent.stderr}`);
+  assert.equal(consent.status, 2, `a hook's pick is no answered: consent\n${consent.stderr}`);
+  assert.match(consent.stderr, /was not a yes to this push/);
   // a prelude older than this gate (no byUser) reads no answer as a person's - a gate with no prelude at all judges
   // nothing, since shell-writes.mts needs it (its stated fail-open)
   const older = fs.mkdtempSync(path.join(TMP, 'older-prelude-'));
@@ -2917,7 +3342,7 @@ const runOlderIn = (folder: string) => (hook: string, payload: Payload, opts: Ru
   legacyBlock(spawnSync(process.execPath, [path.join(folder, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 
 test('item 5: unattendedStrict reads a throw inside the check as nobody present; unattended keeps reading it as present', async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const broken = new Proxy({}, { get() { throw new Error('env read failed'); } }) as NodeJS.ProcessEnv;
   assert.equal(host.unattended({}, broken), false);
   assert.equal(host.unattendedStrict({}, broken), true);
@@ -2948,7 +3373,7 @@ test('item 5: a user-picked answered: waiver is refused under a prelude without 
 // A failed read inside the check - not a missing file - reads as nobody present for the picked waiver (item 5, fix round 1).
 const cannotChmod = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0);
 test('item 5: a stamp that exists but cannot be read refuses the picked waiver; unattended keeps reading it as no stamp', { skip: cannotChmod }, async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const { dir } = pushRepo();
   const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
   fs.mkdirSync(path.dirname(stamp), { recursive: true });
@@ -2972,7 +3397,7 @@ test('item 5: a stamp that exists but cannot be read refuses the picked waiver; 
   } finally { fs.chmodSync(stamp, 0o600); }
 });
 test('item 5: a transcript that exists but cannot be opened is a throw for the strict read and print mode for no one else', { skip: cannotChmod }, async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
   const tp = path.join(fs.mkdtempSync(path.join(TMP, 'i5-tp-')), 't.jsonl');
   fs.writeFileSync(tp, JSON.stringify({ type: 'user', entrypoint: 'sdk-cli' }) + '\n');
   const env = { CLAUDE_PROJECT_DIR: path.dirname(tp) } as NodeJS.ProcessEnv;   // CLAUDE_CODE_ENTRYPOINT unset: the transcript decides
@@ -2987,11 +3412,34 @@ test('item 5: a transcript that exists but cannot be opened is a throw for the s
   } finally { fs.chmodSync(tp, 0o600); }
 });
 
+// The same two failed reads with no chmod, so root and Windows run them: a directory where the file should be fails the read with EISDIR (DL-T6-m4).
+// A directory at the stamp path is no stamp file (approvalStamp tests isFile before it opens anything), so it stays absent for the strict read too: a
+// stamp that cannot be opened needs a file the process may not read, which only the chmod case above builds.
+test('item 5: a stamp path that is a directory reads as no stamp, for the plain and the strict read', async () => {
+  const host = await import('../stack/hooks/hook-prelude.mts');
+  const { dir } = pushRepo();
+  fs.mkdirSync(path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL'), { recursive: true });
+  const payload = { cwd: dir, session_id: 's1' };
+  const env = { CLAUDE_PROJECT_DIR: dir } as NodeJS.ProcessEnv;
+  assert.equal(host.unattended(payload, env), false, 'no stamp: someone is present');
+  assert.equal(host.unattendedStrict(payload, env), false, 'no stamp: the strict read has nothing to fail on');
+});
+test('item 5: a transcript path that is a directory is a throw for the strict read and print mode for no one else', async () => {
+  const host = await import('../stack/hooks/hook-prelude.mts');
+  const asDir = fs.mkdtempSync(path.join(TMP, 'i5-tp-dir-'));
+  const env = { CLAUDE_PROJECT_DIR: asDir } as NodeJS.ProcessEnv;   // CLAUDE_CODE_ENTRYPOINT unset: the transcript decides
+  assert.equal(host.printMode({ transcript_path: asDir }, env), false, 'plain printMode keeps its old answer');
+  assert.equal(host.unattended({ transcript_path: asDir }, env), false, 'plain unattended keeps its old answer');
+  assert.throws(() => host.printMode({ transcript_path: asDir }, env, true), /EISDIR/);
+  assert.equal(host.unattendedStrict({ transcript_path: asDir }, env), true, 'the strict read reads a failed open as nobody present');
+});
+
 // Task 13 (T6-m2): a throw inside userAway, which presenceRead reaches only once a live stamp is found. A directory as the
 // transcript does not reach it - userAway's own reads catch their failures - so the throw is armed on the payload's
 // `transcript_path` getter: it counts every read, and throws from the first read userAway itself makes.
 test('a throw inside userAway reads as present for unattended and absent for unattendedStrict', async () => {
-  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const host = await import('../stack/hooks/hook-prelude.mts');
+  const presence = await import('../stack/hooks/hook-prelude-presence.mts');
   const transcript = await import('../stack/hooks/hook-prelude-transcript.mts');
   const { dir } = pushRepo();
   const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
@@ -3004,22 +3452,22 @@ test('a throw inside userAway reads as present for unattended and absent for una
     const payload = { cwd: dir, session_id: 's1', get transcript_path() { if (++state.reads >= throwFrom) { const e = new Error('armed throw'); state.thrownIn = String(e.stack); throw e; } return asDir; } };
     return { state, payload };
   };
-  // reads userAway makes alone, and reads the whole presence check makes with nothing armed
+  // reads clockAway makes alone, and reads the whole presence check makes with nothing armed
   const alone = probe(Infinity);
-  assert.equal(transcript.userAway(alone.payload), true, 'a directory reads as no typed row: away');
+  assert.equal(transcript.clockAway(alone.payload), true, 'a directory reads as no typed row: away');
   const whole = probe(Infinity);
-  assert.equal(host.unattendedStrict(whole.payload, env), true, 'nothing armed: a live stamp and nobody typing is away');
-  const armedAt = whole.state.reads - alone.state.reads + 1;   // the first read that belongs to userAway
+  assert.equal(presence.unattendedStrict(whole.payload, env), true, 'nothing armed: a live stamp and nobody typing is away');
+  const armedAt = whole.state.reads - alone.state.reads + 1;   // the first read that belongs to clockAway
   assert.ok(armedAt > 1, 'the stamp read comes first');
-  assert.throws(() => transcript.userAway(probe(1).payload), /armed throw/, 'the branch under test: userAway itself throws');
+  assert.throws(() => transcript.clockAway(probe(1).payload), /armed throw/, 'the branch under test: clockAway itself throws');
   const loose = probe(armedAt);
-  assert.equal(host.unattended(loose.payload, env), false, 'the loose read treats the throw as someone present');
-  assert.ok(loose.state.reads >= armedAt, 'the loose read reached userAway');
+  assert.equal(presence.unattended(loose.payload, env), false, 'the loose read treats the throw as someone present');
+  assert.ok(loose.state.reads >= armedAt, 'the loose read reached clockAway');
   const strict = probe(armedAt);
-  assert.equal(host.unattendedStrict(strict.payload, env), true, 'the strict read treats the throw as nobody present');
-  assert.ok(strict.state.reads >= armedAt, 'the strict read reached userAway');
-  assert.match(strict.state.thrownIn, /at userAway /, 'the throw came from inside userAway, by its stack');
-  assert.match(loose.state.thrownIn, /at userAway /, 'and so did the loose read\'s');
+  assert.equal(presence.unattendedStrict(strict.payload, env), true, 'the strict read treats the throw as nobody present');
+  assert.ok(strict.state.reads >= armedAt, 'the strict read reached clockAway');
+  assert.match(strict.state.thrownIn, /at clockAway /, 'the throw came from inside clockAway, by its stack');
+  assert.match(loose.state.thrownIn, /at clockAway /, 'and so did the loose read\'s');
 });
 
 // Task 13 (T6-m3): the standing auto-run (the mode file's own ALFRED_CODE_AUTO_RUN=1) is read through mode-settings.mts. A copy of
@@ -3275,7 +3723,7 @@ test('review proof 3.12: the consent order keeps the start of a review a receipt
   const dir = scratchRepo();
   // edited after the 09:17 answer and before the 09:25 review: a pick with no edit after it stands (feedback 2026-12-07)
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T09:20:00Z'), new Date('2026-10-10T09:20:00Z'));
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Commit the fix now?', options: [{ label: 'Commit (Recommended)' }, { label: 'Hold' }] }], answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
   const sk = (id: string, name: string, ts: string) => ({ ...cpSkill(id, name), timestamp: ts });
   const tail = [answer('2026-10-10T09:17:02Z'), sk('a', 'review-code', '2026-10-10T09:25:41Z'), cpBash('r', rpCmd()), cpResult('r', RP_WROTE)];
   const cases: Array<[string, Array<string | Row>, boolean]> = [
@@ -3786,4 +4234,89 @@ test('B10-RG1: a git server\'s git_commit is judged as a git commit in the repo 
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed two\n');
   git('add', '-A');
   assert.equal(mcp('mcp__git__git_commit', { repo_path: dir, message: 'x' }).status, 0, 'a one-line commit the user asked for passes');
+});
+
+// Review T7-T8 I5: a no the person picked after the words was read for an `answered:` pick alone, so older typed words still opened the commit.
+test('a no the person picks after the quoted words holds against authorized:, until a newer yes', () => {
+  const dir = scratchRepo();
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
+  const typed = (ts: string, text: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: text } });
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:10:00Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const pick = (ts: string, question: string, label: string, source?: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] },
+    ...userPick(source), toolUseResult: { answers: { [question]: label } } });
+  // The receipt is written after its transcript: one older than the session is treated as absent.
+  const run = (name: string, ...later: Row[]) => {
+    const tp = writeTranscript(dir, name, [typed('2026-10-10T09:00:00Z', 'commit after each type'), review, resultRow('2026-10-10T09:12:00Z'), ...later]);
+    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', auth: 'authorized: "commit after each type"' }));
+    return gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  };
+  const asked = 'Commit each finished type locally?';
+  const plain = run('none');
+  assert.equal(plain.status, 0, `the typed words stand: ${plain.stderr}`);
+  for (const [i, label] of ['Leave everything uncommitted', 'Hold', 'No', 'Do not commit', 'Not now'].entries()) {
+    const r = run(`no-${i}`, pick('2026-10-10T09:20:00Z', asked, label));
+    assert.equal(r.status, 2, label);
+    assert.match(r.stderr, /was taken back by a newer answer of the user/, label);
+  }
+  const no = pick('2026-10-10T09:20:00Z', asked, 'Leave everything uncommitted');
+  assert.equal(run('yes-picked', no, pick('2026-10-10T09:30:00Z', '1 file changed, uncommitted. Commit?', 'Commit now')).status, 0, 'a later picked yes opens it');
+  assert.equal(run('yes-typed', no, typed('2026-10-10T09:30:00Z', 'commit it')).status, 0, 'a later typed yes opens it');
+  assert.equal(run('words-again', no, typed('2026-10-10T09:30:00Z', 'commit after each type')).status, 0, 'the words typed again after the no');
+  assert.equal(run('other-ask', pick('2026-10-10T09:20:00Z', 'Tear the containers down?', 'No')).status, 0, 'a no on a question that names no commit');
+  assert.equal(run('by-hook', pick('2026-10-10T09:20:00Z', asked, 'Leave everything uncommitted', 'hook')).status, 0, 'a hook\'s answer is nobody\'s no');
+});
+
+// Round 2 of the review (R2, R3, R9, R10, R11): which picked no takes a typed commit back.
+function noAfterWords() {
+  const dir = scratchRepo();
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
+  const typed = (ts: string, text: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: text } });
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:10:00Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const pick = (ts: string, question: string, label: string, source: string | null = 'user_temporary') => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] },
+    ...userPick(source), toolUseResult: { answers: { [question]: label } } });
+  const run = (name: string, later: Row[], quote = 'commit after each type', words = quote) => {
+    const tp = writeTranscript(dir, name, [typed('2026-10-10T09:00:00Z', words), review, resultRow('2026-10-10T09:12:00Z'), ...later], { quotesTyped: false });
+    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', auth: `authorized: "${quote}"` }));
+    return gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  };
+  return { typed, pick, run };
+}
+const askedIn = (skill: string, label: RegExp): string[] => askBlocks(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', skill, 'SKILL.md'), 'utf8'))
+  .filter((b) => b.options.some((o) => label.test(o.label))).map((b) => b.question.replace(/<[^>]*>/g, '7'));
+
+test('a no picked on the close ask of the loop holds against authorized:', () => {
+  const { pick, run } = noAfterWords();
+  const [close = ''] = askedIn('loop-quality', /^Hold - review the diff first$/);
+  assert.match(close, /Commit\?$/);
+  assert.equal(run('close-hold', [pick('2026-10-10T09:20:00Z', close, 'Hold - review the diff first')]).status, 2, close);
+});
+test('a no to a push, or to a question that only mentions a commit, takes no commit words back', () => {
+  const { pick, run } = noAfterWords();
+  const pushes = [...askedIn('habits-commit-checkpoint', /^Hold - push later/), ...askedIn('task-solve', /^Hold - push later/)];
+  assert.equal(pushes.length, 4, pushes.join('\n'));
+  const side = ['Put the ticket id in the commit message?', 'Run the full suite before I commit?', 'Stash the other files before the commit?', 'Install commitlint?', 'Rework the landing page too?'];
+  for (const [i, question] of [...pushes, ...side].entries()) {
+    const r = run(`side-${i}`, [pick('2026-10-10T09:20:00Z', question, i < pushes.length ? 'Hold - push later' : 'No')]);
+    assert.equal(r.status, 0, `${question}\n${r.stderr}`);
+  }
+});
+test('every picked no but a hook\'s counts, and only a message that asks renews the words', () => {
+  const { typed, pick, run } = noAfterWords();
+  const asked = 'Commit each finished type locally?';
+  assert.equal(run('no-source', [pick('2026-10-10T09:20:00Z', asked, 'Leave everything uncommitted', null)]).status, 2, 'an older client names no source');
+  const no = pick('2026-10-10T09:20:00Z', asked, 'Do not commit');
+  assert.equal(run('show', [no, typed('2026-10-10T09:30:00Z', 'show me the last commit')], 'commit', 'code commit').status, 2);
+  assert.equal(run('again', [no, typed('2026-10-10T09:30:00Z', 'commit it')], 'commit', 'code commit').status, 0);
+});
+// The check costs nothing where no picked no is in the transcript. Where one is, it reads turns newest first and no further than a
+// fixed number of characters, so turns that name the act and ask for nothing cost a bounded amount.
+test('300 long turns cost the gate little more for the check of a picked no', () => {
+  const { typed, pick, run } = noAfterWords();
+  const turns = Array.from({ length: 300 }, (_, i) => typed(`2026-10-10T10:${String(i % 60).padStart(2, '0')}:00Z`, 'why did the last commit round it wrong? '.repeat(600).slice(0, 20000)));
+  const no = pick('2026-10-10T09:20:00Z', 'Commit each finished type locally?', 'No');
+  const spent = (name: string, rows: Row[], status: number) => Math.min(...[0, 1, 2].map((k) => hookCpuMs(() => assert.equal(run(`${name}-${k}`, rows).status, status, name))));
+  const without = spent('long-none', turns, 0);
+  const held = spent('long-no', [no, ...turns], 2);
+  assert.ok(held <= without * 1.3, `${held} ms against ${without} ms`);
+  assert.equal(run('long-yes', [no, ...turns, typed('2026-10-10T11:30:00Z', 'commit it')]).status, 0, 'the newest turn is read first');
 });

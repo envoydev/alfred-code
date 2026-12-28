@@ -19,8 +19,7 @@
 //   node gate-leg.mts <config.json>
 // config: { bundle, gateRef, mainRef, branch, name, work, tempDir?, concurrency?, keep? } - the last
 // stdout line is `ALFRED-GATE-RESULT <json>`; the exit code is 0 only for a pass.
-import fs from 'node:fs';
-import { existsSync, realpathSync } from 'node:fs';
+import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import * as rt from './install/runtime.mts';
 
@@ -53,20 +52,22 @@ interface TapSummary
     skipped: number;
     todo: number;
 }
-interface LegConfig
+// `mainRef` is null when the branch is main itself; `tempDir` moves temp into the work dir.
+export interface LegConfig
 {
     bundle: string;
     gateRef: string;
-    mainRef: string;
+    mainRef: string | null;
     branch: string;
     name?: string;
     work?: string;
-    tempDir?: string;
-    concurrency?: number | string;
-    tests?: unknown;
+    tempDir?: boolean;
+    concurrency?: number;
+    tests?: string[] | null;
     keep?: boolean;
 }
-interface LegResult
+// What the RESULT line holds.
+export interface LegResult
 {
     ok: boolean;
     node: string;
@@ -86,15 +87,15 @@ export const RESULT = 'ALFRED-GATE-RESULT ';
 export const STEP = 'ALFRED-GATE-STEP ';
 // `concurrency` caps the test workers when legs share one machine's cores, about the 3 a runner has.
 // `tests` (gate --tests) names the only files the test step runs; npm test takes them after every flag (run-tests.mts).
-export const steps = ({ concurrency, tests }: { concurrency?: number | string; tests?: unknown } = {}): Step[] => [
+export const steps = ({ concurrency, tests }: Pick<LegConfig, 'concurrency' | 'tests'> = {}): Step[] => [
     { name: 'install', args: ['install', '--no-audit', '--no-fund'], fatal: true },
     { name: 'lint', args: ['run', 'lint'] },
-    { name: 'test', args: ['test', '--', '--test-reporter=tap', ...(concurrency ? [`--test-concurrency=${Number(concurrency)}`] : []), ...(Array.isArray(tests) ? tests : [])], tap: true },
+    { name: 'test', args: ['test', '--', '--test-reporter=tap', ...(concurrency ? [`--test-concurrency=${concurrency}`] : []), ...(tests ?? [])], tap: true },
 ];
 
 // The tools CI's runner images carry that some tests need; a leg without one skips (or fails) those
 // tests where CI runs them, so the result names what is missing.
-export const CI_TOOLS = ['bash', 'pwsh'];
+const CI_TOOLS = ['bash', 'pwsh'];
 
 // What a runner does NOT have: the caller's git plumbing (a pre-push hook runs with GIT_DIR and
 // friends set, and a child git would act on the caller's repo), npm's run-script variables, a
@@ -125,7 +126,7 @@ function firstOnPath(env: Env, dir: string): void
 }
 
 // Windows keeps one variable under any letter case ('Path'); a second spelling would make two.
-export function setEnv(env: Env, name: string, value: string): void
+function setEnv(env: Env, name: string, value: string): void
 {
     for (const k of Object.keys(env)) if (k !== name && k.toUpperCase() === name.toUpperCase()) delete env[k];
     env[name] = value;

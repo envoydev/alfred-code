@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { findDuplicates } from '../scripts/find-duplicate-rules.mts';
+import { findDuplicates } from '../scripts/find-duplicate-rules/clusters.mts';
 
 const SHARED = 'A seat that returns without its report leaves the orchestrator guessing, so the brief names the report shape and the close refuses to start without it.';
 const REWORDED = 'A seat that returns without its report leaves the orchestrator guessing, so every brief names the report shape and the close refuses to start without it.';
@@ -29,6 +29,17 @@ test('a planted duplicate across two files is found, with both locations', () =>
     assert.ok(hit.score >= 0.5 && hit.score < 1, `a reworded copy scores below 1, got ${hit.score}`);
     assert.deepStrictEqual(hit.homes.map((h) => `${h.file}:${h.line}`), ['stack/rules/a.md:8', 'stack/skills/demo/SKILL.md:10'], 'both homes, each on its own line');
     assert.deepStrictEqual(hit.homes.map((h) => h.text), [SHARED, REWORDED]);
+});
+
+test('a longer fence holds the shorter fences shown inside it, and the text after it is still read', () =>
+{
+    const nested = ['````text', 'shown:', '```js', `// ${OTHER}`, '```', '````'].join('\n');
+    const files = [
+        { path: 'stack/rules/a.md', text: rule(`- ${SHARED}\n- ${OTHER}`) },
+        { path: 'stack/skills/demo/SKILL.md', text: skill(`${nested}\n\n${SHARED}`) },
+    ];
+    const found = findDuplicates({ files, registry: EMPTY });
+    assert.deepStrictEqual(found.map((f) => f.homes.map((h) => h.text)), [[SHARED, SHARED]], 'the sentence after the fence, never the one inside it');
 });
 
 test('a pair meta/shared-rules.json already pins is not reported, and an unpinned one beside it still is', () =>

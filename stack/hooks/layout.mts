@@ -7,18 +7,19 @@
 // Before 2.8.0 all of it sat under the docs root. The core plugin updates its hooks itself, while the folders move
 // only when /alfred-code:update runs, so a hook WRITES the new path and READS the new path first, the old one second
 // (findState / findStats / planDirs), while an install that was never updated still holds the old one. LAYOUT_MOVES is
-// the move map the installer applies (scripts/install/docs.mts migrateLayout). Only Node's own modules are imported (fs,
+// the move map the installer applies (scripts/install/docs-layout.mts migrateLayout). Only Node's own modules are imported (fs,
 // path, os) plus the sibling parts below, which reach ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy
 // all of them beside themselves (HOOK_ENGINES) and load them with no prelude.
-// The code sits in the sibling parts layout-plans.mts, layout-chain.mts, layout-variables.mts, layout-memory.mts and layout-docs-memory.mts
-// (the 350-line cap), copied with it as engines too; this file keeps the state paths and settingFrom and re-exports every name.
+// The code sits in the sibling parts `layout-*.mts` (the 350-line cap), copied with it as engines too; this file keeps the state paths and
+// settingFrom and re-exports what others read of the parts.
 import fs, { type Dirent } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PLAN_ID, dataRoot, docsRoot, envOf, exists, pick } from './layout-plans.mts';
-import type { Env } from './layout-plans.mts';
+import { PLAN_ID } from './layout-constants.mts';
+import { dataRoot, docsRoot, envOf, exists, pick } from './layout-plans.mts';
+import type { Env } from './layout-types.mts';
 
-const STATE_KINDS = new Set(['approvals', 'sessions', 'history', 'handoff']);
+const STATE_KINDS = new Set(['approvals', 'sessions', 'history', 'handoff', 'quality-runs']);
 const kindOf = (kind: string): string =>
 {
     if (!STATE_KINDS.has(kind)) throw new Error(`layout: unknown state kind '${kind}'`);
@@ -61,9 +62,9 @@ export function approvalStamps(root: string, env: Env = process.env): string[]
     return out;
 }
 // ---- one setting read from outside a session --------------------------------------------------------------------------
-// The workspace chain's hook-side twin of scripts/install/workspace.mts chain() lives in layout-chain.mts: the hooks cannot require the
+// The workspace chain's hook-side twin of scripts/install/workspace-chain.mts chain() lives in layout-chain.mts: the hooks cannot require the
 // installer, so the same files are read there with Node's own modules alone, and tests/layout-workspace.test.mts holds the two equal on
-// every tree. The reader below is a byte-for-byte copy of stack/mcp/data-root.mts's (data-path-setting in meta/shared-rules.json).
+// every tree. The reader below is stack/mcp/data-root.mts's, copied but for the type of env (data-path-setting in meta/shared-rules.json).
 
 // One ALFRED_CODE_<suffix> setting as a script outside a session sees it: the shell env, then this machine's file before
 // the shared one, then the account's.
@@ -81,7 +82,7 @@ export function settingFrom({ env, projectDir, suffix }: { env: Record<string, s
     {
         try
         {
-            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();
+            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) || {}).env || {}) || '').trim();
             if (value) return value;
         }
         catch { /* absent, unreadable or malformed: the next file answers */ }
@@ -89,16 +90,26 @@ export function settingFrom({ env, projectDir, suffix }: { env: Record<string, s
     return '';
 }
 
-// Every name this file exported before the split, re-exported from the part that now holds it.
-export { dataRoot, docsRoot, flowKind, underDataRoot, underStateOnly, statsPath, legacyStatsPath, findStats, planDirs, PLAN_ID,
-    planIdOf, PLAN_DEVICE, planFolderId, planFiles, planOf, ARCH_RENAME, runBookKey, LAYOUT_MOVES, holdsRecord, realpathOrSelf,
-    dirKey, worktreeMain, gitTopOf, projectRootOf } from './layout-plans.mts';
-export type { FlowMove, FolderMove, EmptyMove, LayoutMove } from './layout-plans.mts';
+// The module's face: its callers name this file, whichever part holds the name.
+export { DOCS_MEMORY_REFUSAL, MEMORY_NAME_MAX, PLAN_DEVICE, PLAN_ID } from './layout-constants.mts';
+export { dataRoot, docsRoot, flowKind, underDataRoot, underStateOnly, statsPath, legacyStatsPath, findStats, planDirs, planIdOf, planFolderId,
+    planFiles, planOf, ARCH_RENAME, runBookKey, LAYOUT_MOVES } from './layout-plans.mts';
+export { holdsRecord, sessionRoot, realpathOrSelf, dirKey, worktreeMain, gitTopOf, projectRootOf } from './layout-roots.mts';
 export { dataRootOf, pathKey, ownWorkspace, workspaceChain } from './layout-chain.mts';
-export { workspaceOn, VARIABLE_KEYS, AUTO_RUN_KEY, MODE_KEYS, OLD_KEYS, MEMBER_NEVER, CHAIN_PRUNE_NEVER, DOTENV_LINE, unquote,
-    COMMENT_LINE, readText, readDotenv, valueIn, mainCounterpart, variablesOf, hooksOffOf, inheritedModes, launchEnv,
-    applyVariables, planPageOn } from './layout-variables.mts';
-export { managedSettingsFile, MEMORY_NAME_MAX, memoryDirSetting, memoryDirsOf, unsafeLinkPath, unsafeLinkWalk, defaultMemoryDirs,
-    localSettingsFile, modeFile, staleLocalMemory, staleLocalMemoryFiles, trustedMemoryDir, trustedAdditionalDirs, docsRootOf } from './layout-memory.mts';
-export { docsMemoryDir, DOCS_MEMORY_REFUSAL, docsMemoryRefusal, memoryRowHash, memoryRowMatches, memoryFiles, docsMemoryShare,
-    chainProjectOf, memberOf, hasMembers, enterMember, ancestorPrefsDirs, topMember, workspaceMemoryOf } from './layout-docs-memory.mts';
+export { AGENTS_DEFAULT, AGENTS_KEY, ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE,
+    ALLOW_OUTSIDE_TRACKED_NOTE, ALLOW_REFUSED_ACCOUNT, ALLOW_REFUSED_FORM, ALLOW_REFUSED_HOME, ALLOW_REFUSED_PLUGINS, ALLOW_REFUSED_PROJECT, ALLOW_REFUSED_ROOT,
+    AUTO_RUN_KEY, AUTO_RUN_PRESENCE_KEY, CHAIN_PRUNE_NEVER, CLAUDE_NOT_SERVED, COMMENT_LINE, CURSOR_NOT_SERVED, DOTENV_LINE, EXPERIENCE_KEYS, EXPERIENCE_MAX, LIST_KEYS, MEMBER_NEVER,
+    MODE_KEYS, OLD_KEYS,
+    VARIABLE_JSON_NAMES, VARIABLE_KEYS } from './layout-variables-constants.mts';
+export { OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, envNameOf, jsonNameOf, listOf, parseVariablesJson, readDotenv, readText,
+    readVariables, splitList, unquote, variablesFileOf, variablesName } from './layout-variables-json.mts';
+export { agentsLine, experienceProblem, experienceShown, parseAgents, shownAgents } from './layout-agents.mts';
+export { allowOutsideOfParsed, allowOutsideRefusal } from './layout-allow-outside.mts';
+export { workspaceOn, valueIn, mainCounterpart, variablesOf, hooksOffOf, inheritedModes, launchEnv, applyVariables, planPageOn, allowOutsideOf, ownVariablesFiles,
+    agentsOf, claudeServed, variablesUnread, heldUnread } from './layout-variables.mts';
+export { managedSettingsFile, memoryDirNamed, memoryDirSetting, memoryDirsOf, defaultMemoryDirs, localSettingsFile, modeFile, staleLocalMemory, staleLocalMemoryFiles,
+    trustedMemoryDir, trustedAdditionalDirs, docsRootOf } from './layout-memory.mts';
+export { unsafeLinkPath, unsafeLinkWalk } from './layout-links.mts';
+export { docsMemoryDir, docsMemoryRefusal, memoryRowHash, memoryRowMatches, memoryFiles, docsMemoryShare, chainProjectOf, memberOf, hasMembers, enterMember,
+    ancestorPrefsDirs, topMember, workspaceMemoryOf } from './layout-docs-memory.mts';
+export type { AgentsRead, AllowOutsideRead, AllowRefusalContext, EmptyMove, FlowMove, FolderMove, LayoutMove, UnreadVariables, VariablesPos, VariablesRead } from './layout-types.mts';

@@ -1,5 +1,6 @@
 ---
-description: "RECONCILE an existing Alfred Code install to THIS project - detect its stacks, then offer to remove what an absent stack brought and add what a detected stack is missing, layer by layer and on your consent, with a cited judgment review and an install audit at the end. NOT for picking items by hand - that is the sibling configure command; a refresh is update, a first install init."
+description: "RECONCILE an existing Alfred Code install to THIS project - detect its stacks, then offer to remove what an absent stack brought and add what a detected stack is missing, layer by layer and on your consent, with a cited judgment review and an install audit at the end. Takes item names to add or drop; picking by area is the sibling configure command; a refresh is update, a first install init."
+argument-hint: "[add|drop <names> [<layer>] ...]"
 disable-model-invocation: true
 ---
 
@@ -10,6 +11,13 @@ framework is absent and offering the detected stacks' artifacts that are not yet
 discipline as the sibling commands - drive it interactively, walk one layer at a time, show the
 evidence/prerequisite before acting, never add or remove without consent. `stack-select.js` does
 the deterministic work; you orchestrate.
+
+**The words after the name, checked before any call.** `/alfred-code:validate drop dotnet-testing skill` answers the
+layers it names; the run reconciles the others. A flag, words that hold no `add`, `drop` or `remove` verb, or a character
+outside letters, digits, spaces and `. _ : @ , = + -` stop the run before the first tool call. Print this line:
+`usage: /alfred-code:validate [add|drop <names> [<layer>] ...]`
+then one line naming what was typed, and end the turn. A script reads the rest of the line at the end of step 1, and stops
+on the same line.
 
 **THE PLUGIN CACHE IS THE SNAPSHOT - the common run downloads nothing but a newer release** - read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md`
 in ONE Bash `cat` before step 1 and hold the whole run to it: resolve the snapshot once into `$TMP/repo` - copied from the newest valid plugin-cache entry, downloaded only when there is none, use
@@ -129,6 +137,24 @@ the step-10 apply takes it over, so name it with the drift rows. The layout rows
 means, and this report names them with the drift rows. Step 11 runs the same check again
 over the result.
 
+### A line with items - read before step 2
+
+Only where items were typed after the command's name. Read `"$TMP/repo/setup-plugin/references/typed-change.md"` with one
+`cat`, and run its call as `--for validate`, in a joined child after that file's read of the parent and with
+`--inherited "$TMP/parent.json"`. At `asks: 0` it has written `$TMP/accepted.txt` with the line's own rows. On `settled: none`
+say that nothing of the line is left, and go on as with nothing typed. The line changes four things below:
+
+- **A layer on the `settled:` line** prints its banner and its table as a report, then one line,
+  `<its add: and drop: rows> (your request)`: its reconcile ask is not put, and nothing else of that layer is added or
+  removed. A judgment row of such a layer is reported and not offered. The close names its other rows. Every other layer is
+  reconciled as written.
+- **Step 9:** No judgment row undoes the line - neither a drop of an item it adds nor an add of one it drops.
+- **Step 10** adds the later answers under the lines the script wrote, never over them, and then runs the call again with
+  `--accepted "$TMP/accepted.txt"`. The second call is always made, whatever was accepted: the guard holds step 10 until
+  it has printed `asks: 0`.
+- **A dropped plugin and a `- from root` row** go by 'What the installer call does not do' of `typed-change.md`, in place of
+  the `claude plugin uninstall` of step 10's 'Removes'.
+
 ## 2. Detect the project's stacks - and show the evidence
 
 First, which joined children this run includes - ONE call, before the detection read and before any `stack-select.js` call:
@@ -200,6 +226,8 @@ node "$TMP/repo/scripts/stack-select.js" --judgment "$TMP/repo/meta/judgment.jso
   --installed "$TMP/installed.json" > "$TMP/judgment.out"
 ```
 
+A hook prints the rows of these four files for the user under the call, with their state words. Where its note says so, do not paste them again. With no note, paste the rows an ask rests on.
+
 `redundant:` lines = installed, whole owning stack absent, no evidence signal (remove candidates). `missing:` lines =
 detected-stack + baseline closure not installed (add candidates), each with `needed by <stack|baseline>`.
 `evidence-missing:` lines = the scan found a signal for an artifact that is not installed (add
@@ -237,7 +265,7 @@ accepting it drops the key - the installers' own env pass does the same on their
 The layer order is the dependency order rules -> agents -> skills -> hooks -> plugins. Per
 layer, announce its banner and run the SAME shape:
 
-1. **Show one table**, from ONE call per layer, printed under the step banner and pasted as printed in a code fence:
+1. **Show one table**, from ONE call per layer, under the step banner. A hook prints it for the user under the call: where its note says so, do not paste it. With no note, paste it as printed in a code fence:
 
 ```bash
 node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redundant "$TMP/redundant.out" --reconcile-missing "$TMP/missing.out" --reconcile-evidence "$TMP/evidence.out" --reconcile-migrations "$TMP/preflight.out" --reconcile-installed "$TMP/installed.json"
@@ -285,13 +313,13 @@ node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redunda
 ## 8. Environment - the stack's values against this release
 
 The one layer that is not an artifact: the values this stack owns - each catalog variable in the project's
-`.alfred/.variables`, and `ALFRED_CODE_HOOKS_OFF` in the scope's settings `env`. Run ONE call and paste its output as it is:
+`.alfred/variables.json`, and `ALFRED_CODE_HOOKS_OFF` in the scope's settings `env`. Run ONE call and paste its output as it is:
 
 ```bash
 node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json" --for validate
 ```
 
-It prints the table of the actionable rows - `# | variable | state | now | accept | reason` - as MISSING, OLD NAME, RETIRED, INVALID and LEFTOVER rows, where `accept` is what step 10 writes for the row (`-` where nothing is written). Under it come a `mode:` line per mode key, a `secret: <key> - set (N chars)` or `secret: <key> - absent` line per credential-shaped key, the `variables:` notes (a HOOKS_OFF line in `.variables` that is not read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in), then the `counts:`, `to write:` and `total:` lines. Paste every note, never a value. An install whose env already matches prints the single line `environment: nothing to reconcile` (with a `secret:` line under it per credential-shaped key): you move on. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat.
+It prints the table of the actionable rows - `# | variable | state | now | accept | reason` - as MISSING, OLD NAME, RETIRED, INVALID and LEFTOVER rows, where `accept` is what step 10 writes for the row (`-` where nothing is written). Under it come a `mode:` line per mode key, a `secret: <key> - set (N chars)` or `secret: <key> - absent` line per credential-shaped key, the `variables:` notes (a HOOKS_OFF key in `variables.json` that is not read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in), then the `counts:`, `to write:` and `total:` lines. Paste every note, never a value. An install whose env already matches prints the single line `environment: nothing to reconcile` (with a `secret:` line under it per credential-shaped key): you move on. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat.
 
 A `mode:` line is a mode key, reported with its state and command (typed alone on its line): never a value to fix. `variables.js set` refuses a mode key, and one refused key drops the whole call. A LEFTOVER row is never written or removed from here: its reason names `/alfred-code:update`. The MISSING `ALFRED_CODE_DOCS_VERSIONING` row's value is DETECTED, not constant: the call ran the read-only probe `node .claude/hooks/docs.js status` itself, so the row shows the probed value, never the catalog's `git`. On a `probe failed - <why>` or `probe timed out` row (the old `invalid probe` states), read that probe's `mode:` line yourself, and where it gives none, show the row with the reason and offer no value: such a row is never an INVALID fix and never takes the catalog default. Where its `mode:` line gives a value, name that value in your reply beside the reason: this walk writes nothing for the row - its `accept` stays `-`, so `to write` never counts it.
 
@@ -382,6 +410,16 @@ the usual per-item consent round:
  3 | skill dotnet-cryptography  | JUDGMENT-ADD             | corroborated: AesGcm in src/Vault/Sealer.cs, Rfc2898DeriveBytes in src/Auth/Hasher.cs (2 greps, hits quoted); no crypto package = no scanner signal; no exclusion match
 ```
 
+The consent question carries its row, since the user may not have your table on screen. One question per proposal, up to four in a call:
+
+```ask
+JUDGMENT-DROP: skill <name> - <citation in a few words>. Drop it?
+- 'Keep it (Recommended)' - nothing changes; put 'Drop it' first and mark it instead for a MATERIAL row
+- 'Drop it' - step 10 removes it
+```
+
+An add reads `JUDGMENT-ADD: <kind> <name> - <citation>. Add it?` with 'Add it' and 'Skip it'. A question that names no row is held before the user sees it.
+
 This step is model judgment, not a signal: it is non-deterministic and can be confidently wrong,
 which is exactly why every row carries its quotation and nothing here ever auto-applies. A
 decline is final for this run - never re-litigate it. Accepted judgment drops join step 10's
@@ -395,8 +433,8 @@ catalog, each line's cadence text being the citation. The list is the catalog's,
 never re-derive dormancy from descriptions or claim a frequency you cannot observe; an
 occasion-bound item the catalog misses is an upstream `judgment.json` entry, not an ad-hoc
 advisory. Name each item's idle cost and off lever honestly, per layer:
-agents and manual `/`-skills cost nothing installed (explicit dispatch only - say so, so working
-machinery is not pruned for phantom savings); an auto-firing skill costs its description line per
+a manual `/`-skill costs nothing until it is typed (say so, so working machinery is not pruned for phantom savings);
+an agent and an auto-firing skill each cost their description line per
 session (lever: remove, or accept it); a plugin can be switched off in place
 (`claude plugin disable <name> --scope <the install's scope>` - from a narrower scope it switches a broader row off there alone). Act on a lever only on an explicit user request in this run -
 dormancy alone is never a removal argument.
@@ -405,18 +443,19 @@ dormancy alone is never a removal argument.
 
 Step 8's accepted environment rows
 are applied here too - the `accept` value of each MISSING and INVALID one with ONE `node "$TMP/repo/scripts/variables.js" set --root . --scope
-<scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file; an OLD NAME or RETIRED key as a
+<scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file (an `accept` that ends `--mine` is the developer's own value, never in that call: run `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ... --mine` for those rows alone); an OLD NAME or RETIRED key as a
 merge on the settings file that holds it, touching ONLY those keys (a RETIRED key that folds - its `accept` reads `add <entry> to <into>, then drop`, and its `reason` names `fold <into>=<entry>` - adds the entry to its `into` csv first, so the switch it held stays off) - and named in the post-check the same way an added
 artifact is. An accepted
 MISSING `ALFRED_CODE_DOCS_VERSIONING` row is the one exception: never fold it into that
 `variables.js set` - write it by running `node "$TMP/repo/scripts/stamp-docs-root.js" <project root> --seed-versioning`
 (it reads and writes the stamp's scope file, as the installer does), which re-probes at the write instead of trusting the
 table's preview a step stale, and report its printed line. Every other accepted row still goes
-through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`,
+through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_RUN_PRESENCE`, `ALFRED_CODE_AUTO_COMPACT`,
 `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_SCORING_END`, `ALFRED_CODE_SCORING_STALL`, `ALFRED_CODE_SCORING_FLOOR`, `ALFRED_CODE_GUARD_LEVEL`) is a mode, never in that `variables.js set`:
 step 8 named its command, and the user types it.
 
-Write every accepted add and remove of steps 3-7 to `$TMP/accepted.txt`, one line each: `+ <category> <name>` and `- <category> <name>`.
+Write every accepted add and remove of steps 3-7 and 9 to `$TMP/accepted.txt`, one line each: `+ <category> <name>` and `- <category> <name>`.
+On a line with items keep the lines the script wrote there, and make the second call of 'A line with items' now.
 An accepted DISABLED row is no line there: it stays its own `claude plugin enable <name> --scope <the install's scope>` call.
 An accepted migration row is no line either: its removal and `unwire:` come from the preflight entry's own `remove:` / `unwire:` lines. Then build the final selection - the installed
 set, PLUS every add, MINUS every remove - with ONE call:
@@ -426,6 +465,8 @@ node "$TMP/repo/scripts/apply-plan.js" final --installed "$TMP/installed.json" -
 ```
 
 It prints one `skipped:` line for an add already installed or a remove of an absent item, and exits 2 on a malformed line, naming it.
+A `back: <category> <name> - <why>` line is a removed item that something kept brings back: say so now, and again in step 11's
+report. A `back: not checked - <why>` line is said once.
 
 Emit + prereq-check the final selection with ONE call -
 
@@ -447,8 +488,8 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
 
   It derives each accepted change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` /
   `drop <line>` per change, or `none`, then the `kept-off` and `keep-parked` lines) and prints `nothing to apply` - say so,
-  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8
-  (`none` with no environment row accepted means there is nothing to apply). Each drop line the keep above took out of
+  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8 - a count,
+  or none (a `none` delta with no environment row accepted means there is nothing to apply). Each drop line the keep above took out of
   the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases) - is one
   `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's
   `--drop` flag is left off. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the

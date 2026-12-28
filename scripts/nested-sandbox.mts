@@ -9,13 +9,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { cleanExport } from './clean-export.mts';
 import * as rt from './install/runtime.mts';
-import { scrubStackEnv, seedRun } from './seed-sandbox.mts';
+import { scrubStackEnv, seedRun } from './seed-sandbox/run.mts';
+import { SELECTION, PLUGINS } from './hooks-off-sandbox.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
 export const WORKSPACE = path.join(REPO, 'scripts', 'workspace.js');
-export const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
 export const COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-export const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 export const EXIT_REFUSED = 2;
 
 export const SOURCE = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-nested-source-'));
@@ -54,10 +53,11 @@ export function sandboxEnv(work: string): NodeJS.ProcessEnv
 
 // The two installs, `repo` and `repo/pkg`; `inspect(repo, run)` sees them with pkg's `.git` gone, `run(args)` being
 // workspace.js in the repo with the sandbox's environment: { code, out }.
-export function withNested<Result>(inspect: (repo: string, run: (args: string[], cwd?: string) => { code: number | null; out: string; err: string }, work: string) => Result): Result
+// `args`: flags added to both installs (`--agents claude,cursor`, say).
+export function withNested<Result>(inspect: (repo: string, run: (args: string[], cwd?: string) => { code: number | null; out: string; err: string }, work: string) => Result, args: string[] = []): Result
 {
     return seedRun(['install', 'install'], SELECTION, {
-        plugins: PLUGINS, env: COPY_ROUTE, source: SOURCE, cwds: ['repo', 'repo/pkg'], prepare: layOutNested,
+        plugins: PLUGINS, env: COPY_ROUTE, source: SOURCE, cwds: ['repo', 'repo/pkg'], prepare: layOutNested, args,
         inspect(repo)
         {
             const work = path.dirname(repo);
@@ -71,5 +71,3 @@ export function withNested<Result>(inspect: (repo: string, run: (args: string[],
         },
     }).result;
 }
-
-export { seedRun };

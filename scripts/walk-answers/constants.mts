@@ -17,6 +17,8 @@ export const COMMANDS = ['check', 'record'] as const;
 export const FLAG = { root: '--root', found: '--found', rows: '--rows', runHere: '--run-here' } as const;
 export const USAGE = 'usage: node scripts/walk-answers.js check|record --root <dir> (--found <found.json> | --rows <agents-md.out> | --run-here [<session-id>]; check takes no --run-here)';
 
+export const EXIT = Object.freeze({ ok: 0, usage: 2 });
+
 // The output lines.
 export const LINE_STACKS_CONFIRMED = 'stacks: confirmed';
 export const LINE_STACKS_ASK = 'stacks: ask';

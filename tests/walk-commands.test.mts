@@ -68,7 +68,7 @@ const EXPECTED_PROMPTS: Prompt[] = [
     { walk: 'init', prefix: 'uname -s ; git rev-parse --show-toplevel ; pwd', why: NO_RUN_DIR },
     { walk: 'init', prefix: "node -e 'let v;try{v=(JSON.parse(", why: NODE_EVAL },
     { walk: 'configure', prefix: 'node .claude/hooks/docs.js status', why: PROJECT_ENGINE },
-    { walk: 'configure', prefix: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . auto', why: ELEVATED_MODE },
+    { walk: 'configure', prefix: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . acceptEdits', why: ELEVATED_MODE },
     { walk: 'update', prefix: 'printenv ALFRED_CODE_UNATTENDED', why: NO_RUN_DIR },
     { walk: 'validate', prefix: 'node .claude/hooks/docs.js status', why: PROJECT_ENGINE },
 ];
@@ -222,10 +222,10 @@ test('validate runs apply-plan check, plan with its flags and report, and none o
 
 test('configure runs apply-plan check, plan with its flags and report, and none of them prompts', () =>
 {
-    const calls = (mode: string) => nonResolve.filter((command) => command.file === `${BODY.commands}/configure.md` && command.text.startsWith(`node "$TMP/repo/scripts/apply-plan.js" ${mode} `));
+    const calls = (mode: string) => nonResolve.filter((command) => command.file === `${BODY.references}/apply-selection.md` && command.text.startsWith(`node "$TMP/repo/scripts/apply-plan.js" ${mode} `));
     for (const mode of ['check', 'plan', 'report'])
     {
-        assert.equal(calls(mode).length, 1, `configure.md holds one apply-plan ${mode} call`);
+        assert.equal(calls(mode).length, 1, `apply-selection.md holds one apply-plan ${mode} call`);
         for (const command of calls(mode))
         {
             assert.ok(command.walks.includes('configure'), `${mode} is a configure call`);

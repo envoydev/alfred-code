@@ -6,9 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { envRows, formatEnv, invalidReason, spawnRunner, type EnvRow, type Runner } from '../scripts/variables-env.mts';
+import { allowProblemDetail, envRows, formatEnv, invalidReason, spawnRunner, withGuardFacts, type EnvRow, type Runner } from '../scripts/variables-env.mts';
+import { configureView, validateView } from '../scripts/variables-env/view.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import * as layout from '../stack/hooks/layout.mts';
+import { BROKEN_LOCAL, UNREAD_TEAM, YOURS_UNKNOWN, layTeam, localText, teamText } from './agents-mine-fixture.mts';
 
 const CATALOG = {
     secret_key_pattern: '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$',
@@ -57,6 +60,15 @@ function project(variables: string[] | null, local: Record<string, unknown> | st
 }
 
 const noRun: Runner = () => ({ status: 1, stdout: '', stderr: 'no child expected' });
+// The CLI children read the account's settings.json by CLAUDE_CONFIG_DIR: point it into the project's own folder for the spawn,
+// so the developer's real ~/.claude/settings.json (an ALFRED_CODE_AGENTS or a switch in it) never decides a result.
+function spawnVariables(p: Project, argv: string[], opts: { timeoutMs: number }): ReturnType<typeof spawnRunner>
+{
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = p.env.CLAUDE_CONFIG_DIR as string;
+    try { return spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), ...argv], opts); }
+    finally { if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = before; }
+}
 const read = (p: Project, run: Runner = noRun): { rows: EnvRow[]; notes: string[] } => envRows({ root: p.root, catalog: p.catalog, migrations: p.migrations, env: p.env, run });
 const rowOf = (got: { rows: EnvRow[] }, key: string): EnvRow => got.rows.find((r) => r.key === key) as EnvRow;
 const FULL = ['ALFRED_CODE_DOCS_VERSIONING=git', 'ALFRED_CODE_INSTRUMENT=0', 'ALFRED_CODE_SCORING=1', 'ALFRED_CODE_SCORING_LEVEL=80', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=400000',
@@ -68,11 +80,30 @@ test('env: rows follow the catalog order, one per row, then the keys it does not
     assert.deepStrictEqual(read(p).rows.map((r) => r.key), [...CATALOG.env.map((r) => r.key), 'ALFRED_CODE_ALPHA', 'ALFRED_CODE_ZED']);
 });
 
+test('env: a catalog and a migrations file saved with a byte order mark read as without it', () =>
+{
+    const p = project(FULL);
+    const plain = read(p);
+    for (const file of [p.catalog, p.migrations]) fs.writeFileSync(file, `\u{FEFF}${fs.readFileSync(file, 'utf8')}`);
+    assert.deepStrictEqual(read(p), plain);
+});
+
 test('env: a value that passes the catalog check is ok, with its source and the first clause of what', () =>
 {
     const row = rowOf(read(project(FULL)), 'ALFRED_CODE_INSTRUMENT');
     assert.deepStrictEqual([row.state, row.detail, row.value, row.source, row.ridesWith, row.what], ['ok', '', '0', 'own', '-', 'the instrumentation switch']);
     assert.strictEqual(rowOf(read(project(FULL)), 'ALFRED_CODE_DOCS_VERSIONING').what, 'how the docs are versioned');
+});
+
+test('the env view reads the own variables.json', () =>
+{
+    const p = project(null);
+    fs.mkdirSync(path.join(p.root, '.alfred'));
+    fs.writeFileSync(path.join(p.root, '.alfred', layout.VARIABLES_FILE), `${JSON.stringify({ [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '7', ALFRED_CODE_ZED: '1' })}\n`);
+    const got = read(p);
+    const row = rowOf(got, 'ALFRED_CODE_HISTORY');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['ok', '7', 'own']);
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_ZED')?.source], ['own'], 'a key the catalog does not list is read from the same file');
 });
 
 test('env: a row no file holds is introduced, and its value is the catalog default', () =>
@@ -259,6 +290,28 @@ test('env: a secret row prints presence, never the value', () =>
     assert.deepStrictEqual([absent.state, absent.value], ['secret', 'absent']);
 });
 
+test('env: a credential-shaped key in variables.json shows its presence, read in this process, and the guard is not asked', () =>
+{
+    const SECRET = 'sk-live-do-not-print-0123456789';
+    const p = project(null);
+    fs.mkdirSync(path.join(p.root, '.alfred'));
+    const file = path.join(p.root, '.alfred', layout.VARIABLES_FILE);
+    const calls: string[][] = [];
+    const run: Runner = (argv) => { calls.push(argv); return { status: 1, stdout: '', stderr: 'no guard expected' }; };
+    fs.writeFileSync(file, `${JSON.stringify({ ALFRED_CODE_FETCH_TOKEN: SECRET, ALFRED_CODE_OTHER_SECRET: '' })}\n`);
+    const got = read(p, run);
+    const row = rowOf(got, 'ALFRED_CODE_FETCH_TOKEN');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['secret', `set (${SECRET.length} chars)`, 'own']);
+    assert.strictEqual(rowOf(got, 'ALFRED_CODE_OTHER_SECRET').value, 'empty');
+    assert.ok(!formatEnv(got).includes(SECRET) && !JSON.stringify(got).includes(SECRET), 'the value is nowhere in the output');
+    assert.deepStrictEqual(calls.filter((argv) => argv[1] === '--presence'), [], 'a variables.json is read here, never handed to the dotenv guard');
+    fs.writeFileSync(file, '{ "ALFRED_CODE_FETCH_TOKEN": ');
+    const malformed = read(p, run);
+    const bad = rowOf(malformed, 'ALFRED_CODE_FETCH_TOKEN');
+    assert.strictEqual(bad.value, 'absent', 'a malformed file holds no key to name');
+    assert.ok(formatEnv(malformed).includes('is not valid JSON'), 'the absent row stands with the loader\'s note');
+});
+
 // A value must never reach the output, in any state a credential-shaped key can hold.
 const LEAK = 'sntrys_TOPSECRETvalue1234567890';
 const presenceStub: Runner = (argv) => ({ status: 0, stdout: `${argv[3]}=set (${LEAK.length} chars)\n`, stderr: '' });
@@ -357,11 +410,11 @@ test('env: the CLI prints the rows for a project and exits 0', () =>
 {
     const p = project(FULL);
     const out = path.join(p.dir, 'out.txt');
-    const got = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations], { timeoutMs: 30000 });
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations], { timeoutMs: 30000 });
     assert.strictEqual(got.status, 0, got.stderr);
     fs.writeFileSync(out, got.stdout);
     assert.match(got.stdout, /^ALFRED_CODE_DOCS_VERSIONING\tok\tgit\town\t-\thow the docs are versioned$/m);
-    const bad = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root], { timeoutMs: 30000 });
+    const bad = spawnVariables(p, ['env', '--root', p.root], { timeoutMs: 30000 });
     assert.strictEqual(bad.status, 2, 'a call without --catalog is a usage error');
     assert.match(bad.stderr, /variables.js env --root/);
 });
@@ -371,4 +424,311 @@ test('env: a row carries the catalog default as fix and its off value as groupOf
     const got = read(project(FULL));
     assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_HISTORY').fix, rowOf(got, 'ALFRED_CODE_HISTORY').groupOff], ['3', undefined]);
     assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').fix, rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').groupOff], ['400000', '0']);
+});
+
+// The catalog above has no auto-compact row; the next tests add the real one's shape (a mode key riding with the 1M row).
+const COMPACT_ROW = { key: 'ALFRED_CODE_AUTO_COMPACT', default: '', seed: false, asked_with: 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', what: 'what a long session does at the trigger', validate: { type: 'enum', values: ['0', '1'] } };
+function withCompact(variables: string[]): Project
+{
+    const p = project(variables);
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [...CATALOG.env, COMPACT_ROW] }));
+    return p;
+}
+const NOT_SERVED = 'Claude Code is not served here (ALFRED_CODE_AGENTS)';
+
+test('env --for configure: no auto-compact ask where Claude Code is not served', () =>
+{   // .variables ALFRED_CODE_AGENTS=cursor -> no ask row names ALFRED_CODE_AUTO_COMPACT; the no-question block
+    // has a row for it naming 'Claude Code is not served here (ALFRED_CODE_AGENTS)'
+    const p = withCompact([...FULL, 'ALFRED_CODE_AGENTS=cursor']);
+    const out = configureView(read(p));
+    const [asks, quiet] = out.split('no question:');
+    assert.ok(quiet, 'the no-question block is printed');
+    assert.doesNotMatch(asks as string, /ALFRED_CODE_AUTO_COMPACT/, 'no ask row names the key');
+    assert.match(quiet, new RegExp(`ALFRED_CODE_AUTO_COMPACT\\s+\\| ${NOT_SERVED.replace(/[()]/g, '\\$&')}`));
+    // the same view through the CLI, which the walk runs
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'configure'],
+        { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.match(got.stdout.split('no question:')[1] ?? '', /ALFRED_CODE_AUTO_COMPACT.*Claude Code is not served here/);
+});
+
+test('env --for configure: with Claude Code served the auto-compact row reads as before, for claude and for both', () =>
+{
+    for (const agents of [[], ['ALFRED_CODE_AGENTS=claude'], ['ALFRED_CODE_AGENTS=claude,cursor']])
+    {
+        const out = configureView(read(withCompact([...FULL, ...agents])));
+        assert.doesNotMatch(out, /not served/, agents.join());
+        assert.match(out, /ALFRED_CODE_AUTO_COMPACT\s+\| mode unset - type \/alfred-code:mode:auto-compact on\|off, alone on its line; nothing is written/, agents.join());
+    }
+});
+
+test('env --for validate: the auto-compact row is unchanged where Claude Code is not served', () =>
+{
+    const cursor = validateView(read(withCompact([...FULL, 'ALFRED_CODE_AGENTS=cursor'])));
+    const both = validateView(read(withCompact([...FULL])));
+    assert.strictEqual(cursor, both);
+    assert.doesNotMatch(cursor, /not served/);
+});
+
+// The agents rows: the catalog's own row, its enum check, and the stale `.cursor/.gitignore` note of validate.
+// Read from the catalog at load, so a change to the shipped row (its enum, its flags) reaches these cases.
+const AGENTS_ROW = ((JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')) as { env: { key: string }[] }).env.find((r) => r.key === 'ALFRED_CODE_AGENTS')) as { key: string };
+const STACK_CURSOR_IGNORE = '# alfred-code: versioning local - nothing under .cursor is committed from this project\n*\n';
+const STALE_NOTE = "!! agents: .cursor/.gitignore is the stack's and Cursor is not served here (ALFRED_CODE_AGENTS) - /alfred-code:update removes it";
+function withAgents(variables: string[], cursorIgnore: string | null): Project
+{
+    const p = project(variables);
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [...CATALOG.env, AGENTS_ROW] }));
+    if (cursorIgnore !== null)
+    {
+        fs.mkdirSync(path.join(p.root, '.cursor'), { recursive: true });
+        fs.writeFileSync(path.join(p.root, '.cursor', '.gitignore'), cursorIgnore);
+    }
+    return p;
+}
+
+test('env --for validate: a stack .cursor/.gitignore with Cursor left out is one finding', () =>
+{
+    const out = validateView(read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], STACK_CURSOR_IGNORE)));
+    assert.strictEqual(out.split('\n').filter((l) => l === STALE_NOTE).length, 1, out);
+    // the same through the CLI, which the walk runs
+    const p = withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], STACK_CURSOR_IGNORE);
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'validate'], { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.ok(got.stdout.split('\n').includes(STALE_NOTE), got.stdout);
+});
+
+test('env --for validate: no stale-cursor finding where Cursor is served, the file is the user\'s, or the value is malformed', () =>
+{
+    for (const agents of [[], ['ALFRED_CODE_AGENTS=cursor'], ['ALFRED_CODE_AGENTS=claude,cursor'], ['ALFRED_CODE_AGENTS=Claude']])
+        assert.doesNotMatch(validateView(read(withAgents([...FULL, ...agents], STACK_CURSOR_IGNORE))), /!! agents:/, agents.join());
+    assert.doesNotMatch(validateView(read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], '# mine\n'))), /!! agents:/, 'the user\'s own file is no finding');
+    assert.doesNotMatch(validateView(read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], null))), /!! agents:/, 'no file, no finding');
+    assert.doesNotMatch(validateView(read(withAgents([...FULL], STACK_CURSOR_IGNORE))), /!! agents:/, 'no value reads both');
+});
+
+test('env --for validate: a garbage ALFRED_CODE_AGENTS is an INVALID row', () =>
+{
+    const got = read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=Cursor'], null));
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_AGENTS').state, rowOf(got, 'ALFRED_CODE_AGENTS').detail], ['invalid', 'expected claude, cursor or claude,cursor']);
+    assert.match(validateView(got), /ALFRED_CODE_AGENTS\s+\| INVALID\s+\| Cursor/);
+    const ok = read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude,cursor'], null));
+    assert.strictEqual(rowOf(ok, 'ALFRED_CODE_AGENTS').state, 'ok');
+});
+
+test('env --for configure: ALFRED_CODE_AGENTS is no ask row - the agents row owns it - and shows with no question', () =>
+{
+    for (const value of ['cursor', 'claude,cursor'])
+    {
+        const p = withAgents([...FULL, `ALFRED_CODE_AGENTS=${value}`], null);
+        const [asks, quiet] = configureView(read(p)).split('no question:');
+        assert.doesNotMatch(asks as string, /ALFRED_CODE_AGENTS/, `${value}: no ask row names the key`);
+        assert.match(quiet ?? '', /ALFRED_CODE_AGENTS\s+\| asked by the agents row/, value);
+    }
+    // the same through the CLI, which the walk runs
+    const p = withAgents([...FULL, 'ALFRED_CODE_AGENTS=cursor'], null);
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'configure'], { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.doesNotMatch(got.stdout.split('no question:')[0] ?? '', /ALFRED_CODE_AGENTS/);
+    // validate still shows the row as the catalog's own
+    assert.strictEqual(rowOf(read(p), 'ALFRED_CODE_AGENTS').state, 'ok');
+});
+
+// ---- AllowWriteOutside: status and validate show the key, why it is ignored, and what it merges with ----
+const ALLOW_CLAUSE = 'folders outside the workspace opened without an ask - merged with AllowWriteOutside in variables.json';
+type Held = 'untracked' | 'tracked' | 'norepo';
+// A project whose own variables.json holds `data`; `held` says whether git tracks it, leaves it untracked, or finds no repository at all.
+function allowProject(data: unknown, held: Held = 'untracked'): Project
+{
+    const p = project(null);
+    fs.mkdirSync(path.join(p.root, '.alfred'));
+    const file = path.join(p.root, '.alfred', layout.VARIABLES_FILE);
+    fs.writeFileSync(file, typeof data === 'string' ? data : `${JSON.stringify(data)}\n`);
+    if (held !== 'norepo') execFileSync('git', ['init', '-q', p.root]);
+    if (held === 'tracked') execFileSync('git', ['add', '--', file], { cwd: p.root });
+    return p;
+}
+// `git` missing from the PATH of the call: a repository whose `.git` stands, with a git that cannot answer.
+function withoutGit<T>(body: () => T): T
+{
+    const before = process.env.PATH;
+    process.env.PATH = path.join(os.tmpdir(), 'no-git-here');
+    try { return body(); }
+    finally { if (before === undefined) delete process.env.PATH; else process.env.PATH = before; }
+}
+const KEY = layout.ALLOW_OUTSIDE_KEY;
+const GIT_UNKNOWN_NOTE = layout.ALLOW_OUTSIDE_GIT_UNKNOWN_NOTE;
+
+test('env: the three ignored notes live together, and the git one says what git cannot say', () =>
+{
+    assert.strictEqual(GIT_UNKNOWN_NOTE, 'AllowWriteOutside is ignored: git cannot say variables.json is untracked');
+});
+
+test('env: the detail of an invalid key names its reason once', () =>
+{
+    assert.strictEqual(allowProblemDetail(null), 'variables.json could not be read');
+    assert.strictEqual(allowProblemDetail('variables.json could not be read'), 'variables.json could not be read');
+    assert.strictEqual(allowProblemDetail('allowwriteoutside is not read - the key is AllowWriteOutside'), 'allowwriteoutside is not read - the key is AllowWriteOutside');
+    assert.strictEqual(allowProblemDetail('AllowWriteOutside must be a list of folders'), 'AllowWriteOutside must be a list of folders - not read');
+});
+
+test('env: a folder name that holds the words does not stand in for the reader\'s own', () =>
+{
+    // The reader quotes a relative item as written, so an item can hold any text; the detail still ends ' - not read'.
+    for (const item of ['is not read', 'x is not read - the key is AllowWriteOutside', 'variables.json could not be read'])
+    {
+        const read = layout.allowOutsideOfParsed({ [KEY]: [item] });
+        assert.ok(read.problem?.includes(item), `the problem quotes the item: ${read.problem}`);
+        assert.strictEqual(allowProblemDetail(read.problem), `${read.problem} - not read`, item);
+    }
+    const off = layout.allowOutsideOfParsed({ allowwriteoutside: ['/a'] });
+    assert.strictEqual(allowProblemDetail(off.problem), off.problem, 'the reader\'s own wrong-case sentence is kept as it is');
+});
+
+test('env: AllowWriteOutside shows as its own row, after the extra keys', () =>
+{
+    const p = allowProject({ [KEY]: ['/a', '~/b'] });
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_ZED: '1' } }));
+    const got = read(p);
+    assert.deepStrictEqual(got.rows.slice(-2).map((r) => r.key), ['ALFRED_CODE_ZED', KEY]);
+    const row = rowOf(got, KEY);
+    assert.deepStrictEqual([row.state, row.detail, row.value, row.source, row.ridesWith, row.what, row.extra], ['other', '', '/a, ~/b', 'own', '-', ALLOW_CLAUSE, true]);
+    assert.ok(formatEnv(got).split('\n').includes(`${KEY}\tother\t/a, ~/b\town\t-\t${ALLOW_CLAUSE}`));
+});
+
+test('env: a tracked file is ignored, with the route', () =>
+{
+    const tracked = rowOf(read(allowProject({ [KEY]: ['/a'] }, 'tracked')), KEY);
+    assert.deepStrictEqual([tracked.state, tracked.detail, tracked.value], ['invalid', layout.ALLOW_OUTSIDE_TRACKED_NOTE, '/a']);
+    const p = allowProject({ [KEY]: ['/a'] });
+    const unknown = withoutGit(() => rowOf(read(p), KEY));
+    assert.deepStrictEqual([unknown.state, unknown.detail], ['invalid', GIT_UNKNOWN_NOTE]);
+});
+
+test('env: no repository is ignored, with the route', () =>
+{
+    const row = rowOf(read(allowProject({ [KEY]: ['/a'] }, 'norepo')), KEY);
+    assert.deepStrictEqual([row.state, row.detail], ['invalid', layout.ALLOW_OUTSIDE_NOREPO_NOTE]);
+});
+
+test('env: status and the guard agree on whether the key is honoured, and on each entry it refuses', async () =>
+{
+    const { userAllowances } = await import('../stack/hooks/guard-cross-project-write-allow.mts');
+    // `~\foo` is a relative path off win32 (the guard expands `~\` there only); `/` is a root; `/aa` stands. Not a one-letter
+    // folder: on win32 `/a` is Git Bash's spelling of drive A, a filesystem root.
+    const entries = ['/aa', '~\\foo', '/'];
+    const noted = (notes: string[]): string[] => notes.filter((n) => n.startsWith(`!! variables: ${KEY} entry `));
+    for (const held of ['untracked', 'tracked', 'norepo', 'git-missing'] as const)
+    {
+        const p = allowProject({ [KEY]: entries }, held === 'git-missing' ? 'untracked' : held);
+        const check = (): void =>
+        {
+            const key = layout.allowOutsideOf(p.root, { env: p.env });
+            const guard = withGuardFacts(p.root, () => userAllowances(undefined, { entries: key.entries, file: key.file }));
+            const got = read(p);
+            assert.strictEqual(rowOf(got, KEY).state, guard.ignored === null ? 'other' : 'invalid', held);
+            if (held !== 'untracked') { assert.notStrictEqual(guard.ignored, null, held); return; }
+            assert.strictEqual(guard.ignored, null);
+            // win32 expands `~\foo` to a home path the guard allows, so only the root is refused there
+            assert.strictEqual(guard.refused.length, process.platform === 'win32' ? 1 : 2, 'the guard refuses the root, and the relative form off win32');
+            assert.deepStrictEqual(noted(got.notes), guard.refused.map((r) => `!! variables: ${KEY} entry ${r.entry} is not used - ${r.why}`), 'the same entries, the same reasons');
+        };
+        if (held === 'git-missing') withoutGit(check); else check();
+    }
+});
+
+test('configure asks nothing about AllowWriteOutside, in any state', () =>
+{
+    for (const held of ['untracked', 'tracked', 'norepo'] as const)
+    {
+        const got = read(allowProject({ [KEY]: ['/a'] }, held));
+        const view = configureView(got);
+        assert.doesNotMatch(view.split('no question:')[0] ?? '', new RegExp(KEY), `${held}: no ask row names the key`);
+        assert.doesNotMatch(view, /\bchange - the new value\b.*\/a/, held);
+    }
+    const bad = configureView(read(allowProject({ [KEY]: 'x' })));
+    assert.doesNotMatch(bad.split('no question:')[0] ?? '', new RegExp(KEY), 'a malformed key asks nothing either');
+    // validate still shows it, with the reason
+    const tracked = allowProject({ [KEY]: ['/a'] }, 'tracked');
+    assert.match(validateView(read(tracked)), new RegExp(`${KEY}\\s+\\| INVALID`));
+    // the CLI the walk runs
+    const got = spawnVariables(tracked, ['env', '--root', tracked.root, '--catalog', tracked.catalog, '--migrations', tracked.migrations, '--for', 'configure'], { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.doesNotMatch(got.stdout.split('no question:')[0] ?? '', new RegExp(KEY));
+});
+
+test('env: a malformed AllowWriteOutside is invalid with the reason', () =>
+{
+    const row = rowOf(read(allowProject({ [KEY]: 'x' })), KEY);
+    assert.deepStrictEqual([row.state, row.detail], ['invalid', 'AllowWriteOutside must be a list of folders - not read']);
+});
+
+test('env: a refused entry is a note', () =>
+{
+    const got = read(allowProject({ [KEY]: ['/'] }));
+    assert.ok(rowOf(got, KEY), 'the key still has its row');
+    assert.ok(got.notes.includes('!! variables: AllowWriteOutside entry / is not used - a filesystem root'), got.notes.join('\n'));
+});
+
+test('env: an entry Claude Code may still ask about', () =>
+{
+    const p = allowProject({ [KEY]: ['/aa'] });
+    const NOTE = '-- variables: AllowWriteOutside entry /aa is not in permissions.additionalDirectories - Claude Code may still ask; add it in .claude/settings.local.json';
+    assert.ok(read(p).notes.includes(NOTE));
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['/aa'] } }));
+    assert.ok(!read(p).notes.some((n) => n.includes('additionalDirectories')), 'listed there, no note');
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['/elsewhere'] } }));
+    assert.ok(read(p).notes.includes(NOTE), 'another folder there, the note stays');
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), '{}');
+    fs.writeFileSync(path.join(p.root, '.claude', 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: ['/'] } }));
+    assert.ok(!read(p).notes.some((n) => n.includes('additionalDirectories')), 'a folder above it in the shared file covers it');
+    // both sides resolve through one root: a `~` form covers a folder below it
+    const home = allowProject({ [KEY]: ['~/zz-allow-probe/y'] });
+    fs.writeFileSync(path.join(home.root, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { additionalDirectories: ['~/zz-allow-probe'] } }));
+    assert.ok(!read(home).notes.some((n) => n.includes('additionalDirectories')), 'a ~ folder covers the entry below it');
+    // an ignored key opens nothing, so it has no hint to give
+    assert.ok(!read(allowProject({ [KEY]: ['/aa'] }, 'tracked')).notes.some((n) => n.includes('additionalDirectories')));
+});
+
+test('env: the env key names the key it merges with', () =>
+{
+    const p = project(null, { ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '/x' });
+    assert.strictEqual(rowOf(read(p), 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE').what, ALLOW_CLAUSE);
+});
+
+test('env: no key, no row', () =>
+{
+    for (const data of [{ ALFRED_CODE_HISTORY: '3' }, { [KEY]: [] }])
+    {
+        const got = read(allowProject(data));
+        assert.ok(!got.rows.some((r) => r.key === KEY), JSON.stringify(data));
+    }
+    assert.ok(!read(project(FULL)).rows.some((r) => r.key === KEY), 'a project with no variables.json');
+});
+
+// The agents lines among the notes of the validate view of a team project.
+function teamNotes(o: Parameters<typeof layTeam>[1]): string[]
+{
+    const p = project(null);
+    layTeam(p.root, o);
+    return validateView(read(p)).split('\n').filter((l) => l.startsWith('agents:') || l.startsWith('team:'));
+}
+
+test('env view: the validate view carries the two agents lines as notes (D15)', () =>
+{
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude'), local: localText('cursor') }),
+        ['agents: cursor (yours, .claude/settings.local.json)', 'team: claude (.alfred/variables.json)']);
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude') }), []);
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude'), local: localText('cursor'), tracked: false }), []);
+});
+
+test('env view: a file that gives no value is unknown in the validate notes', () =>
+{
+    for (const [text, why] of UNREAD_TEAM)
+    {
+        const notes = teamNotes({ team: text });
+        assert.strictEqual(notes.length, 1, text);
+        assert.match(notes[0] as string, new RegExp(`^agents: unknown - variables\\.json cannot be read \\(${why}\\)$`), text);
+    }
+    assert.deepStrictEqual(teamNotes({ team: teamText('claude'), local: BROKEN_LOCAL }), [`agents: ${YOURS_UNKNOWN}`, 'team: claude (.alfred/variables.json)']);
 });

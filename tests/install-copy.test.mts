@@ -23,6 +23,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import * as copyModule from '../scripts/install/copy.mts';
+import { COMMONJS_MARKER } from '../scripts/install/copy-constants.mts';
 
 type Say = (message: string) => void;
 // The members of install/copy.mts this file calls, typed by what the cases pass and read.
@@ -32,7 +33,6 @@ interface CopyModule {
     commonJsScope(options: { dir: string; stackFiles?: string[]; log?: Say; note?: Say }): string;
     removeDropped(options: { drop?: string[]; dirs: Record<string, string>; shipped: Record<string, string[]>; log?: Say }): void;
     syncTree(options: { src: string; dest: string; render?: (text: string, rel: string) => string }): number;
-    COMMONJS_MARKER: string;
 }
 
 const require = createRequire(import.meta.url);
@@ -344,7 +344,7 @@ test('install-copy: a library skill script runs as CommonJS in an ESM project', 
     for (const marked of [true, false])
     {
         const { base, src } = fixture({ 'SKILL.md': '---\nname: s\n---\n', 'scripts/probe.js': probe,
-            ...(marked ? { 'scripts/package.json': copy.COMMONJS_MARKER } : {}) });
+            ...(marked ? { 'scripts/package.json': COMMONJS_MARKER } : {}) });
         fs.writeFileSync(path.join(base, 'package.json'), '{"type":"module"}\n');
         const dest = path.join(base, '.claude', 'skills', 's');
         copy.syncTree({ src, dest });

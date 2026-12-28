@@ -1,3 +1,4 @@
+// The refusal of a `--source` snapshot another session resolved, or null: the same session, or either id unknown.
 export function snapshotSessionError(sourceDir: string, fileText: unknown, envSessionId: unknown): string | null
 {
     const recorded = typeof fileText === 'string' ? fileText.trim() : '';

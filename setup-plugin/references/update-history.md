@@ -57,12 +57,12 @@ unasked - `.alfred/browser` goes once its last engine has moved.
 
 ## in 2.5.0 - the code-quality loop, one .gitignore, auto-mode, the tools skip the data root
 
-The code-quality loop is `/loop-code-quality` (its row is in the table below): update
+The code-quality loop is `/loop-quality code` (its row is in the table below): update
 carries its pick and `skillOverrides` value, prunes the old copy and prints its `renamed: skill` line.
 The architecture assessment is `<docs-path>/quality/ARCHITECTURE-ASSESSMENT.md`: update moves an existing
 `quality/ASSESSMENT.md` there (`docs migration (architecture quality)`) and re-points a generated rule naming it.
-`/loop-code-quality` now works a code-quality assessment by tier, with the `loops/`
-prompts as its rules; `/loop-code-quality staged` is the stage-by-stage run a project may rely on.
+`/loop-quality code` now works a code-quality assessment by tier, with the `loops/`
+prompts as its rules; `/loop-quality code staged` is the stage-by-stage run a project may rely on.
 
 **One `.gitignore`.** The data root's file carries every rule, the docs' included: update rewrites it and
 removes the stack's own nested ones (`docs root: ... removed`, `gitignore: ... removed`) - the docs root's, `history/`'s,
@@ -227,9 +227,9 @@ who asks about a name the log did not print.
 | `/project-agent-capabilities` | `/capture-awareness` |
 | `/project-stack-usage-analyzer` | `/capture-usage-report` |
 | `/project-first-look` | `/capture-first-look` |
-| `/project-quality-loop` | `/loop-code-quality` |
-| `/project-architecture-quality-loop` | `/loop-architecture-quality` |
-| `/project-test-coverage-loop` | `/loop-test-coverage-quality` |
+| `/project-quality-loop` | `/loop-quality code-quality` |
+| `/project-architecture-quality-loop` | `/loop-quality architecture-quality` |
+| `/project-test-coverage-loop` | `/loop-quality test-coverage-quality` |
 | `/project-commit-checkpoint` | `/habits-commit-checkpoint` |
 | `/alfred-capture-claude-md` | `/habits-adjust-agents-md` |
 | `/alfred-habits-adjust-claude-md` | `/habits-adjust-agents-md` |
@@ -265,9 +265,9 @@ who asks about a name the log did not print.
 | `/alfred-issue-diagnoser` | `/issue-diagnoser` |
 | `/alfred-issue-signatures-ci` | `/issue-signatures-ci` |
 | `/alfred-issue-signatures-runtime` | `/issue-signatures-runtime` |
-| `/alfred-loop-architecture-quality` | `/loop-architecture-quality` |
-| `/alfred-loop-quality` | `/loop-code-quality` |
-| `/alfred-loop-test-coverage` | `/loop-test-coverage-quality` |
+| `/alfred-loop-architecture-quality` | `/loop-quality architecture-quality` |
+| `/alfred-loop-quality` | `/loop-quality code-quality` |
+| `/alfred-loop-test-coverage` | `/loop-quality test-coverage-quality` |
 | `/alfred-task-build-from-scratch` | `/task-build-from-scratch` |
 | `/alfred-task-design` | `/task-design` |
 | `/alfred-task-implement` | `/task-implement` |
@@ -276,7 +276,6 @@ who asks about a name the log did not print.
 | `/alfred-task-verify-code` | `/task-verify-code` |
 | `/alfred-task-verify-plan` | `/task-verify-plan` |
 | `/alfred-task-version-upgrade` | `/task-version-upgrade` |
-| `/loop-quality` | `/loop-code-quality` |
 | `/capture-agent-awareness` | `/capture-awareness` |
 | `/capture-project-awareness` | `/capture-awareness` |
 | `/capture-related-projects` | `/capture-awareness` |
@@ -543,14 +542,14 @@ and selection line across and prunes the old copies, one `renamed:` line each - 
 | `/capture-architecture-quality` | `/capture-quality architecture-quality` |
 | `/capture-code-quality` | `/capture-quality code-quality` |
 | `/capture-test-coverage` | `/capture-quality test-coverage-quality` |
-| `/loop-test-coverage` | `/loop-test-coverage-quality` |
+| `/loop-test-coverage` | `/loop-quality test-coverage-quality` |
 
 A part runs by its topic word: `/capture-quality architecture-quality`, `/capture-quality code-quality` and
 `/capture-quality test-coverage-quality` (`architecture`, `code` and `coverage` work too). `/capture-quality` alone runs
 all three behind one question per part. A `skillOverrides` value is carried only when every part's old names agree;
 otherwise update names each one it left, and you set `capture-quality` yourself. Update never writes your account's
 `~/.claude/settings.json`: an override there under an old name stops matching anything, so re-key it to
-`capture-quality` or `loop-test-coverage-quality` by hand.
+`capture-quality` or `loop-quality` by hand.
 
 The coverage doc moves with it: `quality/test-coverage/COVERAGE.md` (and a `test-coverage/` folder an older install kept)
 becomes `quality/COVERAGE-QUALITY.md`, its `raw/` results `quality/coverage-raw/`, one `layout:` line each; a file of your
@@ -1535,6 +1534,8 @@ which Node runs by stripping the types. Under the floor, `init`, `update` and ea
 that names your Node and the floor, before they write anything, and the session start says the same.
 
 Update Node to 26.13.1 or newer before you run the update (`node --version` shows yours). Report the line if it shows.
+Since the release after 3.28.0 Node 22.18 or newer serves (23.6 or newer in the 23 line), so there you need no update
+from a Node that serves.
 
 ## after 3.24.0 - a guard for commands a web page hands Claude
 
@@ -1561,4 +1562,432 @@ that write. Nothing to do beyond the update.
 
 Before a flow asks you to approve a plan, Claude writes one HTML page that explains the plan: what changes, the steps, how each step is tested, and examples. The page sits beside the plan file as `<id>.page.html` and opens offline. Claude writes it again when the plan changes. To turn it off, set `ALFRED_CODE_PLAN_PAGE=0` in `.alfred/.variables`, a settings `env` or the launch environment.
 
+Since 3.29.0 the value lives in `<data root>/variables.json` as `PlanPage`: see the entry 'after 3.28.0 - the stack's variables move to variables.json' below.
+
 Nothing to do in an installed project beyond the update. Report the page and how to turn it off.
+
+## after 3.28.0 - the stack's variables move to variables.json
+
+**The stack's per-project values now live in `<data root>/variables.json`, not in the old variables file (.variables).**
+The data root is `.alfred/` unless you moved it. Each key is its env name without `ALFRED_CODE_`, in PascalCase, and the
+file is JSON. The env names do not change: a settings `env` block, the launch environment and the docs that name an env
+key keep `ALFRED_CODE_*`.
+
+- The key rule: drop `ALFRED_CODE_`, split at `_`, capitalise each part and lower the rest. `ALFRED_CODE_PLAN_PAGE` is
+  `PlanPage`, `ALFRED_CODE_DOCS_VERSIONING` is `DocsVersioning`, and `ALFRED_CODE_SCORING_ROUNDS` is `ScoringRounds`. A
+  part that starts with a digit stays as written.
+- A list is a JSON array: `ALFRED_CODE_AGENTS=claude,cursor` becomes `"Agents": ["claude", "cursor"]`. `Agents` and
+  `ScoringOutputs` are the list keys. Every other value is a string, as before: `"ScoringRounds": "3"`.
+- `/alfred-code:update` converts the old file. It writes `variables.json`, reads it back and compares each key, and only
+  then renames the old file to `.variables.bak`. It never removes the backup. Comment lines cannot move into JSON: the
+  run counts them, and the backup keeps them. A line it cannot read, or a mismatch, leaves the old file in place and
+  names the problem.
+- A project that skips the update keeps working: 3.29.0 reads the old file until the update converts it.
+- A `.variables` left beside `variables.json` (an open session on the old hooks wrote it, or a teammate on 3.28.0 or
+  older did) merges into it on the next update and is kept as `.variables.bak`, or `.variables.bak.<n>` where that name
+  is taken. Each key it moves in is named. A key that differs keeps the `variables.json` value, unless that value is the
+  stack's own seed; the run names it.
+- To go back to 3.28.0: `mv <data root>/.variables.bak <data root>/.variables`, then install 3.28.0.
+- Also delete `<data root>/variables.json` when you go back. 3.28.0 ignores it, but a later upgrade merges the old file into it and keeps its older values.
+
+What you do after the update: at every scope, restart open sessions, since they read the old file until then. At project
+and user scope, commit `variables.json` and the removal of the old file. The backup stays on your machine (git ignores
+it). A teammate on 3.28.0 or older reads defaults until they update, because 3.28.0 does not read `variables.json`.
+
+## after 3.28.0 - Cursor reads the stack's rules from .cursor/rules
+
+**A project that serves Cursor now gets each stack rule as a Cursor rule file, `.cursor/rules/<name>.mdc`.** A rule with
+`paths:` becomes a file with `globs` and `alwaysApply: false`. A rule with no `paths:` becomes a file with
+`alwaysApply: true`. The file starts with the stack's marker line, so the stack can tell its own copy from yours.
+
+- Only a project whose saved `Agents` names `cursor` gets the files. The run reads that pick from its own choice, and
+  never from a default. A project with no saved `Agents` keeps today's behaviour: the update writes no file and removes
+  none, until someone picks Cursor once - in the update's agents ask, or in `/alfred-code:configure`'s agents row.
+- Only the copy route (`ALFRED_CODE_HOOKS_VIA_PLUGIN=false`) has a session hook that sends Cursor a rule's text. On the
+  default route a Cursor session gets the rule files and nothing else. So there a project with no saved `Agents`, a rule
+  with no file and a linked worktree get no rule text. Picking Cursor once fixes the first of the three alone: a rule
+  with no file and a linked worktree get no rule text there.
+- On the copy route the hook sends Cursor the text of every rule with no marked file, at each session start. A session
+  opened in the project folder itself gets no text for a rule whose marked file is there. A linked worktree or a
+  subfolder gets the text of every rule, because the files are read only for the folder the session opened. Not
+  verified: whether the editor also loads the `.cursor/rules` of a parent folder when it opens a subfolder; if it does,
+  a subfolder session gets each rule twice. The file must be a real regular file of 65,536 bytes or less. A link, a
+  larger file or a file you made without the marker does not count, and the hook sends that rule's text as before.
+- The next update writes a copy you deleted again. To drop one rule's copy, put your own file of that name in
+  `.cursor/rules`: the stack keeps it and names it once. To drop all of them, set `Agents` to `["claude"]`: the next run
+  removes the stack's copies, and so does an uninstall. A copy that git tracks stays where it is at every scope, and its
+  record goes.
+- A rule whose `paths:` pattern holds a comma, or whose file would pass 65,536 bytes, gets no file: the stack removes its
+  own copy of it. The session hook sends the rule's text on the copy route alone.
+- A file you edited is yours: the update keeps it and names it once. A link at `.cursor`, `.cursor/rules` or a rule file
+  is left alone, and nothing is written through it.
+- A local install keeps each file out of git through `.git/info/exclude`. A file the project's own tracked install wrote
+  is not excluded. A linked worktree shares the main checkout's exclude file, so a run in a worktree adds a line
+  for each of its files the file does not hold yet and takes none out. The main checkout's run may take out a line it
+  does not hold itself, and the next run in the worktree adds it again.
+- Grok Build's Terminal UI reads both `.claude/rules` and `.cursor/rules`. In a project that serves both agents it
+  reads each always-on rule twice.
+
+What you do after the update: nothing, where `Agents` is saved with `cursor`. Check once, by hand: open a project that
+serves both agents in the editor, and ask which rules apply to a `.ts` file. Then open a subfolder of the project and
+ask the same: each rule must appear once. The update reports this check as left to you.
+
+## after 3.28.0 - a folder you list outside the workspace opens without an ask
+
+**A folder you list in `AllowWriteOutside` is read and written with no outside-workspace ask from the stack.** The key is
+an array in `<data root>/variables.json`, for example `"AllowWriteOutside": ["~/work/shared-lib"]`. Each item is a whole
+path or starts with `~`, and the key holds at most 64 items. One bad item makes the guard ignore the whole key, and
+status and validate name the item.
+
+- It is read on the next tool call. No restart is needed.
+- It counts only in a `variables.json` that git does not track, in a git repository - so in a `local` install. A tracked
+  file is a teammate's, and a clone can carry any list. In a project that commits `variables.json`, or has no git
+  repository, list the folders in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` in `.claude/settings.local.json` instead. Where git
+  cannot say the file is untracked, the key opens nothing. Status and validate say which case applies. A file tracked by
+  a submodule or a nested repository counts as tracked. A `variables.json` that is a link, or sits in or behind a linked
+  folder, opens nothing either.
+- The config guard asks before a command takes a tracked `variables.json` out of git's index (`git rm --cached`,
+  `git restore --staged`, `git reset <path>`, `git update-index --force-remove`), since an untracked file opens its
+  folders. On an ignored, untracked file these commands run with no ask.
+- It merges with `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, which keeps working unchanged. One list serves reads and writes.
+- It lifts only the stack's asks about reading and writing outside the workspace: the cross-project write guard and its
+  read half. The secret, rm, commit and data-class guards, your deny rules, and the memory-folder and record rules still
+  run on a listed folder. Claude Code's own prompts stay too. A folder in `permissions.additionalDirectories` (for
+  example in `.claude/settings.local.json`) takes no prompt for reads, while edits there still follow the session's
+  permission mode. An entry in a project's `.claude/settings.json` counts only after you trust the folder.
+- It refuses an item that is a filesystem root, the home folder or a folder above it, a Claude account folder or a
+  folder that holds one, a folder inside the installed plugins' code, a folder that holds the project, or a path in
+  the other system's form (Windows or POSIX) than this project's. An item that is a link or sits under one - a link to a
+  folder not made yet too - opens nothing, and status says to list the folder's real path. On macOS and Windows another
+  case of the name is the same folder. The
+  `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` variable keeps its old handling, judges a link by where it leads, and is the only way
+  to open the plugins' tree.
+- A write by Claude that adds a folder to either list asks you first, 'No' recommended. Removing a folder passes.
+- To turn it off, remove the key. `guard-cross-project-write` in `ALFRED_CODE_HOOKS_OFF` stands the guard down; a write into the installed plugins' code still asks.
+
+A listed folder is also protected from a whole delete, as the project is: a recursive delete of the folder itself or of
+everything in it asks you, and a subagent is denied. This holds for both lists, and for a whole workspace member. A
+delete inside such a folder runs as before, except of a folder you list in its own right. On macOS and Linux a link to
+one is removed as a link with no ask; on Windows it asks.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - one developer's own agents choice in a team project
+
+**In a project whose `variables.json` git tracks, one developer can choose which agents serve them alone.** The team's
+choice stays in that file.
+
+- In `/alfred-code:configure`, pick 'Choose for this machine only' at the agents question. By hand, run the installer's
+  `update` with `--agents-mine claude`, `cursor` or `claude,cursor`.
+- The value lives in `.claude/settings.local.json` and is never committed. It is not written where git does not ignore
+  that file.
+- To go back to the team's value, pick 'Use the team's value', or pass `--agents-mine team`.
+- 'Change the team's value' at `project` scope still writes the team's key, for everyone to commit.
+- A value you set by hand in `.claude/settings.local.json` before now shows as 'yours'.
+- A limit: where git tracks `.claude/alfred-code.stamp`, your own choice writes and removes no Cursor rule file, and the
+  run says so.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - a workspace root no longer loses its rules
+
+**Who is hit: a workspace root whose child ran an update while `claude plugin list` failed or printed nothing useful.**
+The child took the root's rules as its own, and the root's next update removed every one, the security rule included.
+Later updates did not bring them back.
+
+- A root that lost them gets the always-on rules back from its update or its install, which says so. That holds with no
+  child joined any more, or with the workspace switched off.
+- A root that lost them while its `workspace.json` cannot be read and no child is named gets nothing until that file is
+  fixed.
+- A stack rule the root had picked beyond those is not put back. The update names it where a record still does. Add it
+  again with `/alfred-code:configure`.
+- A root that has not run its own update since the child's run keeps all its rules, a stack rule included.
+- A child updated before such a root keeps its always-on rule files until the root holds them.
+- A rule you dropped stays dropped. A project that is no workspace root is left as it is.
+
+What you do after the update: run `/alfred-code:update` at the workspace root, then in each child.
+
+## after 3.28.0 - a commit your prompt asked for no longer stops on what it told the run to leave out
+
+- A message that asks for commits now keeps its consent beside 'do not commit <path>', 'no <path> in the commit' or 'do not
+  include <path> in commits'. A commit that takes in that path still asks. The same forms with secrets, credentials, keys,
+  tokens, passwords, generated files, build output or node_modules, and rules about the message's text ('no attribution in
+  commits'), keep the consent too.
+- A small commit (2 files and 15 lines or fewer) now also passes on a COMMIT-GATE receipt that quotes an earlier message
+  of yours, where the quote or the picked label asks for the commit and is found in the session. A receipt written inside
+  the commit command needs the same proof on a small commit. A refusal in that message or a later one
+  still holds for that receipt, and so does a path you left out in any message: ask for the commit again, naming the
+  path ('commit .env too'), and the receipt quotes that message.
+- A review waiver ('skip the review') no longer counts as your word to commit a small change.
+- Your newest message now binds a large commit too. A receipt no longer opens it where that message refuses the commit or
+  leaves out a file it takes in.
+- A long message, such as one with a pasted screenshot, is now read like any other. Before, an older message was read in
+  its place.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - auto-run goes on with its own work
+
+- Under auto-run the run now discards, or removes with `--force`, its own work in a worktree it added: work its Write or
+  Edit calls made since your newest message, a bare 'yes' or 'go on' included.
+- It also writes there, and onto a file it created, with Write, Edit, MultiEdit or NotebookEdit. A file that runs by
+  itself or steers something (a shell profile, a hook, a workflow, agent settings) asks even so. A refusal in the words
+  the guard knows ends both.
+- A request in a prompt opens no outside act by itself. An outside read, create or edit is set aside and listed at the end,
+  and the run goes on with the rest. Three cases differ, all told below: `on present` asks you, a harmless read is done
+  while you are away, and the lines of a plan you approved are open. A folder you name in `AllowWriteOutside` needs no ask.
+- With or without auto-run: a forced `git worktree remove` and a recursive `rm` of a worktree that holds uncommitted work
+  now ask. A removal by a bare name that fits no single worktree judges them all, one by a path that is no worktree's
+  judges none, and a variable the command only fills from `mktemp` judges none. A glob asks only where it can match a
+  worktree or a folder above it. An `rm` of a variable is judged by the variable's values, so
+  `rm -rf "$d/node_modules"` over every worktree asks nothing. Where a value cannot be read, it asks about every worktree where the command lists them, else about none for a word under a folder away from
+  every worktree, else about those whose own folder the `rm`'s word names, else about those whose folder above the command
+  names. Not read: `xargs`, `find` with a test or `-exec`, `trash`, an interpreter's delete, PowerShell
+  `Remove-Item`, a script, `rm -rf <tree>/src`, a `$DIR` set before the command, another repository's worktree deeper than
+  one level, and a `chmod` where `core.fileMode` is false.
+- The stack's own `.alfred/statistics/` and `.alfred/state/sessions/` in a worktree are no work. Any other ignored file
+  under `.alfred/` still asks, by name.
+- A broken install asks where it used to pass: a write past the workspace when the write guard's own code does not load,
+  and a forced `git worktree remove` or an `rm -r` of a worktree when the worktree check does not load. Where the write
+  guard's code or a shared reader (`shell-writes*`, `hook-prelude*`) does not load, a file tool inside the project and
+  one plain reading command (`ls`, `cat`, `grep`, `git status` and the like) still pass, and the rest asks, naming the
+  file. Say yes to the plugin update: it repairs the install. With an empty reader file the secret guard also holds
+  shell and file calls.
+- A question you type mid-run is answered, and the run then goes on. A 'stop' you take back with a message whose last part
+  says go on or continue no longer ends the run; 'continue tomorrow' lifts nothing. `/model` or a `!` line leaves your
+  'ask me questions' standing.
+- Removing unused code stays answered when the code has a name, except a name with a guard word in it (auth, guard,
+  permission, security, backup), or an ALL_CAPS constant. Praise keeps a plan approval, and so does 'never mind' about a lint, a typo or a comment. A held approval is
+  shown to you, and a no to the build beside a seat pick in one ask holds it.
+- Changing a repo, gist, bucket or package to public, and an ask whether I may run a migration, script or server
+  command on production or read a token or the keychain, now wait for you. A label that opens with 'yes' or 'allow' counts as its question.
+- A park no longer promises a prompt where none can come: guard level low, or `ALFRED_CODE_GUARD_ASK=0`.
+- A picked label in another language still opens no commit or push; the refusal now says to add an English act word.
+
+## after 3.28.0 - asking to produce or make a pull request now opens its push
+
+- 'produce a PR' and 'make a PR' count as your request to publish, like 'open the PR', when the whole message is that
+  request: 'make a PR', 'commit and make a PR', 'can you make a PR?', with at most a 'thanks' or 'looks good' beside
+  it. Any other sentence, a quote or a condition keeps the push closed. A picked 'Make the PR' counts too.
+  'prepare a PR' still does not: it can mean the text only, and the refusal names what to say instead.
+- 'do not produce a PR' and 'make no PR' open no pull request; a plain 'push' beside them still counts. `gh pr create`
+  and `glab mr create` are now refused then too, until you ask for the pull request.
+- Your newest no stands where it names what the call does: 'do not push yet' after 'push it' refuses until you say push
+  again, and 'don't merge' refuses only a merge. A past tense or a remark about someone else refuses nothing. A bare
+  'stop', 'wait' or 'no' refuses all when it is your whole message or its last part, until you say yes or go on.
+  'don't push to main' refuses only a push that can reach main, and 'no release' refuses `gh release create` too. A reason you type when you reject a call counts as your words, for a no only.
+- A 'yes' or 'go ahead' beside a commit word asks for no push. 'do not commit' refuses whatever follows it
+  with no space ('do not commit.ts files').
+- A 'Hold', 'No' or 'Not yet' you pick on a question that asks for the act takes an earlier yes back, a question that
+  only mentions it does not, and a hook's own pick never lifts your no. A message the gate cannot read counts as a no
+  to a push or a pull request.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - a write through a filesystem server is refused when its guard cannot run
+
+- The write guard's and the config guard's rows for a filesystem server's file tools now block the call when the hook
+  fails: it cannot start, crashes or runs out of time. Before, the write went through. Both rows get 30 seconds, up
+  from 10, so a slow start refuses nothing. The update puts both on a copy-route install's rows; your own hooks stay
+  as they are.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - Node 22.18 or newer
+
+**The stack now runs on Node 22.18 or newer (23.6 or newer in the 23 line). Before, it needed 26.13.1 or newer.** If your
+Node serves, you have nothing to do. Node 22.17 and older, and 23.0 to 23.5, still stop, with one line that names the
+floor, your Node and the path of the Node that ran. An `nvm use` in another terminal can move
+the Node under an open session, and then each hook refuses its call. So that line says that tool calls stay blocked, and
+that you act in your own terminal: `nvm use 26`, or install Node 26. A command already running then has its output
+withheld, never printed unmasked. The guards on web calls and on subagent calls are wired with `onFailure: "block"`
+(the rows in tests/floor-blocks.test.mts). A very long output or data file that the masker cannot read in time is
+withheld too.
+
+What you do after the update: 3.28.0 told nvm users to set `NVM_SYMLINK_CURRENT=true` and put `~/.nvm/current/bin` on PATH.
+That advice is reversed: take both out of your shell profile and run `nvm alias default <version>`, as the run's warning now says.
+
+The update copies the hooks and skill scripts an install holds again, so they take the new check, and wires the two
+guards again.
+
+## after 3.28.0 - the three quality loops become loop-quality
+
+**One command runs the quality loops, by type and by project.** Both `/capture-quality` and `/loop-quality` take `[types] [projects] [target]`.
+
+| Before | Now |
+|---|---|
+| `/loop-code-quality` | `/loop-quality code-quality` |
+| `/loop-architecture-quality` | `/loop-quality architecture-quality` |
+| `/loop-test-coverage-quality` | `/loop-quality test-coverage-quality` |
+
+- The short words `code`, `architecture` and `tests` name the same three types, and a target follows the type: `/loop-quality code src`. The staged run is `/loop-quality code staged`.
+- **`/loop-quality` with no type runs all three.** Before 2.5.0 that name was the code loop alone; type `/loop-quality code` for it.
+- A code run first draws the architecture map where it is missing or stale (`capture-awareness architecture`). The old code loop never did.
+- In a workspace root the command asks for the projects, or takes them typed: `/loop-quality code app, backend`. `all` is every included project.
+- `.` is the root's own code, for a root that holds source beside its projects: `/loop-quality code .`. `all` does not hold it.
+- It commits only where you type it or say yes: `/loop-quality all commit after each type`.
+- An open RESUME BLOCK of an old loop: type the new command with the same target. It starts at round 1 again: the old block's round count is not carried. For a staged one type `/loop-quality code staged`, then say in a message of its own to go on from `RUN-STATE.md`. Your quality docs, decision log and `loops/` prompts are unchanged.
+- `skillOverrides` for the three carry over only where all three held the same value. A key whose old skill stays on disk (yours, or tracked in git) stays too. The value is carried only by the update that first installs `loop-quality`: a key you delete later stays deleted. Beside your own `loop-quality`, at any scope, no key is written under that name. An override in your account settings is yours to rename.
+- A `permissions` row such as `Skill(<old loop>)` is named with its new spelling and left as it is: edit it yourself. A row whose old skill stays on disk is not named.
+- A copy of a renamed or retired skill or seat that the stamp lists, or that carries the stack's heading, with no hash of it, is moved to `<data root>/backup/<date>/`, not deleted, and the log names both places. Where the live copy cannot be removed after the copy, the log names the backup. Your own skill or seat under such a name stays, and so does any copy the stamp does not record under a retired name.
+- `/capture-quality <word>` where the word is no type and no path is now refused with the types named, in place of a run of all three.
+
+## after 3.28.0 - two permission modes are no longer set for a project
+
+**`/alfred-code:configure` and `/alfred-code:init` no longer offer or write `auto` or `bypassPermissions` for a project.** Neither mode takes effect from a project or local settings file. Set one in your account's `settings.json`.
+
+An earlier run may have left one in this project's `.claude/settings.local.json`. The update leaves it as it is. What it does now:
+
+- `bypassPermissions` - it does not take effect from that file, but it still acts. Where no other settings file sets a mode, a terminal session here starts in Manual, not in the built-in default.
+- `auto` - it does not take effect from that file. A session here starts in the mode another settings file sets, else in the built-in default.
+
+To change it, run `/alfred-code:configure` and at step 9 choose `default`, `plan`, `acceptEdits` or `dontAsk`. To drop it, delete `permissions.defaultMode` from `.claude/settings.local.json` by hand.
+
+**`/alfred-code:update` now takes three things after its name:** `--docs-versioning git|local`, a request for it, and `add` or `drop` with item names. It stops on anything else.
+
+## after 3.28.0 - switching the core plugin off now asks on a project or local install
+
+**`claude plugin disable alfred-code` with no `--scope`, and `claude plugin disable --all`, now ask on a project or local
+install.** So do `claude plugin rm`, an `uninstall` that only an `enable` follows, and any of these in brackets or in `$(...)`.
+Before, the config guard read a missing scope as user and said that the guards stay up, and the CLI then switched them off.
+Answer the ask: yes only where you want every guard off. A `disable` and an `enable` of the core in one command, joined by
+`&&`, still pass, and so does a reinstall at one scope.
+
+Nothing to do in an installed project beyond the update.
+
+## after 3.28.0 - the guards see what they missed, and a linked settings file stays a link
+
+**Some commands that passed with no word now ask, or are denied, as their plain spelling already was:**
+
+- a push in a Makefile of up to 1,000 targets (256 before), and a recipe that deletes `$(HOME)` or a folder in it. A
+  recipe that writes there (`cp x $(HOME)/.local/bin/x`) asks as `~/.local/bin/x` does;
+- a `printf` of more than 1,000 words into a shell or into a script that then runs, and text behind a `\c`;
+- a release or merge call by `curl` with `--data-ascii`, `--url-query`, `--proxy`, `--preproxy` or `--referer`;
+- while you are away, an edit of the file your `settings.json` links to.
+
+**Some settings now work as written:** a `watch.json` source root spelled `.`, `./` or `./src`, a server name with
+capitals in `.alfred/forge-lexicon.json`, and a settings file saved with a byte order mark.
+
+**The update and the uninstall keep a `settings.json`, `settings.local.json`, `variables.json` or `.mcp.json` that is a
+link,** and write to the file behind it. A file they cannot write is named. A move from `local` to `project` scope that
+cannot write one of its files now stops and says which; free the file and run it again to finish the move.
+
+Nothing to do in an installed project beyond the update. A link an earlier update replaced with a file does not come back:
+make it again by hand.
+
+## after 3.28.0 - a project that serves Cursor gets its instruction file where Cursor reads it
+
+**Cursor reads the root `AGENTS.md` as the project's instructions.** It reads no `.claude/AGENTS.md` for the whole
+project and no `CLAUDE.md` at all. Claude Code reads an `AGENTS.md` at either place. The place is the project's: its
+agents answer (`--agents`), or its saved `Agents`, names `cursor`. A default is no pick, one developer's own choice
+(`--agents-mine`) moves nothing, and a project that serves Claude Code alone sees no change.
+
+- A new install with no place answer now seeds `AGENTS.md` at the root, not in `.claude/`, in such a project.
+  `--instructions-at claude` keeps `.claude/`. At `local` scope, a run that puts an instruction file at the root says
+  that git shows it: it is yours to commit or to exclude.
+- The place question of `/alfred-code:init` and `/alfred-code:configure` then recommends the root, and recommends moving
+  files that are in `.claude/`, where the file is or will be an `AGENTS.md`.
+- Where Cursor serves you and the project has an instruction file and no root `AGENTS.md`, each install and update
+  prints one `instructions: Cursor ...` line with what changes that. Where the project does not name `cursor`, it says
+  that the place is the team's choice. `/alfred-code:update` passes it on, a workspace child's too. Nothing is moved or
+  renamed unasked.
+- A child in a workspace still gets `.claude/AGENTS.md`, so its run prints the line.
+- A seed is no longer written through a link, a move or a rename no longer replaces one, and a relative link is no longer
+  moved: the run says so.
+
+What you do after the update: nothing, unless the line shows. Then do what the line names. The flags it names are the
+installer's own `update`, not `/alfred-code:update`.
+
+## after 3.28.0 - time estimates for your own work, made for your experience
+
+**A new library skill, `habits-dev-time`.** `/habits-dev-time`, or words such as 'estimate my work', asks one round of four questions and prints
+the hours the work would have taken you: a table per ticket without AI help and with 25%, 50% and 75%, a dev-log, and a commit message where
+asked. It writes to no tracker and commits nothing. `/alfred-code:update` offers it once with the other new items.
+
+- It estimates for you by two lines of free text, `ALFRED_CODE_DEVELOPMENT_EXPERIENCE` and `ALFRED_CODE_PROJECT_EXPERIENCE`. The skill asks once,
+  at its first use, and a skip is kept as `unknown`. `/alfred-code:init` and `/alfred-code:configure` ask too.
+- Your own values stand in `.claude/settings.local.json`, at every scope, and no update moves them. A team can keep its values in
+  `.alfred/variables.json`. `status`, `validate` and `variables.js show` print the length of a value, never the text.
+- The time with a project is that project's alone: a joined child never reads its parent's.
+- `dev-log-convert` makes no estimate from a repository any more. It takes the notes of an estimate as they are.
+
+What you do after the update: nothing. Pick the skill in the update's ask, or later with `/alfred-code:configure`.
+
+## after 3.28.0 - auto-run takes `on present` and `on away`, and a mode command acts during a run
+
+**`/alfred-code:mode:auto-run on present` shows you each question about the project and each guard ask, and parks nothing. `on away`
+finishes without you.** A plain `on` still answers the project's questions, and reads whether you are there from your last 10 minutes: in the
+first 10 minutes a routine guard act is parked and asked when you write again, and a critical one is asked.
+
+- With auto-run on and you away, the stack now does a harmless act by itself, such as a plain read in another project, and lists it
+  at the close. Before, each such act was parked. A credential place, a settings file, a push, a merge and a publish still wait.
+- A typed `on away` is also your word for local commits: never for a push, a merge, a tag or an amend of a pushed commit.
+- A plan can name what it needs outside the project, in `Outside: read`, `Outside: write` and `Act:` lines. Your own approval in this
+  session opens those lines for a day at most, never the run's. An `Act:` line is one run of that exact command, and most later
+  messages of yours close it. `Outside: write` lifts the stack's guard alone: while you are away, a permission prompt still parks
+  the write.
+- The four mode commands act at the next tool call while Claude works. From another device a command can wait for the turn's end.
+  Typed as a plain message, such as `auto-run off`, a mode acts at once. After auto-run is switched on, the run goes on with what waited.
+
+What you do after the update: nothing. To keep harmless acts parked, add `permission-park:away-acts` to `ALFRED_CODE_HOOKS_OFF`.
+
+## after 3.28.0 - say what to change after a setup command
+
+**`/alfred-code:configure add angular-material skill` makes that change and asks only about it.** The same words work after `init`,
+`update` and `validate` (`add` or `drop`, names, and a kind such as `skill` where a name is in two). `uninstall` takes names to drop,
+and `status` takes the part you want to see. A name the stack does not know, or a drop that something else needs, is asked about with
+the names in it. An uninstall by name still asks before it removes anything.
+
+What you do after the update: nothing. A command with no words walks its areas as before.
+
+## after 3.28.0 - a child project reads its workspace with no prompt
+
+**A project joined to a workspace no longer asks before it reads the workspace's files.** The update writes one allow row for the
+workspace root into the child's `.claude/settings.local.json`, with a deny for each secret file pattern and for each `Read` deny the
+settings of a folder above the child hold. It grants no write.
+
+- No row is written where the root is or holds your home folder. None is written where a folder above asks before a read, or has a
+  deny that cannot be carried exactly; the run then prints one line.
+- A deny you add to the root later reaches the child at the child's next update.
+
+What you do after the update: restart sessions that are open in a child.
+
+## after 3.28.0 - an edit that changes layout alone is refused
+
+**A new hook, `guard-layout-edit`, refuses an edit that only moves line breaks, spaces or a trailing comma.** It refuses once: the
+same edit sent again passes. It judges Edit and MultiEdit, not Write. It reads TypeScript,
+JavaScript, C#, Java, Go, JSON and CSS, and passes whatever it is not sure of. Ask for the layout in your own words and it passes. At
+a commit, `habits-commit-checkpoint` names such changes and can put them back.
+
+To turn it off, add `guard-layout-edit` to `ALFRED_CODE_HOOKS_OFF`.
+
+## after 3.28.0 - Claude looks at what is saved before it proposes or agrees
+
+**Before a proposal, or when you doubt an answer, Claude now searches what the project already holds.** For that search each session
+record keeps what you asked and the turn's last reply, for the newest 40 turns.
+
+- The record stays on your machine. No chat words are saved where git does not ignore the records folder.
+- A line that holds a credential word is not saved, and known token shapes are masked. A secret in plain words with none of these can
+  stay: do not type one into a chat.
+
+What you do after the update: nothing.
+
+## after 3.28.0 - the guards ask for less, and read a yes more exactly
+
+**Everyday commands that asked for no reason now pass:** a delete named in a comment, a search pattern, a printed line or a commit
+message, and the dry run of a force push. On a slow machine the shell and file guards refuse a call after 10 seconds for each guard in
+their set, 110 for a shell call and 100 for a file call, and Claude Code cuts them off at twice that.
+
+**A yes opens only what was asked.** A picked option or a typed answer opens a commit, a push or a merge only where the question,
+the option you picked or your own words name it. A pick opens a deletion on a remote only where the question names the branch.
+A push question that names a branch opens that branch alone.
+
+**Some commands now ask that passed before:** a discard of changed files handed over through `xargs`, `find -exec` or a list, a download
+redirected into the project's settings file, and a `cd` into a folder that is not there before a discard. The password guard also
+withholds a `.env` file printed from a folder that the command moved into through a variable or `$(...)`.
+
+**A path is judged by where it really leads:** a read or a write through a link in the project that leads outside now asks, as the
+same path typed out does. On a Mac a path under `/System/Volumes/Data` is read as the plain path it is. A command that names a `.env`
+through a folder, a glob or a finder has its values hidden, and is refused in the background, where nothing can hide them.
+
+What you do after the update: nothing.

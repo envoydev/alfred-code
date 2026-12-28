@@ -261,11 +261,11 @@ const PINNED: Record<string, string> = {
     'AUTO-TAKEN-': 'guard-fresh-session-start-mode.mts',
     'AUTO-SAID-': 'guard-fresh-session-start-mode.mts',
     'turn-check-': 'check-turn-build-command.mts',
-    'AGENT-CAP-': 'agent-cap.mts',
+    'AGENT-CAP-': 'agent-cap-registry.mts',
     'review-snapshot-': 'hook-prelude-review.mts',
     'untracked-': 'docs-session-ledger.mts',
     'untracked-at-start-': 'docs-session-ledger.mts',
-    'preferences-': 'preferences-session-command.mts',
+    'preferences-': 'preferences-session-marks.mts',
 };
 function pinned(prefix: string, hooksDir: string = path.join(REPO, 'stack', 'hooks'))
 {
@@ -386,9 +386,9 @@ test('a renamed pinned prefix turns the test red', (t) =>
 {
     for (const prefix of Object.keys(PINNED)) assert.deepStrictEqual(pinned(prefix), [], prefix);
     const tmp = copyRoots(t);
-    const file = path.join(tmp, 'stack', 'hooks', 'agent-cap.mts');
+    const file = path.join(tmp, 'stack', 'hooks', 'agent-cap-registry.mts');
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('AGENT-CAP-').join('AGENT-LIMIT-'));
-    assert.deepStrictEqual(pinned('AGENT-CAP-', path.join(tmp, 'stack', 'hooks')), ['AGENT-CAP- missing from agent-cap.mts']);
+    assert.deepStrictEqual(pinned('AGENT-CAP-', path.join(tmp, 'stack', 'hooks')), ['AGENT-CAP- missing from agent-cap-registry.mts']);
 });
 
 test('every prefix the hooks sweep maps to a row that carries sweeps', (t) =>

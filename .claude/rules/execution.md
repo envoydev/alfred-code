@@ -25,7 +25,8 @@ Five to ten lines in the reply or the todo list, never a plan file unless the us
 
 - A command or tool call that a guard hook or the permission mode blocks is never rewritten, split, encoded or renamed to get past the block. Why: the block is the user's check, and a command shaped to pass it takes that check away (2026-11-25: a run split a variable name to pass a secret guard).
 - Never reach the blocked effect by another route. Judge the effect by the end state of the files, not by the command: another command, a tool call, a script and another agent are each a route. Example: after a blocked `git checkout <file>`, a `git show HEAD:<file> > <file>`, a `git restore`, a `git stash` and a Write or Edit back to the old text reach the same end. Why: a fix seat restored a file with `git show` after its `git checkout` was blocked (2026-11-25).
-- Drop the part the block objects to only where the task does not need that part. Else stop, quote the message, and give the user the command to run or the permission rule to add.
+- Drop the part the block objects to only where the task does not need that part. Else stop, quote the message and name the act.
+- Where the block can ask the user - a guard's question, a permission prompt - run that same act again after their next message, so it asks them then. A denial that asks no one is not run again: name the act and the permission rule to add. Never hand the user a `!` command. Why: from a phone they can answer a prompt and cannot type that command (the user, 2026-12-21).
 - A subagent seat stops the same way and reports the block, its message and the command to the session that dispatched it. That session reaches the effect by no other route either. It may run the same command where the guard or the permission mode asks the user, and it names the block to the user - under auto-run, in the close's 'Left for you'.
 
 ## Close

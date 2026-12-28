@@ -121,8 +121,7 @@ test('I25: the four captures say where the docs land by the docs engine\'s own s
 // (stack/hooks/layout.mts), and the data root is never under .claude/ (data-root.mts checkDataPath), so no stamp write is
 // a protected-path write and the clause would send the model hunting for a prompt that never comes.
 const STAMP_SITES = [
-    'stack/skills/loop-architecture-quality/SKILL.md', 'stack/skills/loop-code-quality/SKILL.md',
-    'stack/skills/loop-code-quality/references/delegated-mode.md', 'stack/skills/loop-test-coverage-quality/SKILL.md',
+    'stack/skills/loop-quality/references/substantial-tier.md', 'stack/skills/loop-quality/references/delegated-mode.md',
     'stack/skills/task-build-from-scratch/SKILL.md', 'stack/skills/task-implement/SKILL.md',
     'stack/skills/task-solve/references/step-mechanics.md', 'stack/skills/task-solve-cross/references/execution-modes.md',
     'stack/skills/task-version-upgrade/SKILL.md',

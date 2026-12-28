@@ -1,4 +1,23 @@
-// The named values of the library check's layout rows (library-check/).
+// The named values of the library check (library-check-command.mts and library-check/).
+import type { CopyKind } from './types.mts';
+
+// The kinds of copy a stamp lists, in the order their rows print.
+export const COPY_KINDS: readonly CopyKind[] = ['skills', 'agents', 'rules'];
+// What a copy's row says of it.
+export const STATE = Object.freeze({ ok: 'ok', missing: 'missing', drift: 'drift', behind: 'behind' });
+export const STATE_WHY: Readonly<Record<string, string>> = Object.freeze({
+    drift: 'edited in the project since update wrote it',
+    missing: 'listed in the stamp, absent from the project',
+    behind: 'the running stack ships a newer version',
+});
+
+
+// A `skillOverrides` value: the default, and the two that refuse a model's Skill call ('name-only' only hides the description).
+export const MODE_ON = 'on';
+export const REFUSED_MODES: ReadonlySet<unknown> = new Set(['off', 'user-invocable-only']);
+
+// The release that moved every skill into the project and every seat into a library copy.
+export const MOVED_IN = '2.1.0';
 
 export const ROW = Object.freeze({
     nativeMissing: 'native-rule-missing',
@@ -29,6 +48,7 @@ export const WHY = Object.freeze({
     nativeMissing: 'a picked rule with no native file - Claude Code does not load it; /alfred-code:update writes it',
     nativeUnmarked: 'a file of yours stands in for the stack\'s rule of this name - kept, and the stack\'s text does not load here',
     nativeUnpicked: 'a native file of a rule this project no longer picks; /alfred-code:update removes it',
+    nativeUnserved: 'a native file of a rule, and Claude Code is not served here (ALFRED_CODE_AGENTS); /alfred-code:update removes it',
     linkMissing: 'a picked item with no link or recorded copy in .claude; /alfred-code:update links it',
     linkDangling: 'a link into the store whose target is gone; /alfred-code:update removes it',
     linkUnpicked: 'a link the stamp records, into the store, for an item this project does not pick; /alfred-code:update removes it',

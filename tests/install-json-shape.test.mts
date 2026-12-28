@@ -82,12 +82,13 @@ test('the account writer writes through a link and keeps the target\'s CRLF and 
 });
 
 // The installer, plus the two init scripts that write a person's settings file (the account settings.json among them).
-const PERSON_FILE_WRITERS = ['hud-statusline.js', 'hud-statusline-command.mts', 'plugin-settings.js', 'plugin-settings-command.mts'];
+const PERSON_FILE_WRITERS = ['hud-statusline.js', 'hud-statusline-command.mts', 'hud-statusline/effects.mts', 'plugin-settings.js', 'plugin-settings-command.mts'];
 test('every indented JSON write in the installer and the init settings writers goes through stringifyLike', () =>
 {
     const dir = path.join(import.meta.dirname, '..', 'scripts', 'install');
     const files: [string, string][] = [...fs.readdirSync(dir).filter((n) => (n.endsWith('.js') || n.endsWith('.mts'))).map((n): [string, string] => [n, path.join(dir, n)]),
         ...PERSON_FILE_WRITERS.map((n): [string, string] => [n, path.join(import.meta.dirname, '..', 'scripts', n)]),
+        ['plugin-settings/effects.mts', path.join(import.meta.dirname, '..', 'scripts', 'plugin-settings', 'effects.mts')] as [string, string],
         ['json-file.mts', path.join(import.meta.dirname, '..', 'stack', 'hooks', 'json-file.mts')] as [string, string]].sort(([a], [b]) => a.localeCompare(b));
     const counts: Record<string, number> = {};
     const lines: string[] = [];

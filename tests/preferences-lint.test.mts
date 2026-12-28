@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import * as preferences from '../stack/skills/capture-preferences/scripts/preferences-command.mts';
-import * as preferencesHook from '../stack/hooks/preferences-session-command.mts';
+import * as hook from '../stack/hooks/preferences-session-files.mts';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
-import { CAP, C3, doc, git, project, run, sized } from './preferences-fixture.mts';
+import { CAP, C3, doc, project, run, sized } from './preferences-fixture.mts';
 
 isolateHookSuite();
 
@@ -184,7 +184,6 @@ test('lint notes a Check: that measures files its Scope: does not reach - never 
 test('the script and the hook read a Scope: alike - one table, every path', () =>
 {
     const script = preferences;
-    const hook = preferencesHook;
     const scopes = ['api/**/*.cs', '*.ts', '`src/**/*.ts`, `*.tsx`', 'every language', 'Node.js', 'api/', 'src/api', '/src/**', './web/*.{ts,html}', '**/*Extensions.cs', ',,', '', 'src/*.ts', 'src/?.ts', 'src/**/*.{ts,tsx}', '`*.{cs,ts}`, web/'];
     const paths = ['api/Orders/Order.cs', 'api/Program.cs', 'src/app.ts', 'src/a/b.tsx', 'src/b.ts', 'web/x.html', 'web/sub/x.ts', 'src/api/x.cs', 'src/apix/y.cs', 'lib/FooExtensions.cs', 'README.md'];
     for (const s of scopes)

@@ -1,7 +1,8 @@
 // shell-writes-lex.mts - the lexer core: quotes, comments, heredocs and expansion regions in one pass (lexCore, lexShell).
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import type { Heredoc, LexFrame, LexMemo, LexResult, LexSnap, Pending, Span, Sub } from './shell-writes-constants.mts';
-import { ansiCloseFrom, ansiQuoteAt, heredocWord, stringEnd } from './shell-writes-quote.mts';
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
+import type { Heredoc, LexFrame, LexMemo, LexResult, LexSnap, Pending, Span, Sub } from './shell-writes-types.mts';
+import { CMD_BEFORE, CMD_KEYWORD_BEFORE, COMMENT_AFTER, LEX_SPECIAL, WORD_END } from './shell-writes-constants.mts';
+import { ansiCloseFrom, ansiQuoteAt, heredocWord, stringEnd } from './shell-writes-ends.mts';
 
 // ---- the lexer: quotes, comments, heredocs and expansion regions in ONE pass ----------------------------------------
 // Three scanners read quoting their own way until the eighth R015 review (2026-11-05) - heredocsOf, blankComments and
@@ -34,12 +35,6 @@ import { ansiCloseFrom, ansiQuoteAt, heredocWord, stringEnd } from './shell-writ
 // end. `lexShell(body, true)` reads an UNQUOTED heredoc body the way bash expands it before its command reads it (only
 // `\`, `$` and the backtick are special there), and `carriedOf` carries each of its `subs` as a script.
 // A HEREDOC BODY is data, not shell: a plan that DESCRIBES a command is inert text.
-const LEX_SPECIAL = new Uint8Array(128); // the characters the lexer reads; a run of any other is plain word text
-for (const ch of '\\$()"\'`#<{}[]\n;&| \t') LEX_SPECIAL[ch.charCodeAt(0)] = 1;
-const COMMENT_AFTER = new Set([' ', '\t', '\r', '\n', '\f', '\v', ';', '&', '|', '(', '>']);
-const CMD_BEFORE = new Set([';', '&', '|', '(', '\n', '`']);
-const CMD_KEYWORD_BEFORE = /(?:^|[\s;&|(`])(?:then|do|else|elif|if|while|until|\{|!)$/;
-export const WORD_END = /[\s;&|()<>]/;
 // `eof` false reads a text whose heredoc bodies were BLANKED (blankComments, quotedSpans, parseShell): there a missing
 // terminator line was blanked with its body, so an opener with none opens nothing - read as the raw text ran to its end,
 // the joined carried scripts after it went unread (the fuzzer's second pass, 2026-11-05).
@@ -66,6 +61,11 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
   let doubtWhy = '';
   const doubtAt = (at: number, why: string): void => { if (doubt < 0 || at < doubt) { doubt = at; doubtWhy = why; } };
   const BUDGET_WHY = 'arithmetic read again past the re-read budget';
+  // a substitution that outlives the backtick or string around it leaves that limit behind the scan: the reading has
+  // parted from bash, so where the limit is asked for it is unread from there and goes on to the text's end
+  const PARTED_WHY = 'a substitution that runs past the backtick or string it stands in';
+  const ROUNDS_WHY = 'a reading that does not end';
+  let rounds = 6 * n + 1000; // the last stop: every round moves on, but for a re-read, which has its own budget
   // dash (sh on Debian and Ubuntu) reads `$[` as text, bash and zsh as arithmetic: a separator in it, or no `]`, splits
   // the command in dash alone (the eighth fuzz pass)
   const DASH_WHY = 'a $[ holding a separator or never closed: dash reads it as text, bash and zsh as arithmetic';
@@ -83,7 +83,7 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
   let caseCount = 0; // the `case` words counted so far: an arithmetic frame holds one when the count grew since it opened
   let btDepth = 0; // the backtick frames open
   let subDepth = 0; // the `$( )` and backtick frames open
-  const forced = new Set(); // an arithmetic open read again as a substitution
+  const forced = new Set<number>(); // an arithmetic open read again as a substitution
   let reread = 0; // characters read again; past 4n every later `$((` / `((` reads as a substitution
   // `lim`: where the innermost backtick or string around the frame ends; `sframe`: that frame (a heredoc in it ends there)
   const newFrame = (kind: string, open: number): LexFrame => ({ kind, open, q: null, ansi: false, start: 0, parens: 0, cases: 0, snap: null, lim: n, sframe: null, end: undefined, cased0: 0 });
@@ -113,6 +113,12 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
   };
   const inBacktick = () => btDepth > 0;
   const shellFrame = () => f.kind === 'top' || f.kind === '$(' || f.kind === '`';
+  // The frame's limit as it stands ahead of `at`. The frame keeps its own, so a rollback that drops the doubt finds it again.
+  const limitAt = (at: number): number => {
+    if (f.lim > at) return f.lim;
+    doubtAt(at, PARTED_WHY);
+    return n;
+  };
   const push = (kind: string, at: number, snap?: LexSnap): void => {
     if (f.q && f.q !== 'H') spans.push([f.start, at]); // the quote around a substitution pauses at it
     const parent = f;
@@ -189,7 +195,7 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
     }
     let at = nl + 1;
     let last = nl;
-    const limit = f.lim; // a backtick, or a `$((` read as a string, ends every body inside it
+    const limit = limitAt(nl); // a backtick, or a `$((` read as a string, ends every body inside it
     const sf = f.sframe; // and only the heredocs opened in it take their bodies at its newlines
     const take = sf ? pending.filter((p) => p.index > sf.open) : pending;
     const keep = sf ? pending.filter((p) => p.index <= sf.open) : [];
@@ -226,7 +232,7 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
     }
     push('$(', i);
     if (text[i + 2] === '(' && reread <= 4 * n) { // bash reads it as a string to the `)` its parens match
-      f.end = stringEnd(text, i + 2, ')', f.lim);
+      f.end = stringEnd(text, i + 2, ')', limitAt(i + 2));
       reread += f.end - i;
       f.lim = Math.min(f.lim, f.end);
       f.sframe = f;
@@ -235,9 +241,11 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
   };
   caseWord(-1);
   for (let i = 0; i < n; i++) {
+    if (--rounds < 0) { doubtAt(i, ROUNDS_WHY); break; }
     const code = text.charCodeAt(i);
     if (code >= 128 || !LEX_SPECIAL[code]) continue;
     const c = text[i];
+    if (f.lim < i) doubtAt(i, PARTED_WHY); // past it: a closer that bash ends on was read as something else
     if (f.q === "'") { // single quotes: nothing but the closing quote (and, in `$'...'`, an escaped character)
       const close = f.ansi ? ansiCloseFrom(text, i) : text.indexOf("'", i);
       if (f.kind === '`' || inBacktick()) { // bash ends a backtick at its first unescaped backtick, quotes or not
@@ -306,7 +314,7 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
       case '#': // a word start - never right after an escaped character (`a\ #b` is one word)
         if (shellFrame() && (i === 0 || (escaped !== i - 1 && (COMMENT_AFTER.has(text[i - 1] as string) || (text[i - 1] === ')' && opClose === i - 1))))) {
           let e = lineEndAt(i);
-          e = Math.min(e, f.lim); // a backtick or a string ends it
+          e = Math.min(e, limitAt(i)); // a backtick or a string ends it
           comments.push([i, e]);
           i = e - 1;
         }
@@ -316,7 +324,8 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
         if (text[i + 1] === '#') { // a PowerShell block comment
           const end = blockEnds ? text.indexOf('#>', i + 2) : -1;
           if (end < 0) blockEnds = false;
-          if (end > 0) { comments.push([i, end + 2]); i = end + 1; }
+          if (end > f.lim) doubtAt(i, PARTED_WHY); // the backtick or string ends first: `#` is read as bash reads it
+          else if (end > 0) { comments.push([i, end + 2]); i = end + 1; }
           break;
         }
         if (text[i + 1] !== '<') break;
@@ -326,7 +335,7 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
           const strip = text[j] === '-';
           if (strip) j++;
           while (j < n && (text[j] === ' ' || text[j] === '\t')) j++;
-          const w = heredocWord(text, j, f.lim);
+          const w = heredocWord(text, j, limitAt(i));
           if (!w) { i++; break; }
           pending.push({ index: i, delim: w.delim, strip, quoted: w.quoted, openEnd: w.end });
           if (/[$`]/.test(text.slice(j, w.end))) { i = j - 1; break; } // `<<${E}`: the parser looks its region up

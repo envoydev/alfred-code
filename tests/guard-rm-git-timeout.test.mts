@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { blockText, isolateHookSuite, verdictOf } from '../scripts/hook-test-env.mts';
-import { gitTimedOut } from '../stack/hooks/guard-catastrophic-rm-command.mts';
+import { gitTimedOut } from '../stack/hooks/guard-catastrophic-rm-loss.mts';
 
 isolateHookSuite({ ownTmp: true });
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-catastrophic-rm.js');
@@ -24,12 +24,12 @@ function dirtyRepo(): string
     return dir;
 }
 
-// A git on PATH that sleeps past the guard's timeout on `status` and runs the real git for everything else.
-function slowGitPath(): string
+// A git on PATH that sleeps past the guard's timeout on one verb and runs the real git for everything else.
+function slowGitPath(verb: string = 'status'): string
 {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
     const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = status ] && sleep 7; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = ${verb} ] && sleep 7; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
     return `${bin}${path.delimiter}${process.env.PATH ?? ''}`;
 }
 
@@ -57,6 +57,39 @@ test('a discard whose git read outlasts the timeout is refused with a retry, nev
         assert.notEqual(r.verdict, 0, 'a timed-out read is no clean tree');
         assert.match(r.text, /git did not answer within 5s/);
         assert.match(r.text, /Run the same command again/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a list of files git did not print in time is refused with a retry, on a clean tree too', POSIX_ONLY, () =>
+{
+    const dir = dirtyRepo();
+    try
+    {
+        assert.equal(spawnSync('git', ['-C', dir, 'commit', '-qam', 'clean']).status, 0);
+        const command = 'git ls-files | xargs git checkout --';
+        assert.equal(judge(dir, command).verdict, 0, 'a clean tree loses nothing');
+        const r = judge(dir, command, { PATH: slowGitPath('ls-files') });
+        assert.notEqual(r.verdict, 0, 'a timed-out list is no empty list');
+        assert.match(r.text, /git did not answer within 5s/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A git with more words than the system or Node can start a program with failed before it ran, and read as no loss.
+test('a discard with more paths than git can be started with is held, never let through', () =>
+{
+    const dir = dirtyRepo();
+    try
+    {
+        // The systems' limits differ, so each shape is past all of them: one word over 1 MB (Linux takes 128 KB a word and about
+        // 2 MB in all, macOS 1 MB in all, Windows 32 KB), and more words than Node passes on at all (about 125,000).
+        for (const [verb, paths] of [['restore --', 'p'.repeat(1_100_000)], ['clean -f --', 'p '.repeat(300_000)]])
+        {
+            const r = judge(dir, `git ${verb} ${paths} seed.txt`);
+            assert.notEqual(r.verdict, 0, verb);
+            assert.match(r.text, /more paths than git can be started with - not judged/);
+        }
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

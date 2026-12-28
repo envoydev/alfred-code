@@ -2,7 +2,7 @@
 // deleted). When ALFRED_CODE_DOCS_VERSIONING is absent, the docs are versioned 'local' only when they are kept OUT
 // of git - no domain is tracked AND either (a) a domain exists or (b) git ignores the docs root - and 'git'
 // otherwise, a fresh project whose docs root is not ignored included. The rule is written in three languages: the
-// engine's fallback (stack/hooks/docs.js keptOutOfGit), the re-probe (scripts/stamp-docs-root.js), and the Node
+// engine's fallback (stack/hooks/docs-versioning.mts keptOutOfGit), the re-probe (scripts/stamp-docs-root.js), and the Node
 // seed's own (scripts/install/docs.mts, composed with the settings writer that stores it). Nothing but this table
 // makes them one rule: every scenario is built from scratch for every home, run through it end to end, and the value
 // each home lands on is READ back - from the engine's own resolver, and from settings.json for the other two.
@@ -67,6 +67,8 @@ const SCENARIOS: Scenario[] = [
     { name: 'a committed watch-less folder only (quality/)', committed: QUALITY, want: 'git' },
     { name: 'a committed watch-less folder beside an untracked domain', committed: QUALITY, untracked: ARCH, want: 'local' },
     { name: 'a committed recomputed domain beside an untracked domain', committed: RQUALITY, untracked: ARCH, want: 'local' },
+    { name: 'the same with a byte order mark in its watch.json', committed: { ...RQUALITY, 'quality/watch.json': `\ufeff${RQUALITY['quality/watch.json']}` }, untracked: ARCH, want: 'local' },
+    { name: 'a memory/ folder holding a watch.json is no domain', untracked: { 'memory/MEMORY.md': '# Memory\n', 'memory/watch.json': '{}\n' }, want: 'git' },
     { name: 'an untracked recomputed domain alone, root ignored', ignore: '.claude/\n', untracked: RQUALITY, want: 'local' },
     // git answers check-ignore 'not ignored' for a folder holding a tracked file, so a force-added recomputed doc reads as
     // a root the project commits - the same answer in every home, the ignore state as git reports it

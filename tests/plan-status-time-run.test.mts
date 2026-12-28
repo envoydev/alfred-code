@@ -9,8 +9,9 @@ import { spawn } from 'node:child_process';
 import { realLong } from '../scripts/test-paths.mts';
 import * as P from '../stack/hooks/plan-status-command.mts';
 import type { Result } from '../stack/hooks/plan-status-command.mts';
+import { TIME_NOTE } from '../stack/hooks/plan-status-constants.mts';
 import { outsideFences, parseCards } from '../stack/hooks/plan-status-plan.mts';
-import { sectionStamp, TIME_NOTE } from '../stack/hooks/plan-status-time.mts';
+import { sectionStamp } from '../stack/hooks/plan-status-time.mts';
 
 const MODULE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status-command.mts');
 const ROOT = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-time-run-')));

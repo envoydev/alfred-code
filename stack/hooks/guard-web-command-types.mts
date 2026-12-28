@@ -82,10 +82,34 @@ export interface ScreenVerdict
     marks: MarkKind[];
 }
 
+// Whether a note path, as a command writes it, is inert: nothing runs or loads what is there. It reads the disk.
+export type NoteCheck = (target: string) => boolean;
+
+// The note reader's shapes: one simple command of its text, and a heredoc a note write opens.
+export interface Statement { words: string[], redirects: Array<{ op: string, word: string }> }
+export interface NoteHeredoc { tag: string, strip: boolean }
+
 // The shell row's options: `unread` says the call's text was cut short, so the reader has not seen all of it.
 export interface ShellOptions
 {
     unread?: boolean;
+    // The call is the Bash tool's own, so a command that only writes a note may be read as one.
+    notes?: boolean;
     // The command is AppleScript (macos-mcp's `Shell` in `osascript` mode): its string bodies are judged, not the text itself.
     appleScript?: boolean;
 }
+
+// What one screen action is judged as: the class and its label, or nothing.
+export type Found = { cls: 'critical' | 'route'; kind: string } | null;
+
+// What an action reads: the tool without its `app_` prefix, whether it was aimed at one app, and its fields.
+export interface Action { base: string; scoped: boolean; fields: Record<string, unknown> }
+// What the judge carries from one action to the next: the state, the clock and the marks this call has earned so far.
+export interface Context { state: WebState; now: number; earned: MarkKind[] }
+
+// One state file of a session: its name, the time its name carries, and whether it is a mark.
+export interface StateFile { name: string; ms: number; mark: boolean }
+
+// Where a phrase or a key stands in a page's text, and a word of a PowerShell statement with its place.
+export interface Span { start: number; end: number }
+export interface Token { text: string, at: number }

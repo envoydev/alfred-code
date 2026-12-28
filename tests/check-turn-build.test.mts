@@ -10,14 +10,15 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { Root } from '../stack/hooks/check-turn-build-command.mts';
+import { changedSince, commandFor, groupRoots, runChecks, sessionStartMs } from '../stack/hooks/check-turn-build-checks.mts';
+import { MAX_LINES } from '../stack/hooks/check-turn-build-constants.mts';
+import type { Root } from '../stack/hooks/check-turn-build-types.mts';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 const require = createRequire(import.meta.url);
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'check-turn-build.js');
-const { runChecks, groupRoots, commandFor, changedSince, sessionStartMs, MAX_LINES } = require(HOOK) as typeof import('../stack/hooks/check-turn-build-command.mts');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-build-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const posix = process.platform !== 'win32';
@@ -82,7 +83,22 @@ test('turn-build: history-session\'s Stop runs the check with its own gates; eit
     const first = viaHistory();
     assert.strictEqual(first.status, 2, first.stderr);
     assert.match(first.stderr, /^This turn changed source files and the build check for them fails - tsc --noEmit -p tsconfig\.json \(in \.\)\.\nThe first 3 error line\(s\):/);
-    assert.match(first.stderr, /ALFRED_CODE_TURN_CHECK=0 in the data root's \.variables switches it off/, 'the switch lives in .variables since 3.0.0, not the settings env');
+    assert.match(first.stderr, /"TurnCheck": "0" in the data root's variables\.json switches it off\./, 'the switch lives in variables.json, under its PascalCase name, not the settings env');
+    assert.doesNotMatch(first.stderr, /\.variables/);
+    assert.match(first.stderr, /Send your whole last answer again with this fixed, as the last text of this turn/);
+    // An unconverted project holds .variables: the hint names that file and its env spelling, never variables.json.
+    const old = project();
+    old.file('tsconfig.json', '{}');
+    old.tsc('.', 1);
+    old.file('.alfred/.variables', 'ALFRED_CODE_HISTORY=4\n');
+    old.write('src/a.ts');
+    const unconverted = spawnSync(process.execPath, [HISTORY_HOOK], {
+        input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'sess', cwd: old.root, transcript_path: old.transcript }),
+        encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_PROJECT_DIR: old.root, ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_HOOK_LOG_DIR: old.root },
+    });
+    assert.strictEqual(unconverted.status, 2, unconverted.stderr);
+    assert.match(unconverted.stderr, /ALFRED_CODE_TURN_CHECK=0 in the data root's \.variables switches it off\./);
+    assert.doesNotMatch(unconverted.stderr, /variables\.json/);
     for (const env of [{ ALFRED_CODE_HISTORY: '0' }, { ALFRED_CODE_HOOKS_OFF: 'history-session' }])
     {
         p.write('src/a.ts');
@@ -182,6 +198,19 @@ test('turn-build: a TypeScript error blocks the Stop with the first 20 error lin
 
 // R13: the core's hook_profile userConfig - strict runs the check over the seeded ALFRED_CODE_TURN_CHECK=0,
 // the project's csv still switches it off, and minimal stands it down even where the project set it on.
+// A child that prints past Node's default buffer of 1 MiB is killed, and its status reads null: the check took it for a
+// timeout and passed a red build (audit 2026-12-26).
+test('turn-build: a compiler that prints more than 1 MiB of errors still blocks the Stop', { skip: !posix && 'stub binaries are shell scripts' }, () =>
+{
+    const p = project();
+    p.file('tsconfig.json', '{}');
+    p.tsc('.', 25000);
+    p.write('src/a.ts');
+    const r = p.run({ hook_event_name: 'Stop' });
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.match(r.stderr, /The first 20 error line\(s\):\nsrc\/a\.ts\(1,1\): error TS2322: problem 1\n/);
+});
+
 test('turn-build: profile strict runs the check over a seeded 0; the csv and profile minimal still keep it off', { skip: !posix && 'stub binaries are shell scripts' }, () =>
 {
     const setUp = (env: NodeJS.ProcessEnv) =>
@@ -333,6 +362,61 @@ test('turn-build: groupRoots ignores a path outside the project and a non-source
     const roots = groupRoots([path.join(root, 'src', 'a.ts'), outside, path.join(root, 'README.md')], root);
     assert.strictEqual(roots.length, 1);
     assert.strictEqual(roots[0]?.config, path.join(root, 'tsconfig.json'));
+});
+
+// A solution tsconfig compiles nothing itself: the Angular CLI and Vite put the files in configs beside it.
+test('turn-build: groupRoots checks the configs a solution tsconfig names beside it, and any other tsconfig as itself', () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'solution-'));
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+    const configs = (rel: string) => groupRoots([path.join(root, rel, 'src', 'a.ts'), path.join(root, rel, 'src', 'b.ts')], root).map((r) => [path.relative(root, r.config).split(path.sep).join('/'), path.relative(root, r.cwd)]);
+    const refs = (...paths: string[]) => paths.map((p) => `{ "path": "${p}" }`).join(', ');
+    put('ng/tsconfig.json', `/* the CLI's comment */\n{ "compilerOptions": { "strict": true }, "files": [], "references": [${refs('./tsconfig.app.json', './tsconfig.spec.json', './tsconfig.e2e.json', './tsconfig.gone.json')}] }`);
+    put('ng/tsconfig.app.json', '{}');
+    put('ng/tsconfig.spec.json', '{ "references": [] }');
+    put('ng/tsconfig.e2e.json', `{ "references": [${refs('./tsconfig.app.json')}] }`);
+    assert.deepStrictEqual(configs('ng'), [['ng/tsconfig.app.json', 'ng'], ['ng/tsconfig.spec.json', 'ng']], 'a config that reads another project\'s build is left out');
+    put('nx/tsconfig.json', `{ "files": [], "include": [], "references": [${refs('./tsconfig.lib.json')}] }`);
+    put('nx/tsconfig.lib.json', '{}');
+    assert.deepStrictEqual(configs('nx'), [['nx/tsconfig.lib.json', 'nx']], 'an empty include holds no file');
+    put('own/tsconfig.json', `{ "include": ["src"], "references": [${refs('./tsconfig.node.json')}] }`);
+    put('own/tsconfig.node.json', '{}');
+    assert.deepStrictEqual(configs('own'), [['own/tsconfig.json', 'own']], 'a config with files of its own');
+    put('folders/tsconfig.json', `{ "files": [], "references": [${refs('./api', '../ng/tsconfig.app.json')}] }`);
+    assert.deepStrictEqual(configs('folders'), [['folders/tsconfig.json', 'folders']], 'a reference to another folder is not this folder\'s check');
+});
+
+test('turn-build: a reference that was never built is no error of this turn', () =>
+{
+    const roots: Root[] = [{ kind: 'ts', config: '/p/tsconfig.json', cwd: '/p', bin: '/p/tsc' }];
+    const said = "app/b.ts(1,21): error TS6305: Output file '/p/out/a.d.ts' has not been built from source file '/p/lib/a.ts'.\napp/b.ts(2,28): error TS7006: Parameter 'n' implicitly has an 'any' type.\n";
+    assert.deepStrictEqual(runChecks(roots, { spawn: () => ({ status: 2, stdout: said, stderr: '' }) }), { errors: [], outcomes: [{ root: '/p/tsconfig.json', outcome: 'not-built' }] });
+});
+
+test('turn-build: a turn the check could not judge for an unbuilt reference is one probe row', { skip: !posix && 'stub binaries are shell scripts' }, () =>
+{
+    const p = project();
+    p.file('tsconfig.json', '{}');
+    p.tsc('.', 0);
+    fs.writeFileSync(path.join(p.root, 'node_modules', '.bin', 'tsc'), "#!/bin/sh\necho \"src/a.ts(1,1): error TS6305: Output file 'out/l.d.ts' has not been built from source file 'lib/l.ts'.\"\nexit 2\n");
+    p.write('src/a.ts');
+    const r = p.run({ hook_event_name: 'Stop' });
+    assert.deepStrictEqual([r.status, r.stderr], [0, '']);
+    const rows = fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', 'sess.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(rows.map((x) => [x.mode, x.kind, x.detail.roots]), [['probe', 'not-built', ['tsconfig.json']]]);
+});
+
+test('turn-build: an error behind a solution tsconfig blocks the Stop and names the config that holds it', { skip: !posix && 'stub binaries are shell scripts' }, () =>
+{
+    const p = project();
+    p.file('tsconfig.json', '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }');
+    p.file('tsconfig.app.json', '{}');
+    p.tsc('.', 1);
+    p.write('src/a.ts');
+    const r = p.run({ hook_event_name: 'Stop' });
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.match(r.stderr, /tsc --noEmit -p tsconfig\.app\.json \(in \.\)/);
+    assert.match(p.spawned().join('\n'), /--noEmit -p tsconfig\.app\.json$/);
 });
 
 test('turn-build: garbage stdin, garbage list lines and the hooks-off switch never block', () =>

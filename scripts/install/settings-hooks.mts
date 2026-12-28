@@ -1,11 +1,9 @@
 // The hook command text and the wiring of a hooks block.
 import * as shellGuards from '../../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../../stack/hooks/file-guards-command.mts';
+import { HOOKS_DIR_MARK } from './settings-write-constants.mts';
 import type { HookCommandText, Settings, HookWire, HookGroup } from './settings-types.mts';
-import { quoted } from './settings-overrides.mts';
-import { timeoutFor, asyncFor, onFailureFor, hookEntry } from './settings-hook-table.mts';
-
-const HOOKS_DIR_MARK = '/.claude/hooks/';
+import { timeoutFor, asyncFor, onFailureFor, statusFor, hookEntry } from './settings-hook-rows.mts';
 
 // A hook spec is `file::matcher::args`. A matcher starting with '@' wires a non-PreToolUse
 // lifecycle event (`@Stop`), optionally with its own matcher key (`@SessionStart:compact`) - some
@@ -18,7 +16,7 @@ export function hookCommand(file: string, args?: string): HookCommandText
     const quoted = `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"${tail}`;
     const legacy = `$CLAUDE_PROJECT_DIR/.claude/hooks/${file}${tail}`;
     // The instrumentation hook was wired behind a shell test of ALFRED_CODE_INSTRUMENT until 3.0.0: the switch moved into
-    // .variables (workspace roles and variables, D5), which no shell test reads, so the hook decides for itself as it does
+    // variables.json (workspace roles and variables, D5), which no shell test reads, so the hook decides for itself as it does
     // on the plugin route, and an update migrates the gated text in place (`older`).
     if (file === 'instrument-tool-usage.js')
     {
@@ -58,6 +56,8 @@ export function wireHooks(data: Settings, specs: HookWire[], retiredHooks: Itera
                 // ours the table no longer names, so dropping a row is a rollback on this route too (HK-21).
                 if (onFailureFor(fileOf(command), event) && h.onFailure !== onFailureFor(fileOf(command), event)) { h.onFailure = onFailureFor(fileOf(command), event); changed = true; }
                 else if (!onFailureFor(fileOf(command), event) && h.onFailure === 'block') { delete h.onFailure; changed = true; }
+                // ...and the spinner's line, where the entry has none of its own.
+                if (statusFor(fileOf(command), event) && h.statusMessage === undefined) { h.statusMessage = statusFor(fileOf(command), event); changed = true; }
             }
 
     // Prune OUR hook file from a PreToolUse matcher this version no longer wires. Keyed on the
@@ -132,5 +132,3 @@ export function wireHooks(data: Settings, specs: HookWire[], retiredHooks: Itera
     if (Object.keys(hooks).length && !data.hooks) data.hooks = hooks;
     return changed;
 }
-
-// A rename chain is followed this many steps at most, so a list that loops back still ends.

@@ -2,12 +2,13 @@
 
 ## What this repo is
 
-The single source of truth for the house coding-agent setup - Claude Code today, Cursor later - not an
+The single source of truth for the house coding-agent setup - Claude Code in full, Cursor in part - not an
 application. It holds what is applied to *other* projects: house-style skills, the base instruction
 template, hook scripts, convention rules, agents, and the installer that wires skills / hooks /
-plugins into each project. It will serve Cursor as well as Claude Code later; today no other repo
-mirrors it. Consuming projects pull from here; a change made only inside a consuming project is
-throwaway.
+plugins into each project. A project names the agents it serves (`--agents`, saved as `Agents`); where that
+names `cursor`, the installer also writes each picked rule as `.cursor/rules/<rule>.mdc`
+(`scripts/install/cursor-rules/`). No other repo mirrors this one. Consuming projects pull from here; a change
+made only inside a consuming project is throwaway.
 
 **The goal every change serves: Sonnet at high / xhigh effort, run through this stack, does better
 work than Opus at high effort without it.** Skills, rules, hooks, agents, docs structures and scripts
@@ -30,7 +31,7 @@ npm install                            # first in a fresh clone
 npm run lint                           # scripts/lint-skills.mts - manifest, parity, house voice, the always-on budget
 npm test                               # scripts/run-tests.mts - the whole suite, minutes; run it in the background
 npm run typecheck                      # tsc over the roots: the .mts code and the // @ts-check JavaScript
-node --test tests/<name>.test.mts      # one test file (the suite lives in tests/; shared helpers stay in scripts/)
+npm test -- tests/<name>.test.mts      # one test file, in the environment the runner sets (tests in tests/, helpers in scripts/)
 npm run kit:check                      # the files claude-kit manages are unedited, and no CLAUDE.md hides this file
 npm run gate                           # lint and test on the committed tree: macOS, Linux (Docker), Windows (a VM)
 npm run plugin-manifest                # regenerate the root .claude-plugin/plugin.json after a version bump
@@ -41,7 +42,7 @@ npm run plugin-manifest                # regenerate the root .claude-plugin/plug
 The mechanism notes for each part live in a path-scoped rule in `.claude/rules/` and load when you edit its files. Read the named rule before you change that part; it holds the why, the measurements and the edge cases this file leaves out.
 
 - `stack/skills/` (library skills, each copied per pick), `stack/agents/` (45 seats, stored per project and linked like skills - the core carries none), `stack/rules/` (eighteen shipped rules) and `stack/AGENTS.template.md` (the per-project instruction skeleton): `repo-catalog.md`.
-- `stack/hooks/` - twenty-one hooks (the rule loader `rules-session.js` among them) folded into the core `alfred-code` plugin, generated from the manifest's `hooks[]`: `repo-hooks.md`.
+- `stack/hooks/` - twenty-two hooks (the rule loader `rules-session.js` among them) folded into the core `alfred-code` plugin, generated from the manifest's `hooks[]`: `repo-hooks.md`.
 - `scripts/install/` - THE INSTALLER, the ONLY route, one `node` command on every OS - and `setup-plugin/`, the ten commands (the six guided ones and the four `mode/` switches) and the router skill. The delivery-surfaces table, the install stamp and the snapshot gotchas are there too: `repo-installer.md`.
 - `stack/mcp/` - the record of the MCP servers the stack shipped until 2.10.1 and the retire path that takes them out of an older install: `repo-mcp.md`.
 - Memory levels, the docs root, the data root and the two stores: `repo-memory-data.md`.
@@ -137,7 +138,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   option with a reason. Lint check 32 sweeps `stack/`, `setup-plugin/`, `meta/` for em-dashes, and
   those plus `scripts/` for characters nobody can see (zero-width, bidi, a BOM past byte 0 outside a
   `.ps1`, the tag block) - write one as an escape. A joiner or direction mark a script needs is text:
-  a ZWJ between two emoji parts or two non-ASCII letters, a ZWNJ between two non-ASCII letters, an
+  a ZWJ between two emoji parts or two non-ASCII letters, a ZWNJ between two non-ASCII letters, either right after an Indic virama, an
   LRM / RLM / Arabic letter mark (U+061C) beside one.
 - **The always-on surface has a BUDGET.** Lint check 33 (`scripts/always-on-surface.mts`) sums what the model is sent - the pathless
   `alfred-*.md` rules as injected (frontmatter and HTML comments stripped), every agent DESCRIPTION and its
@@ -147,9 +148,10 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   policy and the locked-server row) - prints each part, and fails over 80,000 chars (raised from 70,000 on
   2026-10-13 when the seats' tools lists began to count - 76,449 measured, 21,955 of it the lists, 9,109 once the lists
   were generated as one grant per server on 2026-10-14, `scripts/seat-tools.mts`; lowered from
-  160,000 on 2026-09-29, about 40% over the measured total; 50,007 on 2026-10-06 (2.1.7): pathless rules 23,759, agent
-  descriptions 12,532, skill descriptions 11,886 with 13 manual-only skipped, capabilities fixed text
-  1,830 - the pilot-3 trim cut each rule clause to its imperative plus a one-line reason, the stories
+  160,000 on 2026-09-29, about 40% over the measured total; 63,433 on 2026-12-27 (3.29.0): pathless rules 29,215, agent
+  descriptions 13,122, their tools lists 6,920, skill descriptions 11,976 with 9 manual-only skipped, capabilities
+  fixed text 2,200 - lint prints today's; the pilot-3
+  trim cut each rule clause to its imperative plus a one-line reason, the stories
   moving to `docs/baseline-rules-evidence.md`, and the 2.1.2 cap below cut the skill descriptions from
   50,719; the whole-file count it replaced read 51,473 and missed the generated rule). A rule moved into the
   baseline set or a grown description is costed against it. `/alfred-code:status` reports an install's
@@ -164,7 +166,8 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   (<https://code.claude.com/docs/en/skills> - read the figure at use, never pin it here). Measured on a
   TypeScript install, 200K window, Claude Code 2.1.284: '39 skills, 19901 chars > 8000 budget' before the cap,
   '39 skills, 10781 chars' after it (the drop is exactly the 9,120 chars the stack's 24 listed descriptions
-  lost) - the stack's share now ~4.3K, the other 15 entries (~6.5K) not the stack's to trim. The authoring
+  lost), the other 15 entries (~6.5K) not the stack's to trim. The stack's share there is 4,610 chars in 27 entries on
+  2026-12-27, and the installer seeds `skillListingBudgetFraction: 0.02`, twice Claude Code's default. The authoring
   method is this repo's own `skill-authoring` skill.
 
 ## Maintenance gotchas
@@ -183,5 +186,5 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   (`task-solve`, `-cross`, `issue-diagnoser`) carry theirs in SKILL.md at a count pinned in
   `ASK_FLOW_TEMPLATES`, so one stop dropped back to prose goes red (pilot 3: 18 of 40 flow asks had no mark,
   and the approver took the first option each time). The init / configure walk's layer asks are templates too (`setup-plugin/references/walk.md` and `references/init-install.md`, pinned in `SETUP_ASK_TEMPLATES`): each layer's first ask is a single-select (keep the marked rows / pick / add every / only the locked rows) and 'Pick' opens ONE call of up to 4 multi-select questions grouped from the table's own labels, so no per-row change is typed.
-- Skills will serve Cursor too: a skill body stays platform-neutral (conditionals like 'INLINE when no
+- Skills serve Cursor too: a skill body stays platform-neutral (conditionals like 'INLINE when no
   dispatch'), never forked per platform.

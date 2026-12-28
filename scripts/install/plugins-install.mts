@@ -3,19 +3,10 @@
 
 import fs from 'node:fs';
 import { BRAND, marketOf, marketKey } from './brand.mts';
+import { stripBom } from './json-file.mts';
+import { HUD_SPEC, OFFICIAL_MARKETPLACE, STACK_MARKETPLACE } from './plugins-install-constants.mts';
 import { corePluginOn, bareName, scopesOf, adminOwned, updateEvery, servedBroader, doubledLine, scopedItem, scopeFor, offByUser, fieldOf, isManaged, effectiveOn, overrideScope, leftAt, itemScope } from './plugins-routes.mts';
-import type { RouteFlags, Logger, Cli, EnvMap, PluginRow, Release, IsOn, RetiredRow, StoodDown } from './plugins-routes.mts';
-
-export const OFFICIAL_MARKETPLACE = 'anthropics/claude-plugins-official';
-const STACK_MARKETPLACE = BRAND.catalog;
-
-// The plugins every install carries beside the core from ANOTHER marketplace - required, never a pick
-// (R27). None since 2.2.0: claude-hud is an optional pick, recommended (meta/recommendations.json
-// always.plugins), the user's ruling of 2026-10-06 - only the core is required.
-// Never a `dependencies` entry of the core either: `claude plugin update` over an older core installs none a
-// release adds, and a plugin missing one is disabled at load, its commands with it (measured on 2.1.280).
-export const CORE_DEP_PLUGINS: string[] = [];
-const HUD_SPEC = 'claude-hud@claude-hud';
+import type { RouteFlags, Logger, Cli, EnvMap, PluginRow, Release, IsOn, RetiredRow, StoodDown } from './plugins-types.mts';
 
 // The stack's own closure for this run. Returns the entries to enable, the library items copied, and
 // the routes as they stand AFTER any fallback - the caller reads those, never the env again.
@@ -44,7 +35,7 @@ export function resolveStackPlugins({ routes, selection, runSelection, log = () 
     return { entries, extraSkills, extraAgents, routes };
 }
 
-// The SELECTION lines `selection-plugins.js` reads, built from what each route actually needs.
+// The SELECTION lines `selection-plugins-command.mts` reads, built from what each route actually needs.
 export function selectionLines({ routes, skills = [], agents = [] }: { routes: RouteFlags, skills?: (string | { name: string })[], agents?: (string | { file: string })[] }): string[]
 {
     const lines: string[] = [];
@@ -337,7 +328,7 @@ export function hudStatusLineMissing({ plugins = [], listing = [], settingsFile,
     for (const file of settingsFiles.filter((file): file is string => Boolean(file)))
     {
         let data = {};
-        try { const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); data = raw.trim() ? JSON.parse(raw) : {}; }
+        try { const raw = stripBom(fs.readFileSync(file, 'utf8')); data = raw.trim() ? JSON.parse(raw) : {}; }
         catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return false; }
         if (!data || typeof data !== 'object' || Array.isArray(data) || 'statusLine' in data) return false;
     }

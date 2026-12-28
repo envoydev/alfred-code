@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { answerRows, appendRows } from './presence-rows-fixture.mts';
 isolateHookSuite();
 // The prelude applies the stack's variables at load: it stays a call after the env lines below.
 const require = createRequire(import.meta.url);
@@ -53,7 +54,7 @@ const GUARD_FILE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard
 const MINUTE_MS = 60 * 1000;
 const GUARD = 'guard-cross-project-write';
 const REASON = 'Blocked: x.\nmore text.';
-const GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command.";
+const GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command. First look for another honest way to finish the task; a way never reaches this effect by another route. When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a prompt. Never hand them a '! ' command.";
 let counter = 0;
 const typedRow = (content: unknown, at: number) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(at).toISOString(), message: { role: 'user', content } });
 function transcript(ageMs: number)
@@ -93,6 +94,52 @@ function captured<T>(run: () => T)
     finally { process.stdout.write = realOut; process.stderr.write = realErr; }
 }
 
+// The write guard as Claude Code runs it, under auto-run with the newest typed row half an hour old. `drive` is a folder
+// outside the project, the home folder and the temp folder: the three are made folders beside it.
+const WRITE_GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
+function guardRun(tool: string, toolInput: (drive: string, home: string) => Record<string, unknown>, rows: object[])
+{
+    const base = fs.mkdtempSync(path.join(TMP, 'away-'));
+    const [home, temp, drive] = ['home', 'temp', 'drive'].map((name) => path.join(base, name)) as [string, string, string];
+    for (const dir of [home, temp, path.join(drive, 'rates'), path.join(home, 'work')]) fs.mkdirSync(dir, { recursive: true });
+    const run = autoRun({ transcript_path: transcript(30 * MINUTE_MS) });
+    appendRows(run.input.transcript_path, rows);
+    const input = { ...run.input, tool_name: tool, tool_input: toolInput(drive, home) };
+    const env = { ...process.env, ...run.env, HOME: home, USERPROFILE: home, TMPDIR: temp, TEMP: temp, TMP: temp, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '' };
+    const spawned = spawnSync(process.execPath, [WRITE_GUARD], { input: JSON.stringify(input), encoding: 'utf8', env, cwd: run.root });
+    const out = spawned.stdout.trim() ? (JSON.parse(spawned.stdout) as Verdict).hookSpecificOutput : null;
+    return { decision: out?.permissionDecision, reason: out?.permissionDecisionReason ?? spawned.stderr };
+}
+const outsideWrite = (drive: string) => ({ file_path: path.join(drive, 'rates', 'a.txt'), content: 'x' });
+const outsidePython = (drive: string) => ({ command: `python3 convert.py '${path.join(drive, 'rates')}'` });
+const parkedLead = /^alfred-code guard-cross-project-write: parked for the user - /;
+
+test('the write guard asks a user who just answered: an outside write and an interpreter call on an outside folder', () =>
+{
+    for (const [tool, input] of [['Write', outsideWrite], ['Bash', outsidePython]] as const)
+    {
+        const here = guardRun(tool, input, answerRows(4000));
+        assert.strictEqual(here.decision, 'ask', `${tool}: ${here.reason}`);
+        const byHook = guardRun(tool, input, answerRows(4000, { source: 'hook' }));
+        assert.strictEqual(byHook.decision, 'deny', `${tool}, a hook answered: ${byHook.reason}`);
+        assert.match(byHook.reason, parkedLead);
+    }
+});
+
+test('the write guard parks an outside read, a routine act, though the user just answered', () =>
+{
+    const read = guardRun('Read', (_drive, home) => ({ file_path: path.join(home, 'work', 'a.txt') }), answerRows(4000));
+    assert.strictEqual(read.decision, 'deny', read.reason);
+    assert.match(read.reason, parkedLead);
+});
+
+test('the write guard says that /add-dir does not open it', () =>
+{
+    // a park carries the whole text; an ask's prompt shows its first sentence only
+    const write = guardRun('Write', outsideWrite, []);
+    assert.ok(write.reason.includes('`/add-dir` does not open this guard'), write.reason);
+});
+
 test('blockVerdict: a route site denies with the route lead first and today\'s text after it', () =>
 {
     const v = blockVerdict(plain(), REASON, { guard: 'guard-secret-value', cls: 'route', route: 'node g --redacted f', env: {} });
@@ -119,7 +166,7 @@ test('blockVerdict: a park in the main session carries the park lead, the go-on 
     const got = lines(v);
     assert.strictEqual(got[0], `alfred-code ${GUARD}: parked for the user - x.`);
     assert.strictEqual(got[1], GO_ON);
-    assert.ok(got[1].endsWith('Do not reach this act by another command.'));
+    assert.ok(got[1].endsWith("Never hand them a '! ' command."));
     assert.strictEqual(got[2], "First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: cp a ~/x'.");
     assert.deepStrictEqual(got.slice(3), ['Blocked: x.', 'more text.']);
     const rows = parkedRows(run.input, run.env);
@@ -150,7 +197,7 @@ test('blockVerdict: a seat park writes the row and carries the report line, neve
     const v = blockVerdict(run.input, REASON, { guard: GUARD, cls: 'routine', env: run.env });
     assert.strictEqual(v.decision, 'park');
     const got = lines(v);
-    assert.strictEqual(got[2], "Say in your report: 'Parked for the user: cp a ~/x'.");
+    assert.strictEqual(got[2], "Say in your report: 'Parked for the user: cp a ~/x'. The main session runs it again after the user's next message, never you.");
     assert.ok(!got.some((line) => line.startsWith('First parked act of this run')));
     const rows = parkedRows(run.input, run.env);
     assert.strictEqual(rows.length, 1);
@@ -173,6 +220,8 @@ test('actOf: the command of a shell tool, else the tool and its path, cut to 300
     assert.strictEqual(actOf({ tool_name: 'Bash', tool_input: { command: 'ls ~/x' } }), 'ls ~/x');
     assert.strictEqual(actOf({ tool_name: 'Read', tool_input: { file_path: '/a/b.txt' } }), 'Read /a/b.txt');
     assert.strictEqual(actOf({ tool_name: 'Grep', tool_input: { path: '/a' } }), 'Grep /a');
+    assert.strictEqual(actOf({ tool_name: 'NotebookEdit', tool_input: { notebook_path: '/a/n.ipynb', new_source: 'x' } }), 'NotebookEdit /a/n.ipynb');
+    assert.strictEqual(actOf({ tool_name: 'Glob', tool_input: { pattern: '/a/**' } }), 'Glob /a/**');
     assert.strictEqual(actOf({ tool_name: 'Bash', tool_input: { command: 'x'.repeat(400) } }).length, 300);
     assert.strictEqual(actOf({ tool_name: 'Edit', tool_input: { file_path: `/${'y'.repeat(400)}` } }).length, 300);
     assert.strictEqual(actOf(null), '');

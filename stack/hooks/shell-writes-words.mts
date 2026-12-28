@@ -1,33 +1,31 @@
-// shell-writes-words.mts - the command words of a parsed command (commandWordsOf, commandIndex) and the cd, pushd and popd anchors.
-// A part of shell-writes.mts, which re-exports every name it exported; it loads once beside it. What the module is for: see its head.
-import path from 'node:path';
-import type { Anchor, AnchorFrame, AnchorState, AssignEvent, Cd, Cmd, NormFn, Parsed, WrapperFlags } from './shell-writes-constants.mts';
-import { dequote, isVar, shellWords, subsIn, unquote } from './shell-writes-quote.mts';
-import { ASSIGN, DATA_HEADS, EXEC_ACTIONS, KEYWORDS, NO_CHAIN, normCmd, PACKAGE_RUNNERS, PACKAGE_VERBS, RUN_TOOLS, type Tok, WRAPPERS } from './shell-writes-walk.mts';
+// shell-writes-words.mts - the command words of a parsed command (Cand, commandWordsOf).
+// A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
+import type { AssignEvent, Cmd } from './shell-writes-types.mts';
+import { dequote, subsIn } from './shell-writes-quote.mts';
+import { normCmd, type Tok } from './shell-writes-tok.mts';
+import { ASSIGN, ASSIGN_NAME, CHAIN_HEAD, CHAIN_MAX, CHAIN_TAIL, DATA_HEADS, DECLARERS, EXEC_ACTIONS, FINDS, KEYWORDS, LOOKUP_FLAG, NO_CHAIN, PACKAGE_RUNNERS, PACKAGE_VERBS, RUN_TOOLS, WRAPPERS } from './shell-writes-words-constants.mts';
+// Handed on for shell-writes-find.mts, which reads it here.
+export { commandIndex } from './shell-writes-command-index.mts';
 
 // A variable assigned a LITERAL earlier in the same command is not unknowable (noteAssign) - `SP=/tmp/x` then `rm -rf "$SP"/*` is
 // judgeable, and reading it as unjudgeable is how a real out-of-tree write would have walked through. Only literal
 // values are taken - read as the shell reads the word (`G=g"i"t` is `git`, re-verify 3 R3-m6), before a command or
 // after `export` / `local` / `declare` / `typeset` / `readonly`; anything carrying another expansion stays unresolved,
 // and an unresolved variable is never judged.
-const DECLARERS = new Set(['export', 'local', 'declare', 'typeset', 'readonly']);
-const ASSIGN_NAME = /^([A-Za-z_][A-Za-z0-9_]*)=/;
 // Each assignment is also kept in order (`events`), for the alias lookup's view of what was set before a call.
-function noteAssign(assigns: Map<string, string>, events: AssignEvent[], tok: Tok): boolean {
+// `until`: it stands in a function body, so past that body its value is no sure one and `assigns` keeps the outer one.
+function noteAssign(assigns: Map<string, string>, events: AssignEvent[], tok: Tok, until?: number): boolean {
   const raw = tok.raw;
   const m = raw.indexOf('=') > 0 ? ASSIGN_NAME.exec(raw) : null;
   if (!m) return false;
   const v = raw.slice(m[0].length);
   // a `$'...'` part is quoting, no expansion (review 15: `x=$'git'; bash -c "$x push"` read no push)
   const d = /[$`]/.test(v.replace(/\$'(?:[^'\\]|\\[\s\S])*'/g, '')) ? '' : dequote(v);
-  if (d) assigns.set((m[1] as string), d);
+  if (d && until === undefined) assigns.set((m[1] as string), d);
   // `raw` keeps the value as written (a single-quoted `'$HOME'` is text, never expanded - shellVars reads it)
-  events.push({ at: tok.s, kind: 'set', name: m[1] as string, value: dequote(v), raw: v });
+  events.push({ at: tok.s, kind: 'set', name: m[1] as string, value: dequote(v), raw: v, ...(until === undefined ? {} : { until }) });
   return true;
 }
-// The command words of one simple command: { at (its index in words), name (normalised), word (dequoted), via (the
-// wrapper before it, if any), args (the argument words that command reads: to the end of the simple command, or to
-// an -exec action's `;` / `+`) }.
 const dqTok = (t: Tok): string => (t.dq === undefined ? (t.dq = dequote(t.raw, process.platform, t.lex && /[$`]/.test(t.raw) ? subsIn(t.lex, t.s, t.e) : null)) : t.dq);
 // One command word: its `args` (the tokens it reads) and `argv` (those dequoted) are made on first use - most command
 // words are never asked, and a megabyte of script is a hundred thousand of them.
@@ -41,10 +39,17 @@ export class Cand {
   set args(v: Tok[]) { this._args = v; this._argv = null; }
   get argv(): string[] { return this._argv || (this._argv = this.args.map(dqTok)); }
 }
-const FINDS = new Set(['find', 'gfind']);
-const LOOKUP_FLAG = /^-[pvV]*[vV][pvV]*$/; // `command -v`, `-V`, `-pv`: a lookup, no run
-export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: AssignEvent[]): Cand[] {
+// The command words of one simple command: { at (its index in words), name (normalised), word (dequoted), via (the
+// wrapper before it, if any), args (the argument words that command reads: to the end of the simple command, or to
+// an -exec action's `;` / `+`) }.
+export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: AssignEvent[], headers = false, bodyEnd?: (at: number) => number | undefined): Cand[] {
   const w = cmd.words;
+  let brace = -1; // the next `{` word, found once
+  const braceAfter = (k: number): number => {
+    if (brace <= k) { brace = k + 1; while (brace < w.length && (w[brace] as Tok).raw !== '{') brace++; }
+    return brace < w.length ? brace : -1;
+  };
+  const assign = (tok: Tok): boolean => noteAssign(assigns, events, tok, bodyEnd?.(tok.s));
   const out: Cand[] = [];
   const dq = (k: number): string => dqTok(w[k] as Tok);
   let wrapper: string | null = null;
@@ -53,16 +58,56 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
   let maybeValue = false; // the wrapper word just read may be the previous flag's value (`env -u command -v git push`)
   let k = 0;
   const chain: string[] = [];
-  const cand = (at: number, via: string | null): Cand => { const word = dq(at); const c = new Cand(cmd, at, word, normCmd(word, assigns), via, chain.length ? chain.slice() : NO_CHAIN); out.push(c); return c; };
+  const make = (at: number, via: string | null): Cand => { const word = dq(at); return new Cand(cmd, at, word, normCmd(word, assigns), via, chain.length ? chain.slice() : NO_CHAIN); };
+  const cand = (at: number, via: string | null): Cand => { const c = make(at, via); out.push(c); return c; };
+  // Each command word holds the words after it, so a chain of prefixes costs their square. Past CHAIN_MAX the words are
+  // walked and not held, but for the last few (the command behind the chain), and the command says it is too long to read.
+  const late: [number, string | null][] = [];
+  let prefixes = 0;
+  // An `eval` is read again as a script of the words after it, so the ones inside are found there. The first and the last
+  // are held (the first may be a flag's value); one between them that the first's script may not reach leaves it unread.
+  let firstEval: Cand | null = null;
+  let lastEval: Cand | null = null;
+  let droppedAt = -1;
+  const seen = (at: number, via: string | null): string => {
+    const name = normCmd(dq(at), assigns);
+    if (name === 'eval') {
+      if (!firstEval) firstEval = make(at, via);
+      else { if (lastEval) droppedAt = lastEval.at; lastEval = make(at, via); }
+    } else if (out.length < CHAIN_MAX) cand(at, via); else late.push([at, via]);
+    return name;
+  };
+  // Every word after the first `eval`, up to the last dropped one, is another `eval` or leads to the next
+  const reached = (from: number, to: number): boolean => {
+    for (let j = from + 1; j <= to; j++) {
+      const word = dq(j);
+      if (word !== '--' && !WRAPPERS.has(normCmd(word, assigns)) && !ASSIGN.test((w[j] as Tok).raw)) return false;
+    }
+    return true;
+  };
+  const prefix = (name: string): void => {
+    wrapper = name;
+    prefixes++;
+    if (chain.length < CHAIN_MAX || !chain.includes(name)) chain.push(name);
+  };
   const lead = events.length; // the leading assignments: a PREFIX of the command word after them (`H=/x rm $H` expands the old H)
   for (; k < w.length; k++) {
     const raw = (w[k] as Tok).raw;
     if (!wrapper) {
-      if (ASSIGN.test(raw)) { noteAssign(assigns, events, (w[k] as Tok)); continue; }
+      if (ASSIGN.test(raw)) { assign(w[k] as Tok); continue; }
       if (KEYWORDS.has(raw)) continue;
-      const c = cand(k, null);
-      if (WRAPPERS.has(c.name)) { wrapper = c.name; maybeValue = false; chain.push(c.name); afterFlag = false; continue; }
-      if (RUN_TOOLS.has(c.name) && w[k + 1] && dq(k + 1) === 'run') { wrapper = c.name; chain.push(c.name); afterFlag = false; k++; continue; }
+      // a header's words are no command, so the body's first one is still read: `function a b {`, `function -T d {`,
+      // PowerShell's `filter d {` and its `begin` / `process` / `end` blocks
+      // (second readings alone: the first one keeps the header's words, as 3.28.0 did)
+      if (headers && /^(?:function|filter)$/i.test(raw)) {
+        const open = braceAfter(k);
+        if (open >= 0) { k = open; continue; }
+        if (raw === 'function') { k++; continue; }
+      }
+      if (headers && /^(?:begin|process|end)$/i.test(raw) && (w[k + 1] as Tok | undefined)?.raw === '{') continue;
+      const name = seen(k, null);
+      if (WRAPPERS.has(name)) { prefix(name); maybeValue = false; afterFlag = false; continue; }
+      if (RUN_TOOLS.has(name) && w[k + 1] && dq(k + 1) === 'run') { prefix(name); afterFlag = false; k++; continue; }
       break;
     }
     const word = dq(k);
@@ -74,12 +119,25 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
     if (wrapper === 'command' && !maybeValue && LOOKUP_FLAG.test(word)) { lookup = true; break; }
     if (word.startsWith('-')) { afterFlag = true; continue; }
     if (/^\d[\w.]*$/.test(word) || ASSIGN.test(raw)) { afterFlag = false; continue; }
-    const c = cand(k, wrapper);
-    if (WRAPPERS.has(c.name)) { wrapper = c.name; maybeValue = afterFlag; chain.push(c.name); afterFlag = false; continue; }
-    if (RUN_TOOLS.has(c.name) && w[k + 1] && dq(k + 1) === 'run') { wrapper = c.name; chain.push(c.name); afterFlag = false; k++; continue; }
+    const name = seen(k, wrapper);
+    if (WRAPPERS.has(name)) { maybeValue = afterFlag; prefix(name); afterFlag = false; continue; }
+    if (RUN_TOOLS.has(name) && w[k + 1] && dq(k + 1) === 'run') { prefix(name); afterFlag = false; k++; continue; }
     if (afterFlag) { afterFlag = false; continue; } // perhaps the flag's value: the next word may be the command
     break;
   }
+  for (const [at, via] of late.slice(-CHAIN_TAIL)) cand(at, via);
+  if (prefixes > CHAIN_MAX || late.length > CHAIN_TAIL) {
+    cmd.long = true;
+    // unread now, so only the first words and the last are held: each one is read over the whole command again
+    if (out.length > CHAIN_HEAD + CHAIN_TAIL) out.splice(CHAIN_HEAD, out.length - CHAIN_HEAD - CHAIN_TAIL);
+  }
+  for (const held of [firstEval, lastEval] as (Cand | null)[]) {
+    if (!held) continue;
+    let i = out.length;
+    while (i && (out[i - 1] as Cand).at > held.at) i--;
+    out.splice(i, 0, held);
+  }
+  if (droppedAt >= 0 && !reached((firstEval as unknown as Cand).at, droppedAt)) cmd.long = true;
   // A runner the lists above do not name (`xcrun git push`, `bundle exec`, `op run --`, `direnv exec .`, `flock`,
   // `setsid`): a bare `git` word after a head that only prints, reads or edits data is the call, so a runner the
   // stack never heard of does not hide it (2.1.6 re-verify 4 R4-M2 - the base gated any word sequence that reached
@@ -98,7 +156,7 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
   }
   if (out.length) for (let e = lead; e < events.length; e++) (events[e] as AssignEvent).prefix = true;
   // `export G=git`: the declarer's assignments count like the leading ones
-  if (out.length && DECLARERS.has((out[out.length - 1] as Cand).name)) for (let j = k + 1; j < w.length; j++) noteAssign(assigns, events, (w[j] as Tok));
+  if (out.length && DECLARERS.has((out[out.length - 1] as Cand).name)) for (let j = k + 1; j < w.length; j++) assign(w[j] as Tok);
   // every command word reads the words after it (its lazy `args`); a `find` -exec action's reads to its `;` / `+`
   if (!out.length || !FINDS.has((out[out.length - 1] as Cand).name)) return out;
   for (let j = k + 1; j < w.length; j++) {
@@ -110,167 +168,4 @@ export function commandWordsOf(cmd: Cmd, assigns: Map<string, string>, events: A
     j = e;
   }
   return out;
-}
-
-// The index of the command word in an already-split word list (`words`, tokens as written): past `NAME=value` prefixes and
-// every WRAPPERS word (and `uv run` / `poetry run` ...) with its own flags, their values and its operands - the ONE list
-// the secret and read guards walk as well (2.1.6 seam review M2: the secret guard's own ten-row table missed doas, caffeinate,
-// npx, `uv run`, xargs). `flagValues` names the one-letter flags of a wrapper that take a value; a wrapper with no row takes
-// none, and a bare number is an operand (`caffeinate -t 5`). `eval` and `coproc` run their words as text, not as a command
-// word, so a caller that reads them by name keeps them. `tokenize` splits an `env -S` string, spliced in place. At most 16
-// wrappers, each word read once.
-const WRAPPER_FLAGS: Record<string, WrapperFlags> = {
-  timeout: { value: 'sk', long: /^--(?:signal|kill-after)$/, operands: 1 },
-  gtimeout: { value: 'sk', long: /^--(?:signal|kill-after)$/, operands: 1 },
-  env: { value: 'uCS', long: /^--(?:unset|chdir|split-string)$/, assigns: true, split: 'S' },
-  nice: { value: 'n', long: /^--adjustment$/ },
-  sudo: { value: 'ugCDhprtTU', long: /^--(?:user|group|close-from|chdir|host|prompt|role|type|command-timeout|other-user)$/, assigns: true },
-  doas: { value: 'uC' },
-  stdbuf: { value: 'ioe', long: /^--(?:input|output|error)$/ },
-  ionice: { value: 'cnp', long: /^--(?:class|classdata|pid)$/ },
-  time: { value: 'fo', long: /^--(?:format|output)$/ },
-  exec: { value: 'a' },
-  caffeinate: { value: 'tw' },
-  xargs: { value: 'adEIiLnPsJ', long: /^--(?:arg-file|delimiter|eof|replace|max-lines|max-args|max-procs|max-chars)$/ },
-  npx: { value: 'p', long: /^--(?:package|call)$/ },
-};
-const NOT_A_PREFIX = new Set(['eval', 'coproc']);
-// The words that open a body or a group and run the command after them: a compound command's keywords, `!`, `{`, `(`.
-const OPENERS = /^(?:if|then|elif|else|do|while|until|!|[({]+)$/;
-// The index of the command word in `words`: past assignments, a body's keyword or a group's opener (seam delta 1: a
-// subshell hid its commands from every guard - `groupsAsCuts` reads its parens as cuts for the guards that segment first),
-// and every wrapper.
-export function commandIndex(words: string[], tokenize: (text: string) => string[] = shellWords): number {
-  const wordOf = (t: unknown): string => dequote(String(t == null ? '' : t));
-  let k = 0;
-  for (let n = 0; n < 16 && k < words.length; n++) {
-    const w = wordOf(words[k]);
-    if (OPENERS.test(w) || ASSIGN.test(w)) { k++; n--; continue; }
-    const name = w.replace(/^.*[\\/]/, '');
-    const run = RUN_TOOLS.has(name) && wordOf(words[k + 1]) === 'run';
-    if (!run && (!WRAPPERS.has(name) || NOT_A_PREFIX.has(name))) break;
-    const row: WrapperFlags = WRAPPER_FLAGS[name] || { value: '' };
-    const at = k;
-    if (run) k++;
-    for (k++; k < words.length; k++) {
-      const a = wordOf(words[k]);
-      if (name === 'command' && LOOKUP_FLAG.test(a)) return at; // a lookup: `command` is the command
-      if (a === '--') { k++; break; }
-      if (row.assigns && ASSIGN.test(a)) continue;
-      if (!/^-./.test(a)) break;
-      let val: string | null = null;
-      if (a.startsWith('--')) {
-        const eq = a.indexOf('=');
-        const flag = eq < 0 ? a : a.slice(0, eq);
-        if (eq >= 0) val = a.slice(eq + 1); else if (row.long && row.long.test(flag)) val = wordOf(words[++k]);
-        if (row.split && flag === '--split-string' && val !== null) words.splice(k + 1, 0, ...tokenize(val));
-        continue;
-      }
-      for (let i = 1; i < a.length; i++) {
-        if (!row.value.includes(a[i] as string)) continue;
-        val = i + 1 < a.length ? a.slice(i + 1) : wordOf(words[++k]);
-        if (row.split === a[i]) words.splice(k + 1, 0, ...tokenize(val));
-        break;
-      }
-    }
-    k += row.operands || 0;
-    while (k < words.length && /^\d[\w.]*$/.test(wordOf(words[k]))) k++; // a duration or count the wrapper reads
-  }
-  return k;
-}
-
-// ---- cd, pushd, popd: where each later write lands ---------------------------------------------------------------
-// `cd` / `pushd` earlier in the command move the anchor for everything after them. A target that cannot be followed
-// (`cd -`, `cd $DIR`, a relative cd from an unknown place) makes the anchor unknown, and an unknown anchor judges
-// nothing relative - never guess. PowerShell spells the same move Set-Location (sl, chdir) or Push-Location, a -Path /
-// -LiteralPath name optional. The verbs are found as command words (the walker above), never by a regex scan from
-// every separator: the old `(?:^|&&|...)\s*(?:cd|...)` crossed newlines, so a comment block rescanned to its end from
-// every line (re-verify 3 R3-M3).
-const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';
-const CD_VERBS = new Set(CD_VERB.split('|'));
-const POPD_VERBS = new Set(['popd', 'pop-location']);
-// The cds of a parsed command, in order: { 1: the target as written, dequoted; index; end: where the subshell it runs
-// in closes (undefined at the top); pushd }, and a `popd` as { index, popd, end } (2.1.6 review m4).
-export function cdsOf(P: Parsed): Cd[] {
-  const cds: Cd[] = [];
-  for (const cmd of P.cmds) {
-    for (const c of cmd.cands) {
-      const verb = c.name.toLowerCase();
-      if (POPD_VERBS.has(verb)) { cds.push({ index: (cmd.words[c.at] as Tok).s, popd: true, end: cmd.end }); continue; }
-      if (!CD_VERBS.has(verb)) continue;
-      let a = 0;
-      while (a < c.argv.length && /^-[LPe@]+$/.test(c.argv[a] as string)) a++; // `cd -P <dir>`
-      if (a < c.argv.length && /^-(?:literal)?path$/i.test(c.argv[a] as string)) a++;
-      if (a >= c.argv.length) continue;
-      cds.push({ 0: (c.args[a] as Tok).raw, 1: c.argv[a], index: (cmd.words[c.at] as Tok).s, end: cmd.end, pushd: verb === 'pushd' || verb === 'push-location' });
-    }
-  }
-  return cds;
-}
-// The directory a path written at `index` resolves from: `root` moved by every cd before it, or null once a cd cannot
-// be followed. `norm` turns a cd's target into a path (the guard adds its tilde and Git Bash mount spellings). A cd
-// whose subshell - `( ... )`, `$( ... )`, a backtick pair - closed before `index` moved only that subshell, and a
-// `popd` returns to the directory its `pushd` left (2.1.6 review m4). Compiled once per command (`anchorer`): the cds
-// are folded in order with a stack of the subshells they run in, each state saved, so a query is a binary search plus
-// the subshells that closed since - a fold per write made nested `cd sub && touch f` lines quadratic (R3-M3). A directory
-// past MAX_PATH characters is no place a write can land (the kernel refuses the path) and resolving it again per `cd`
-// is quadratic in the path itself: it becomes unknown, and `tooLong` names the cd that got there, which scanShell
-// reports as unread.
-export const MAX_PATH = 4096;
-const SIMPLE_DIR = /^[A-Za-z0-9_][A-Za-z0-9_.@+-]*$/; // one plain path component: joined without a resolve
-export function anchorer(cds: Cd[], root: string | null, norm: NormFn = unquote) {
-  const at: number[] = [];
-  const states: AnchorState[] = [];
-  let tooLong = -1;
-  let st: AnchorState = { cwd: root, pushed: null, frames: null };
-  const popTo = (q: number, s: AnchorState): AnchorState => {
-    if (!s.frames || s.frames.end >= q) return s; // nothing closed since: the saved state stands
-    let { cwd, pushed } = s;
-    let frames: AnchorFrame | null = s.frames;
-    while (frames && frames.end < q) { cwd = frames.cwd; pushed = frames.pushed; frames = frames.rest; }
-    return { cwd, pushed, frames };
-  };
-  for (const c of cds) {
-    st = popTo(c.index, st);
-    let { cwd, pushed, frames } = st;
-    if (c.end !== undefined && (!frames || frames.end !== c.end)) frames = { end: c.end, cwd, pushed, rest: frames };
-    if (c.popd) {
-      if (pushed) { cwd = pushed.dir; pushed = pushed.rest; }
-    } else {
-      if (c.pushd) pushed = { dir: cwd, rest: pushed };
-      const t = norm(c[1] as string);
-      if (t === '-' || isVar(t) || (cwd === null && !path.isAbsolute(t))) cwd = null;
-      else if (SIMPLE_DIR.test(t) && path.isAbsolute(cwd as string)) cwd = (cwd as string).endsWith(path.sep) ? (cwd as string) + t : (cwd as string) + path.sep + t;
-      else if (t === '..' && path.isAbsolute(cwd as string)) cwd = path.dirname(cwd as string);
-      else cwd = path.isAbsolute(t) ? path.resolve(t) : path.resolve(cwd as string, t);
-      if (cwd !== null && cwd.length > MAX_PATH) { cwd = null; if (tooLong < 0) tooLong = c.index; }
-    }
-    st = { cwd, pushed, frames };
-    at.push(c.index);
-    states.push(st);
-  }
-  const f = (index: number): string | null => {
-    let lo = 0;
-    let hi = at.length - 1;
-    let k = -1;
-    while (lo <= hi) { const mid = (lo + hi) >> 1; if ((at[mid] as number) < index) { k = mid; lo = mid + 1; } else hi = mid - 1; }
-    return k < 0 ? root : popTo(index, (states[k] as AnchorState)).cwd;
-  };
-  f.tooLong = tooLong;
-  return f;
-}
-// anchorAt(cds, index, root, norm) - the same answer through a compiled anchorer, cached per (cds, norm, root): the
-// callers query it once per write.
-const anchorCache = new WeakMap<Cd[], Map<NormFn, Map<string | null, Anchor>>>();
-export function compiledAnchor(cds: Cd[], root: string | null, norm: NormFn = unquote): Anchor {
-  let byNorm = anchorCache.get(cds);
-  if (!byNorm) anchorCache.set(cds, (byNorm = new Map()));
-  let byRoot = byNorm.get(norm);
-  if (!byRoot) byNorm.set(norm, (byRoot = new Map()));
-  let f = byRoot.get(root);
-  if (!f) byRoot.set(root, (f = anchorer(cds, root, norm)));
-  return f;
-}
-export function anchorAt(cds: Cd[], index: number, root: string | null, norm: NormFn = unquote): string | null {
-  return compiledAnchor(cds, root, norm)(index);
 }

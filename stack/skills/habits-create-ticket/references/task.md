@@ -15,7 +15,7 @@ A technical task is work that is not a bug or a user-facing feature. Supports th
 - Title
 - Description templates: Refactor / Cleanup / Upgrade / Migration, Performance, Investigation / Spike
 - Task-specific rules
-- Examples, one per task type
+- Examples - a refactor, an investigation, an extension of existing behaviour
 
 ## Title
 
@@ -172,32 +172,28 @@ Provider calls, validation, retries and logging all sit in one ~800-line `Paymen
 ```
 ## Goal
 
-Users are reporting slow product search. The root cause is unknown - needs profiling and analysis before any optimization work begins.
+Find out why product search is slow and which fixes are worth doing. Users report slow results; the cause is unknown.
 
-## Baseline / Target
+## Time-box
 
-| Metric   | Current        | Target   |
-|----------|---------------|----------|
-| p95      | Unknown        | < 500ms  |
-| p99      | Unknown        | < 1s     |
+2 days. Work stops when the time-box ends.
 
-Baseline to be established during investigation.
+## Questions to Answer
 
-## Scope
+1. What are p95 and p99 on the product search endpoint under realistic load?
+2. Where does the time go - the database queries, the filters or the caching layer?
+3. Which fixes are worth doing, and how much would each one gain?
 
-**In scope:** GET /api/products/search endpoint and its dependencies (DB queries, filters, caching layer)
-**Out of scope:** UI-side changes, other endpoints
+## Deliverable
 
-## Acceptance Criteria
-
-- [ ] Baseline metrics captured under realistic load
-- [ ] Root cause(s) identified and documented
-- [ ] Recommendations written up with estimated impact per fix
+A written summary in this ticket: the baseline metrics, the cause with its evidence, and a ranked list of fixes with the estimated gain of each.
 
 ## Notes
 
 - Check for missing indexes on product search columns first - low-effort, high-impact candidate.
 - Use Application Insights / slow query log for initial profiling.
+- The time-box is an assumption - confirm it with the team.
+- Out of scope: UI-side changes, other endpoints.
 ```
 
 **Input (from user):**

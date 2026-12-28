@@ -1,14 +1,19 @@
 // docs-session-finish.mts - the Stop ask's readers: the finish ask text, the idle spans, the dead scopes and the capture's own check.
 // A part of docs-session-command.mts.
 import fs from 'node:fs';
-import path from 'path';
+import path from 'node:path';
 import { docsSessionState } from './docs-session-state.mts';
 import type { Docs, AskRow, WarnRow, DeadRow, HookInput, DeadScope, PrefsReader, State, ScopeCache, Hit } from './docs-session-types.mts';
 import { createRequire } from 'node:module';
+import { FILES_NAMED, IDLE_EDGE_MS, IDLE_GAP_MS, TRANSCRIPT_TAIL } from './docs-session-constants.mts';
 import { saveState } from './docs-session-store.mts';
 import { askLines, warnLines } from './docs-session-pretool.mts';
 const require = createRequire(import.meta.url);
-const FILES_NAMED = 4;
+// The warning block leads, the ask block follows - never merged into a single confusing one, and the
+// warning never borrows a command from its neighbour, because none of the lines it prints comes from
+// askLines. An ask can be discharged with one reply ('docs ok') and ends the turn as far as a reader can
+// tell; a warning can never be discharged at all. Printing it after that affordance would let a reader who
+// answers the ask stop reading before ever reaching it, so the undischargeable half comes first.
 export function finishAsk(docs: Docs, files: string[], asks: AskRow[], warnings: WarnRow[] = [], closing: string[] = [], dead: DeadRow[] = []): string {
   const named = `${files.slice(0, FILES_NAMED).join(', ')}${files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : ''}`;
   const parts = [`Docs check: you changed ${named}`];
@@ -21,14 +26,12 @@ export function finishAsk(docs: Docs, files: string[], asks: AskRow[], warnings:
 // The IDLE spans of this session: gaps of at least 10 minutes between two consecutive transcript rows, when no model
 // call and no tool of this session ran. An unclaimed change whose file was last written well inside one was made
 // outside the session - the user's own edit in an IDE during a break (audit 2026-10-11 SD09, session 5e550018: 'you
-// changed Directory.Build.props' for a version bump made in a 4h33m gap). The newest 32MB of the transcript is read; a
+// changed Directory.Build.props' for a version bump made in a 4h33m gap). The newest TRANSCRIPT_TAIL of the transcript is read; a
 // file written within 30s of either edge, or with no transcript, stays the session's.
-const IDLE_GAP_MS = 10 * 60 * 1000;
-const IDLE_EDGE_MS = 30 * 1000;
 function idleSpans(transcriptPath: string): [number, number][] {
   try {
     const size = fs.statSync(transcriptPath).size;
-    const from = Math.max(0, size - 32 * 1024 * 1024);
+    const from = Math.max(0, size - TRANSCRIPT_TAIL);
     const fd = fs.openSync(transcriptPath, 'r');
     const buf = Buffer.alloc(size - from);
     try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); }
@@ -51,9 +54,16 @@ export function changedWhileIdle(root: string, files: string[], transcriptPath: 
   }
   return out;
 }
+// Work this session launched that is still out at Stop, from the harness's own registry - the Stop payload's
+// `background_tasks` (code.claude.com/docs/en/hooks, 'Stop input': empty when nothing is in flight; the stop contract
+// reads the same field). Any unsettled entry counts: a watch that resumes the build is a pause the ask waits out. No
+// registry in the payload (an older Claude Code) reads as none, the old behaviour.
 const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;
 export const liveBackgroundWork = (input: HookInput): boolean => input.hook_event_name === 'Stop' && Array.isArray(input.background_tasks)
   && input.background_tasks.some((t) => t && typeof t === 'object' && !SETTLED_STATUS.test(String(t.status || '')));
+// A code or architecture preference entry whose Scope: reaches no file (D4 of the docs-watch spec): the capture's own
+// reader decides (deadScopes of the capture-preferences skill, loaded below). The user's words are never rewritten - the
+// close names the entry. No copy, a throw or no row adds nothing.
 export function deadScopeRows(root: string): DeadScope[] {
   deadScopeRows.load();
   if (!docsSessionState.prefsReader || typeof docsSessionState.prefsReader.deadScopes !== 'function' || typeof docsSessionState.prefsReader.scopeOf !== 'function') return [];

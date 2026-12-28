@@ -5,14 +5,14 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { verdictOf, blockText, askText } from '../scripts/hook-test-env.mts';
-import { present, project, run, ledger, typed, call, say, transcript, stop } from './guard-stop-method-fixture.mts';
+import { present, project, run, ledger, typed, call, say, transcript } from './guard-stop-method-fixture.mts';
 import type { Row, Env, Result } from './guard-stop-method-fixture.mts';
 
 // This file's own id counter, far above the fixture's, so an ask's tool_use_id never meets a transcript row's.
 let n = 1000000;
 
 // 2026-11-10 (the user's report on 2.9.0, task-solve): the user met a stop's ask with a question, and the same ask came
-// back with the answer. While that question is open (guard-stop-contract.js userQuestion), the SAME ask re-sent is denied
+// back with the answer. While that question is open (guard-stop-contract-turn.mts userQuestion), the SAME ask re-sent is denied
 // ONCE per (ask, question) pair - answer in prose and end the turn - and the identical second send goes out (the valve).
 {
     const Q = 'Which follow-up?';
@@ -74,6 +74,15 @@ let n = 1000000;
         assert.strictEqual(verdictOf(nobody), 'deny', nobody.stdout + nobody.stderr);
         assert.match(blockText(nobody), /Re-send the ask with these questions/);
         assert.strictEqual(JSON.parse(nobody.stdout).hookSpecificOutput.additionalContext, undefined);
+    });
+
+    // Hooks audit 2026-12-25: the fix took the line break beside a dash with it, and a list of options became one line.
+    test('a dash that opens a line is fixed in its line: the ask keeps its line breaks', () => {
+        const root = project();
+        const question = 'Which fix first?\n\u2014 the cache\n\u2014 the docs \u2014 short';
+        const r = run(root, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'sess-lines', tool_use_id: `t-${++n}`, transcript_path: transcript(root, [typed('clean up'), say('ok')]),
+            tool_input: { questions: [{ question, header: 'Fix', options: [{ label: 'The cache (Recommended)', description: 'x' }, { label: 'The docs', description: 'y' }] }] } });
+        assert.strictEqual(JSON.parse(r.stdout).hookSpecificOutput.updatedInput.questions[0].question, 'Which fix first?\n - the cache\n - the docs - short');
     });
 
     test('a B61 ask writes one hook-blocks row', () => {

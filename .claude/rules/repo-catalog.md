@@ -19,7 +19,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   one set `off` or `user-invocable-only` hits a skill a shipped rule still sends the model to - 2.1.5 audit
   M75) - and every rule is a library copy in
   `.alfred/stack/rules` the same way (`scripts/install/library.mts`, each copy's hash in the stamp; workspace stage 4c moved
-  it from `.claude/rules`, and the `rules-session.js` loader sends it), because a
+  it from `.claude/rules`), with a marked native copy in `.claude/rules` that Claude Code loads itself (2026-11-23), because a
   plugin skill is locked on and only a project copy can be switched off per project (measured, the
   2026-09-24 library test). `scripts/library-check.js` reports drift and staleness for validate and
   status. A folder already under a catalog skill name that the stamp does not record (a library hash or a
@@ -40,7 +40,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
 
 - `stack/AGENTS.template.md` - the stack-neutral per-project skeleton a consuming project's
   `AGENTS.md` is filled in from (seeded to `.claude/AGENTS.md`, only when the project has no AGENTS.md or CLAUDE.md - the root
-  `AGENTS.md` on init's place answer, `--instructions-at root`, which with `claude` also moves an existing AGENTS.md /
+  `AGENTS.md` on init's place answer, `--instructions-at root`, or with no answer where the project names Cursor; the flag, which with `claude` also moves an existing AGENTS.md /
   CLAUDE.md between the two places on init's or configure's ask; the ledger's `AGENTS.md` row is read where the seed sits,
   `seeds.seededAgentsMdPath`; a root AGENTS.md the project owns is checked and improved in place, never overwritten; an unedited `.claude/CLAUDE.md` an
   earlier release seeded is moved by a flag-less `update`, an edited one named with its `mv` command (a run carrying the name
@@ -100,7 +100,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   SubagentHandback when its tools include it, else its last message (`verifier-memory-before-report`);
   `tests/seat-grants.test.mts` holds the grants. No seat names a server since 2.10.1; check 59 fails any plugin spelling, and check 67 a retired server id in a seat
   body.
-  Pins: resolvers `sonnet`/`high`, designers `opus`/`xhigh`, verifiers `sonnet`/`xhigh`, implementers
+  Pins: resolvers `sonnet`/`high`, designers `opus`/`medium` (the user's choice of 2026-11-21, no A/B yet), verifiers `sonnet`/`xhigh`, implementers
   `sonnet`/`medium`, support seats `sonnet`, and three read-only reasoners on `opus` - `issue-diagnoser-ci`
   `high`, `issue-diagnoser-runtime` and `security-auditor` `xhigh` (the reasons, and the A/B the designer and reasoner pins still lack, in
   `stack/skills/task-solve-cross/references/model-routing.md`). Turn caps (`maxTurns`, 2.1.6 M59 - a runaway
@@ -119,7 +119,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   test-coverage-quality part (`quality/COVERAGE-QUALITY.md`, 2026-10-29: one skill, a topic word per part, a chain of all three behind one ask), and the awareness to `capture-awareness` (the user's ruling of 2026-10-16 merged the three captures that wrote
   the inventory rule, the run book and the sibling doc: `awareness/AGENTS-AWARENESS.md`, `awareness/RUN-AND-DEBUG-AWARENESS.md` (`PROJECT-AWARENESS.md`, its legacy name)
   and `awareness/RELATED-PROJECTS-AWARENESS.md`, plus ONE rule `alfred-awareness.md` whose `@` imports load all three at
-  every session start - an older install's docs and rules are moved by `docs.migrateAwareness`; the run book says how to build, start, reach, log into and hand-check the app, which the
+  every session start - an older install's docs and rules are moved by `docs-architecture.mts migrateAwareness`; the run book says how to build, start, reach, log into and hand-check the app, which the
   ten verifiers, `issue-diagnoser-runtime`, `evidence-gatherer` and `integration-reviewer` follow
   before they run it, reading the file only when it is not in context, pinned as `run-book-read-first`); never in a build flow).
   `task-solve-cross` is the single entry-point orchestrator (single-stack vertical per
@@ -127,10 +127,12 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   `integration-reviewer`; two tasks sharing a directory run as `isolation: "worktree"` seats, which
   branch from HEAD because the installer seeds `worktree.baseRef: "head"` add-only, and fan in as an
   uncommitted `git apply`).
-- `stack/rules/` - eighteen single-job rules, each a library copy in `.alfred/stack/rules/` (stage 4c), sent by the
-  loader; the generated rules and the canary seed `.claude/rules/alfred-rules.md` (a native rule saying when the loader's
-  blocks are missing) stay in `.claude/rules/`. Six always-on `alfred-*.md`
-  (no `paths:`): interaction, quality-gates, security, preferences (a pointer to the four preferences docs and
+- `stack/rules/` - eighteen single-job rules, each a library copy in `.alfred/stack/rules/` (stage 4c) plus a marked
+  native copy in `.claude/rules/` that Claude Code loads itself (`scripts/install/native-rules.mts`); the loader sends an
+  always-on rule only while it has no native copy. On the copy route alone (Cursor runs the plugin's rows as a bare `node`), a Cursor start gets every rule, path rules included, that has no marked
+  `.cursor/rules/<name>.mdc` copy in the opened project. The generated rules and the canary seed
+  `.claude/rules/alfred-rules.md` (a native rule saying when a stack rule is missing) are in `.claude/rules/` alone. Six always-on `alfred-*.md`
+  (no `paths:`): interaction, quality-gates, security, preferences (a pointer to the five preferences docs and
   when each is read - the git lines live in the seeded `GIT-PREFERENCES.md`, the commit checkpoint itself is the
   `habits-commit-checkpoint` skill; the installer stamps the root over its `__DOCS_ROOT__` too), navigation, docs-root (always `<data root>/docs` since 2.8.0 - `ALFRED_CODE_DOCS_PATH` is retired, a leftover
   read first for the 2.x line and moved and removed by update; the installer stamps the root over `__DOCS_ROOT__` on
@@ -155,5 +157,5 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   (`agent-capabilities`, `related-context`, `architecture`, `run-book`) are MOVED with their content kept
   (`selection.moveGeneratedRules`, before the docs-root re-stamp) because their captures never re-run by themselves - a
   file already there under the new name wins and the old one is named; `meta/migrations.json` is not the route, its file
-  entries are remove-only and applied by the update command. Readers that outlive the update carry both names for
-  the 2.x line (`memory.js` related-projects, the preflight's policy-rev row). A new rule is named `alfred-<job>.md`.
+  entries are remove-only and applied by the update command. A reader that outlives the update carries both names for
+  the 2.x line (the preflight's policy-rev row). A new rule is named `alfred-<job>.md`.

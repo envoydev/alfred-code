@@ -8,15 +8,25 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import type { GuardResult, Prelude, Verdict, VerdictRecord } from './shell-guards-types.mts';
+import { CACHE_FILE_MODE, CACHE_PREFIX, CREATE_ONLY, ENDS_AT_LOAD, GUARD_NESTED_ENV, GUARD_PARAMS, PROTECTIVE, WRITABLE_BY_OTHERS } from './shell-guards-runner-constants.mts';
 const require = createRequire(import.meta.url);
 
 // the process globals a guard's block leaves behind (hook-prelude.mts blockVerdict) and the dispatcher's own, typed as optional so each can be deleted
 export const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string>; GUARD_START?: number } = global;
-// The guards whose exit 2 ends the run where it stands (2.1.5 M2) - hook-prelude.mts PROTECTIVE's shell members,
-// spelled here so a dispatcher running without the prelude keeps the rule.
-export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command']);
 
 // ---- one guard, in-process ----------------------------------------------------------------------
+const guardOf = (file: string): string => path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, '');
+// Such a command also goes on without a shared reader that does not load, so its entry is what runs then: it asks.
+function readersLoad(file: string): boolean
+{
+    try
+    {
+        const beside = createRequire(file);
+        return typeof beside('./hook-prelude.mts').blockVerdict === 'function' && typeof beside('./shell-writes.mts').scanShell === 'function';
+    }
+    catch { return false; }
+}
+
 // A guard's exit, thrown through its own stack so nothing after `process.exit` runs. Not an Error: a
 // guard's generic `catch (e)` has no message to act on, and whatever it tries after an exit is dropped.
 class GuardExit
@@ -31,17 +41,11 @@ class GuardExit
 // reads a stale entry; a rejected or unreadable entry is a plain compile, and the entry is written once, after the guard
 // ran, so it holds the functions the run compiled. A `-command.mts` and the helpers take Node's own compile cache, which
 // the thin entry turns on. Any failure here is a plain compile: the cache only saves time.
-const CACHE_PREFIX = 'alfred-v8-';
-const GUARD_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 // An entry is code V8 runs after checking only the LENGTH of the source against it (replayed in the hooks audit of
 // 2026-11-19: data built from another text of the same length ran in the guard's place), under a key any reader of the
 // plugin can compute. So an entry is read only where this user owns it and no other account can write it - where every
 // account shares the temp dir (Linux /tmp) another one could plant it first - and is written for its owner alone.
 // Windows has no uid (`uid` undefined), and gives each user a temp dir of its own.
-const CACHE_FILE_MODE = 0o600;
-const WRITABLE_BY_OTHERS = 0o022;
-// 'wx' creates the file or fails: a link or a file already at the save's tmp name is never written through (B11-C3).
-const CREATE_ONLY = 'wx';
 export function trustedCacheEntry(stat: Pick<Stats, 'isFile' | 'uid' | 'mode'>, uid: number | undefined): boolean
 {
     if (!stat.isFile()) return false;
@@ -84,13 +88,12 @@ function compileGuard(file: string, source: string): { fn: Function; save: () =>
     }
 }
 
-function restoreEnv(snapshot: NodeJS.ProcessEnv)
+function restoreEnv(snapshot: NodeJS.ProcessEnv): void
 {
     for (const key of Object.keys(process.env)) if (!Object.hasOwn(snapshot, key)) delete process.env[key];
     for (const [key, value] of Object.entries(snapshot)) if (process.env[key] !== value) process.env[key] = value;
 }
 
-const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';
 // The class and route a guard's block left on `global.BLOCK_VERDICT`; null where it wrote none.
 function verdictOf(record: VerdictRecord | null | undefined): Verdict | null
 {
@@ -180,22 +183,40 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         // A PROTECTIVE guard whose command file does not load (a syntax error, say) runs its thin entry by the compile route
         // instead: that entry asks for a risky command where nothing could read it, and an import error would end the run
         // as a non-blocking message with the call let through. Another guard keeps the failure as it was.
-        let loaded: { ran?: Promise<unknown> } | null = null;
-        if (code)
+        // An empty or cut command file imports with nothing in it. Where the entry checks for a whole file (its source, read
+        // above, names `LOADED_WHOLE`) an import without the marker is not loaded: the guard is run by the compile route,
+        // which asks. Its main waits for the marker, so nothing has read the payload. The one exception is a command file of
+        // the version before, left by an update that stopped half way: it has `ran` and never heard of the marker, its main
+        // has started, and its own verdict counts. A file of this version declares the marker above `ran`.
+        let loaded: { ran?: Promise<unknown>; LOADED_WHOLE?: boolean } | null = null;
+        if (code && (!ENDS_AT_LOAD.has(guardOf(file)) || readersLoad(file)))
         {
-            try { loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns)); }
+            try
+            {
+                loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns));
+                const older = loaded !== null && 'ran' in loaded && !('LOADED_WHOLE' in loaded);
+                if (ENDS_AT_LOAD.has(guardOf(file)) || (source.includes('.LOADED_WHOLE') && !older && loaded?.LOADED_WHOLE !== true)) loaded = null;
+                // an entry that asks for `ran` itself (the credential guard's) takes a command without a promise there for
+                // unloaded here too: a file cut near its end gives it a boolean
+                if (loaded && source.includes("'ran' in module.exports") && typeof loaded.ran?.then !== 'function') loaded = null;
+            }
             catch (importError)
             {
-                if (file.endsWith('.mts') || !PROTECTIVE.has(path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, ''))) throw importError;
+                const fallback = PROTECTIVE.has(guardOf(file)) || ENDS_AT_LOAD.has(guardOf(file));
+                if (importError instanceof GuardExit || file.endsWith('.mts') || !fallback) throw importError;
             }
         }
         if (loaded)
         {
             if (loaded.ran) await loaded.ran;
+            // an empty command file loads with nothing in it: the guard is as good as missing
+            else if (code && !Object.keys(loaded).length && !saved.read(code, 'utf8').trim()) result.missing = true;
         }
         else
         {
             compiled = compileGuard(file, source);
+            // an import that judged nothing may have read the call: the entry reads it again
+            stdinRead = false;
             compiled.fn.call(mod.exports, mod.exports, req, mod, file, path.dirname(file));
         }
         // Fell off the end: the process would exit with whatever exitCode it set.

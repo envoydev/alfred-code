@@ -191,6 +191,21 @@ test('agent-models: entries lists each applied entry with where it came from', (
     assert.deepStrictEqual(entries({ start: at('ws/api'), env: { ...env, ALFRED_CODE_WORKSPACE: '0' }, host: 'claude' }).applied.map((r) => r.from), ['here']);
 });
 
+test('agent-models: a UTF-16 file reads, and a file that cannot be read is named as that', () =>
+{
+    const { at } = fixture();
+    const file = at('ws/.alfred/agents.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from(`\uFEFF${JSON.stringify({ claude: { agents: { ok: { model: 'sonnet' } } } })}`, 'utf16le'));
+    assert.deepStrictEqual(readFile(file).hosts.claude?.agents, { ok: 'sonnet' });
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    const read = readFile(file);
+    assert.strictEqual(read.state, 'garbage');
+    assert.match(read.problems.join('\n'), /^cannot be read \(E[A-Z]+\) - the file is ignored$/);
+    assert.deepStrictEqual(entries({ start: at('ws/api'), env, host: 'claude' }).problems, [{ from: '..', text: read.problems[0] }], 'named from below');
+});
+
 test('agent-models: a member\'s unreadable file is named from below', () =>
 {
     const { at, putText } = fixture();

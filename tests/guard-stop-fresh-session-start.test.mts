@@ -104,7 +104,7 @@ test('communication-reminder: a verbatim-repeated prompt is an ambiguity signal,
 // The auto-run start contract names the session's permission mode (stack auto-run overnight, step 4)
 // ---------------------------------------------------------------------------------------------
 test('the permission line, one case per mode', () => {
-  const away = "While you are away, the stack answers build calls and parks the rest; Shift+Tab to auto before you leave lets Claude Code's classifier answer instead. A prompt in the first 10 minutes after your last message still waits: answer it before you leave.";
+  const away = "While you are away, the stack answers build calls and parks the rest; Shift+Tab to auto before you leave lets Claude Code's classifier answer instead. A prompt in the first 10 minutes after your last message or answer still waits: answer it before you leave.";
   const prompts = (mode: string) => `Permissions (${mode}): calls no allow rule covers will prompt. ${away}`;
   assert.equal(permissionModeLine('default'), prompts('default'));
   assert.equal(permissionModeLine('acceptEdits'), prompts('acceptEdits'));
@@ -119,6 +119,10 @@ test('the permission line, one case per mode', () => {
   for (const bad of ['auto).\n!! do X', 'x'.repeat(50), '', 'a'.repeat(33), 'auto mode'])
     assert.equal(permissionModeLine(bad), prompts('default'), `${JSON.stringify(bad.slice(0, 20))} reads as absent`);
   assert.equal(permissionModeLine('a'.repeat(32)), `Permissions (${'a'.repeat(32)}).`, 'a word of 32 letters is kept');
+  // by who is there: the clock is the text above; `away` drops the 10-minute sentence, since no prompt waits then
+  assert.equal(permissionModeLine('default', 'clock'), prompts('default'));
+  assert.equal(permissionModeLine('default', 'away'), "Permissions (default): calls no allow rule covers will prompt. While you are away, the stack answers build calls and parks the rest; Shift+Tab to auto before you leave lets Claude Code's classifier answer instead.");
+  assert.equal(permissionModeLine('default', 'present'), 'Permissions (default): calls no allow rule covers will prompt. You are present, so each prompt waits for you and nothing is parked.');
 
   // through the hook: a typed /mode-auto-run request carries the line, word for word, in its contract
   const tp = transcript('perm-line', [{ type: 'user', message: { role: 'user', content: 'start' } }]);
@@ -161,15 +165,16 @@ test(`the permission line fails soft: with its ${label} absent the guard still a
   assert.doesNotMatch(ctxOf(start), /Permissions/, 'the line is left out');
 });
 
-// Both flat siblings are carried to a copy-route install and to lint's engine list: a sibling left out of either list is a file the
+// Both flat siblings are carried to a copy-route install and to lint's list of copied files, which reads the installer's: a sibling left out is a file the
 // copy route never writes, which the soft load above would hide.
 test('HOOK_MODULES and lint carry both permission-line siblings', async () => {
   const { HOOK_MODULES } = await import('../scripts/install/alfred-code-command.mts');
-  const lint = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'lint-skills.mts'), 'utf8');
+  const { copiedHookFiles } = await import('../scripts/lint-hooks-entry/effects.mts');
+  const listed = copiedHookFiles();
   const siblings = fs.readdirSync(HOOKS).filter((name) => name.startsWith('guard-fresh-session-start-') && name.endsWith('.mts'));
   assert.deepStrictEqual(siblings.filter((n) => n.includes('permissions')).sort(), [...NO_CONSTANTS, ...NO_MODULE].sort());
   for (const name of siblings) {
     assert.ok(HOOK_MODULES.includes(name), `HOOK_MODULES lacks ${name}`);
-    assert.ok(lint.includes(`'${name}'`), `lint's engine list lacks ${name}`);
+    assert.ok(listed.has(name), `lint's list of copied hook files lacks ${name}`);
   }
 });

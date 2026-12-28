@@ -9,6 +9,7 @@ import * as keep from '../workspace-include/keep.mts';
 import * as select from '../workspace-include/select.mts';
 import * as stamp from './stamp-command.mts';
 import * as ws from './workspace.mts';
+import { relPosix } from '../core/paths.mts';
 
 type Env = NodeJS.ProcessEnv;
 type WorkspaceRead = ReturnType<typeof ws.readWorkspace>;
@@ -26,7 +27,8 @@ const lineOf = (entry: IgnoreEntry) => `${entry.category} ${entry.name}`;
 const isEntry = (line: string) => recordFile.isIgnoreEntry(...(line.split(' ') as [string, string]));
 const childRoot = (root: string, rel: string) => path.join(root, ...rel.split('/'));
 const ignoresOf = (root: string, rels: string[], env: Env | undefined) => Object.fromEntries(rels.map((rel) => [rel, ws.readWorkspace(childRoot(root, rel), { env }).view.ignores.map(lineOf)]));
-const ownPicksOf = (root: string) => { const file = stamp.stampFiles({ projectRoot: root }).read; return (file && stamp.readOwnPicks(file)) || []; };
+/** The items the stamp of a project records as its own picks. */
+export const ownPicksOf = (root: string): string[] => { const file = stamp.stampFiles({ projectRoot: root }).read; return (file && stamp.readOwnPicks(file)) || []; };
 
 // Each readable record at or below `top`: the `subtree()` rows, the records ({ root, rel, view }) and each record's view by its row.
 export function recordsBelow(top: string, { env, dataRoot, log = quiet }: BelowOptions)
@@ -89,7 +91,7 @@ export function asideRows(top: string, { env, dataRoot }: BelowOptions)
     return select.asideRows(rows, viewsByParent);
 }
 
-const relOf = (top: string, root: string) => path.relative(top, root).split(path.sep).join('/') || '.';
+const relOf = (top: string, root: string) => relPosix(top, root) || '.';
 const keptSummary = (keptFor: Record<string, string[]>) => Object.entries(keptFor).map(([rel, lines]) => `${rel} keeps ${lines.join(', ')}`).join('; ') || 'none left';
 
 // Writes each record's new kept lines, after the run's lock is released, and names each write (a set-aside middle root's record

@@ -22,7 +22,7 @@ import type { Payload, Prelude, ShellEntry, ShortLink } from './guard-secret-val
 import { ENTRY_FILE, docsRootEnv } from './guard-secret-value-base.mts';
 import { eventIs, msOr } from './guard-secret-value-collect.mts';
 import { anchorDirs, candidatePaths, realOf, resolveFile } from './guard-secret-value-paths.mts';
-import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_EDIT_TOOL, FS_READ_TOOL, MASKER_FLOOR, RESOURCE_TOOL, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, resourceFile, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile, grepWalkRefusal } from './guard-secret-value-scan.mts';
+import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_EDIT_TOOL, FS_READ_TOOL, MASKER_FLOOR, RESOURCE_TOOL, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, resourceFile, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, unledFile, walkCredentialFile, grepWalkRefusal } from './guard-secret-value-scan.mts';
 import { dataRootRel, sensitiveChain } from './guard-secret-value-stores.mts';
 import { HOME_CREDENTIALS, secretIn } from './guard-secret-value-text.mts';
 import { KEY_FILE, LEGACY_SECRETS_FILE, SECRET_SHAPE, TEMPLATE_FILE, baseOf, embeddedCredential, isLive, storeValueMasked } from './guard-secret-value-words.mts';
@@ -50,6 +50,7 @@ if (IS_MAIN) {
   let off = false;
   try {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+    if (typeof prelude.envOf !== 'function') throw new Error('an empty prelude is a missing one');
     guardSecretValueState.envOf = prelude.envOf;
     // The twin yield waits for the payload's session (E-batch final review M1): a twin wired mid-session never stands it down.
     off = prelude.standDown('guard-secret-value', undefined, undefined, { twin: false });
@@ -70,9 +71,16 @@ const homeDir = () => { try { return os.homedir() || process.env.HOME || ''; } c
 // The module itself too: its one variable reader (`shellVars`, audit 2026-10-30 a0) expands what KNOWN_VARS does not bind.
 // null while the module is absent, and in an import that does not run the hook: shell-writes.mts loads hook-prelude.mts,
 // whose load applies the project's variables to process.env. The shell route below reads `!shellWrites` before it uses any of it.
+// A module that loads without one of the functions the guard calls, an empty one among them, counts as absent.
+const READERS = ['nativePath', 'isShellTool', 'parseShell', 'scanShell', 'commandWords', 'carriedScripts', 'newRun', 'anchorAt', 'shellVars',
+  'heredocsOf', 'blankHeredocs', 'heredocSubstitutions', 'heredocVerbatim', 'printedFiles', 'dequote'] as const;
 guardSecretValueState.shellWrites = null as unknown as typeof import('./shell-writes.mts');
 if (IS_MAIN) {
-  try { guardSecretValueState.shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); ({ nativePath: guardSecretValueState.nativePath } = guardSecretValueState.shellWrites); } catch { /* an install without it */ }
+  try {
+    guardSecretValueState.shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts');
+    if (READERS.every((name) => typeof guardSecretValueState.shellWrites[name] === 'function')) ({ nativePath: guardSecretValueState.nativePath } = guardSecretValueState.shellWrites);
+    else guardSecretValueState.shellWrites = null as unknown as typeof import('./shell-writes.mts');
+  } catch { /* an install without it */ }
 }
 guardSecretValueState.HOME = homeDir();
 guardSecretValueState.payload = undefined!; // set below; resolveFile reads its cwd
@@ -256,7 +264,8 @@ const refuse = (cls: string, msg: string, route?: string) => blockCall(guardSecr
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
 // string `command` - so a protective gate never goes quiet for want of a module.
 let isShellTool: (name?: unknown) => boolean = () => typeof input.command === 'string';
-try { ({ isShellTool } = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* see above */ }
+if (guardSecretValueState.shellWrites) ({ isShellTool } = guardSecretValueState.shellWrites);
+else try { const shell = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); if (typeof shell.isShellTool === 'function') ({ isShellTool } = shell); } catch { /* see above */ }
 // SHORT-LIVED LINKS (hook-prelude.mts shortLivedLinks, the user's ruling 2026-10-14): a token in a link's query whose
 // link states an hour or less - a Jira media `?token=<JWT>`, an S3 presigned URL - is that link's own capability, and a
 // FETCH of it sends it only to the host that issued it. So a command whose every step naming such a token is a fetch OF
@@ -265,7 +274,10 @@ try { ({ isShellTool } = require(pathMod.join(import.meta.dirname, 'shell-writes
 // header keeps the block). Without the prelude nothing is short-lived: the check blocks as it always did.
 let shortLivedLinks: (raw: string) => ShortLink[] = () => [];
 let withoutShortLived: (text: string) => string = (text) => text;
-try { ({ shortLivedLinks, withoutShortLived } = require(pathMod.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts')); } catch { /* blocks as before */ }
+try {
+  const prelude = require(pathMod.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts');
+  if (typeof prelude.shortLivedLinks === 'function' && typeof prelude.withoutShortLived === 'function') ({ shortLivedLinks, withoutShortLived } = prelude);
+} catch { /* blocks as before */ }
 function shortLivedFetch(raw: string): ShortLink[] | null {
   const links = shortLivedLinks(raw);
   if (!links.length || SECRET_SHAPE.test(withoutShortLived(raw))) return null;
@@ -342,15 +354,19 @@ if (isShellTool(guardSecretValueState.payload.tool_name)) {
       : `read a file's values masked: node "${ENTRY_FILE}" --redacted "<file>", or its presence: node "${ENTRY_FILE}" --presence "<file>" [KEY ...]`;
     refuse('route', carried, route);
   }
-  const left = { n: 64 };
+  const seen: Map<string, string[]> = new Map(); // what each word was found to name, so each different one is read once
   const named: Map<ShellEntry, string[]> = new Map();
-  const namedOf = (e: ShellEntry) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return named.get(e) as string[]; };
+  const namedOf = (e: ShellEntry) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, seen)); return named.get(e) as string[]; };
   const deny = (branch: string, file: string, why: string, route: string = `node "${ENTRY_FILE}" --redacted "${file}"`) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, route); };
   if (coreMode(guardSecretValueState.payload)) {
+    const denyCore = (f: string) => deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, (guardSecretValueState.payload.tool_input || {}).run_in_background === true ? 'run it in the foreground (its output comes back masked)' : undefined);
     for (const e of sh) {
       const f = namedOf(e)[0];
-      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, (guardSecretValueState.payload.tool_input || {}).run_in_background === true ? 'run it in the foreground (its output comes back masked)' : undefined);
+      if (f) denyCore(f);
     }
+    const { file, partial } = unledFile(sh, raw, cwd);
+    if (file) denyCore(file);
+    if (partial && !ctx.onCursor) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '# credential guard: the search for the credential files this command names stopped at its limit - a file it did not read may hold a value.' } }));
     process.exit(0);
   }
   for (const e of sh) {
@@ -379,7 +395,7 @@ function askOrDeny(file: string, key: string) {
   const what = `holds a credential under \`${key}\``;
   const presence = `node "${ENTRY_FILE}" --presence "${file}" [KEY ...]`;
   let nobody = true; // no prelude reads as nobody: deny
-  try { nobody = !(require('./hook-prelude.mts') as Prelude).canAsk(guardSecretValueState.payload, process.env); } catch { /* no prelude: deny */ }
+  try { const p = require('./hook-prelude.mts') as Prelude; nobody = !p.canAsk(guardSecretValueState.payload, process.env) || typeof p.blockVerdict !== 'function'; } catch { /* no prelude: deny */ }
   if (nobody) refuse('route', `Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`, presence);
   // The exit wrapper writes this block's ONE row - the decision, the class and the call id - with this branch as its detail;
   // the stop contract reads an ask there as the consent to the Read (askedExposure).
@@ -489,4 +505,6 @@ if (guardSecretValueState.payload.tool_name === 'Grep') {
 process.exit(0);
 }
 
+// for the entry, where the run rejects: the payload it read, to tell which event it answers
+export const lastPayload = (): Payload => guardSecretValueState.payload;
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;

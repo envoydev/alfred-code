@@ -8,7 +8,7 @@ import test from 'node:test';
 import { createRequire } from 'node:module';
 import { ROW } from '../scripts/library-check/constants.mts';
 import { layoutRows } from '../scripts/library-check/layout-rows.mts';
-import type { LayoutFacts, RuleFacts } from '../scripts/library-check/layout-rows.mts';
+import type { LayoutFacts, RuleFacts } from '../scripts/library-check/types.mts';
 import { POSIX_ONLY, seedRun, outAt } from '../scripts/seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -93,6 +93,82 @@ test('native-rule-unpicked: a marked file of a rule this level no longer picks f
     const r = broken((repo) => fs.writeFileSync(at(repo, '.claude', 'rules', 'alfred-ghost.md'), nativeRules.withMarker('# ghost\n')));
     assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-ghost\.md - .*update/m, r.out);
     assert.equal(r.code, 1);
+});
+
+// Agent targets, Task 8: with Claude Code left out the installer writes no native copy, so the check must not ask for one.
+// The saved choice goes into the file the install left (variables.json), where the reader looks first.
+const saveAgents = (repo: string, value: string): void =>
+{
+    const file = at(repo, '.alfred', 'variables.json');
+    const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> : {};
+    fs.mkdirSync(at(repo, '.alfred'), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...data, Agents: value }, null, 2)}\n`);
+};
+test('native-rule-missing: with ALFRED_CODE_AGENTS=cursor a picked rule with no native file is no finding', POSIX_ONLY, () =>
+{
+    const r = broken((repo) => { for (const f of fs.readdirSync(at(repo, '.claude', 'rules'))) fs.rmSync(at(repo, '.claude', 'rules', f)); saveAgents(repo, 'cursor'); });
+    assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
+    assert.deepEqual(rowsOf(r.out), [], r.out);
+});
+test('native-rule-missing: with the key absent, or malformed, a missing native copy is still a finding', POSIX_ONLY, () =>
+{
+    for (const value of [null, 'Cursor'])
+    {
+        const r = broken((repo) => { fs.rmSync(at(repo, '.claude', 'rules', 'alfred-security.md')); if (value) saveAgents(repo, value); });
+        assert.match(r.out, /^native-rule-missing: \.claude\/rules\/alfred-security\.md - /m, `${value}: ${r.out}`);
+    }
+});
+test('native-rule-unpicked: with ALFRED_CODE_AGENTS=cursor a marked copy left from an earlier run is one finding update clears', POSIX_ONLY, () =>
+{
+    const r = broken((repo) => saveAgents(repo, 'cursor'));
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - .*update/m, r.out);
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - a native file of a rule, and Claude Code is not served here \(ALFRED_CODE_AGENTS\); \/alfred-code:update removes it$/m, r.out);
+    assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
+});
+test('native-rule-unpicked: with Claude Code not served, a copy git tracks or cannot answer for is no row', POSIX_ONLY, () =>
+{
+    const git = (repo: string, ...a: string[]): void => void execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+    const ghost = (repo: string): void => fs.writeFileSync(at(repo, '.claude', 'rules', 'alfred-ghost.md'), nativeRules.withMarker('# ghost\n'));
+    const tracked = broken((repo) =>
+    {
+        git(repo, 'init', '-q');
+        git(repo, 'add', '-f', '.claude/rules/alfred-security.md');
+        ghost(repo);
+        saveAgents(repo, 'cursor');
+    });
+    assert.doesNotMatch(tracked.out, /alfred-security\.md/, tracked.out);
+    assert.match(tracked.out, /^native-rule-unpicked: \.claude\/rules\/alfred-ghost\.md - /m, tracked.out);
+    // A `.git` git cannot follow: the probe fails, so no copy is known to be untracked.
+    const unanswered = broken((repo) => { fs.rmSync(at(repo, '.git'), { recursive: true, force: true }); fs.writeFileSync(at(repo, '.git'), 'gitdir: nowhere\n'); saveAgents(repo, 'cursor'); });
+    assert.doesNotMatch(unanswered.out, /native-rule-unpicked/, unanswered.out);
+});
+test('native-rule-unpicked: a marked file of a rule no longer picked keeps the unpicked reason while Claude Code is served', POSIX_ONLY, () =>
+{
+    const r = broken((repo) => fs.writeFileSync(at(repo, '.claude', 'rules', 'alfred-ghost.md'), nativeRules.withMarker('# ghost\n')));
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-ghost\.md - a native file of a rule this project no longer picks/m, r.out);
+});
+test('native-rule-missing: a cursor value in an unmoved data folder reads as the installer reads it', POSIX_ONLY, () =>
+{
+    // The stamp names an older data folder (var/data) that holds the saved choice: the installer reads it there, so no native copy is wanted.
+    const r = broken((repo) =>
+    {
+        fs.mkdirSync(at(repo, 'var', 'data'), { recursive: true });
+        fs.writeFileSync(at(repo, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+        fs.appendFileSync(stampOf(repo), 'data-root: var/data\n');
+        for (const f of fs.readdirSync(at(repo, '.claude', 'rules'))) fs.rmSync(at(repo, '.claude', 'rules', f));
+    });
+    assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
+    assert.deepEqual(rowsOf(r.out), [], r.out);
+});
+test('native-rule-unpicked: a cursor value in an unmoved data folder makes the marked copies one finding each', POSIX_ONLY, () =>
+{
+    const r = broken((repo) =>
+    {
+        fs.mkdirSync(at(repo, 'var', 'data'), { recursive: true });
+        fs.writeFileSync(at(repo, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+        fs.appendFileSync(stampOf(repo), 'data-root: var/data\n');
+    });
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - /m, r.out);
 });
 
 test('link-missing: a picked skill with no link fails; a recorded copy stands where a link cannot be made', POSIX_ONLY, () =>

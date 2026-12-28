@@ -10,18 +10,33 @@ import * as stampLib from '../scripts/install/stamp-command.mts';
 import * as variablesLib from '../scripts/install/variables.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
 import { POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
-import { LEVEL, LOCAL, OFF, ROOT_SEL, acct, at, edit, effectiveOf, envOf, join, json, lineOf, readOr, scenario, setEnv, setVar, stampOf, update, varsOf } from './install-workspace-fixture.mts';
+import { LEVEL, LOCAL, OFF, ROOT_SEL, acct, at, edit, effectiveOf, envOf, join, json, lineOf, readOr, scenario, setEnv, setVar, stampOf, update, varsOf, asOldFile } from './install-workspace-fixture.mts';
+import { heldFile } from './variables-fixture.mts';
 
-// W1: every run that writes a joined child's .variables drops each value equal to the one the chain hands it, ledger rows
+// W1: every run that writes a joined child's variables file drops each value equal to the one the chain hands it, ledger rows
 // included. A mode key lives in the mode file since mode v2 stage 3, so the equal key here is a plain variable.
 const W1_EQ = 'ALFRED_CODE_MAXIMUM_RUN_AGENTS';
 const W1_OWN = 'ALFRED_CODE_HISTORY';
 const W1_PRUNED = /equal to the workspace's removed/;
+// The text of the file a run left, whichever name holds it (null: none).
+const heldText = (work: string, rel: string): string | null => readOr(heldFile(path.join(at(work, rel), '.alfred')));
 const w1Read = (work: string) => ({
-    vars: varsOf(work, 'api'), text: readOr(path.join(at(work, 'api'), '.alfred', '.variables')), effective: effectiveOf(work, 'api'),
+    vars: varsOf(work, 'api'), text: heldText(work, 'api'), effective: effectiveOf(work, 'api'),
     env: lineOf(stampOf(work, 'api'), 'managed-env') || '', root: varsOf(work, '.'),
 });
 const w1Join = (work: string) => { setVar(work, '.', { [W1_EQ]: '7' }); setVar(work, 'api', { [W1_EQ]: '7', [W1_OWN]: '9' }); join(work, 'api'); return w1Read(work); };
+
+test('a member\'s values read from its variables.json', POSIX_ONLY, () =>
+{
+    const rootFile = (work: string) => path.join(at(work, '.'), '.alfred', layoutLib.VARIABLES_FILE);
+    const r = scenario([{ at: '.' }, { at: 'api', after: (work: string) =>
+    {
+        fs.writeFileSync(rootFile(work), `${JSON.stringify({ [layoutLib.jsonNameOf(W1_EQ)]: '7' })}\n`);
+        join(work, 'api');
+        return wsLib.chainValues(at(work, 'api'), { env: acct(work) });
+    } }]);
+    assert.deepStrictEqual(stepAt(r.steps, 1), { [W1_EQ]: '7' }, 'the chain hands on the variables.json alone, never the .variables beside it');
+});
 
 test('W1: an update in a joined child drops every value equal to the workspace\'s in that run, rows included, and the re-run changes nothing', POSIX_ONLY, () =>
 {
@@ -32,12 +47,13 @@ test('W1: an update in a joined child drops every value equal to the workspace\'
     assert.deepStrictEqual(equal, [], `no value equal to the root's is left: ${first.text}\n${outAt(r.outs, 2)}`);
     assert.ok(!Object.hasOwn(first.vars, W1_EQ), String(first.text));
     assert.strictEqual(first.vars[W1_OWN], '9');
-    const rows = [...first.env.matchAll(/\.variables:([A-Z0-9_]+)=/g)].map((m) => present(m[1], 'a .variables row'));
+    const rows = [...first.env.matchAll(/variables\.json:([A-Z0-9_]+)=/g)].map((m) => present(m[1], 'a variables.json row'));
+    assert.ok([...before.env.matchAll(/variables\.json:([A-Z0-9_]+)=/g)].length > 2, `the standalone child's seeds were ledgered under variables.json, so the row check can fail: ${before.env}`);
     assert.deepStrictEqual(rows.filter((k) => !Object.hasOwn(first.vars, k)), [], `no row for a key the file no longer holds: ${first.env}`);
     // The standalone's own docs seed (git) is the stack's, not an answer: the remover takes it out and the root's value is read (D3).
     assert.ok(!Object.hasOwn(first.vars, 'ALFRED_CODE_DOCS_VERSIONING'), String(first.text));
     assert.deepStrictEqual(first.effective, { ...before.effective, ALFRED_CODE_DOCS_VERSIONING: first.root.ALFRED_CODE_DOCS_VERSIONING }, outAt(r.outs, 2));
-    assert.match(outAt(r.outs, 2), new RegExp(`^==>\\s+workspace: \\d+ values equal to the workspace's removed from \\.alfred\\/\\.variables \\(.*${W1_EQ}.*\\) - \\d+ kept as this project's own`, 'm'), outAt(r.outs, 2));
+    assert.match(outAt(r.outs, 2), new RegExp(`^==>\\s+workspace: \\d+ values equal to the workspace's removed from \\.alfred\\/variables\\.json \\(.*${W1_EQ}.*\\) - \\d+ kept as this project's own`, 'm'), outAt(r.outs, 2));
     assert.deepStrictEqual([again.text, again.env], [first.text, first.env], outAt(r.outs, 3));
     assert.ok(!W1_PRUNED.test(outAt(r.outs, 3)), outAt(r.outs, 3));
 });
@@ -58,25 +74,25 @@ test('W1: nothing is pruned by --print-plan, with the switch at 0 or by an unins
 });
 
 // 3.12: the file is the team's, so a local-scope run never writes it - each equal key is named instead, once per run.
-test('W1: a local-scope run leaves a .variables git tracks as it is and names each value equal to the workspace\'s', POSIX_ONLY, () =>
+test('W1: a local-scope run leaves a variables file git tracks as it is and names each value equal to the workspace\'s', POSIX_ONLY, () =>
 {
     const git = (work: string, ...a: string[]) => rt.execCommand('git', ['-C', at(work, 'api'), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a]);
     const status = (work: string) => String(git(work, 'status', '--porcelain', '--untracked-files=all') || '');
     const r = scenario([
         { at: '.' },
-        { at: 'api', after: (work: string) => { w1Join(work); git(work, 'add', '-f', '.alfred/.variables'); git(work, 'commit', '-q', '-m', 'own'); return { ...w1Read(work), status: status(work) }; } },
+        { at: 'api', after: (work: string) => { w1Join(work); git(work, 'add', '-f', path.relative(at(work, 'api'), heldFile(path.join(at(work, 'api'), '.alfred'))).split(path.sep).join('/')); git(work, 'commit', '-q', '-m', 'own'); return { ...w1Read(work), status: status(work) }; } },
         update('api', { args: ['--scope', 'local'], after: (work: string) => ({ ...w1Read(work), status: status(work) }) }),
     ]);
     const [before, after] = [stepAt(r.steps, 1), stepAt(r.steps, 2)];
     assert.strictEqual(before.vars[W1_EQ], '7', String(before.text));
     assert.strictEqual(after.text, before.text, outAt(r.outs, 2));
-    assert.ok(!/\.variables/.test(after.status), after.status);
+    assert.ok(!/variables/.test(after.status), after.status);
     assert.ok(!W1_PRUNED.test(outAt(r.outs, 2)), outAt(r.outs, 2));
-    assert.match(outAt(r.outs, 2), new RegExp(`^==>\\s+workspace: \\d+ values? equal to the workspace's stay in \\.alfred\\/\\.variables \\(.*${W1_EQ}.*\\) - git tracks it, so this run leaves the team's file as it is`, 'm'), outAt(r.outs, 2));
+    assert.match(outAt(r.outs, 2), new RegExp(`^==>\\s+workspace: \\d+ values? equal to the workspace's stay in \\.alfred\\/variables\\.json \\(.*${W1_EQ}.*\\) - git tracks it, so this run leaves the team's file as it is`, 'm'), outAt(r.outs, 2));
     assert.ok(!new RegExp(`stay in .*${W1_OWN}`).test(outAt(r.outs, 2)), outAt(r.outs, 2));
 });
 
-test('W1 at local scope: an untracked .variables is trimmed, each key named, and the re-run changes nothing', POSIX_ONLY, () =>
+test('W1 at local scope: an untracked variables file is trimmed, each key named, and the re-run changes nothing', POSIX_ONLY, () =>
 {
     const r = scenario([
         { at: '.', args: ['--scope', 'local'] },
@@ -89,7 +105,7 @@ test('W1 at local scope: an untracked .variables is trimmed, each key named, and
     assert.ok(!Object.hasOwn(first.vars, W1_EQ), `${first.text}\n${outAt(r.outs, 2)}`);
     assert.strictEqual(first.vars[W1_OWN], '9');
     assert.deepStrictEqual(first.effective, before.effective, outAt(r.outs, 2));
-    assert.match(outAt(r.outs, 2), new RegExp(`workspace: \\d+ values equal to the workspace's removed from \\.alfred\\/\\.variables \\(.*${W1_EQ}.*\\)`), outAt(r.outs, 2));
+    assert.match(outAt(r.outs, 2), new RegExp(`workspace: \\d+ values equal to the workspace's removed from \\.alfred\\/variables\\.json \\(.*${W1_EQ}.*\\)`), outAt(r.outs, 2));
     assert.deepStrictEqual([again.text, again.env], [first.text, first.env], outAt(r.outs, 3));
     assert.ok(!W1_PRUNED.test(outAt(r.outs, 3)), outAt(r.outs, 3));
 });
@@ -216,7 +232,8 @@ test('a child reading AUTO_COMPACT=1 and MEMORY=custom from its root gets the au
 // AC19: on by default, and a launch 0 still freezes - the child reads a chain of one and an install there removes nothing.
 test('AC19: a launch 0 in ws/api reads a chain of one and an install there removes nothing', POSIX_ONLY, () =>
 {
-    const files = (work: string) => ['.', 'api'].flatMap((rel: string) => ['workspace', '.variables'].map((f) => readOr(path.join(at(work, rel), '.alfred', f))));
+    // Each project's workspace file text and its variables (null where it holds no variables file).
+    const files = (work: string) => ['.', 'api'].flatMap((rel: string) => [readOr(path.join(at(work, rel), '.alfred', 'workspace')), fs.existsSync(heldFile(path.join(at(work, rel), '.alfred'))) ? varsOf(work, rel) : null]);
     const r = scenario([
         { at: '.', env: { ALFRED_CODE_WORKSPACE: '' }, after: (work: string) => { setVar(work, '.', { [LEVEL]: '90' }); join(work, 'api'); } },
         { at: 'api', env: { ALFRED_CODE_WORKSPACE: '' }, after: (work: string) => ({ files: files(work), from: layoutLib.variablesOf(at(work, 'api'), { env: { CLAUDE_CONFIG_DIR: acct(work).CLAUDE_CONFIG_DIR } }).from[LEVEL] }) },
@@ -227,7 +244,7 @@ test('AC19: a launch 0 in ws/api reads a chain of one and an install there remov
     // These cases are about a child under a VALUED root: the root is a repository, so it seeds `git`, which the child inherits (no line). A plain-folder root seeds none (only a chosen value chains).
     // At 0 the chain is empty, so the child seeds its docs versioning as a standalone would (D3: no chain value, as before); nothing else moves.
     const seeded = [...stepAt(r.steps, 1).files];
-    seeded[3] = 'ALFRED_CODE_DOCS_VERSIONING=git\n';
+    seeded[3] = { ALFRED_CODE_DOCS_VERSIONING: 'git' };
     assert.strictEqual(stepAt(r.steps, 1).files[3], null, 'a child under a valued root seeds no versioning line');
     assert.deepStrictEqual(stepAt(r.steps, 2).files, seeded, `the workspace files are unchanged, nothing is removed, the docs versioning seeded: ${outAt(r.outs, 2)}`);
 });
@@ -242,10 +259,11 @@ const kidAgentFolders = (work: string) =>
     return { gitignore: readOr(path.join(dir, '.claude', '.gitignore')), cursor: fs.existsSync(path.join(dir, '.cursor')), copy: skill !== null && skill.isDirectory() && !skill.isSymbolicLink(), vars: varsOf(work, 'api')[DV] };
 };
 const seedRow = (work: string) => lineOf(stampOf(work, '.'), 'managed-env') || '';
-// What an older release left in a plain-folder root: the seed in `.variables` and its ledger row at the seed's hash.
+// What an older release left in a plain-folder root: the seed in `.variables` (this tree's install writes variables.json, so the file
+// is turned into the dotenv one an older install held) and its ledger row at the seed's hash.
 const plantRootSeed = (work: string) =>
 {
-    const vars = path.join(at(work), '.alfred', '.variables');
+    const vars = asOldFile(work, '.');
     fs.writeFileSync(vars, `${readOr(vars, '')}${DV}=local\n`);
     const stamp = path.join(at(work), '.claude', 'alfred-code.stamp');
     fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^managed-env: ?(.*)$/m, (_, rest) => `managed-env: ${rest ? `${rest},` : ''}.variables:${DV}=${stampLib.valueHash('local')}`));
@@ -275,7 +293,9 @@ test('plain-folder root: an older root\'s stack seed leaves on update, and the c
     assert.ok(stepAt(r.steps, 0).row.includes(`.variables:${DV}=`), stepAt(r.steps, 0).row);
     assert.strictEqual(stepAt(r.steps, 1).vars, undefined, outAt(r.outs, 1));
     assert.ok(!stepAt(r.steps, 1).row.includes(`.variables:${DV}`), stepAt(r.steps, 1).row);
-    assert.match(outAt(r.outs, 1), /removed from \.alfred\/\.variables - the stack's seed; a folder outside any git repository seeds none/);
+    // The update converts the planted .variables first, so the seed leaves variables.json - and its ledger row moved with it.
+    assert.match(outAt(r.outs, 1), /removed from \.alfred\/variables\.json - the stack's seed; a folder outside any git repository seeds none/);
+    assert.ok(!stepAt(r.steps, 1).row.includes(`variables.json:${DV}`), stepAt(r.steps, 1).row);
     assert.deepStrictEqual({ ...stepAt(r.steps, 3), vars: null }, { gitignore: null, cursor: false, copy: true, vars: null }, outAt(r.outs, 3));
 });
 

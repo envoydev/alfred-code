@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { SESSION_ENV, TRANSCRIPT_EXT, USAGE_TAIL, WIDE_TAIL } from './constants.mts';
+import { TRANSCRIPT_EXT, USAGE_TAIL, VALIDATE, WIDE_TAIL } from './constants.mts';
+import { SESSION_ENV } from '../install/run-session-constants.mts';
 import { contextSum, validSessionId } from './measure.mts';
 import type { GateFacts, Walk } from './types.mts';
 
@@ -77,7 +78,7 @@ export function gather(walk: Walk, env: Env, cwd: string): GateFacts
     return {
         walk, off, transcript: true, at: why.at, triggerText: fresh.triggerText(why),
         sum: usage ? contextSum(usage) : null,
-        priorWalk: walk === 'validate' && fresh.priorWalkFromTail(readTail(transcript, WIDE_TAIL).text),
+        priorWalk: walk === VALIDATE && fresh.priorWalkFromTail(readTail(transcript, WIDE_TAIL).text),
         ranHere,
     };
 }

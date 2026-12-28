@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as hide from '../workspace-include/hide.mts';
 import * as stamp from './stamp-command.mts';
+import { toPosix } from '../core/paths.mts';
 
 const exists = (target: string) => { try { fs.lstatSync(target); return true; } catch { return false; } };
 
@@ -22,5 +23,5 @@ export function stackSkillsOf(childRoot: string): string[]
 export function relOnDisk(top: string, childRoot: string, recorded: string): string
 {
     const rel = path.relative(top, childRoot);
-    return !rel || path.isAbsolute(rel) || rel.split(path.sep)[0] === '..' ? recorded.split(path.sep).join('/') : rel.split(path.sep).join('/');
+    return !rel || path.isAbsolute(rel) || rel.split(path.sep)[0] === '..' ? toPosix(recorded) : toPosix(rel);
 }

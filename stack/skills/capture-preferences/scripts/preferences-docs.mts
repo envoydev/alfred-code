@@ -2,13 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import type { PresentDoc, ReadDir } from './preferences-types.mts';
-import type { Layout } from './preferences-types.mts';
+import type { Layout, PresentDoc, ReadDir } from './preferences-types.mts';
 import { DOCS, PREFS_DIR } from './preferences-constants.mts';
+import { readText } from './preferences-io.mts';
+import { takesScope } from './preferences-parse.mts';
 
 const require = createRequire(import.meta.url);
-
-export const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 
 // ---------------------------------------------------------------- the docs root
 
@@ -89,18 +88,11 @@ export function presentDocs(projectRoot: string, area: string | null = null): Pr
         .filter((d): d is PresentDoc => d.text !== null && d.text.trim() !== '');
 }
 
-// A path as the report names it: project-relative where it can be, so a line is pasteable.
-export const shown = (projectRoot: string, abs: string): string =>
-{
-    const rel = path.relative(projectRoot, abs);
-    return (rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : abs).split(path.sep).join('/');
-};
-
 // The code and architecture docs in `dir` - the update's reads, which name the docs root it migrated (a linked doc is
 // never read).
 export function codeDocsIn(dir: string): PresentDoc[]
 {
-    return DOCS.filter((d) => d.area === 'code' || d.area === 'architecture').map((d) =>
+    return DOCS.filter(takesScope).map((d) =>
     {
         const abs = path.join(dir, d.file);
         return isLink(abs) ? null : { ...d, abs, text: readText(abs) };

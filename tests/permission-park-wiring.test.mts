@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { answerRows, appendRows, queuedRow } from './presence-rows-fixture.mts';
 isolateHookSuite();
 for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
 delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -79,7 +80,7 @@ test('the manifest row', () =>
 test('the modules', () =>
 {
     const parkModules = HOOK_MODULES.filter((name: string) => /^permission-park-.*\.mts$/.test(name)).sort();
-    assert.deepStrictEqual(parkModules, ['permission-park-command.mts', 'permission-park-constants.mts', 'permission-park-decide.mts', 'permission-park-effects.mts', 'permission-park-git.mts', 'permission-park-paths.mts', 'permission-park-runbook.mts', 'permission-park-shell.mts', 'permission-park-types.mts']);
+    assert.deepStrictEqual(parkModules, ['permission-park-command.mts', 'permission-park-constants.mts', 'permission-park-decide.mts', 'permission-park-effects.mts', 'permission-park-git.mts', 'permission-park-paths.mts', 'permission-park-runbook.mts', 'permission-park-settings.mts', 'permission-park-shell.mts', 'permission-park-types.mts']);
     for (const name of parkModules) assert.ok(fs.existsSync(path.join(ROOT, 'stack', 'hooks', name)), `${name} is on disk`);
     type Groups = Record<string, { matcher?: string; hooks: { args?: string[]; timeout?: number }[] }[]>;
     const entries = (JSON.parse(read('meta/plugin-entries.json')) as { entries: { name: string; hooks?: Groups }[] }).entries;
@@ -95,9 +96,9 @@ test('the modules', () =>
 
 test('the count', () =>
 {
-    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 21, 'twenty-one hook files, one more than before this hook');
-    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty-one hooks/);
-    assert.match(read('.claude/rules/repo-hooks.md'), /The twenty-one hooks folded into the core plugin/);
+    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 22, 'twenty-two hook files');
+    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty-two hooks/);
+    assert.match(read('.claude/rules/repo-hooks.md'), /The twenty-two hooks folded into the core plugin/);
     assert.match(read('.claude/rules/repo-hooks.md'), /^ *- `permission-park\.js`/m, 'its bullet');
 });
 
@@ -130,6 +131,17 @@ test('a live away window answers', () =>
     assert.strictEqual(answerOf(shell.stdout).hookSpecificOutput.decision.behavior, 'deny', 'a PowerShell call always parks');
 });
 
+test('a delete in the session\'s scratchpad beside a read is allowed, and one outside it parks', { skip: process.platform === 'win32' && 'POSIX paths' }, () =>
+{
+    const p = project();
+    const scratch = fs.mkdtempSync(path.join(TMP, 'pad-'));
+    const said = (command: string): string => run(p, payloadOf(p, 'Bash', { command }, { scratchpad_dir: scratch })).stdout;
+    for (const command of [`rm -r ${scratch}/run1 && ls src`, `ls src; rm -rf "${scratch}/a b"`, `rm -r ${scratch}/run1`])
+        assert.strictEqual(said(command), ALLOW, command);
+    for (const command of ['rm -r /private/tmp/other && ls src', `rm -r ${scratch} && ls src`, `rm -r ${scratch}/../x && ls src`, `rm -r ${scratch}/run1 /etc/hosts && ls src`])
+        assert.strictEqual(answerOf(said(command)).hookSpecificOutput.decision.behavior, 'deny', command);
+});
+
 test('the user present', () =>
 {
     const p = project();
@@ -139,6 +151,33 @@ test('the user present', () =>
     assert.deepStrictEqual(rowsOf(p), []);
     const read2 = run(p, payloadOf(p, 'Read', { file_path: 'src/a.ts' }, {}, 2));
     assert.strictEqual(read2.stdout, '');
+});
+
+test('an answer of the user keeps the prompt on screen', () =>
+{
+    const fetch = { url: 'https://example.com/a' };
+    const timedOut = { answers: { 'Go on?': 'x' }, afkTimeoutMs: 60000 };
+    const table: ReadonlyArray<readonly [string, object[], boolean]> = [
+        ['the user answered a minute ago', answerRows(60000), true],
+        ['the user typed a message mid-run a minute ago', [queuedRow(60000)], true],
+        ['a hook answered', answerRows(60000, { source: 'hook' }), false],
+        ['Claude Code closed the ask', answerRows(60000, { source: 'user', result: timedOut }), false],
+        ['the answer is 11 minutes old', answerRows(11 * 60000), false],
+    ];
+    for (const [name, rows, here] of table)
+    {
+        for (const [tool, input] of [['WebFetch', fetch], ['Read', { file_path: 'src/a.ts' }]] as const)
+        {
+            const p = project();
+            const payload = payloadOf(p, tool, input, {}, 30);
+            appendRows(String(payload.transcript_path), rows);
+            const r = run(p, payload);
+            assert.strictEqual(r.status, 0, `${name}: ${r.stderr}`);
+            if (here) assert.strictEqual(r.stdout, '', `${name}, ${tool}: the prompt stays, nothing is allowed`);
+            else if (tool === 'Read') assert.strictEqual(r.stdout.trim(), ALLOW, `${name}: answered as before`);
+            else assert.strictEqual(answerOf(r.stdout).hookSpecificOutput.decision.behavior, 'deny', `${name}: parked as before`);
+        }
+    }
 });
 
 test('a seat', () =>
@@ -379,10 +418,10 @@ test('a relative CLAUDE_CONFIG_DIR parks, it is never read against the hook fold
 // Fix round 1, add-on: the copy route writes the stack's own guards into settings.local.json as PreToolUse rows; they are no
 // other hook's ask, so they do not park the window.
 const { writeSettings: installSettings } = await import('../scripts/install/settings-write.mts');
-const { STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
+const { DISPATCHED_GUARDS, STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
 const shellGuards = await import('../stack/hooks/shell-guards-command.mts');
 const fileGuards = await import('../stack/hooks/file-guards-command.mts');
-interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean }[] }
+interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean; statusMessage?: string }[] }
 
 // The copy route's own rows for the whole manifest, written by the installer's settings writer into <root>/.claude/settings.local.json.
 function copyRoute(p: Project): HookRow[]
@@ -408,10 +447,11 @@ test('the stack command constant is what the installer writes for PreToolUse, st
     const written = copyRoute(project());
     const commands = new Set(written.flatMap((r) => r.hooks.map((h) => h.command)));
     assert.deepStrictEqual([...STACK_PRETOOL_COMMANDS].sort(), [...commands].sort(), 'a new hook or a changed argument fails here');
+    assert.deepStrictEqual(Object.values(DISPATCHED_GUARDS), [shellGuards.GUARDS, fileGuards.NAMES], 'the dispatchers\' own guard lists');
     for (const row of written)
     {
         assert.deepStrictEqual(Object.keys(row).sort(), ['hooks', 'matcher'], 'the entry keys the installer writes');
-        for (const h of row.hooks) for (const key of Object.keys(h)) assert.ok(['type', 'command', 'timeout', 'async', 'onFailure'].includes(key), `a hook key: ${key}`);
+        for (const h of row.hooks) for (const key of Object.keys(h)) assert.ok(['type', 'command', 'timeout', 'async', 'onFailure', 'statusMessage'].includes(key), `a hook key: ${key}`);
     }
 });
 
@@ -456,6 +496,41 @@ test('the copy route\'s own PreToolUse rows do not park; any other row does', ()
     assert.ok(denied(bare), 'an entry with no hooks');
 });
 
+// A copy install that leaves a guard out names the guards its dispatcher runs.
+test('a dispatcher row that names a subset of the stack\'s guards does not park; any other word on it does', () =>
+{
+    const left = ['guard-read-whole-file', 'guard-data-class'];
+    const route = project();
+    const file = path.join(route.root, '.claude', 'settings.local.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const specs = manifest.hooks.filter((row) => !left.includes(row.file.replace(/\.js$/, ''))).map((row) => `${row.file}::${row.matcher}::${row.event}`);
+    const catalog = (JSON.parse(read('meta/environment.json')) as { env: Record<string, unknown> }).env;
+    installSettings({ file, catalog, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs } as never);
+    const rows = (JSON.parse(fs.readFileSync(file, 'utf8')) as { hooks: { PreToolUse: HookRow[] } }).hooks.PreToolUse;
+    const written = rows.flatMap((r) => r.hooks.map((h) => h.command ?? ''));
+    assert.strictEqual(written.filter((c) => /(?:shell|file)-guards\.js" \S+ \S+/.test(c)).length, 2, written.join('\n'));
+    assert.ok(!denied(route), 'the rows the installer writes for a subset');
+
+    const at = '"$CLAUDE_PROJECT_DIR/.claude/hooks/';
+    for (const command of [`${at}shell-guards.js" ${shellGuards.GUARDS.join(' ')}`, `${at}file-guards.js" ${fileGuards.NAMES.join(' ')}`, `${at}file-guards.js" guard-secret-value`])
+    {
+        const p = project();
+        copyRoute(p);
+        addHooks(p, [cmd(command)]);
+        assert.ok(!denied(p), command);
+    }
+    for (const command of [`${at}shell-guards.js" guard-secret-value my-guard`, `${at}shell-guards.js" guard-secret-value; node my-hook.js`, `${at}shell-guards.js" guard-secret-value ; x`,
+        `${at}shell-guards.js" guard-secret-value && x`, `${at}shell-guards.js" guard-secret-value\nx`, `${at}shell-guards.js"  guard-secret-value`, `${at}shell-guards.js" `,
+        `${at}shell-guards.js" guard-data-class`, `${at}guard-secret-value.js" guard-catastrophic-rm`, '"/tmp/x/shell-guards.js" guard-secret-value',
+        '"$CLAUDE_PROJECT_DIR/src/shell-guards.js" guard-secret-value', '$CLAUDE_PROJECT_DIR/.claude/hooks/shell-guards.js guard-secret-value'])
+    {
+        const p = project();
+        copyRoute(p);
+        addHooks(p, [cmd(command)]);
+        assert.ok(denied(p), JSON.stringify(command));
+    }
+});
+
 test('a hook object other than the installer\'s shape parks, even with an exact stack command', () =>
 {
     const exact = '"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-secret-value.js"';
@@ -469,6 +544,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
         asyncFalse: { type: 'command', command: exact, async: false },
         onFailureAsk: { type: 'command', command: exact, onFailure: 'ask' },
         onFailureOther: { type: 'command', command: exact, onFailure: 'continue' },
+        statusObject: { type: 'command', command: exact, statusMessage: { text: 'x' } },
     };
     for (const [name, hook] of Object.entries(cases))
     {
@@ -483,7 +559,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
     assert.ok(denied(entryKey), 'an entry with a key the installer does not write');
     const ok = project();
     copyRoute(ok);
-    addHooks(ok, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, timeout: 10, onFailure: 'block' }] }]);
+    addHooks(ok, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, timeout: 10, onFailure: 'block', statusMessage: 'Checking the command' }] }]);
     assert.ok(!denied(ok), 'the installer\'s own keys');
     const asyncOn = project();
     copyRoute(asyncOn);
@@ -495,7 +571,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
 // no reading at all - the call parks.
 test('a settings file with a key twice counts as unreadable', async () =>
 {
-    const { askRuleIn, preToolHookIn } = await import('../stack/hooks/permission-park-decide.mts');
+    const { askRuleIn, preToolHookIn } = await import('../stack/hooks/permission-park-settings.mts');
     const exact = '"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-secret-value.js"';
     const twice = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node my-hook.js","command":${JSON.stringify(exact)}}]}]}}`;
     assert.deepStrictEqual(JSON.parse(twice).hooks.PreToolUse[0].hooks[0].command, exact, 'JSON.parse keeps the last, which reads as the stack\'s own');
@@ -509,7 +585,7 @@ test('a settings file with a key twice counts as unreadable', async () =>
 
 test('a parsed tier with a text key is read as a tier, not as a raw file', async () =>
 {
-    const { preToolHookIn } = await import('../stack/hooks/permission-park-decide.mts');
+    const { preToolHookIn } = await import('../stack/hooks/permission-park-settings.mts');
     const hook = { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node my-hook.js' }] }] };
     assert.strictEqual(preToolHookIn([{ text: '{}', hooks: hook }]), true);
     assert.strictEqual(preToolHookIn([{ file: 'f', text: '{}' }]), false, 'a read file with no hook');

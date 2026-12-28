@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import * as prefs from './preferences-command.mts';
-import * as client from './mcp-client.mts';
 import type { Env, Inventory, PluginListEntry, PluginListing, PluginRow, RegistrationFile, Registrations, ServerDef } from './tools-types.mts';
-import { ACCOUNT_FILE_MAX_BYTES, PLUGIN_LIST_TIMEOUT_MS } from './tools-constants.mts';
-import { readText } from './tools-base.mts';
+import { ACCOUNT_FILE_MAX_BYTES, PLUGIN_LIST_TIMEOUT_MS, PLUGIN_SCOPES } from './tools-constants.mts';
+import { dataRoot } from './preferences-docs.mts';
+import { readJsonFile, readText, realOf } from './preferences-io.mts';
+import { commandPlan } from './mcp-client.mts';
 
 // ---------------------------------------------------------------- the inventory file
 
-export const inventoryPath = (projectRoot: string): string => path.resolve(projectRoot, prefs.dataRoot(projectRoot), 'state', 'tools-inventory.json');
+export const inventoryPath = (projectRoot: string): string => path.resolve(projectRoot, dataRoot(projectRoot), 'state', 'tools-inventory.json');
 // The inventory, null when there is none, 'garbage' when the file is not one.
 export function readInventory(projectRoot: string): Inventory | 'garbage' | null
 {
@@ -105,7 +105,6 @@ export function registrations({ projectRoot, accountFile = accountFileOf() }: { 
     return Object.fromEntries(['project', 'user', 'local'].map((scope): [string, Registrations] => [scope, registrationsAt(scope, { projectRoot, accountFile })]));
 }
 
-export const readJsonFile = <T extends object = Record<string, unknown>>(file: string): T | null => { try { return JSON.parse((readText(file) || 'null').replace(/^\uFEFF/, '')); } catch { return null; } };
 // The managed settings file per OS (code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file'), the same
 // paths hooks/layout.mts managedSettingsFile gives: a copied skill cannot import from the hooks folder.
 export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string
@@ -158,9 +157,7 @@ export function disabledMcpjsonServers(projectRoot: string, env: Env = process.e
 
 // `claude plugin list --json`: one row per plugin name, its narrowest install scope deciding (local, then project, then
 // user), another project's project-scope row left out - the reading capture-awareness's inventory makes of it.
-const SCOPES = ['local', 'project', 'user', 'managed'];
-export const scopeRank = (row: { scope?: unknown; projectPath?: unknown }): number => (SCOPES.includes(row.scope as string) ? SCOPES.indexOf(row.scope as string) : (row.projectPath ? 1 : 2));
-export const realOf = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+export const scopeRank = (row: { scope?: unknown; projectPath?: unknown }): number => (PLUGIN_SCOPES.includes(row.scope as string) ? PLUGIN_SCOPES.indexOf(row.scope as string) : PLUGIN_SCOPES.indexOf(row.projectPath ? 'project' : 'user'));
 export function pluginRows(out: string, projectRoot: string): PluginRow[]
 {
     let rows: unknown[];
@@ -202,7 +199,7 @@ export function pluginDef(row: PluginRow, server: string): ServerDef
 }
 export function claudePluginList(projectRoot: string): Promise<PluginListing>
 {
-    const plan = client.commandPlan('claude', ['plugin', 'list', '--json'], { cwd: projectRoot });
+    const plan = commandPlan('claude', ['plugin', 'list', '--json'], { cwd: projectRoot });
     if ('why' in plan) return Promise.resolve({ ok: false });
     const r = spawnSync(plan.cmd, plan.args, { ...plan.opts, cwd: projectRoot, encoding: 'utf8', timeout: PLUGIN_LIST_TIMEOUT_MS, windowsHide: true });
     return Promise.resolve(r.status === 0 && String(r.stdout || '').trim() ? { ok: true, out: r.stdout } : { ok: false });

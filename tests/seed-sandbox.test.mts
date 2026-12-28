@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { CLAUDE_STUB, layStubs, seedRun, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
+import { CLAUDE_STUB, floorSkip, layStubs, releaseExport, seedRun, skipWithout, POSIX_ONLY } from '../scripts/seed-sandbox.mts';
 
 const SELECTION = 'skill markdown-style\nrule markdown-docs\n';
 
@@ -128,4 +128,31 @@ test('sandbox: the Windows claude stub hands mcp to the account stub and returns
         assert.match(run('mcp', 'get', 'x').stdout, /^x:\n {2}Type: stdio\n {2}Command: node/);
     }
     finally { fs.rmSync(bin, { recursive: true, force: true }); }
+});
+
+// An older release's installer refuses a Node under that release's own floor, so a case that installs it cannot run there.
+test('sandbox: a release whose own floor is above the running Node is skipped, the floor named', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-floor-'));
+    try
+    {
+        const file = path.join(dir, 'scripts', 'install', 'node-floor-constants.js');
+        assert.strictEqual(floorSkip('v1.0.0', dir, '26.0.0'), false, 'a release with no floor file runs');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "const NODE_FLOOR_RANGE = '>=26.13.1';\n");
+        for (const running of ['26.0.0', '26.13.0', '25.99.99']) assert.strictEqual(floorSkip('v3.28.0', dir, running), 'v3.28.0 needs Node 26.13.1 or newer', running);
+        for (const running of ['26.13.1', '26.15.1', '27.0.0']) assert.strictEqual(floorSkip('v3.28.0', dir, running), false, running);
+        fs.writeFileSync(file, "const NODE_FLOOR_RANGE = '>=26.0.0';\n");
+        assert.strictEqual(floorSkip('v3.29.0', dir, '26.0.0'), false, 'on the floor');
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('sandbox: skipWithout reads the floor from the exported release itself', () =>
+{
+    const dir = releaseExport('v3.28.0');
+    const skip = skipWithout('v3.28.0').skip;
+    if (!dir || process.platform === 'win32') return assert.ok(skip, 'no tag, or no sh: skipped');
+    assert.strictEqual(skip, floorSkip('v3.28.0', dir));
+    assert.strictEqual(floorSkip('v3.28.0', dir, '26.0.0'), 'v3.28.0 needs Node 26.13.1 or newer');
 });

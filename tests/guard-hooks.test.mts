@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { appendedCopy } from '../scripts/seed-sandbox.mts';
 import { REVIEW_ROW, askText, blockText, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
@@ -44,7 +44,9 @@ const hookSpawn = (args: string[], options: SpawnSyncOptionsWithStringEncoding):
 // and the user typed 'commit it': a trivial commit needs that word too (N01, 2026-11-27)
 // and 'push it': a receipt's authorized: quote counts only as the user's own words (C3, 2026-11-27)
 const typedUser = (text: string, timestamp = '2000-01-01T00:00:00Z') => ({ type: 'user', timestamp, message: { role: 'user', content: text } });
-const REVIEWED = reviewedTranscript(TMP, [JSON.stringify(typedUser('push it')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
+// an answered: receipt names a label an ask of this session was answered with
+const answeredRow = (label: string) => ({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Go on?': label } } });
+const REVIEWED = reviewedTranscript(TMP, [...['skip the review', 'just push', 'commit it without the review', 'push it'].map((text) => JSON.stringify(typedUser(text))), JSON.stringify(answeredRow('Commit now')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
 const BIG = path.join(import.meta.dirname, 'guard-hooks.test.mts'); // a real, long file in this repo - this test file, which stays long
 
 // What the hook decided, as one word (hook-test-env.mts verdictOf): 0 a pass, 'ask' or 'deny' a converted guard's block, 2 a
@@ -259,18 +261,15 @@ test('guard-catastrophic-rm: a lesser harm never speaks alone for a command that
   assert.match(blockText(denied), /^Blocked: this command recursively deletes `\.git`\.[\s\S]*\nAnd this discards uncommitted work/);
 });
 
-// An ES module's exports cannot be replaced from outside: a load hook appends the wrapping to the module's own source,
-// so its importers and its own calls all see it
+// An ES module's exports cannot be replaced from outside: the wrapping is appended to the module in a copy of the hooks,
+// so its importers and its own calls all see it. Returns that copy's rm guard.
 // `part` is the file that declares `name`: shell-writes.mts keeps its exports as re-exports of its parts, and a re-export is no binding to assign.
-const wrapShellWrites = (file: string, name: string, wrapper: string, part = 'shell-writes.mts') => {
-  const appended = `\n;{ const real = ${name}; ${name} = ${wrapper}; }\n`;
-  fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith(${JSON.stringify('/stack/hooks/' + part)}) ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
-  return ['--import', pathToFileURL(file).href];
-};
+const wrappedRmGuard = (into: string, name: string, wrapper: string, part: string) =>
+  path.join(appendedCopy(into, `stack/hooks/${part}`, `\n;{ const real = ${name}; ${name} = ${wrapper}; }\n`, ['stack/hooks']), 'stack', 'hooks', 'guard-catastrophic-rm.js');
 test('guard-catastrophic-rm: a throw while naming the target still blocks, under the command opening (T7 review Minor 2)', () => {
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-naming.mjs'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }", 'shell-writes-walk.mts');
-  const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
-    { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
+  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-naming'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }", 'shell-writes-walk.mts');
+  const r = hookSpawn([guard],
+    { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
   assert.match(r.stderr, /stub threw/, 'the stub engaged: the throw is the case');
   assert.match(askText(r), /^alfred-code guard-catastrophic-rm: this command recursively deletes `rm -rf \/`\./, askText(r));
@@ -278,9 +277,9 @@ test('guard-catastrophic-rm: a throw while naming the target still blocks, under
 
 test('guard-catastrophic-rm: a throw while reading the rm half beside a discard still asks about the discard (final re-review)', () => {
   const dir = scratchRepo();
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-wipe.mjs'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }", 'shell-writes-quote.mts');
-  const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
-    { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
+  const guard = wrappedRmGuard(path.join(TMP, 'throw-on-wipe'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }", 'shell-writes-quote.mts');
+  const r = hookSpawn([guard],
+    { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
   assert.match(r.stderr, /stub threw/, 'the stub engaged: the throw is the case');
   assert.match(askText(r), /this discards uncommitted work/, askText(r));
@@ -345,7 +344,7 @@ test('swap 1 rotate: an exposure the secret guard asked about is consented, any 
   const ledger = path.join(root, '.alfred', 'statistics', 'hook-blocks', 's1.jsonl');
   const rows = (...list: Row[]) => { fs.mkdirSync(path.dirname(ledger), { recursive: true }); fs.writeFileSync(ledger, list.map((r) => JSON.stringify(r) + '\n').join('')); };
   const askRow = (id: string, over: Row = {}) => ({ ts: new Date().toISOString(), hook: 'guard-secret-value.js', tool: 'Read', mode: 'ask', tool_use_id: id, reason: 'ask: read', ...over });
-  const asksRotation = (why: string) => { const r = stop(); assert.equal(r.status, 2, why); assert.match(r.stderr, /Rotate it now/); };
+  const asksRotation = (why: string) => { const r = stop(); assert.equal(r.status, 2, why); assert.match(r.stderr, /Rotate it now/); assert.match(r.stderr, /Put your whole last answer again as text right before the question/); assert.ok(r.stderr.length <= 900, `${r.stderr.length} characters`); };
   asksRotation('a shape in a tool result, no ledger');
   rows(askRow('toolu_other'));
   asksRotation('an ask row for another call');
@@ -363,13 +362,13 @@ test('swap 1 rotate: an exposure the secret guard asked about is consented, any 
   assert.equal(stop().status, 0, 'the guard asked about this call: the exposure is consented');
   rows(askRow('toolu_other'), askRow('toolu_t9', { mode: undefined, decision: 'ask' }));
   assert.equal(stop().status, 0, 'the block row of an ask (decision: ask) is the consent too');
-  // the scan state carries the exposure's call id under v 2; a v 1 file (an older release's, no id in it) is read cold
+  // the scan state carries the exposure's call id under v 3; a v 1 file (an older release's, no id in it) is read cold
   const stateFile = path.join(logDir, must(fs.readdirSync(logDir).find((f) => /^guard-stop-scan-s1-/.test(f))));
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  assert.deepStrictEqual([state.v, state.user.id], [2, 'toolu_t9']);
+  assert.deepStrictEqual([state.v, state.user.id], [3, 'toolu_t9']);
   fs.writeFileSync(stateFile, JSON.stringify({ ...state, v: 1, user: { at: state.user.at, key: state.user.key } }));
   assert.equal(stop().status, 0, 'a v 1 scan state is read cold: the same verdict with the ask row');
-  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).v, 2, 'and rewritten as v 2');
+  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).v, 3, 'and rewritten as v 3');
   fs.writeFileSync(stateFile, JSON.stringify({ ...state, v: 1, user: { at: state.user.at, key: state.user.key } }));
   fs.rmSync(ledger);
   asksRotation('a v 1 scan state, no ask row');
@@ -571,21 +570,22 @@ test('guard-fresh-session-start: gates orchestration runs only, and only past th
   const hot = (n: string) => transcript(`hot-${n}`, ctxRows(`m6-${n}`, 450000));
   const cold = transcript('cold', ctxRows('m7', 50000));
   const call = (skill: string, tp: string) => run('guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill }, transcript_path: tp });
-  assert.equal(call('loop-code-quality', hot('a')), 'ask', 'orchestration run on carried history');
-  assert.equal(call('alfred-code:loop-code-quality', hot('b')), 'ask', 'namespaced form');
+  assert.equal(call('loop-quality', hot('a')), 'ask', 'orchestration run on carried history');
+  assert.equal(call('alfred-code:loop-quality', hot('b')), 'ask', 'namespaced form');
   // The old name, still copied in a project not yet updated - read from the rename map, its one home.
   const manifest = objectOf(JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')), 'meta/stack-manifest.json');
   const renamedSkills = objectOf(objectOf(manifest.renamed, 'its renamed map').skills, 'its renamed skills');
-  const oldLoop = must(Object.entries(renamedSkills).find(([o, n]) => n === 'loop-code-quality' && /^loop-/.test(o)))[0];
+  const renamedTopics = objectOf(manifest.renamedTopics, 'its renamed topics');
+  const oldLoop = must(Object.entries(renamedSkills).find(([o, n]) => n === 'loop-quality' && renamedTopics[o] === 'test-coverage-quality' && /^loop-/.test(o)))[0];
   assert.equal(call(oldLoop, hot('f')), 'ask', 'the renamed loop under its old name');
   assert.equal(call('issue-diagnoser', hot('c')), 'ask', 'the gated diagnosis flow chained onto carried history');
   assert.equal(call('review-code', hot('g')), 'ask', 'the stack\'s own code review is an orchestration run');
   assert.equal(call('alfred-code:review-security', hot('h')), 'ask', 'and its security review, namespaced');
-  assert.equal(call('loop-code-quality', cold), 0, 'under the threshold');
+  assert.equal(call('loop-quality', cold), 0, 'under the threshold');
   assert.equal(call('csharp', hot('d')), 0, 'an ordinary skill is never gated');
   // A subagent's Skill call carries agent_id: the carry this hook reads is the parent session's, and
   // a seat has no user to answer the offer - so the size trigger never judges it.
-  assert.equal(run('guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: hot('e'), agent_id: 'a1b2c3' }), 0,
+  assert.equal(run('guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, transcript_path: hot('e'), agent_id: 'a1b2c3' }), 0,
     'a seat is not offered a fresh session on its parent\'s history');
 });
 
@@ -603,7 +603,7 @@ test('guard-fresh-session-start: the size offer is answerable - the retry passes
   // growth is appended, as a real session grows: the answer written before it stays in the file
   const grow = (ctx: number) => fs.appendFileSync(tp, JSON.stringify(assistantRow(`rearm-${ctx}`, 'ok', { cache_read_input_tokens: ctx })) + '\n');
   const call = (extra = {}) => runIn('guard-fresh-session-start.js',
-    { tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp, ...extra }, env).status;
+    { tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, transcript_path: tp, ...extra }, env).status;
   assert.equal(call(), 'ask', 'the offer is made once');
   // the ask itself is the offer, shown once (review fix round 1): an approved ask never puts the AskUserQuestion, so waiting
   // for one asked again on every later orchestration call
@@ -617,7 +617,7 @@ test('guard-fresh-session-start: the size offer is answerable - the retry passes
   // nobody to ask: the deny keeps the older rule - the offer stands until an ask is answered, then the answer is honoured
   const quiet = transcript('rearm-quiet', ctxRows('rearm-quiet', 450000));
   const callQuiet = () => runIn('guard-fresh-session-start.js',
-    { tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: quiet, permission_mode: 'dontAsk' }, env).status;
+    { tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, transcript_path: quiet, permission_mode: 'dontAsk' }, env).status;
   assert.equal(callQuiet(), 'deny', 'nobody to ask: the offer is denied');
   assert.equal(callQuiet(), 'deny', 'an identical retry with no answered ask is the same offer again');
   fs.appendFileSync(quiet, JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'ask2', content: 'Your questions have been answered: "Start it here?"="Run it here anyway"' }] } }) + '\n');
@@ -662,7 +662,7 @@ test('audit 2026-10-08: the fresh-session guard reads commands and the router sk
 test('guard-fresh-session-start: the trigger is the tier\'s own variable', () => {
   const at = (name: string, ctx: number, model?: string) => transcript(name, model ? withModel(ctxRows(name, ctx), model) : ctxRows(name, ctx));
   const call = (tp: string, env?: NodeJS.ProcessEnv) => runIn('guard-fresh-session-start.js',
-    { tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp },
+    { tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, transcript_path: tp },
     { env: { ...process.env, ...WINDOW_SEEDS, ...(env || {}) } }).status;
 
   // The window comes from ONE place, model-windows.json, keyed by the session's model id (the transcript's row here).
@@ -781,7 +781,7 @@ test('the stop contract, the fresh-session offer and the read guard sweep their 
   assert.ok(fs.statSync(log).size <= 256 * 1024, `the log was capped (${fs.statSync(log).size} bytes)`);
   const freshOld = plant(logDir, 'guard-fresh-size-old.offered', 8, '100 1');
   const tp = transcript('sweep-fresh', ctxRows('sweep-fresh', 450000));
-  assert.equal(runIn('guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp }, env).status, 'ask', 'the offer is made');
+  assert.equal(runIn('guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, transcript_path: tp }, env).status, 'ask', 'the offer is made');
   assert.ok(!fs.existsSync(freshOld), 'writing an offer swept an offer past 7 days');
   // the hook's temp dir is this suite's own (isolateHookSuite ownTmp), the parent of TMP
   const readOld = plant(os.tmpdir(), 'guard-read-gone.json', 8, '{}');
@@ -1057,13 +1057,22 @@ test('guard-catastrophic-rm: the catastrophic-target matrix', () => {
     'echo rm -rf /', 'rm -rf ./build 2>&1', 'rm -rf /usr/', 'find . -name "*.o" -delete']) {
     assert.equal(rm(c), 0, `must allow: ${c}`);
   }
-  // `/tmp/*` expands to what /tmp holds (audit 2026-10-30 HK-08..11), and on Linux os.tmpdir() IS /tmp, so this suite's
-  // own project root sits in it - a folder holding the project is caught, the H6 rule. The verdict follows the disk.
-  const real = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
-  const tmpRoot = real('/tmp');
-  const holdsProtected = [process.env.CLAUDE_PROJECT_DIR, os.homedir(), process.cwd()]
-    .some((p) => p && (real(p) + path.sep).startsWith(tmpRoot + path.sep));
-  assert.equal(rm('rm -rf /tmp/*'), holdsProtected ? 'ask' : 0, `rm -rf /tmp/* ${holdsProtected ? 'holds the project, the home dir or the cwd' : 'holds none of them'}`);
+  // `/tmp/*` expands to what /tmp holds (audit 2026-10-30 HK-08..11): a folder holding the project or the home dir is
+  // caught, the H6 rule. Each case names both itself, so where this checkout lies decides nothing.
+  const outside = path.join(path.parse(HOOKS).root, 'rm-matrix-nowhere');
+  const root = path.parse(HOOKS).root;
+  const fire = (project: string, home: string) => verdictOf(hookSpawn([path.join(HOOKS, 'guard-catastrophic-rm.js')], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /tmp/*' }, cwd: root }),
+    encoding: 'utf8', cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: project, HOME: home, USERPROFILE: home },
+  }));
+  assert.equal(fire(outside, outside), 0, 'rm -rf /tmp/* holds neither');
+  if (process.platform === 'win32') return; // no /tmp to hold anything
+  const held = fs.mkdtempSync('/tmp/rm-matrix-');
+  try {
+    assert.equal(fire(held, outside), 'ask', 'rm -rf /tmp/* holds the project');
+    assert.equal(fire(outside, held), 'ask', 'rm -rf /tmp/* holds the home dir');
+  }
+  finally { fs.rmSync(held, { recursive: true, force: true }); }
 });
 
 // 2.1.6 audit (guards:S3): a repository's .git holds the unpushed commits, the stashes and the reflog - nothing recovers them.
@@ -1137,26 +1146,27 @@ test('guard-ungated-commit: the receipt states', () => {
   assert.equal(gateT('git commit -am x'), 0, 'unless the receipt says the review is carried');
   // the 2.0.0 loop names - `quality-loop` matched the 1.x spelling only, so a receipt naming the
   // renamed loop minted consent with no loop ever run
-  receipt(full({ first: 'VERIFIED loop-code-quality round 2 gate' })); assert.equal(gateT('git commit -am x'), 'ask', 'a quality loop named but never called');
-  receipt(full({ first: 'VERIFIED loop-architecture-quality stage 3' })); assert.equal(gateT('git commit -am x'), 'ask', 'the architecture loop too');
+  receipt(full({ first: 'VERIFIED loop-code-quality round 2 gate' })); assert.equal(gateT('git commit -am x'), 'ask', 'a quality loop named but never called'); // legacy
+  receipt(full({ first: 'VERIFIED loop-architecture-quality stage 3' })); assert.equal(gateT('git commit -am x'), 'ask', 'the architecture loop too'); // legacy
   // ... while a loop the user TYPED is a run of it: a slash invocation writes no Skill call at all
   // (measured: 4 of 4 slash-run loops, zero Skill events), only the harness's command row
   // a loop counts once its final report's Outcome line follows (2026-10-22)
-  const slash = transcript('slash-loop', [typedUser('commit it'), { type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:loop-code-quality</command-name>' } }, assistantRow('m1', '**Outcome**: SATISFIED on round 2')]);
+  const slash = transcript('slash-loop', [typedUser('commit it'), { type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:loop-code-quality</command-name>' } }, assistantRow('m1', '**Outcome**: SATISFIED on round 2')]); // legacy
   const gateS = (cmd: string) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: cmd }, transcript_path: slash },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }).status;
   // a receipt is the session's own only when written after its transcript began (audit 2026-10-20 H4)
   const touch = () => { const now = Date.now() / 1000 + 1; fs.utimesSync(gate, now, now); };
   touch();
-  assert.equal(gateS('git commit -am x'), 'ask', 'the typed loop is loop-code-quality, never the architecture loop the receipt names');
-  receipt(full({ first: 'VERIFIED loop-code-quality round 2 gate' }));
+  assert.equal(gateS('git commit -am x'), 'ask', 'the typed loop is loop-code-quality, never the architecture loop the receipt names'); // legacy
+  receipt(full({ first: 'VERIFIED loop-code-quality round 2 gate' })); // legacy
   touch();
   assert.equal(gateS('git commit -am x'), 0, 'a slash-invoked loop ran');
   // a session that typed the pre-2.2.0 spelling ran the same loop
-  const loopRenamed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed.skills;
-  const oldLoop = Object.keys(loopRenamed).find((o) => loopRenamed[o] === 'loop-code-quality' && /^alfred-/.test(o));
-  assert.ok(oldLoop, 'the map renames loop-code-quality from its alfred- spelling');
-  const slashOld = transcript('slash-loop-old', [typedUser('commit it'), { type: 'user', message: { role: 'user', content: `<command-name>/${oldLoop}</command-name>` } }, assistantRow('m1', '**Outcome**: SATISFIED on round 2')]);
+  const stack = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+  const oldLoop = Object.keys(stack.renamed.skills).find((o) => stack.renamedTopics[o] === 'code-quality' && /^alfred-.*loop/.test(o));
+  assert.ok(oldLoop, 'the map renames loop-quality from its alfred- spelling');
+  // its bare name is the quality run's today, so its result line names the type like any unit of that run
+  const slashOld = transcript('slash-loop-old', [typedUser('commit it'), { type: 'user', message: { role: 'user', content: `<command-name>/${oldLoop}</command-name>` } }, assistantRow('m1', '**Outcome**: code SATISFIED on round 2')]);
   touch();
   assert.equal(runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: slashOld },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }).status, 0, 'the old spelling typed is a run too');
@@ -1191,6 +1201,7 @@ test('guard-ungated-commit: an option label THIS run wrote is not the user askin
     JSON.parse(REVIEW_ROW),
     typedUser('ok commit it and push'),
     { type: 'assistant', message: { id: 'q1', content: [{ type: 'tool_use', id: 'u1', name: 'AskUserQuestion', input: { questions: [{ question: 'Next?', options: [{ label: 'Commit now (Recommended)', description: 'land it' }, { label: 'Hold', description: 'wait' }] }] } }] } },
+    answeredRow('Commit now (Recommended)'),
   ]);
   const body = (auth: string) => `VERIFIED the checkpoint\n${auth}\nhead: ${head}\nspec: 3 files\nlive-probe: npm test\nformat: npx prettier --check - clean over 3 staged files\nfindings: none\n`;
   const gateT = () => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: tp },
@@ -1324,6 +1335,69 @@ test('guard-catastrophic-rm: git destroys a working tree too, and prose about it
   assert.equal(rm('git commit -m "undo the git reset --hard"'), 0, 'nor a commit message');
   assert.equal(rm("cat > plan.md <<'EOF'\nThen: git clean -fdx\nEOF"), 0, 'nor a plan document');
   assert.equal(rm('echo "careful" && git clean -fdx'), 'ask', 'but a real one after a prose mention still blocks');
+});
+
+// NEW-6: a separator inside a commit message is text, so a message that spells a delete after one is no delete. Every other quoted script still splits at its
+// separators (a wrapper runs it), so nothing that parked before passes now.
+test('guard-catastrophic-rm: a commit message holding a separator and delete text passes; each wrapper, substitution and heredoc delete still asks', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  const DEL = 'rm -rf /';
+  for (const c of [
+    `git commit -m "fix: a; ${DEL} is held"`, `git commit -m "fix: a\n${DEL} is held"`, `git commit -am "a | ${DEL}"`, `git commit -m "a" -m "b; ${DEL}"`,
+    `git -C . commit --message="x; ${DEL}"`, `git commit -m"x && ${DEL}"`, `git tag -m "v1; ${DEL}" v1`,
+  ]) assert.equal(rm(c), 0, `a message is text: ${c}`);
+  for (const c of [
+    `bash -c "cd .. && rm -rf *"`, `bash -c "x && ${DEL}"`, `sh -c '${DEL}'`, `sh -c 'x; ${DEL}'`, `eval "cd /; ${DEL}"`, `eval '${DEL}'`,
+    `echo "$(${DEL})"`, `git commit -m "x$(${DEL})"`, `echo "x; ${DEL}" | sh`, `bash <<'EOF'\n${DEL}\nEOF`, `bash <<EOF\ncd /; ${DEL}\nEOF`, `bash <<< "x; ${DEL}"`,
+    `ssh host "cd /; ${DEL}"`, `docker exec c sh -c "x; ${DEL}"`, `su -c "x; ${DEL}" root`, `watch "x; ${DEL}"`, `flock /tmp/l -c "x; ${DEL}"`,
+    `echo "a;b" && ${DEL}`, `git commit -m "x" && ${DEL}`, `git commit -m "x"; ${DEL}`, `git commit -m "x" -S"; ${DEL}"`, `git commit -m "x" --template="a; ${DEL}"`,
+  ]) assert.equal(rm(c), 'ask', `must still block: ${c}`);
+});
+
+// NEW-8: the body of a `$( ... )` or a backtick substitution is a script of its own - quoted or not - with its own `cd`: the split at its `;` left the delete as
+// text that ended in `)"`, which no rule read. A single-quoted string and a plain double-quoted one holding the same words run nothing.
+test('guard-catastrophic-rm: a delete inside a command substitution asks, quoted or not; the same words as plain text pass', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  for (const c of [
+    'echo "$(cd /; rm -rf *)"', 'echo $(cd /; rm -rf *)', 'echo "`cd /; rm -rf *`"', 'echo `cd /; rm -rf *`', 'x="$(cd /; rm -rf *)"', 'echo "a $(echo b; rm -rf *)"',
+    'echo "$(echo $(cd /; rm -rf *))"', 'git commit -m "x $(cd /; rm -rf *)"', 'echo "$(cd ~; rm -rf .)"', 'echo "$(cd /; rm -rf /usr /lib)"', 'echo "$(cd .. ; rm -rf *)"',
+  ]) assert.equal(rm(c), 'ask', `must block: ${c}`);
+  for (const c of [
+    "echo '$(cd /; rm -rf *)'", 'echo "cd / rm -rf *"', 'echo "$(cd /tmp; rm -rf build)"', 'echo "$(echo a; echo b)"', 'git commit -m "x $(git rev-parse HEAD)"',
+    'echo "cost is $(( 1 + 2 ))"', "echo 'a `cd /; rm -rf *` b'", 'echo "\\$(cd /; rm -rf *)"',
+  ]) assert.equal(rm(c), 0, `must allow: ${c}`);
+});
+
+// N12: nested substitutions are scanned once, not once per ancestor - 200 levels finish at once (hookSpawn fails a child that runs past its 30 s bound, so a
+// slow box cannot flake this and the old doubling, which never ended, cannot pass it).
+test('guard-catastrophic-rm: 200 nested command substitutions are judged without a blow-up', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  assert.equal(rm(`rm -rf /; echo ${'$('.repeat(200)}x`), 'ask', 'a delete in front of an unclosed nest');
+  assert.equal(rm(`echo ${'$('.repeat(200)}echo hi${')'.repeat(200)}`), 0, 'a closed benign nest');
+  assert.equal(rm(`echo ${'$('.repeat(200)}cd /; rm -rf *${')'.repeat(200)}`), 'ask', 'a delete at the bottom of a closed nest');
+});
+
+// N14, N13, process substitution and the end of a body: the scan reads the quotes of the body itself, a PowerShell backtick is an escape and no substitution,
+// `<( ... )` and `>( ... )` run a script of their own, and a `)` inside quotes does not end a body.
+test('guard-catastrophic-rm: quotes inside a substitution, PowerShell backticks, process substitution and a quoted paren', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  const ps = (c: string) => run('guard-catastrophic-rm.js', { tool_name: 'PowerShell', tool_input: { command: c } });
+  assert.equal(rm('git commit -m "$(printf \'fix: a\\n\\n`rm -rf *` asks\')"'), 0, 'a single-quoted backtick inside a double-quoted substitution runs nothing');
+  assert.equal(rm('git commit -m "fix: `rm -rf *` now asks"'), 'ask', 'the same text under Bash keeps its verdict: the backtick runs');
+  assert.equal(ps('git commit -m "fix: `rm -rf *` now asks"'), 0, 'a PowerShell backtick is an escape');
+  assert.equal(ps('Add-Content notes.md "Never run `rm -rf *` here"'), 0);
+  assert.equal(ps('echo "$(cd /; rm -rf *)"'), 'ask', 'a PowerShell subexpression is still judged');
+  assert.equal(rm('cat <(cd /; rm -rf *)'), 'ask', 'a process substitution is a script');
+  assert.equal(rm('tee >(cd /; rm -rf *) < x'), 'ask', 'and an output one');
+  assert.equal(rm('diff <(sort a) <(sort b)'), 0, 'a harmless one passes');
+  assert.equal(rm('echo "<(cd /; rm -rf *)"'), 0, 'inside double quotes it is text');
+  assert.equal(rm('echo "$(echo \')\'; cd /; rm -rf *)"'), 'ask', 'a paren inside quotes does not end the body');
+  assert.equal(rm('echo "$(echo ")"; cd /; rm -rf *)"'), 'ask', 'nor one inside double quotes in it');
+  assert.equal(rm('echo "$(echo \')\' )"'), 0, 'and a benign body with one passes');
+  // R1: a quote that never closes inside a body (an apostrophe in a comment, an ANSI-C `$'it\\'s'`) must not end the body at the end of the text and hide a later substitution
+  assert.equal(rm('v="$(git log -1 # don\'t\n)"; y="$(cd /; rm -rf *)"'), 'ask', 'an apostrophe in a comment of one body, a delete in the next');
+  assert.equal(rm('echo "$(echo $\'it\\\'s\')"; echo "$(cd /; rm -rf *)"'), 'ask', 'an ANSI-C string in one body, a delete in the next');
+  assert.equal(rm('v="$(git log -1 # don\'t\n)"; y="$(git log -2)"'), 0, 'and the same bodies with no delete pass');
 });
 
 // audit 2026-10-10 C17 (session 5e550006): an approved `git merge --abort && ... git reset --hard` was denied over the
@@ -1608,6 +1682,24 @@ test('guard-catastrophic-rm: git clean -x / -X is judged on the ignored files it
     assert.equal(rm(c).status, 0, `the ignored file stays: ${c}`);
 });
 
+test('guard-catastrophic-rm: a git clean is a dry run only where git reads one', () => {
+  // git takes the last of -n, --dry-run and --no-dry-run, cut short too, and -e eats the rest of its cluster or the next word
+  const dir = cleanRepo();
+  fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.claude/\n.alfred/\n');
+  fs.writeFileSync(path.join(dir, 'new.txt'), 'untracked\n');
+  const rm = rmAt(dir);
+  for (const c of ['git clean -nfd --no-dry-run', 'git clean -f --dry-run --no-dry-run', 'git clean -n --no-dry -f', 'git clean -n --no-d -f',
+    'git clean -fd -en', 'git clean -f -e -n', 'git clean -f --exclude -n', 'git clean -f -n $X', 'git clean -f --dry-run "$FLAG"',
+    'git clean -fn *.txt --no-dry-run', 'git clean -fn new.txt `cat flag`', 'git clean -fn new.txt {--no-dry-run,x}', 'git clean -f -n -e x{,y}'])
+    assert.equal(rm(c).status, 'ask', `it deletes: ${c}`);
+  // a glob names paths and patterns: it ends no dry run, quoted or not
+  for (const c of ['git clean -fn *.txt', "git clean -fn '*.txt'", 'git clean -fdn ne?.txt', 'git clean -fn [n]ew.txt', 'git clean -f -n -e *.env'])
+    assert.equal(rm(c).status, 0, `a glob it only lists: ${c}`);
+  for (const c of ['git clean -nfd', 'git clean -fdn', 'git clean -f --dry', 'git clean -f --no-dry-run -n', 'git clean -f --no-dry-run --dry-run',
+    'git clean -fnex', 'git clean -f -n -e x', "git clean -f -n -e '*.env'", "git clean -f -n --exclude='*.env'", 'git clean -f -n -- "$dir"'])
+    assert.equal(rm(c).status, 0, `it only lists: ${c}`);
+});
+
 test('guard-catastrophic-rm: the discard spellings are read from the git argv, flags anywhere', () => {
   // The positional regex wanted `--` or `.` right after checkout, a flag-free restore and `--hard` right
   // after reset: a tree-ish before the paths, `--source`, `--staged --worktree`, a flag before `--hard`
@@ -1754,6 +1846,12 @@ test('guard-unapproved-dispatch: the stamp lifecycle', () => {
   assert.equal(disp('aspnet-implementer'), 0, 'stamped');
   assert.equal(disp('general-purpose'), 'ask', 'a generic seat while a flow is stamped');
   assert.equal(disp('claude'), 'ask', 'the other generic seat');
+  // the refusal names the seat that takes over the usual reason for a generic one
+  // where nobody can be asked, the refusal opens on the route line
+  const refusal = runIn('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose', prompt: 'x' } }, { env: { ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_GUARD_ASK: '0' } });
+  const said = String(JSON.parse(refusal.stdout).hookSpecificOutput.permissionDecisionReason);
+  assert.match(said, /^Not asked - take this route instead: dispatch the matching named seat \(evidence-gatherer, where installed, to gather facts\) instead of the generic one\n/);
+  assert.match(said, /Use the matching named seat \(`evidence-gatherer`, where installed, to gather facts, or a read-only seat like Explore for pure research\)\./);
   // a fork inherits the WHOLE parent context - the most expensive dispatch there is, and the one
   // seat no gate looked at (measured: 869,483 cache-read for a read-only grep job)
   assert.equal(disp('fork'), 'ask', 'a fork is a generic seat while a flow is stamped');
@@ -2084,7 +2182,7 @@ test('guard-stop-contract: prose offers, tool-call ends, continuations and unrea
 });
 
 test('guard-stop-contract: the quality loop\'s mode ask and stage-close ask in prose are sent to ONE AskUserQuestion; the same words through the tool pass', () => {
-  // loop-code-quality's two structural pauses are sentences in its SKILL.md (improvement plan 2.5):
+  // loop-quality's two structural pauses are sentences in its SKILL.md (improvement plan 2.5):
   // worded as a statement they end on no '?', so the question shape alone never caught them.
   const stop = (tp: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp });
   const prose = (id: string, text: string) => stop(transcript(id, [assistantRow('a', text)]));
@@ -2121,7 +2219,7 @@ test('guard-fresh-session-start: other tools, unreadable transcripts, the name f
   const call = (payload: Payload) => runIn('guard-fresh-session-start.js', payload,
     { env: { ...process.env, ...WINDOW_SEEDS, ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '100000' } }).status;
   assert.equal(call({ tool_name: 'Read', tool_input: { file_path: 'x.ts' }, transcript_path: hot }), 0, 'not a Skill call');
-  assert.equal(call({ tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: path.join(TMP, 'absent-fs.jsonl') }), 0, 'no transcript - fail open');
+  assert.equal(call({ tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, transcript_path: path.join(TMP, 'absent-fs.jsonl') }), 0, 'no transcript - fail open');
   assert.equal(call({ tool_name: 'Skill', tool_input: { name: 'task-solve' }, transcript_path: hot }), 'ask', 'the name field spelling');
   const edge = transcript('fs-edge', withModel(ctxRows('m', 180000), H45));
   assert.equal(call({ tool_name: 'Skill', tool_input: { skill: 'task-solve' }, transcript_path: edge }), 0, 'exactly 180k is not past it');
@@ -2175,6 +2273,18 @@ test('instrument-tool-usage: a credential in a description or a pattern is maske
   const rows = text.trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(rows.map((r) => r.detail), ['push with [redacted]', 'token=[redacted]', `${'d'.repeat(50)} [redacted`]);
   assert.doesNotMatch(text, /ghp_|sk-ant/);
+});
+
+test('instrument-tool-usage: a PowerShell or a Monitor row has a hint as a Bash row does, and no split character breaks one', () => {
+  const log = path.join(TMP, 'ledger-shells.jsonl');
+  const env = { ...process.env, ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_INSTRUMENT_LOG: log };
+  for (const [tool_name, tool_input] of [['PowerShell', { command: 'Get-Content notes' }], ['PowerShell', { command: 'Get-Content C:\\me\\private.txt' }], ['PowerShell', { command: 'git commit -m x', description: 'commit it' }], ['Monitor', { command: 'tail -f a.log', description: 'watch the log' }]] as const)
+    assert.equal(runIn('instrument-tool-usage.js', { tool_name, tool_input, session_id: 's3' }, { env }).status, 0);
+  // the payload is far past one read of stdin, so a chunk ends inside a two-byte character
+  assert.equal(runIn('instrument-tool-usage.js', { tool_name: 'Skill', tool_input: { args: `x${'\u00e9'.repeat(200000)}`, skill: 'a' }, session_id: `s${'\u00e9'.repeat(200000)}` }, { env }).status, 0);
+  const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => r.detail), ['Get-Content', 'Get-Content', 'commit it', 'watch the log', 'a']);
+  assert.ok(!rows[4].session.includes('\ufffd'), 'every character is whole');
 });
 
 test('guard-unapproved-dispatch: a symbol question never goes to a grep-shaped seat', () => {
@@ -2300,6 +2410,7 @@ test('guard-unapproved-dispatch: the caller and definition shapes need a code na
   // the replayed false positives - plain words after the shape
   assert.equal(disp('Explore', 'find the definition of done in the CONTRIBUTING docs'), 0, 'definition of a plain word');
   assert.equal(disp('Explore', 'locate the component responsible for the page header'), 0, 'a kind word before prose');
+  assert.equal(disp('Explore', 'Locate the component\nReturn the paths', { session_id: 'disp-lines' }), 0, 'the next line opens a sentence of its own');
   assert.equal(disp('Explore', 'list the call sites of the deprecated logger'), 0, 'call sites of plain words');
   assert.equal(disp('Explore', 'who calls the nightly job and when'), 0, 'who calls plain words');
   // a real symbol hunt in each shape still blocks
@@ -3268,6 +3379,8 @@ test("guard-cross-project-write: a block asks each time, and a receipt, a typed 
   assert.match(blockText(first), /Write the task card at .+ instead: per task what changes where/, 'the model gets the card advice');
   assert.doesNotMatch(blockText(first), /AskUserQuestion|Allow writes into|CROSS-WRITE-ALLOW|receipt/, 'no receipt route and no ask of the model\'s');
   assert.match(blockText(first), /ALFRED_CODE_ALLOW_WRITE_OUTSIDE/, 'the permanent lever is still named');
+  assert.match(blockText(first), /AllowWriteOutside in an untracked variables\.json/, 'the key is named too');
+  assert.match(blockText(first), /permissions\.additionalDirectories/, 'and the lever for Claude Code\'s own prompt');
   assert.equal(go({ ...write, permission_mode: 'dontAsk' }), 'deny', 'dontAsk denies');
   assert.equal(go({ ...write, permission_mode: 'bypassPermissions' }), 'deny', 'bypassPermissions denies');
   assert.equal(go(write, { ALFRED_CODE_GUARD_ASK: '0' }), 'deny', 'the rollback switch denies');
@@ -3278,7 +3391,7 @@ test("guard-cross-project-write: a block asks each time, and a receipt, a typed 
     + `repo needs is handed off, not applied here.\n`
     + `Write the task card at ${path.join(rootLong, '.alfred', 'docs', 'work', 'cross-project-tasks', `${otherName}.md`)} instead: per task what changes where (file + symbol), why, the shared contract,\n`
     + `how ${otherName} verifies it; then finish your side, or say what is blocked until it lands.\n`
-    + `Reading ${otherName} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in ALFRED_CODE_ALLOW_WRITE_OUTSIDE.`, 'B27: a deny carries the full reason and nothing else');
+    + `Reading ${otherName} may ask the user first (a read in the home folder's project area does). A tree this project owns belongs in AllowWriteOutside in an untracked variables.json, or ALFRED_CODE_ALLOW_WRITE_OUTSIDE in settings.local.json; permissions.additionalDirectories there lifts Claude Code's own prompt; \`/add-dir\` does not open this guard.`, 'B27: a deny carries the full reason and nothing else');
   // the removed openers: a live receipt plus an answered 'Allow ... for this session' ask, and a typed path to the root
   fs.writeFileSync(tp, JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'a1', name: 'AskUserQuestion', input: { questions: [] } }] } }) + '\n'
     + JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a1', content: 'answered' }] },
@@ -3376,7 +3489,7 @@ test('mount paths: a POSIX host still reads /c/... as a POSIX path', () => {
 // row ALFRED_CODE_CONTEXT_WINDOW_DEFAULT is the trigger itself (the user's ruling of 2026-10-21).
 const winEnv = (extra?: Payload) => ({ ...process.env, ...WINDOW_SEEDS, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'latch-')), ...(extra || {}) });
 const askLoop = (tp: string, env: NodeJS.ProcessEnv) => runIn('guard-fresh-session-start.js',
-    { tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp }, { env }).status;
+    { tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, transcript_path: tp }, { env }).status;
 const ctxAt = (name: string, ctx: number, model?: string) => transcript(name, model ? withModel(ctxRows(name, ctx), model) : ctxRows(name, ctx));
 function accountDir(name: string, model: string) {
   const d = fs.mkdtempSync(path.join(TMP, `${name}-`));
@@ -3404,7 +3517,7 @@ test('guard-fresh-session-start: the slash and compaction routes carry the same 
 
     // It injects, never blocks: a blocked expansion shows its reason to the user only - the run would be
     // lost and the model would never learn why.
-    const slash = upe('loop-code-quality', hot, undefined, { args: 'run it' });
+    const slash = upe('loop-quality', hot, undefined, { args: 'run it' });
     assert.equal(slash.status, 0, 'the slash route never denies');
     assert.match(injected(slash), /Do NOT start the run yet/, '... it injects the ask instead');
     assert.equal(JSON.parse(slash.stdout).hookSpecificOutput.hookEventName, 'UserPromptExpansion', 'answered on its own event');
@@ -3413,14 +3526,14 @@ test('guard-fresh-session-start: the slash and compaction routes carry the same 
     assert.match(injected(upe('update', hot, undefined, { typed: 'alfred-code:update' })), /Do NOT start the run yet/,
         'a plugin command named bare takes its namespace from the typed prompt');
     assert.equal(injected(upe('update', hot, undefined, { typed: 'other-plugin:update' })), '', 'another plugin\'s update is not the walk');
-    assert.equal(injected(upe('loop-code-quality', ctxAt('ups-cold', 40000))), '', 'a cold session is left alone');
+    assert.equal(injected(upe('loop-quality', ctxAt('ups-cold', 40000))), '', 'a cold session is left alone');
     assert.equal(injected(upe('help', hot)), '', 'a slash that is not an orchestration run passes');
-    assert.equal(injected(upe('loop-code-quality', hot, { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '0' })), '', '0 on the trigger this session uses disables this route too');
-    assert.doesNotMatch(injected(upe('loop-code-quality', hot, { ALFRED_CODE_AUTO_COMPACT: '1' })), /Do NOT start the run yet/, 'ALFRED_CODE_AUTO_COMPACT=1: no fresh-session ask before a run');
+    assert.equal(injected(upe('loop-quality', hot, { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '0' })), '', '0 on the trigger this session uses disables this route too');
+    assert.doesNotMatch(injected(upe('loop-quality', hot, { ALFRED_CODE_AUTO_COMPACT: '1' })), /Do NOT start the run yet/, 'ALFRED_CODE_AUTO_COMPACT=1: no fresh-session ask before a run');
     // An install still wired on UserPromptSubmit (an older copy-route settings.json) passes silently: nothing
     // parses the prompt any more, and the next update rewires it.
     const legacy = runIn('guard-fresh-session-start.js',
-        { hook_event_name: 'UserPromptSubmit', prompt: '<command-name>/loop-code-quality</command-name>', transcript_path: hot }, { env: winEnv() });
+        { hook_event_name: 'UserPromptSubmit', prompt: '<command-name>/loop-quality</command-name>', transcript_path: hot }, { env: winEnv() });
     assert.deepStrictEqual([legacy.status, legacy.stdout], [0, ''], 'the old event is no route');
 
     // SessionStart measures nothing - the transcript has just been replaced by its summary - so the
@@ -3963,7 +4076,7 @@ test('guard-read-whole-file: every source-read denial says where the navigation 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loadline-'));
   const big = path.join(dir, 'big.ts');
   fs.writeFileSync(big, Array.from({ length: 600 }, (_, i) => `const a${i} = ${i};`).join('\n') + '\n');
-  const deny = (command: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', tool_input: { command } }, { cwd: dir });
+  const deny = (command: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', tool_input: { command } }, { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }); // a file outside the project names grep instead
   // a runtime print left this list with the print analyser (complexity stage 1 A5)
   for (const c of [`for f in ${dir}/*.ts; do cat $f; done`, `head -n 99999 ${big}`]) {
     const r = deny(c);
@@ -4007,14 +4120,14 @@ test('guard-fresh-session-start: a disable-model-invocation skill is denied to t
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: a test skill\n${front}---\n\nbody\n`);
     };
-    write('loop-code-quality', 'disable-model-invocation: true\n');
+    write('loop-quality', 'disable-model-invocation: true\n');
     write('capture-awareness', '');   // deliberately model-invocable so the loop can call it
     write('csharp', '');
     const skillCall = (skill: string) => runIn('guard-fresh-session-start.js',
         { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill }, cwd: root, session_id: 'dmi' },
         { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
 
-    const blocked = skillCall('loop-code-quality');
+    const blocked = skillCall('loop-quality');
     assert.equal(blocked.status, 'deny', 'the model may not call a slash-only skill');
     assert.match(blocked.stderr, /disable-model-invocation/, 'the denial names why');
     assert.match(blocked.stderr, /hand the turn back/, 'and says what to do instead - not to retry');
@@ -4026,7 +4139,7 @@ test('guard-fresh-session-start: a disable-model-invocation skill is denied to t
 
     // The USER's own route is a different event and must stay open.
     const typed = runIn('guard-fresh-session-start.js',
-        { hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'loop-code-quality', prompt: '/loop-code-quality', cwd: root, session_id: 'dmi' },
+        { hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'loop-quality', prompt: '/loop-quality', cwd: root, session_id: 'dmi' },
         { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
     assert.equal(typed.status, 0, 'the user typing the command is never blocked');
     assert.doesNotMatch(typed.stdout + typed.stderr, /disable-model-invocation/, 'and never told the skill is the model\'s to refuse');
@@ -4043,7 +4156,7 @@ test('guard-fresh-session-start: the model\'s call to a built-in review is denie
     delete env.CLAUDE_PLUGIN_ROOT;
     delete env.ALFRED_CODE_HOOKS_OFF;
     const put = (file: string, name: string, front = '') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `---\nname: ${name}\ndescription: a test skill\n${front}---\n\nbody\n`); };
-    put(path.join(root, '.claude', 'skills', 'loop-code-quality', 'SKILL.md'), 'loop-code-quality', 'disable-model-invocation: true\n');
+    put(path.join(root, '.claude', 'skills', 'loop-quality', 'SKILL.md'), 'loop-quality', 'disable-model-invocation: true\n');
     const skillCall = (skill: string, extra = {}, over = {}) => runIn('guard-fresh-session-start.js',
         { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill }, cwd: root, session_id: 'builtin-review', ...extra },
         { env: { ...env, ...over } });
@@ -4084,7 +4197,7 @@ test('guard-fresh-session-start: the model\'s call to a built-in review is denie
 
     assert.equal(skillCall('other-plugin:code-review').status, 0, 'another plugin\'s skill of that name is not the built-in');
     assert.equal(skillCall('code-review', {}, { ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start:builtin-review' }).status, 0, 'the part switch stands the deny down');
-    assert.equal(skillCall('loop-code-quality', {}, { ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start:builtin-review' }).status, 'deny', 'while the manual-only gate keeps working');
+    assert.equal(skillCall('loop-quality', {}, { ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start:builtin-review' }).status, 'deny', 'while the manual-only gate keeps working');
     const typed = runIn('guard-fresh-session-start.js',
         { hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'code-review', prompt: '/code-review', cwd: root, session_id: 'builtin-review' },
         { env });
@@ -4114,14 +4227,14 @@ test('guard-fresh-session-start: the flag is read from the PLUGIN cache too, not
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: a test skill\n${front}---\n\nbody\n`);
     };
-    place('alfred-code', 'loop-code-quality', 'disable-model-invocation: true\n', ['stack', 'skills']);
+    place('alfred-code', 'loop-quality', 'disable-model-invocation: true\n', ['stack', 'skills']);
     place('alfred-code-wpf', 'dotnet-wpf', '', ['stack', 'skills']);
     const skillCall = (skill: string) => runIn('guard-fresh-session-start.js',
         { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill }, cwd: root, session_id: 'dmip' },
         { env: { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: cfg } });
 
-    assert.equal(skillCall('loop-code-quality').status, 'deny', 'a flagged skill served by a plugin is still denied');
-    assert.equal(skillCall('alfred-code:loop-code-quality').status, 'deny', 'and under its scoped spelling');
+    assert.equal(skillCall('loop-quality').status, 'deny', 'a flagged skill served by a plugin is still denied');
+    assert.equal(skillCall('alfred-code:loop-quality').status, 'deny', 'and under its scoped spelling');
     assert.equal(skillCall('alfred-code-wpf:dotnet-wpf').status, 0, 'an unflagged plugin skill stays callable');
     assert.equal(skillCall('alfred-code:not-shipped').status, 0, 'a name no home carries is not this guard\'s business');
 
@@ -4161,7 +4274,7 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
     // the command being judged, as a prompt row already on disk; one below ends without it. It never denies:
     // an offer is injected context, so the helper returns that text ('' = no offer).
     const slash = (tp: string, env?: NodeJS.ProcessEnv, skill?: string) => {
-      const name = skill || 'loop-code-quality';
+      const name = skill || 'loop-quality';
       const r = runIn('guard-fresh-session-start.js',
           { hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: name, command_args: '', prompt: `/${name}`, transcript_path: tp },
           { env: env || winEnv() });
@@ -4174,12 +4287,12 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
         { env: winEnv() }).status;
 
     // ONE run starting - its own marker is not a prior run.
-    assert.equal(slash(transcript('chain-first', [cmd('loop-code-quality')])), '', 'the run that is starting is not evidence against itself');
+    assert.equal(slash(transcript('chain-first', [cmd('loop-quality')])), '', 'the run that is starting is not evidence against itself');
 
     // A finished run, a human turn, then a second typed one: the whole measured shape.
     const second = transcript('chain-second', [
       cmd('capture-awareness'), ...worked('a1', 'captured', FLOOR),
-      userRow('now run the quality loop'), assistantRow('a2', 'ok', COLD), cmd('loop-code-quality'),
+      userRow('now run the quality loop'), assistantRow('a2', 'ok', COLD), cmd('loop-quality'),
     ]);
     const env = winEnv();
     const offered = slash(second, env);
@@ -4212,7 +4325,7 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
     ]), winEnv(), 'alfred-code:update'), /ALREADY run one/, 'two calls are a run');
     assert.match(slash(transcript('chain-across-turn', [
       cmd('capture-awareness'), callRow('r0', FLOOR), toolResult(), assistantRow('r1', 'which folder?', FLOOR),
-      userRow('src/'), callRow('r2', COLD), toolResult(), assistantRow('r3', 'captured', COLD), userRow('next'), cmd('loop-code-quality'),
+      userRow('src/'), callRow('r2', COLD), toolResult(), assistantRow('r3', 'captured', COLD), userRow('next'), cmd('loop-quality'),
     ])), /ALREADY run one/, 'a run that asked in prose and went on counts its calls across the human turn');
 
     // ONE gated cycle is one run: its phases arrive as Skill calls, and its approval step puts a
@@ -4223,12 +4336,12 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
       toolResult(), assistantRow('a2', 'approve the plan?', COLD), userRow('approved'), skillRow('a3', 'task-implement'),
     ]);
     assert.equal(skillCall(cycle, 'task-implement'), 0, 'a phase of a run in flight is not a second run');
-    assert.equal(skillCall(cycle, 'loop-code-quality'), 0, '... nor is any Skill-route call - only a typed run chains');
+    assert.equal(skillCall(cycle, 'loop-quality'), 0, '... nor is any Skill-route call - only a typed run chains');
 
     // Chaining the SAME command twice is still chaining.
     assert.match(slash(transcript('chain-twice', [
-      cmd('loop-code-quality'), ...worked('a1', 'done', FLOOR),
-      userRow('do it again'), assistantRow('a2', 'ok', COLD), cmd('loop-code-quality'),
+      cmd('loop-quality'), ...worked('a1', 'done', FLOOR),
+      userRow('do it again'), assistantRow('a2', 'ok', COLD), cmd('loop-quality'),
     ])), /ALREADY run one/, 'the same run a second time carries the same carried history');
 
     // The REAL slash shape: the harness writes the skill's body as an isMeta user record right after
@@ -4250,16 +4363,16 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
     assert.equal(slash(transcript('chain-in-tool-result', [
       assistantRow('a0', 'reading', FLOOR),
       { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: `const x = '${markup}';` }] } },
-      userRow('next'), assistantRow('a1', 'ok', COLD), cmd('loop-code-quality'),
+      userRow('next'), assistantRow('a1', 'ok', COLD), cmd('loop-quality'),
     ])), '', 'a marker printed by a tool is not a prior run');
     assert.equal(slash(transcript('chain-in-tool-input', [
       { type: 'assistant', message: { id: 'a0', content: [{ type: 'tool_use', name: 'Write', input: { content: markup } }], usage: FLOOR } },
-      toolResult(), userRow('next'), assistantRow('a1', 'ok', COLD), cmd('loop-code-quality'),
+      toolResult(), userRow('next'), assistantRow('a1', 'ok', COLD), cmd('loop-quality'),
     ])), '', 'a marker the model wrote into a tool input is not a prior run');
     assert.equal(slash(transcript('chain-in-meta', [
       assistantRow('a0', 'hi', FLOOR),
       { type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: `skill body quoting ${markup}` }] } },
-      userRow('next'), assistantRow('a1', 'ok', COLD), cmd('loop-code-quality'),
+      userRow('next'), assistantRow('a1', 'ok', COLD), cmd('loop-quality'),
     ])), '', 'a marker inside a harness-written row is not a prior run');
 
     // An ordinary skill after a deliberate run is not a run, and the off switch covers both triggers.
@@ -4270,10 +4383,10 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
     // A chain whose whole carry IS the install's own floor has nothing for a resume to recover.
     assert.equal(slash(transcript('chain-allfloor', [
       cmd('capture-awareness'), assistantRow('a1', 'captured', { cache_read_input_tokens: 59000 }),
-      toolResult(), userRow('next'), assistantRow('a2', 'ok', COLD), cmd('loop-code-quality'),
+      toolResult(), userRow('next'), assistantRow('a2', 'ok', COLD), cmd('loop-quality'),
     ])), '', 'a second run carrying only the cold floor is not worth a fresh session');
     assert.equal(slash(transcript('chain-off', [
-      cmd('capture-awareness'), assistantRow('a1', 'captured', FLOOR), toolResult(), userRow('next'), cmd('loop-code-quality'),
+      cmd('capture-awareness'), assistantRow('a1', 'captured', FLOOR), toolResult(), userRow('next'), cmd('loop-quality'),
     ]), winEnv(ALL_FOUR_OFF)), '',
         'all four triggers off is the whole off switch - the chained one included');
 });
@@ -4824,7 +4937,7 @@ test('coldFloor: no reply in the first 8MB gives null', () => {
 
 test('fresh-session engine: both hooks run silent when the engine file is missing', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'no-engine-'));
-  for (const f of ['guard-stop-contract.js', 'guard-stop-contract-command.mts', 'guard-stop-contract-types.mts', 'guard-stop-contract-io.mts', 'guard-stop-contract-runs.mts', 'guard-stop-contract-closes.mts', 'guard-stop-contract-credentials.mts', 'guard-stop-contract-patterns.mts', 'guard-stop-contract-context.mts', 'guard-stop-contract-steps-1.mts', 'guard-stop-contract-steps-2.mts', 'guard-stop-contract-steps-3.mts', 'guard-stop-contract-steps-4.mts', 'guard-stop-contract-steps-5.mts', 'guard-stop-contract-steps-6.mts', 'guard-stop-contract-stop-1.mts', 'guard-stop-contract-stop-2.mts', 'guard-stop-contract-stop-3.mts', 'guard-fresh-session-start.js', ...fs.readdirSync(HOOKS).filter((name) => /^guard-fresh-session-start-[a-z-]+\.mts$/.test(name)), ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude')), 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of [...fs.readdirSync(HOOKS).filter((name) => /^guard-stop-contract(?:-[a-z0-9-]+\.mts|\.js)$/.test(name)), 'guard-fresh-session-start.js', ...fs.readdirSync(HOOKS).filter((name) => /^guard-fresh-session-start-[a-z-]+\.mts$/.test(name)), ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude') || name === 'quality-args.mts' || name === 'mode-words-constants.mts'), 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const tp = transcript('no-engine', [{ type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 1, cache_read_input_tokens: 900000 } } }]);
   const go = (hook: string, payload: Payload) => hookSpawn([path.join(dir, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   const stop = go('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: 'Done.' });
@@ -5072,7 +5185,7 @@ test('H10: a bare built-in name is never a plugin command, the scoped one still 
   const plugin = path.join(home, 'plugins', 'cache', 'envoydev', 'alfred-code', '9.9.9');
   for (const [rel, body] of [['setup-plugin/commands/init.md', '---\ndescription: "x"\ndisable-model-invocation: true\n---\nbody\n'],
     ['setup-plugin/commands/mode/scoring.md', '---\ndescription: "x"\ndisable-model-invocation: true\n---\nbody\n'],
-    ['stack/skills/loop-code-quality/SKILL.md', '---\nname: loop-code-quality\ndisable-model-invocation: true\n---\nbody\n']] satisfies Array<[string, string]>) {
+    ['stack/skills/loop-quality/SKILL.md', '---\nname: loop-quality\ndisable-model-invocation: true\n---\nbody\n']] satisfies Array<[string, string]>) {
     fs.mkdirSync(path.dirname(path.join(plugin, rel)), { recursive: true });
     fs.writeFileSync(path.join(plugin, rel), body);
   }
@@ -5082,7 +5195,7 @@ test('H10: a bare built-in name is never a plugin command, the scoped one still 
   assert.equal(call('alfred-code:init').status, 'deny', 'the core command under its own namespace is still denied');
   assert.equal(call('alfred-code:mode:scoring').status, 'deny', 'a command one folder down (commands/mode/scoring.md) is the user\'s to type too');
   assert.equal(call('mode:scoring').status, 0, 'with no plugin before it the same name is no plugin command');
-  assert.equal(call('loop-code-quality').status, 'deny', 'a plugin skill still answers to its bare name');
+  assert.equal(call('loop-quality').status, 'deny', 'a plugin skill still answers to its bare name');
   fs.rmSync(home, { recursive: true, force: true });
 });
 
@@ -5158,7 +5271,7 @@ test('guard-protected-force-push: the remote default branch is protected, and th
   const fp = (command: string) => runIn('guard-protected-force-push.js', { tool_name: 'Bash', cwd: dir, tool_input: { command } }, { cwd: dir });
   const denied = fp('git push --force origin trunk');
   assert.equal(denied.status, 'ask', 'a force of the remote default');
-  assert.match(denied.stderr, /theirs to run: give them the exact command to type themselves/);
+  assert.match(denied.stderr, /theirs to decide: run it again after their next message, so this guard can ask them/);
   assert.equal(fp('git push origin :trunk').status, 'ask', 'a delete of it');
   assert.equal(fp('git push -f').status, 'ask', 'a bare force while HEAD is the default');
   assert.equal(fp('git push origin trunk').status, 0, 'an ordinary push of it passes');
@@ -5244,6 +5357,23 @@ test('guard-stop-contract: the ask-fixed row is dropped for a hook ask the user 
     runIn('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'afh', transcript_path: tp, last_assistant_message: 'Picked A.' }, env);
     assert.deepStrictEqual(fixedRows().map((r) => r.tool_use_id).sort(), ['h2', 'h3'], 'the declined hook ask is dropped; the approved one and the user\'s own rejection (no ask row) are counted');
   } finally { for (const f of printed) fs.rmSync(f, { force: true }); }
+});
+
+// Hooks audit 2026-12-25: a line cut short in the waiting rows' file is dropped alone, and the row beside it still settles.
+test('guard-stop-contract: a torn line beside an ask-fixed row does not hold the row back', () => {
+  const root = fs.mkdtempSync(path.join(TMP, 'askfixed-torn-'));
+  const logDir = fs.mkdtempSync(path.join(TMP, 'askfixed-torn-log-'));
+  const tp = path.join(root, 'session.jsonl');
+  const waiting = path.join(logDir, 'guard-stop-askfixed-aft.jsonl');
+  const row = { hook: 'guard-stop-contract.js', event: 'PreToolUse', tool: 'AskUserQuestion', kind: 'ask-fixed' };
+  fs.writeFileSync(tp, [{ type: 'user', message: { content: 'set it up' } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Your questions have been answered: "Pick"="A (Recommended)".' }] } }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  fs.writeFileSync(waiting, `{"id":"t0","at":17\n${JSON.stringify({ id: 't1', at: Date.now(), row })}\n`);
+  runIn('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'aft', transcript_path: tp, last_assistant_message: 'Picked A.' },
+    { env: { ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_HOOK_LOG_DIR: logDir } });
+  const written = fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', 'aft.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(written.filter((r) => r.kind === 'ask-fixed').map((r) => r.tool_use_id), ['t1'], 'the whole row settles');
+  assert.ok(!fs.existsSync(waiting), 'and nothing waits any more');
 });
 
 // The ask-fixed row's result read keeps its 4MB reach: a result with 3MB of later transcript behind it still settles the row.
@@ -5553,6 +5683,9 @@ test('guard-cross-project-write: R072 a glob that can match a member\'s memory i
       assert.equal(r.status, 2, `${command}: ${r.stderr}`);
       assert.match(r.stderr, /memory of/, r.stderr);
     }
+    const started = Date.now();
+    bash(`echo x > '${projects}'/${'*'.repeat(7)}zz/memory/x.md`);
+    assert.ok(Date.now() - started < 3000, 'a run of stars in a name is one star');
     // The write half allows it; the read half asks about a glob starting at projects/ (plan outside-workspace-reads), so it is off here.
     const mine = w.run('ws/api', { tool_name: 'Bash', tool_input: { command: `cp f '${projects}'/${own.slice(0, -1)}?/memory/x.md` } }, { ALFRED_CODE_HOOKS_OFF: 'guard-cross-project-write:read' });
     assert.equal(mine.status, 0, mine.stderr);
@@ -5808,6 +5941,11 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
     'git checkout other && git push -f',
     'echo "git switch main && git push -f"',
   ]) allows(c, 'HK-12 twin');
+  // a dry run sends nothing; the last word on it decides, and a push option holds no flag
+  for (const c of ['git push --dry-run --force origin main', 'git push -nf origin main', 'git push --delete -n origin main', 'git push --mirror --dry-run origin']) allows(c, 'a dry run');
+  for (const c of ['git push --dry-run --no-dry-run -f origin main', 'git push -f -onotify origin main', 'git push -f -o --dry-run origin main', 'git push -n origin main; git push -f origin main',
+    'git push -fo --dry-run origin main', 'git push --rep --dry-run -f origin main', 'git push --dry-run --no-dry -f origin main', 'git push --dry-run $EXTRA -f origin main',
+    'git push -n {--no-dry-run,origin} main -f', 'git push -n --exec=./run.sh -f origin main', 'git push --dry -f origin main']) blocks(c, 'no dry run');
   // HK-15: a forced refspec from config, and the other force routes
   for (const c of [
     'git -c remote.origin.push=+HEAD:main push',
@@ -5841,10 +5979,28 @@ test('audit 2026-10-30 HK-12, HK-15: a chained switch, a configured refspec, gh 
     'git send-pack origin feature',
     'git send-pack --force origin feature',
   ]) allows(c, 'HK-15 twin');
+  for (const c of ['git push --force --branches origin', 'git push --prune --all origin', 'git push --branches --prune origin',
+    'gh api -X=DELETE repos/o/r/git/refs/heads/main', 'gh api -iX DELETE repos/o/r/git/refs/heads/main', 'gh api -iXPATCH repos/o/r/git/refs/heads/main -F=force=true', 'gh api -X PATCH -t -Fmt repos/o/r/git/refs/heads/main -F force=true']) blocks(c, 'another spelling');
+  for (const c of ['git push --all origin', 'git push --branches origin', 'git push --prune origin feature', 'gh api -i repos/o/r/git/refs/heads/main', 'gh api -iX DELETE repos/o/r/git/refs/heads/feature']) allows(c, 'another spelling');
   // from a checkout of main, switching away first leaves nothing protected
   git('checkout', '-q', 'main');
+  for (const c of ['git rebase main feature && git push --force-with-lease', 'git rebase --onto trunk main feature && git push -f']) allows(c, 'a rebase of a feature branch, from main');
+  for (const c of ['git rebase main feature; git push -f', 'git rebase main feature || git push -f', 'git rebase main feature && npm test; git push -f', 'true || git rebase main feature && git push -f',
+    '! git rebase main feature && git push -f', 'git rebase main nosuch && git push -f', 'git rebase feature main && git push -f']) blocks(c, 'a rebase that may leave HEAD on main');
+  for (const c of ['git rebase --help main feature && git push -f', 'git rebase -h main feature && git push -f', 'git rebase --exec "git checkout main" main feature && git push -f',
+    "git rebase -x 'git checkout main' main feature && git push -f", 'git rebase main feature && git branch -M main && git push -f',
+    'git rebase main feature && git symbolic-ref HEAD refs/heads/main && git push -f']) blocks(c, 'a rebase that may not leave HEAD on the feature');
+  // only the text reaches the hook: no push runs
+  for (const c of ['cat f | xargs git push -nf origin main', 'xargs git push --dry-run --force origin main < f', 'cat f | parallel git push -nf origin main']) blocks(c, 'a carried push gets words nobody read');
   allows('git switch feature && git push --force', 'HK-12 twin from main');
   blocks('git push --force', 'control: a bare force on main');
+  // a rebase that names its branch leaves HEAD on it
+  for (const c of ['git rebase main && git push -f', 'git rebase feature src/x.ts && git push -f', 'git rebase --abort; git push -f']) blocks(c, 'a rebase that stays on main');
+  git('checkout', '-q', 'feature');
+  for (const c of ['git rebase trunk main && git push -f', 'git rebase --root main && git push -f']) blocks(c, 'a rebase of main, from a feature branch');
+  for (const c of ['git rebase main && git push -f', 'git rebase -X theirs main && git push -f', 'git rebase --onto trunk main && git push -f']) allows(c, 'a rebase of the branch checked out');
+  for (const c of ['git rebase trunk main && git rebase main feature && git push -f', 'git rebase trunk main && git rebase trunk develop && git rebase main feature && git push -f']) allows(c, 'main rebased first, then the feature branch');
+  for (const c of ['git rebase trunk main; git rebase main src/x.ts; git push -f']) blocks(c, 'the second rebase names no branch');
 });
 
 test('audit 2026-10-30 HK-13, HK-14: every $HOME spelling and the other write verbs reach the cross-project guard', () => {
@@ -6425,4 +6581,61 @@ test('L2-30: no spawn of node in this file runs without hookSpawn and its timeou
   const bare = source.split('\n').filter((line) => line.includes(needle) && !line.startsWith('const hookSpawn'));
   assert.deepStrictEqual(bare, [], 'every node spawn uses hookSpawn');
   assert.match(source, /const SPAWN_TIMEOUT_MS = 30000;/);
+});
+
+// A typed `/name` that stands after attached files runs no command, so the model calls the skill. The call stays refused
+// (Claude Code refuses it too); the text says to read the file, since the words ARE the user's.
+test('guard-fresh-session-start: a user-only skill typed after attached files is refused with its file to read', () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'dmi-files-'));
+    const dir = path.join(root, '.claude', 'skills', 'loop-quality');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: loop-quality\ndescription: a test skill\ndisable-model-invocation: true\n---\n\nbody\n');
+    const row = (content: unknown, extra: object = {}) => JSON.stringify({ type: 'user', message: { role: 'user', content }, ...extra });
+    let n = 0;
+    const callAs = (extra: object, ...rows: string[]) =>
+    {
+        const file = path.join(root, `t${++n}.jsonl`);
+        fs.writeFileSync(file, rows.join('\n') + '\n');
+        return runIn('guard-fresh-session-start.js',
+            { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'loop-quality' }, cwd: root, session_id: `dmi-files-${n}`, transcript_path: file, ...extra },
+            { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+    };
+    const call = (...rows: string[]) => callAs({}, ...rows);
+    const queued = (prompt: string) => JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt } });
+    const seat = callAs({ agent_id: 'a1' }, row('@"a.md" /loop-quality'));
+    assert.equal(seat.status, 'deny', 'a seat\'s call');
+    assert.doesNotMatch(seat.stderr, /after attached files/, 'a seat\'s call: the words are not its user\'s');
+    assert.match(call(row('@"a.md" /loop-quality\nlook at /tmp/x first')).stderr, /after attached files/, 'a later line with a path is no command');
+    assert.match(call(row('@"a.md" /loop-quality'), row('<task-notification>\n<task-id>x</task-id>\n</task-notification>')).stderr, /after attached files/, 'a task notice after it');
+    const answered = row([{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]);
+    const typed = call(row('@"a.md" @"b c.md" @src/x.ts /loop-quality now'), answered);
+    assert.equal(typed.status, 'deny', 'the call itself stays refused');
+    assert.match(typed.stderr, /after attached files/);
+    assert.match(typed.stderr, /Read .*SKILL\.md/);
+    for (const [what, ...rows] of [
+        ['another command', row('@"a.md" /loop-coverage')],
+        ['a name in the middle of a sentence', row('@"a.md" why does /loop-quality fail?')],
+        ['pasted text that names it', row('<pasted_content id="1">\n@"a.md" /loop-quality\n</pasted_content>')],
+        ['an older message', row('@"a.md" /loop-quality'), row('wait, not yet')],
+        ['a row nobody typed', row('@"a.md" /loop-quality', { isMeta: true })],
+        ['a longer name', row('@"a.md" /loop-quality-all')],
+        ['a message from another session', row('@"a.md" /loop-quality', { origin: { kind: 'peer' } })],
+        ['a tool result that names it', row([{ type: 'tool_result', tool_use_id: 't1', content: '@"a.md" /loop-quality' }])],
+        ['a newer queued message', row('@"a.md" /loop-quality'), queued('wait, not yet')],
+        ['the command on the second line', row('@"a.md"\n/loop-quality')],
+        ['a paste with a second command', row('@"a.md" /loop-quality\n@"b.md" /loop-coverage')],
+        ['a newer message opening on a tag', row('@"a.md" /loop-quality now'), row('<div> is broken, look at it')],
+        ['a newer framed paste', row('@"a.md" /loop-quality'), row('<pasted_content id="1">\nlog\n</pasted_content>\nwhy?')],
+        ['a newer image-only message', row('@"a.md" /loop-quality'), row([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'x' } }])],
+        ['a newer queued row with no origin', row('@"a.md" /loop-quality'), JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'wait' } })],
+        ['a second command on the first line', row('@"a.md" /loop-quality /task-solve x')],
+        ['a paste with a command row', row('@"a.md" /loop-quality\n<command-name>/clear</command-name>')],
+    ] as const)
+    {
+        const got = call(...rows);
+        assert.equal(got.status, 'deny', what);
+        assert.match(got.stderr, /hand the turn back/, what);
+        assert.doesNotMatch(got.stderr, /after attached files/, what);
+    }
 });

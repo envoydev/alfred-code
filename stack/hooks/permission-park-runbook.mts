@@ -1,7 +1,7 @@
 // The build, test and lint commands a project's run book names, for the permission-park allow list. Pure: the run book's
 // text comes in. A command is kept whole, as one program and its words, and only where nothing in the line redirects,
 // pipes, substitutes, chains or reaches outward.
-import { EVAL_FLAG, EVAL_WORD, FIND_BAD_FLAGS, GIT_READS, INTERPRETER_NAME, OUTWARD_RE, PREFIX_ASSIGN, PROMPT_PREFIX, RUN_BOOK_BAD_CHARS, RUN_BOOK_BAD_NAMES, RUN_BOOK_BAD_VERBS, RUN_BOOK_HEADING } from './permission-park-constants.mts';
+import { EVAL_FLAG, EVAL_WORD, FIND_BAD_FLAGS, GIT_READS, INTERPRETER_NAME, namesOutward, PREFIX_ASSIGN, PROMPT_PREFIX, RUN_BOOK_BAD_CHARS, RUN_BOOK_BAD_NAMES, RUN_BOOK_BAD_VERBS, RUN_BOOK_HEADING } from './permission-park-constants.mts';
 import { badGitFlag } from './permission-park-git.mts';
 import { commandWords } from './shell-writes.mts';
 
@@ -22,7 +22,7 @@ function risky(name: string, argv: string[]): boolean
 function entryOf(line: string): string[] | null
 {
     const text = line.trim().replace(PROMPT_PREFIX, '').trim();
-    if (!text || text.startsWith('#') || RUN_BOOK_BAD_CHARS.test(text) || OUTWARD_RE.test(text) || PREFIX_ASSIGN.test(text)) return null;
+    if (!text || text.startsWith('#') || RUN_BOOK_BAD_CHARS.test(text) || namesOutward(text) || PREFIX_ASSIGN.test(text)) return null;
     const words = commandWords(text);
     const w = words.length === 1 ? words[0] : undefined;
     if (!w || w.via !== null || w.cand.at !== 0 || RUN_BOOK_BAD_NAMES.has(w.name) || (Object.hasOwn(RUN_BOOK_BAD_VERBS, w.name) && (RUN_BOOK_BAD_VERBS[w.name] ?? []).includes(w.argv[0] ?? '')) || risky(w.name, w.argv)) return null;

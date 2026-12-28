@@ -5,14 +5,13 @@ import path from 'node:path';
 import readline from 'node:readline';
 import * as judges from '../../stack/hooks/guard-data-class-command.mts';
 import { gitSafe } from '../../stack/hooks/hook-prelude.mts';
-import {
-  DEFAULT_ROOT_PARTS, DEFAULT_SAMPLE_LIMIT, TRANSCRIPT_EXT, GIT_TIMEOUT_MS, GIT_MAX_BUFFER, GIT_STATUS, GIT_KIND,
-  GIT_OK_STATUSES, TOOL, FOUND_STATE,
-} from './constants.mts';
-import { createTally, noteAsk, noteQuery, queryGroup, reportOf, denySampleLine, askSampleLine, samplesText } from './tally.mts';
+import { DEFAULT_ROOT_PARTS, GIT_TIMEOUT_MS, GIT_MAX_BUFFER, GIT_STATUS, GIT_KIND, GIT_OK_STATUSES, TOOL, FOUND_STATE } from './constants.mts';
+import { createTally, noteAsk, noteQuery, queryGroup, denySampleLine, askSampleLine, samplesText } from './tally.mts';
 import { readVerdict, needsTrackedCheck, wantsHead, planQuery, queryFindings } from './judging.mts';
 import { toolUses } from './transcript.mts';
 import type { Findings, GitResult, QueryPlan, RepoFound, RunOptions, Samples, Tally, ToolItem } from './types.mts';
+import { isDirectory } from '../core/disk-reads.mts';
+import { TRANSCRIPT_EXT } from '../core/file-names.mts';
 
 function transcriptsUnder(root: string): string[] {
   const found: string[] = [];
@@ -43,19 +42,11 @@ function git(argv: string[], cwd: string, okStatuses: readonly (number | null)[]
   return { kind: GIT_KIND.fail, stdout: '' };
 }
 
-function isFolder(folder: string): boolean {
-  try {
-    return fs.statSync(folder).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 function isTracked(file: string): boolean {
   return git(judges.trackedArgv(file), path.dirname(file), GIT_OK_STATUSES.tracked).kind === GIT_KIND.ok;
 }
 
-// The guard's own read, at the guard's head size: one reading of a file head, never a second copy (S21-3).
+// The guard's own read, at the guard's head size: one reading of a file head, never a second copy.
 export function readHead(file: string): string | undefined {
   return judges.readHead(file, judges.HEAD_BYTES);
 }
@@ -80,7 +71,7 @@ function judgeRead(file: string): { branch: string; ext: string; bytes: number }
 
 function searchRepo(cwd: string | undefined, plan: QueryPlan): RepoFound {
   const found: RepoFound = { paths: [], names: [], state: FOUND_STATE.repo };
-  if (!cwd || !isFolder(cwd)) return { ...found, state: FOUND_STATE.none };
+  if (!cwd || !isDirectory(cwd)) return { ...found, state: FOUND_STATE.none };
   const steps = [
     { wanted: plan.paths, argv: judges.pathsArgv, ok: GIT_OK_STATUSES.paths, read: judges.pathsFound, key: 'paths' as const },
     { wanted: plan.names, argv: judges.namesArgv, ok: GIT_OK_STATUSES.names, read: judges.namesFound, key: 'names' as const },
@@ -121,13 +112,15 @@ function noteRead(tally: Tally, samples: Samples, item: ToolItem, cwd: string | 
   samples.ask.push(askSampleLine(verdict.branch, verdict.ext, verdict.bytes));
 }
 
-function noteTool(tally: Tally, samples: Samples, item: ToolItem, cwd: string | undefined): void | undefined {
-  if (item.name === TOOL.read) return noteRead(tally, samples, item, cwd);
+function noteTool(tally: Tally, samples: Samples, item: ToolItem, cwd: string | undefined): void {
+  if (item.name === TOOL.read) {
+    noteRead(tally, samples, item, cwd);
+    return;
+  }
   const outcome = judgeQuery(item.name, item.input, cwd);
-  if (!outcome) return undefined;
+  if (!outcome) return;
   noteQuery(tally, outcome.group, outcome);
   if (outcome.denied && outcome.first) samples.deny.push(denySampleLine(item.name, outcome.first.findings, outcome.first.text));
-  return undefined;
 }
 
 async function replayTranscript(file: string, tally: Tally, samples: Samples, seenIds: Set<unknown>): Promise<void> {
@@ -153,9 +146,8 @@ async function replayTranscript(file: string, tally: Tally, samples: Samples, se
   }
 }
 
-export async function run({ root, samplesFile, sampleLimit }: RunOptions): Promise<Tally> {
+export async function replayRoot({ root, samplesFile, sampleLimit }: RunOptions): Promise<Tally> {
   const base = root || path.join(os.homedir(), ...DEFAULT_ROOT_PARTS);
-  const limit = Number.isInteger(sampleLimit) ? (sampleLimit as number) : DEFAULT_SAMPLE_LIMIT;
   const tally = createTally();
   const samples: Samples = { deny: [], ask: [] };
   const seenIds = new Set<unknown>();
@@ -163,8 +155,8 @@ export async function run({ root, samplesFile, sampleLimit }: RunOptions): Promi
     tally.transcripts += 1;
     await replayTranscript(file, tally, samples, seenIds);
   }
-  if (samplesFile) fs.writeFileSync(samplesFile, samplesText(samples, limit));
-  return reportOf(tally);
+  if (samplesFile) fs.writeFileSync(samplesFile, samplesText(samples, sampleLimit));
+  return tally;
 }
 
 export function writeReport(report: Tally): void {

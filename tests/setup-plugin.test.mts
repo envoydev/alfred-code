@@ -7,14 +7,15 @@ import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
-import { WARNING } from '../scripts/install/node-path-constants.mts';
+import { WARNING, CURRENT_LINK_WARNING } from '../scripts/install/node-path-constants.mts';
 import * as plugins from '../scripts/install/plugins-command.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 import * as stackSelect from '../scripts/stack-select-command.mts';
 import { invalidReason, type EnvRow } from '../scripts/variables-env.mts';
-import { configureView, validateView } from '../scripts/variables-env-view.mts';
+import { configureView, validateView } from '../scripts/variables-env/view.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
+import { configureText } from './configure-text-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = plugins;
@@ -74,13 +75,13 @@ test('plugin.json is valid, the commands folder is listed (ten commands), and th
 test('the mode commands: user-typed only, on|off (a level word for guard-level), a short body around the [mode] line', () => {
     for (const name of ['scoring', 'auto-run', 'auto-compact', 'guard-level'])
     {
-        const typed = name === 'guard-level' ? 'high\\|medium\\|low' : 'on\\|off';
+        const typed = name === 'guard-level' ? 'high\\|medium\\|low' : name === 'auto-run' ? 'on \\[present\\|away\\]\\|off' : 'on\\|off';
         const text = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'mode', `${name}.md`), 'utf8');
         const fm = (/^---\n([\s\S]*?)\n---\n/.exec(text) || ['', ''])[1];
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m, 'auto-compact': /^argument-hint: on\|off \[window\]$/m }[name] || /^argument-hint: on\|off$/m;
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m, 'auto-compact': /^argument-hint: on\|off \[window\]$/m, 'auto-run': /^argument-hint: on \[present\|away\]\|off$/m }[name] || /^argument-hint: on\|off$/m;
         assert.match(fm, hint, `${name}: the argument hint`);
         assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);
@@ -98,7 +99,8 @@ test('the auto-run command with no hook line takes a stop\'s Recommended option 
 // Task 18a, then 2026-10-17: init is ONE command with two phases - the install (the selection walk and the install,
 // ending on a restart) and the one-time bootstrap the user types in the session after it. init.md is the router;
 // each phase is its own reference file, read whole by the run that is that phase.
-const cmdBody = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
+// configure's steps 10 and 11 are a file of their own (references/apply-selection.md): its text is read with them in place.
+const cmdBody = (name: string) => (name === 'configure' ? configureText() : fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8'));
 const refBody = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'references', `${name}.md`), 'utf8');
 const installBody = () => refBody('init-install');
 const bootstrapBody = () => refBody('init-bootstrap');
@@ -113,9 +115,9 @@ const walkBody = () => fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'walk
 // The one call status.md's step 4 holds: the area numbers are the chosen ones.
 const STATUS_CALL = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas <the chosen area numbers, comma-separated, e.g. 1,2,3,4,5,6,7,8>';
 const STATE_READ = /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/install\/stamp\.js" state \./;
-// The layer-table gate's code: its thin entry and the -command.mts the entry loads.
-const layerTableGate = (): string => ['guard-layer-table.js', 'guard-layer-table-command.mts']
-    .map((name) => fs.readFileSync(path.join(PLUGIN_DIR, 'hooks', name), 'utf8')).join('\n');
+// The layer-table gate's code: its thin entry, the -command.mts the entry loads, and the paste check it judges by.
+const layerTableGate = (): string => ['hooks/guard-layer-table.js', 'hooks/guard-layer-table-command.mts', '../scripts/layer-table/constants.mts', '../scripts/layer-table/paste.mts']
+    .map((rel) => fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8')).join('\n');
 
 // The user's report of 2026-11-10: 'Stop suggesting gh during install or configure, user will select what to use on
 // its own'. The installer still accepts --forge-cli for a hand-run install; the walk never asks it.
@@ -167,8 +169,8 @@ test('the references never read ${CLAUDE_PLUGIN_ROOT} from the shell: each occur
     assert.strictEqual(kept, 5, 'the five kept occurrences');
 });
 
-test('init\'s git hygiene ask says the data root\'s .variables stays listed on purpose', () => {
-    assert.match(flat(installBody()), /\.variables stays listed in git status on purpose/);
+test('init\'s git hygiene ask says the data root\'s variables.json stays listed on purpose', () => {
+    assert.match(flat(installBody()), /variables\.json stays listed in git status on purpose/);
 });
 
 test('init is one command with two phases: the router reads the state and loads ONE phase file - manual-only', () => {
@@ -182,7 +184,7 @@ test('init is one command with two phases: the router reads the state and loads 
     const f = flat(init);
     assert.match(f, /`not-installed` -> the INSTALL phase/);
     assert.match(f, /`installed` or `initialised` -> the BOOTSTRAP phase - unless the install phase ran in THIS session: then stop, name the restart/);
-    assert.match(f, /INSTALL -> read `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md` in ONE Bash `cat`/);
+    assert.match(f, /INSTALL -> read `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/agents-ask\.md` in ONE Bash `cat`/);
     assert.match(f, /BOOTSTRAP -> the same for `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/init-bootstrap\.md`/);
     assert.match(f, /Read only the file of the phase this run is/);
     assert.ok(!/references\/init-(install|bootstrap)\.md/.test(installBody() + bootstrapBody()), 'neither phase reads the other');
@@ -244,9 +246,9 @@ test('init bootstrap phase: the order - read, plan, one machine ask, memory and 
     const init = bootstrapBody();
     // 2.10.1: no server runtime to install and no memory import - the stack ships no MCP server.
     assert.doesNotMatch(init, /\buvx?\b|memory\.js|--level/, 'no uv, no memory step');
-    // The hook count, stated once per table: the manifest ships twenty-one (forge-session joined 2026-10-23, memory-session
+    // The hook count, stated once per table: the manifest ships twenty-two (guard-layout-edit after the rest; forge-session joined 2026-10-23, memory-session
     // retired 2026-10-24, guard-desktop-exec retired in complexity stage 1 B12, rules-session joined in workspace stage 4a, guard-data-class after it, guard-web-command after that, permission-park after it).
-    assert.match(flat(walkBody()), /Recommended \(FRESH\) = all twenty-one:.*\*\*None\*\* names all twenty-one/);
+    assert.match(flat(walkBody()), /Recommended \(FRESH\) = all twenty-two:.*\*\*None\*\* names all twenty-two/);
     const order = ['## 1. Read the install', '## 2. The plan', '## 3. Machine installs - ONE ask', '## 4. Memory and navigation', '## 5. Captures', '## 6. AGENTS.md'].map((h) => init.indexOf(h));
     assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > (order[i - 1] ?? -1))), `the six steps in order: ${order}`);
     // Spec P1 + P2: the step reads tools.js modes, asks the two templates, and applies a changed memory mode in one call.
@@ -615,7 +617,7 @@ for (const name of ['init', 'update', 'configure', 'validate', 'status', 'uninst
 test('every command that runs the installer runs the SEED, and names the shell switch', () => {
     for (const name of ['init', 'update', 'configure', 'validate', 'uninstall'])
     {
-        const body = name === 'init' ? initText() : name === 'update' ? updateText() : fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
+        const body = name === 'init' ? initText() : name === 'update' ? updateText() : cmdBody(name);
         assert.match(body, /node "\$TMP\/repo\/scripts\/install\/alfred-code\.js" (install|update|uninstall)/,
             `${name} does not run the Node seed`);
         assert.match(body, /ALFRED_CODE_SEED=shell/, `${name} does not name the shell switch`);
@@ -631,15 +633,15 @@ test('every command that runs the installer runs the SEED, and names the shell s
 // capture skill's script, at a path this tree ships.
 test('PF1: status shows a plans row from the engine\'s list and check --all', () =>
 {
-    // Step 2 is one call (D3 lift): the row rules are status-tables-general-rows.mts', pinned by status-tables-general.test.mts; the calls are the effects file's.
+    // Step 2 is one call (D3 lift): the row rules are status-tables/general-rows.mts's, pinned by status-tables-general.test.mts; the calls are the effects file's.
     const status = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'status.md'), 'utf8');
     assert.ok(status.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas general'), 'status runs the general area');
     const scripts = path.join(import.meta.dirname, '..', 'scripts');
-    const effects = fs.readFileSync(path.join(scripts, 'status-tables-general.mts'), 'utf8');
+    const effects = fs.readFileSync(path.join(scripts, 'status-tables', 'general.mts'), 'utf8');
     assert.match(effects, /'\.claude', 'hooks', 'plan-status\.js'/);
     assert.match(effects, /\[engine, 'list'\]/);
     assert.match(effects, /\[engine, 'check', '--all'\]/);
-    assert.match(fs.readFileSync(path.join(scripts, 'status-tables-general-constants.mts'), 'utf8'), /engine not installed - \/alfred-code:update copies it/);
+    assert.match(fs.readFileSync(path.join(scripts, 'status-tables', 'constants.mts'), 'utf8'), /engine not installed - \/alfred-code:update copies it/);
     assert.doesNotMatch(status, /CLAUDE_PLUGIN_ROOT[^`]*plan-status/, 'the project\'s copy, as the skills call it');
 });
 
@@ -648,7 +650,7 @@ test('status and validate run tools.js from a path this tree has', () => {
     const validate = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
     // Step 4 is one call; status-tables (area 8) runs the tools.js order and modes calls.
     assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
-    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables-report.mts'), 'utf8').includes("'stack/skills/capture-preferences/scripts/tools.js'"), 'status-tables runs tools.js order and modes');
+    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', 'report.mts'), 'utf8').includes("'stack/skills/capture-preferences/scripts/tools.js'"), 'status-tables runs tools.js order and modes');
     assert.ok(validate.includes('node "$TMP/repo/stack/skills/capture-preferences/scripts/tools.js" validate --project .'), 'validate runs tools.js validate');
     assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js')));
 });
@@ -660,7 +662,7 @@ const D1 = 'the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED 
 test('D1: on seed=shell every command body prints the refusal and runs no twin', () => {
     for (const file of ['references/init-install.md', 'references/init-bootstrap.md', 'references/update-walk.md', 'commands/configure.md', 'commands/validate.md', 'commands/uninstall.md', 'references/source-protocol.md'])
     {
-        const body = fs.readFileSync(path.join(PLUGIN_DIR, file), 'utf8');
+        const body = file === 'commands/configure.md' ? configureText() : fs.readFileSync(path.join(PLUGIN_DIR, file), 'utf8');
         assert.ok(body.includes(D1), `${file} does not print the D1 refusal`);
         assert.ok(!/(bash|pwsh -File) "\$TMP\/repo\/scripts\/os\//.test(body), `${file} still runs the frozen twin`);
     }
@@ -756,15 +758,30 @@ test('configure takes a typed change after its name, and asks nothing the change
 {
     const body = cmdBody('configure');
     const text = flat(body);
-    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]"$/m);
-    assert.match(body, /`usage: \/alfred-code:configure \[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]`/);
+    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <names> \[<layer>\] \.\.\.\]"$/m);
+    assert.match(body, /`usage: \/alfred-code:configure \[--docs-versioning git\|local\] \[add\|drop <names> \[<layer>\] \.\.\.\]`/);
     assert.match(body, /^## A typed change$/m);
     assert.match(text, /Its closing ask is not put: 'Adjust the selection' is the answer/);
-    assert.match(text, /A name with no row, or with rows in two layers and no layer word, takes ONE AskUserQuestion before anything is written/);
-    assert.match(text, /A cascade the user did not name keeps its ask/);
+    // A name with no row and a cascade nobody named ask through typed-change.md's templates (tests/typed-walk-configure.test.mts).
+    assert.match(text, /Its questions are the only ones about items/);
     assert.match(text, /its pins ask takes 'Keep them'/);
     for (const step of ['## 2. Choose the areas', '## 9. Permission mode', '## 12. AGENTS.md - the user\'s call'])
         assert.match(body.slice(body.indexOf(step), body.indexOf(step) + 300), /A typed change/, step);
+});
+
+// The walk reads one argument off the invocation. The menu shows it, and anything else stops before the snapshot, not at the installer.
+test('update shows its two arguments in the menu, and stops on anything else before the snapshot', () =>
+{
+    const body = cmdBody('update');
+    const text = flat(body);
+    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <names> \[<layer>\] \.\.\.\]"$/m);
+    assert.match(text, /words that ask for it \('switch docs versioning to git'\)/, 'a request in words still passes');
+    assert.match(text, /Anything else ends the run here - another value of it, another flag, a lone `git` or `local`, the docs request in words beside an item, any other words that hold no `add`, `drop` or `remove` verb/);
+    assert.match(text, /then `\/alfred-code:update <typed>` again, runs it for about a third; `\/alfred-code:update <typed>` again on this model runs it here', `<typed>` being what the user typed after the name, word for word/, 'the gate keeps the argument');
+    assert.match(text, /\| fresh session \| give the paste-ready one-liner - `\/alfred-code:update <typed>`/, 'and so does the fresh-session one-liner');
+    const check = body.indexOf('**The argument, checked before the snapshot is resolved.**');
+    assert.ok(check > body.indexOf('**When the gate stops the run'), 'the model gate still comes first');
+    assert.ok(check < body.indexOf('**THE PLUGIN CACHE IS THE SNAPSHOT'), 'the check comes before the snapshot');
 });
 
 test('router, status and configure read the local stack keys at every scope, and a worktree is its own state (N5, R99, N3)', () =>
@@ -776,7 +793,7 @@ test('router, status and configure read the local stack keys at every scope, and
     const status = flat(cmdBody('status'));
     assert.match(status, /The stack's keys live in `\.claude\/settings\.local\.json` at every scope \(it wins over `settings\.json` key by key\)/);
     // Step 4 is one call; the stack view reads are the script's (the environment golden shows ALFRED_CODE_HOOKS_OFF from settings.local.json,
-    // the plugin-route hooks golden its `off (env)` row, status-tables-areas.mts `stackView`).
+    // the plugin-route hooks golden its `off (env)` row, status-tables/effects.mts `stackView`).
     assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
     const goldens = path.join(import.meta.dirname, '..', 'scripts', 'fixtures', 'command-scripts', 'goldens');
     assert.match(fs.readFileSync(path.join(goldens, 'plugin-route-status-environment.txt'), 'utf8'), /\| ALFRED_CODE_HOOKS_OFF \| instrument-tool-usage \(settings\.local\.json\)/);
@@ -802,21 +819,21 @@ test('status: read-only from the running plugin - stamp state, health columns, u
     // column and the plugin goldens, and the area calls into library-check.js, analyze-usage.js (--scope, --inventory, --turn-check-advice).
     assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
     assert.doesNotMatch(status, /claude mcp list/, 'status lists no MCP server since 2.10.1');
-    const areas = ['status-tables-areas.mts', 'status-tables-report.mts'].map((n) => fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', n), 'utf8')).join('\n');
+    const areas = ['areas.mts', 'report.mts'].map((n) => fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', n), 'utf8')).join('\n');
     for (const call of ["'scripts/library-check.js'", "'scripts/analyze-usage.js', '--scope'", "'scripts/analyze-usage.js', '--inventory', '.claude'", "'scripts/analyze-usage.js', '--turn-check-advice', '.'"])
         assert.ok(areas.includes(call), `status-tables makes the call ${call}`);
     assert.match(flat(cmdBody('validate')), /At a workspace root the advisory covers the root and each child, each row carrying its `<rel>: `/);
     assert.match(f, /Presence, never the value: the script reads a secret key only through `stack\/hooks\/guard-secret-value\.js --presence`/);
-    // Step 2 is one call (D3 lift): the general table's rows are the script's, in status-tables-general-rows.mts.
+    // Step 2 is one call (D3 lift): the general table's rows are the script's, in status-tables/general-rows.mts.
     assert.ok(status.includes('--root . --areas general'), 'status runs the general area');
-    const rowsFile = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables-general-rows.mts'), 'utf8');
+    const rowsFile = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', 'general-rows.mts'), 'utf8');
     for (const row of ['stack version (stamp)', 'running plugin', 'scope', 'docs root', 'initialised'])
         assert.ok(rowsFile.includes(`'${row}'`), `the general table has its ${row} row`);
     // Review finding 10: the transcript folder is derived by the analyzer from its own cwd, by Claude Code's rule - every
     // non-alphanumeric character a dash - and no body builds it with `pwd | sed` (Git Bash's `pwd` is not the native path
     // Claude Code names the folder from).
-    // Loaded here, after isolateHookSuite: the analyzer loads hook-prelude, which applies a project's variables on load.
-    const { sessionsDirOf } = await import('../scripts/analyze-usage-command.mts');
+    // Loaded here, after isolateHookSuite, as every module that reads a project is.
+    const { sessionsDirOf } = await import('../scripts/usage-scope.mts');
     for (const [sample, slug] of [['/Users/x/My Repo', '-Users-x-My-Repo'], ['C:\\work\\app.v2', 'C--work-app-v2'], ['/tmp/a_b-c', '-tmp-a-b-c']])
         assert.strictEqual(path.basename(sessionsDirOf(sample, '/acct')), slug, `the analyzer names ${sample}'s transcript folder by the rule`);
     for (const body of [status, cmdBody('validate')]) assert.ok(!/pwd \| sed/.test(body), 'no body derives the transcript folder in the shell');
@@ -830,7 +847,7 @@ test('the guided walks hold the layer order, the step banners, and the cascade m
         assert.match(flat(body), /rules -> agents -> skills -> hooks -> plugins/, `${name} walks the layers in dependency order`);
         assert.match(body, /\[step \d+\/\d+ - /, `${name} announces every step with the n/total banner`);
     }
-    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
+    const configure = cmdBody('configure');
     assert.match(configure, /--dropped/, 'configure drives the drop cascade through stack-select --dropped');
     assert.match(configure, /orphan:/, 'configure consumes the orphan: lines');
     // The shared walk text carries the same machinery for both modes.
@@ -1014,9 +1031,9 @@ test('the walk and status REPORT the derivation - they never restate what the in
     // stack's share of the floor, seats included, from the same script.
     const read = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
     assert.match(installBody(), /scripts\/derive-state\.js" --selection "\$TMP\/selection\.txt" --source "\$TMP\/repo"/);
-    // Step 4 is one call; the floor line's own call to derive-state.js is status-tables-floor.mts's.
+    // Step 4 is one call; the floor line's own call to derive-state.js is status-tables/floor.mts's.
     assert.ok(read('status').includes(STATUS_CALL), 'status runs status-tables');
-    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables-floor.mts'), 'utf8').includes("'scripts/derive-state.js', '--floor', '--plugins'"), 'status-tables takes the stack share from derive-state --floor');
+    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables', 'floor.mts'), 'utf8').includes("'scripts/derive-state.js', '--floor', '--plugins'"), 'status-tables takes the stack share from derive-state --floor');
     assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'derive-state.js')), 'the script both cite ships in the snapshot');
 });
 
@@ -1045,7 +1062,7 @@ test('configure and validate inventory through --print-plan --plan-out and apply
 {
     for (const name of ['configure', 'validate'])
     {
-        const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
+        const body = cmdBody(name);
         assert.match(body, /--installed-only --print-plan --plan-out "\$TMP\/installed\.json"/, `${name} inventories through the read-back`);
         assert.match(body, /plan answered:\s+hooks=<yes\|no>\s+agents=<yes\|no>/, `${name} reads the answered line`);
         // The --add / --drop delta is apply-plan's `plan` call in both bodies, its raw delta in delta.out.
@@ -1068,7 +1085,7 @@ test('configure and validate inventory through --print-plan --plan-out and apply
 
 test('configure: the keep for a set-aside child comes before the plan call that takes --kept-for-child, both cases named', () =>
 {
-    const configure = flat(fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8'));
+    const configure = flat(cmdBody('configure'));
     const placement = configure.indexOf('**Before the call, the placement answer.**');
     const keep = configure.indexOf('**At a root with a set-aside child, the keep before the call.**');
     const plan = configure.indexOf('apply-plan.js" plan --repo');
@@ -1091,17 +1108,17 @@ test('a renamed mode key is acted on as a rename first, then named with its mode
     // The two walks read the rename from `variables.js env --for`: the move first, then the mode command for the renamed key.
     const renamed = { rows: [{ key: 'ALFRED_CODE_SCORING', state: 'renamed-from', detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', source: 'own', ridesWith: '-', what: 'grades', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } } satisfies EnvRow], notes: [] };
     const validateRow = validateView(renamed).split('\n').find((l) => l.includes('OLD NAME')) ?? '';
-    assert.match(validateRow, /move ALFRED_CODE_SCORER -> ALFRED_CODE_SCORING.*then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/, 'validate offers the move, then names the mode command');
+    assert.match(validateRow, /move ALFRED_CODE_SCORER -> ALFRED_CODE_SCORING.*then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/, 'validate offers the move, then names the mode command');
     assert.doesNotMatch(validateView(renamed), /^mode: ALFRED_CODE_SCORING = /m, 'validate: an old name is no mode-first row');
     const configure = configureView(renamed);
-    assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/, 'configure reports the move and names the mode command');
+    assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\]/, 'configure reports the move and names the mode command');
     assert.match(configure, /^asks: 0 in 0 calls/m, 'configure asks nothing for it');
     for (const name of ['configure', 'validate']) assert.ok(!flat(cmdBody(name)).includes('is a mode row first'), `${name}: no mode-first wording`);
 });
 
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
 {
-    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
+    const configure = cmdBody('configure');
     assert.match(configure, /apply-plan\.js" check --repo "\$TMP\/repo" --selection "\$TMP\/raw\.json" \[--hooks-answered\]/, 'step 10 checks through apply-plan, with the flag');
     // R51 / I8: the preflight reads the project's stamp only - update has no global mode.
     const update = flat(updateText());
@@ -1115,7 +1132,7 @@ test('configure emits hook none when its Hooks area was walked, and update has n
 // carries the overwrite line (the log itself is deleted with $TMP).
 test('a hand-edited library copy is reported before an apply overwrites it, and the overwrite is shown', () =>
 {
-    const read = (n: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', n), 'utf8');
+    const read = (n: string) => cmdBody(n.slice(0, -3));
     const validate = read('validate.md');
     const step1 = validate.slice(validate.indexOf('## 1. Find the install'), validate.indexOf('## 2. Detect'));
     assert.match(step1, /library-check\.js" --project \. --source "\$TMP\/repo"/, 'validate checks the copies at inventory time');
@@ -1341,7 +1358,7 @@ test('superpowers is on no stack selection surface', () => {
     for (const rel of ['meta/recommendations.json', 'meta/evidence.json'])
         assert.doesNotMatch(read(rel), /superpowers/, rel);
     assert.ok(!JSON.parse(read('meta/stack-graph.json')).catalog.plugins.includes('superpowers'), 'the graph catalog');
-    for (const f of commandFiles(path.join(PLUGIN_DIR, 'commands')).map((c) => `setup-plugin/commands/${c}`).concat('setup-plugin/references/walk.md'))
+    for (const f of commandFiles(path.join(PLUGIN_DIR, 'commands')).map((c) => `setup-plugin/commands/${c}`).concat('setup-plugin/references/walk.md', 'setup-plugin/references/apply-selection.md'))
         assert.doesNotMatch(read(f), /`superpowers`/, f);
     const html = read('docs/alfred-code.html');
     assert.doesNotMatch(html, /pluginOrder = \[[^\]]*superpowers/, 'the HTML plugin order');
@@ -1439,7 +1456,7 @@ test('group D wording: the no-repo root, the scope, git hygiene, nothing to offe
     assert.ok(place.includes("- 'Rename to <other>' - git mv at the root, in .claude/ and in each part that holds one, so history follows; a file already named <other> is never overwritten"), 'F20');
     assert.ok(!place.includes('(web/<have>)'), 'F20 example path gone');
     const configure = ref('commands/configure.md');
-    assert.ok(configure.includes("grep -E '^(workspace: parent |role: )'"), 'F23 step 1');
+    assert.ok(configure.includes("grep -E '^(workspace: parent |role: |!!)'"), 'F23 step 1');
     assert.match(flat(configure), /`role:` line matching `root of \(\\d\+\)`/, 'F23 step 1 names the match');
     const note = 'The <n> project(s) below get this change when /alfred-code:update runs here.';
     const close = "'Nothing is pending on this run - these are yours to run when you choose.'";
@@ -1452,7 +1469,7 @@ test('group D wording: the no-repo root, the scope, git hygiene, nothing to offe
 test('no body asks for a data folder or passes one', () =>
 {
     for (const rel of ['references/init-install.md', 'references/init-child.md', 'references/init-role.md', 'references/update-workspace.md', 'commands/configure.md',
-        'references/update-walk.md', 'references/update-slow-path.md'])
+        'references/update-walk.md', 'references/update-slow-path.md', 'references/apply-selection.md'])
     {
         const text = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8');
         assert.deepStrictEqual(askLines(text).filter((b) => /keep this project's data/i.test(b[0] ?? '')), [], `${rel} asks where the data goes`);
@@ -1464,7 +1481,7 @@ test('no body asks for a data folder or passes one', () =>
 test('init\'s install phase and configure name option asks, not typed numbers, for stacks and the add/drop rounds', () =>
 {
     const setup = installBody();
-    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
+    const configure = cmdBody('configure');
     assert.strictEqual(askLines(setup).length, SETUP_ASK_TEMPLATES['setup-plugin/references/init-install.md']);
     assert.strictEqual(askLines(cmdBody('init')).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/init.md']);
     assert.doesNotMatch(setup, /Recommended \/ All \/ None, or typed numbers/);
@@ -1557,7 +1574,7 @@ test('validate: the AGENTS.md check rows get one ask template, Leave them recomm
 test('validate and configure keep the user\'s answers through walk-answers.js', () =>
 {
     const validate = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
-    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
+    const configure = cmdBody('configure');
     const flatValidate = flat(validate);
     assert.ok(validate.includes('- \'Leave them (Recommended)\' - these rows are not asked again; a changed row is'), 'the Leave them option line');
     const check = flatValidate.indexOf('walk-answers.js" check --root . --found "$TMP/found.json"');
@@ -1570,6 +1587,31 @@ test('validate and configure keep the user\'s answers through walk-answers.js', 
     assert.ok(flatValidate.includes('<!-- agents-md-check: keep -->'), 'the keep marker stays');
     for (const [name, text] of [['validate.md', validate], ['configure.md', configure]] satisfies [string, string][])
         assert.ok(flat(text).includes('walk-answers.js" record --root . --run-here'), `${name} records a 'Run here' answer`);
+});
+
+// `auto` and `bypassPermissions` never give their mode from a project or local settings file (code.claude.com/docs/en/permission-modes,
+// 'Which mode a session starts in'), so neither walk offers one for the project or writes a typed one.
+test('configure and init offer and write the four permission modes a project file gives, never auto or bypassPermissions', () =>
+{
+    for (const [name, body] of [['configure.md', cmdBody('configure')], ['init-install.md', installBody()]] satisfies [string, string][])
+    {
+        const asks = askLines(body).filter((ask) => /^Permission mode for this project\?/.test(ask[0] ?? ''));
+        assert.strictEqual(asks.length, 1, `${name}: one ask`);
+        const options = (asks[0] ?? []).filter((line) => /^- '/.test(line));
+        assert.match(options[0] ?? '', /^- 'Keep it as it is \(Recommended\)'/, `${name}: keeping is recommended and first`);
+        assert.match(options[1] ?? '', /the next ask offers default \/ plan \/ acceptEdits \/ dontAsk/, `${name}: the four modes`);
+        for (const option of options) assert.doesNotMatch(option, /\bauto\b|bypassPermissions/, `${name}: no option names the other two`);
+    }
+    const configure = flat(cmdBody('configure'));
+    assert.match(configure, /`auto` and `bypassPermissions` are never offered or written here/);
+    assert.match(configure, /`bypassPermissions` -> '[^']*a terminal session here starts in Manual/, 'a stored value is explained');
+    assert.match(configure, /`auto` -> 'auto does not take effect from this file/);
+    assert.match(configure, /delete `permissions\.defaultMode` from `\.claude\/settings\.local\.json` by hand/, 'and the way back to the built-in default');
+    const written = [...configure.matchAll(/permission-mode\.js" set --root \. ([A-Za-z|]+)`/g)].flatMap((call) => (call[1] ?? '').split('|'));
+    assert.deepStrictEqual(written.sort(), ['acceptEdits', 'default', 'dontAsk', 'plan'], 'the write calls name the same four');
+    const install = flat(installBody());
+    assert.match(install, /answer of `default`, `plan`, `acceptEdits` or `dontAsk`, merge it as `permissions\.defaultMode`/);
+    assert.match(install, /'Keep it as it is' writes nothing; so does a typed `auto` or `bypassPermissions`/);
 });
 
 // Git for Windows ships no jq (SUMMARY premise check): every JSON read a setup text runs is `node -e`.
@@ -1623,7 +1665,7 @@ test('init\'s install phase reads permissions.defaultMode with an in-script read
     assert.match(cmd, /readFileSync\("<file>","utf8"\)/, 'the file is read inside the script');
     assert.match(fs.readFileSync(path.join(PLUGIN_DIR, 'references/init-install.md'), 'utf8').replace(/\s*\n\s*/g, ' '), /never as an argument or through `cat`: the secret guard refuses a credential file named as a command word on hosts it cannot mask/, 'init says why');
     // configure: the one call, the script opens the files, and the body says why no file is named
-    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands/configure.md'), 'utf8').replace(/\s*\n\s*/g, ' ');
+    const configure = cmdBody('configure').replace(/\s*\n\s*/g, ' ');
     const showCall = 'node "$TMP/repo/scripts/permission-mode.js" show --root .';
     assert.ok(configure.includes(`\`${showCall}\``) || configure.includes(showCall), 'configure calls permission-mode.js show');
     assert.match(configure, /The script opens each file itself and prints no other value, since the secret guard refuses a credential file named as a command word on hosts it cannot mask/, 'configure says why');
@@ -1733,7 +1775,8 @@ test(`C15: update is a ${UPDATE_ROUTER_CAP}-char router that opens on its model 
     assert.match(flatRouter, /two calls, each with no chain[^`]*first `node "\$TMP\/repo\/scripts\/install\/stamp\.js" state \.`, then `cat "\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/update-walk\.md"`/, 'the stamp read and the walk read are two calls, so each passes the run-dir gate');
     assert.doesNotMatch(flatRouter, /state \. ; cat/, 'no call chains the stamp read with a plugin-root cat');
     assert.match(flatRouter, /step 3's `--log` call as `update-walk\.md` writes it, which also reads `update-close\.md` from `\$TMP\/repo`/, 'the close rides the --log call, read from the run dir');
-    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else \?> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
+    // The `?` is quoted: unquoted it is a glob in zsh.
+    assert.match(refBody('update-walk'), /--running <RESOLVED's running=, else '\?'> ; cat "\$TMP\/repo\/setup-plugin\/references\/update-close\.md"/, 'the walk\'s --log call reads the close');
     const body = updateBody();
     const afterTitle = body.slice(body.indexOf('# Update Alfred Code'));
     assert.match(afterTitle, /^# Update Alfred Code[^\n]*\n\n## 0\. Where to run it\n\n\*\*The model gate comes first - before any tool call and before reading further\.\*\*/, 'the gate is the body\'s first section');
@@ -1828,6 +1871,38 @@ test('init-child: the local-scope hygiene lines come from git-hygiene.js --local
     assert.match(hy, /`node "\$TMP\/repo\/scripts\/git-hygiene\.js" --root \. --local-child --apply exclude\|gitignore`/);
     assert.match(hy, /\.prettierignore/);
     assert.match(hy, /no `!\.claude\/AGENTS\.md` re-include/);
+});
+
+// git-hygiene.js --apply prints `refused <file> (<why>)` and exits 1 where it would write through a link: every walk that applies an answer names that line.
+test('every walk that runs git-hygiene --apply reports a refused line verbatim, says nothing was written and names the fix as a statement', () =>
+{
+    const walks: [string, string][] = [['update-close', refBody('update-close')], ['configure', cmdBody('configure')], ['update-workspace', refBody('update-workspace')], ['init-install', refBody('init-install')], ['init-child', refBody('init-child')]];
+    for (const [name, text] of walks)
+    {
+        const at = flat(text).indexOf('--apply');
+        assert.ok(at > -1, `${name} applies an answer`);
+        const from = flat(text).slice(at);
+        assert.match(from, /`refused <file> \(<why>\)` line \(exit 1\)[^.]{0,20}nothing was written[^.]*verbatim/, name);
+        // The fix is a statement: no question is asked, since no ask template or unattended rule stands behind one.
+        assert.match(from, /fix: (make the file )?a regular writable file, or (pick )?the other home (in `\/alfred-code:configure`|with this command)/i, name);
+        assert.doesNotMatch(from, /offer the other home/, name);
+    }
+});
+
+// The two walks that write `.claude/*` by hand set the order: the hand write comes after the apply's `applied` or `current` line, and a `refused` line skips it.
+test('init-install and init-child write .claude/* only after an applied or current line, and a refused line skips the hand write', () =>
+{
+    for (const [name, text] of [['init-install', refBody('init-install')], ['init-child', refBody('init-child')]] as const)
+    {
+        const flatText = flat(text);
+        const apply = flatText.indexOf('git-hygiene.js" --root . --apply') > -1 ? flatText.indexOf('git-hygiene.js" --root . --apply') : flatText.indexOf('git-hygiene.js" --root . --local-child --apply');
+        assert.ok(apply > -1, `${name} runs the apply`);
+        const order = /after (?:its|that call's) `applied` or `current` line/.exec(flatText.slice(apply));
+        assert.ok(order, `${name} writes \`.claude/*\` after the apply's applied or current line`);
+        assert.match(flatText.slice(apply), /`refused <file> \(<why>\)` line \(exit 1\)[^.]*nothing was written and skips the hand write/, `${name}: refused skips the hand write, said in the same sentence as nothing was written`);
+        // With no line offered the apply does not run, or prints `none`: `.claude/*` is still written, so the order never leaves it out.
+        assert.match(flatText, /where the apply ran|[Ww]ith no offered line, or a `none` result, skip the call and still write `\.claude\/\*`/, `${name}: the no-apply and none case still writes .claude/*`);
+    }
 });
 
 // R063 (burn-down 2026-11-04): in a linked child, a 'no' to an offer the parent holds passed nothing, and the parent's
@@ -2119,7 +2194,7 @@ test('configure\'s Role templates list Keep (Recommended) first', () =>
         ['Keep (Recommended)', 'Leave and become standalone', 'Leave and become a root'],
     ], 'the labels are the ones workspace.js role prints');
     assert.match(body, /workspace\.js" role --root \. --answer/);
-    assert.strictEqual(askLines(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md']);
+    assert.strictEqual(askLines(body).length, (SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md'] ?? 0) + (SETUP_ASK_TEMPLATES['setup-plugin/references/apply-selection.md'] ?? 0));
 });
 
 test('no body hand-merges a settings env: init and configure set the stack\'s values through variables.js set', () =>
@@ -2148,8 +2223,8 @@ test('no body places a moved key in a settings env', () =>
             else if (e.name.endsWith('.md'))
                 fs.readFileSync(p, 'utf8').split('\n').forEach((line, i) =>
                 {
-                    // A line naming .variables describes the move itself (the history entry, the way back).
-                    if (moved.some((re) => re.test(line)) && /settings(\.local)?\.json|the settings file|settings env/.test(line) && /\benv\b/.test(line) && !/\.variables/.test(line))
+                    // A line naming the values file (variables.json, or the old variables file) describes the move itself (the history entry, the way back, a key's home).
+                    if (moved.some((re) => re.test(line)) && /settings(\.local)?\.json|the settings file|settings env/.test(line) && /\benv\b/.test(line) && !/\.variables|variables\.json/.test(line))
                         hits.push(`${path.relative(ROOT, p)}:${i + 1}`);
                 });
         }
@@ -2221,8 +2296,8 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
 });
 
 // variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
-// command in step 8 (the view prints it), and where step 10 builds the one set call names the nine MODE keys and keeps each out of it (configure.md does the same).
-test('validate: the nine mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
+// command in step 8 (the view prints it), and where step 10 builds the one set call names the ten MODE keys and keeps each out of it (configure.md does the same).
+test('validate: the ten mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');
@@ -2231,7 +2306,7 @@ test('validate: the nine mode keys are reported as modes with their command and 
     const modes = MODE_KEYS.map((key) => ({ key, state: 'mode', detail: `/alfred-code:mode:${/GUARD_LEVEL/.test(key) ? 'guard-level' : /AUTO_COMPACT/.test(key) ? 'auto-compact' : /AUTO_RUN/.test(key) ? 'auto-run' : 'scoring'}`, value: '1', source: 'own', ridesWith: '-', what: 'w' }) satisfies EnvRow);
     const printed = validateView({ rows: [{ key: 'K', state: 'introduced', detail: '', value: '1', source: 'default', ridesWith: '-', what: 'w', fix: '1' }, ...modes], notes: [] });
     for (const key of MODE_KEYS) assert.match(printed, new RegExp(`^mode: ${key} = 1 - `, 'm'), `the view reports ${key} as a mode`);
-    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>]', '/alfred-code:mode:guard-level high|medium|low'])
+    for (const command of ['/alfred-code:mode:auto-run on [present|away]|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [level [stall] | stall <n> | rounds <n> | <n>]', '/alfred-code:mode:guard-level high|medium|low'])
         assert.ok(printed.includes(command), `the view names ${command}`);
     assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');
@@ -2412,6 +2487,24 @@ test('the workspace greps carry the set-aside row, and the two workspace referen
     }
 });
 
+// A stale usage-policy rule is fixed by a re-capture, which validate never does; and the report names its own 'Done' and
+// 'Left for you' lines, so an auto-run's close is not asked for a second time.
+test('update-close sends a stale policy to /capture-awareness and prints Done and Left for you above the last line', () => {
+    const close = flat(refBody('update-close'));
+    const bullet = close.slice(close.indexOf('- **VALIDATE**'), close.indexOf('- **OWED**'));
+    assert.match(bullet, /`policy-rev: stale \.\.\.`[^.]*`\/capture-awareness` suggestion-card row/, 'the stale rule names the re-capture');
+    assert.match(bullet, /`validate: yes`[^.]*`\/alfred-code:validate` suggestion-card row/, 'the version span keeps the validate row');
+    assert.match(close, /also names `\/capture-awareness`[^.]*or on a `policy-rev: stale` line/, 'the close gate names the stale line too');
+    assert.doesNotMatch(bullet, /each add a `\/alfred-code:validate`/);
+    const last = close.indexOf("'Nothing is pending on this run - these are yours to run when you choose.'");
+    for (const line of ['`Done: <old> -> <new>`', '`Left for you: <the follow-ups, or none>`'])
+    {
+        const at = close.indexOf(line);
+        assert.ok(at >= 0 && at < last, `${line} stands above the last line`);
+    }
+    assert.match(close, /as the LAST line of the message - nothing after it: 'Nothing is pending/, 'the pinned sentence stays last');
+});
+
 // Triage D 9b: a capped compare prints `changed-here: not counted`, so the close cannot tell whether skills or seats moved.
 // It names /capture-awareness for that line too, as the user's own next step.
 test('update-close names /capture-awareness for a `changed-here: not counted` line, and the workspace plan names a stale child policy', () => {
@@ -2429,15 +2522,22 @@ test('update-close names /capture-awareness for a `changed-here: not counted` li
 test('the update walk grep keeps the Node-pin warning line, and the close lists it as a follow-up', () => {
     const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
     assert.ok(grep, 'the post-install grep');
-    const line = `==>   ${WARNING('v1.0.0')}`;
-    assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
+    for (const line of [`==>   ${WARNING('v1.0.0')}`, `==>   ${CURRENT_LINK_WARNING('v1.0.0')}`])
+        assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
     assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from one nvm version folder`/, 'the FOLLOW-UPS list names the warning');
+    assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from nvm's current link`/, 'and its current-link twin');
 });
 
 // Triage D 13c: every `claude plugin` call of the resolve step is bounded, and the bound's `!!` line shows past a call's own redirect.
 const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
+// How long a stalled stub sleeps. A run the bound ended stays under half of it however slow the machine starts a shell; a run that
+// waited the stall out cannot.
+const STALL_S = 200;
+const ENDED_AT_THE_BOUND_MS = STALL_S * 1000 / 2;
+// Past the limit above, so a run that waits reaches the time check and fails there.
+const SPAWN_TIMEOUT_MS = 150000;
 function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false, extra: Record<string, string> = {}): { ms: number; stderr: string; stdout: string; status: number | null }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
@@ -2450,9 +2550,9 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         fs.writeFileSync(path.join(entry, 'setup-plugin', '.claude-plugin', 'plugin.json'), '{"version":"1.0.0"}');
         const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
         // `exec sleep`: one process, so the alarm that ends it also closes the pipe a `$(...)` reads.
-        const body = stub === 'stall' ? 'exec sleep 200'
+        const body = stub === 'stall' ? `exec sleep ${STALL_S}`
             : stub === 'row-fast' ? `case "$2" in list) echo '${ROW}';; esac; exit 0`
-                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep 200`;
+                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep ${STALL_S}`;
         fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
         const work = path.join(dir, 'work'); fs.mkdirSync(work);
         const file = path.join(dir, shell === 'pwsh' ? 'step.ps1' : 'step.sh');
@@ -2473,7 +2573,7 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         delete env['CLAUDE_CODE_SESSION_ID'];
         const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
         const t0 = Date.now();
-        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: 90000 });
+        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS });
         return { ms: Date.now() - t0, stderr: `${r.stderr}`, stdout: `${r.stdout}`, status: r.status };
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -2519,11 +2619,11 @@ test('13c: the PowerShell resolve ends at the bound on a stalled claude and pars
     const seen = `${stalled.stdout}${stalled.stderr}`;
     assert.match(seen, /!! claude plugin list --json did not answer in 3s/, seen);
     assert.match(seen, /!! claude plugin marketplace update envoydev did not answer in 3s/, seen);
-    assert.ok(stalled.ms < 3000 * 2 + 2 * 2000 + 8000, `took ${stalled.ms} ms`);
+    assert.ok(stalled.ms < ENDED_AT_THE_BOUND_MS, `took ${stalled.ms} ms`);
     // A job starts a new PowerShell, slow on a loaded machine: the answering `list` call gets the wider bound (see the bash runs above).
     const stuck = watchdogRun('pwsh', 'row-stall', PWSH_ROW_STALL_BOUND);
     assert.match(`${stuck.stdout}${stuck.stderr}`, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${PWSH_ROW_STALL_BOUND}s`));
-    assert.ok(stuck.ms < 2 * PWSH_ROW_STALL_BOUND * 1000 + 15000, `the stalled update took ${stuck.ms} ms`);
+    assert.ok(stuck.ms < ENDED_AT_THE_BOUND_MS, `the stalled update took ${stuck.ms} ms`);
     const fast = watchdogRun('pwsh', 'row-fast', 120);
     assert.ok(fast.ms < 60000, `a fast claude took ${fast.ms} ms`);   // the bound is 120 s: a PowerShell start is slow on a loaded machine, a wait of the bound is not
     assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
@@ -2580,7 +2680,7 @@ test('13c: a stray B in the environment does not set the bound of the PowerShell
 
 test('a narrower-scope or managed row is named, never switched, in both walks', () => {
     for (const body of ['configure', 'validate']) {
-        const text = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${body}.md`), 'utf8').replace(/\s*\n\s*/g, ' ');
+        const text = cmdBody(body).replace(/\s*\n\s*/g, ' ');
         assert.match(text, /A narrower-scope (or managed )?row is named, never switched/, `${body}.md says a narrower row is never switched`);
     }
 });
@@ -2651,4 +2751,128 @@ test('configure step 9 asks once what to do when git ignores the docs, one optio
     const text = flat(body);
     for (const flag of ['--track-docs', '--anyway']) assert.ok(text.includes(flag), `the walk maps an answer to ${flag}`);
     assert.match(text, /exits 3/, 'the ask is tied to the exit-3 line');
+});
+
+// agent targets (2026-12-20): init's install phase asks which agents alfred serves, before the instruction-file name ask.
+test('agents ask: init reads agents-ask.md in the install-phase cat and passes --agents on the install call', () =>
+{
+    assert.match(cmdBody('init'), /init-install\.md`.*stack-detection\.md`.*agents-ask\.md` in ONE Bash `cat`/s);
+    const install = refBody('init-install');
+    // Bracketed: a second empty answer over a set or unreadable team value passes no flag (agents-ask.md).
+    assert.match(install, /alfred-code\.js" install [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.ok(Buffer.byteLength(install) <= 30491);
+    assert.match(install, /agents-ask\.md/, 'the install phase names the ask file');
+    assert.match(install, /'Compact and go on' passes `--auto-compact on` to the installer and every other answer `--auto-compact off` \(without Claude Code: no such option, no flag - `agents-ask\.md`\), never/, 'one reading of the Cursor-only trigger question, the flags first');
+    assert.doesNotMatch(install, /Skipped without Claude Code/);
+    assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
+    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 5);
+});
+
+test('agents ask: agents-ask.md holds the one multi-select template and the rules around its answer', () =>
+{
+    const text = refBody('agents-ask');
+    assert.match(text, /multiSelect: true/);
+    const asks = askLines(text);
+    // The team question first; configure's four team-project asks follow it (agents-ask-templates.test.mts pins those).
+    assert.strictEqual(asks.length, 5);
+    const [question, ...options] = asks[0] ?? [];
+    assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/variables\.json\.$/);
+    assert.strictEqual(options.length, 2, 'two options, no both option');
+    assert.match(options[0] ?? '', /^- 'Claude Code \(Recommended\)' - the plugin, hooks and copies, and Claude Code's own tuning; Cursor reads the same \.claude files$/);
+    assert.match(options[1] ?? '', /^- 'Cursor' - the \.cursor folder, its rule files, and its \.gitignore under local docs versioning; pick it too where this project has a \.cursor folder$/);
+    const flat = text.replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /variables\.js" agents --root \./);
+    assert.match(flat, /cursor-folder:/);
+    assert.match(flat, /asked once more.*--agents claude,cursor/);
+    assert.match(flat, /--agents claude\|cursor\|claude,cursor/);
+    assert.match(flat, /--instructions-file agents/);
+    assert.doesNotMatch(flat, /ALFRED_CODE_AUTO_COMPACT/, 'no such question exists: the trigger group is one question');
+    assert.match(flat, /still asks the fresh-session trigger question, but without its 'Compact and go on' option.*no `--auto-compact` with any answer/);
+    assert.match(flat, /UNATTENDED/);
+    assert.match(flat, /end the question text with 'saved now: <value> - pick it to keep it'; the Recommended mark is the stack's default, never an override of the saved value/, 'a saved value is named and kept by picking it');
+});
+
+// agent targets (2026-12-20): update asks once, configure gets a row, the instruction file's name follows the answer.
+test('agents ask: update asks only on absent, not asked, before the name verdict, and carries --agents in brackets', () =>
+{
+    const walk = refBody('update-walk');
+    const flat = walk.replace(/\s*\n\s*/g, ' ');
+    assert.match(walk, /^- `agents: <claude\|cursor\|claude,cursor> \(saved\)`/m, 'the preflight bullet names the line');
+    assert.match(flat, /agents: absent, not asked/);
+    assert.match(flat, /agents: absent, asked/);
+    // A malformed team value reads `invalid` with the same mark, and the ask that repairs it still fires.
+    assert.match(flat, /ONE ask, on `agents: absent, not asked` or `agents: invalid, not asked` only/);
+    assert.match(refBody('agents-ask').replace(/\s*\n\s*/g, ' '), /`agents: absent, not asked` or `agents: invalid, not asked` only/);
+    assert.match(walk, /cat "\$TMP\/repo\/setup-plugin\/references\/agents-ask\.md"/);
+    assert.match(walk, /alfred-code\.js" update [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.doesNotMatch(walk, /alfred-code\.js" update [^`]*(?<!\[)--agents/, 'optional on update: brackets, so update mode never requires it');
+    assert.match(flat, /Unattended[^.]*asks nothing/i);
+    assert.ok(walk.indexOf('**The agents - ONE ask') < walk.indexOf("**The instruction file's name"), 'the agents ask comes before the name verdict is read');
+    assert.match(flat, /update=agents-only/);
+    assert.match(flat, /--instructions-file agents/);
+    assert.match(flat, /ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest/);
+    const ask = refBody('agents-ask').replace(/\s*\n\s*/g, ' ');
+    assert.match(ask, /## On update .*Unattended, it asks nothing and writes no mark\. An answer that leaves Claude Code out acts as `update=agents-only`/);
+    assert.match(flat, /say the `docs root: moved` line and that `git mv <to>\/<entry> <from>\/<entry>` command in the close/);
+});
+
+test('update-workspace: a child under a root answered Cursor is not asked the name', () =>
+{
+    const flat = refBody('update-workspace').replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /a child under a root whose agents answer this run left Claude Code out takes `--instructions-file agents` unasked, as `update=agents-only`/);
+});
+
+test('agents ask: update-close reports the agents line and the team-value drop', () =>
+{
+    const flat = refBody('update-close').replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /`agents:` line verbatim/);
+    assert.match(flat, /`!! variables: ALFRED_CODE_AGENTS`/);
+});
+
+test('agents ask: configure shows the value, asks the template and carries --agents through apply-plan and the run line', () =>
+{
+    const configure = cmdBody('configure');
+    const flat = configure.replace(/\s*\n\s*/g, ' ');
+    assert.match(configure, /node "\$TMP\/repo\/scripts\/variables\.js" agents --root \./);
+    assert.match(configure, /cat "\$TMP\/repo\/setup-plugin\/references\/agents-ask\.md"/);
+    assert.match(configure, /apply-plan\.js" plan [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.match(configure, /alfred-code\.js" update [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.doesNotMatch(configure, /(?<!\[)--agents claude\|cursor/, 'optional on every configure call');
+    assert.match(flat, /configure adds Claude Code|adds Claude Code back/);
+    assert.match(flat, /`no question:` row[^.]*auto-compact[^.]*Claude Code is not served/);
+    assert.match(flat, /keeping a saved value passes nothing; keeping the default[^.]*`default - both`[^.]*passes `--agents claude,cursor`[^.]*saved/, 'a keep on an absent value is an answer: it is saved');
+    assert.match(flat, /`ALFRED_CODE_AGENTS` is listed under `no question:`/, 'the catalog row asks nothing');
+    for (const m of configure.matchAll(/--print-plan[^\n]*/g)) assert.doesNotMatch(m[0], /--agents/, 'the inventory calls stay prompt-free');
+});
+
+test('agents ask: instructions-place names update=agents-only and the Cursor-only answer', () =>
+{
+    const flat = refBody('instructions-place').replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /update=agents-only/);
+    assert.match(flat, /--instructions-file agents/);
+    assert.match(flat, /Claude Code left out/);
+    assert.match(flat, /Cursor does not read/);
+});
+
+// 2026-12-21 (variables-json, Task 16): the walk and the commands show the values file as variables.json. The old file is named
+// 'the old variables file (.variables)' only where the update converts it; this check holds the files this task moved.
+test('the walk names variables.json, never .variables', () =>
+{
+    const files = [
+        'references/init-install.md', 'references/agents-ask.md', 'references/post-install.md', 'references/update-close.md',
+        'references/update-slow-path.md', 'commands/configure.md', 'commands/validate.md', 'commands/uninstall.md', 'references/apply-selection.md',
+    ];
+    const pattern = /(^|[^\w.])\.variables\b/;
+    for (const rel of files)
+    {
+        const lines = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').split('\n');
+        lines.forEach((line, index) =>
+        {
+            // The exempt phrases are cut out first, so a stray name on the same line still fails.
+            const rest = line.replaceAll('the old variables file (.variables)', '').replaceAll('.variables.bak', '');
+            assert.ok(!pattern.test(rest), `${rel}:${index + 1} names .variables: ${line.slice(0, 120)}`);
+        });
+    }
+    for (const rel of ['references/agents-ask.md', 'references/init-install.md', 'commands/configure.md'])
+        assert.ok(fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').includes('variables.json'), `${rel} names variables.json`);
 });

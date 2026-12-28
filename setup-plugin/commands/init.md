@@ -1,5 +1,6 @@
 ---
-description: "Install and bootstrap Alfred Code in a project - one command, two phases. Nothing installed: the fresh install - scope and profile up front, the project analysis (the evidence scan plus validate's missing and evidence-gap checks), the five-layer selection walk (rules -> agents -> skills -> hooks -> plugins: one full-catalog table and one selection ask per layer), the prerequisite check and the install, ending on a restart. Typed again in the new session: the one-time bootstrap - what the kept LSP plugins need (csharp-ls, typescript-language-server) and claude-hud's status line, one ask first, then the captures the install carries and the AGENTS.md fill. A later run finishes only what is left. NOT for changing an install - that is configure; a refresh is update."
+description: "Install Alfred Code in this project, then finish the set-up in a new session. The first run asks for the scope, reads the project, walks rules, agents, skills, hooks and plugins one selection at a time, checks the prerequisites, installs, and ends on a restart. Typed again in the new session, it sets up the language servers and the status line after one ask, then runs the first captures and fills AGENTS.md. A later run finishes only what is left. NOT for changing an install - that is configure; a refresh is update."
+argument-hint: "[add|drop <names> [<layer>] ...]"
 disable-model-invocation: true
 ---
 
@@ -9,6 +10,14 @@ One command, two phases, never both in one session. The INSTALL phase selects an
 plugins, skills, seats and rules load at session start, so what it installed is not live in the session
 that installed it. The BOOTSTRAP phase - this same command, typed again in the new session - uses them. The install
 records decide which phase this run is; nothing else does.
+
+**The words after the name, checked before any call.** `/alfred-code:init add sqlite skill` answers the layers it names,
+and the install phase asks about the others. A flag, words that hold no `add`, `drop` or `remove` verb, a verb with no name
+after it, a word that limits or turns the line (`keep`, `not`, `no`, `without`, `except`, `but`, `instead`, `dont`, `don't`,
+`never`, `leave`, `retain`, `excluding`, `than`), or a character outside letters, digits, spaces and `. _ : @ , = + -` stop
+the run before the first tool call. Print this line:
+`usage: /alfred-code:init [add|drop <names> [<layer>] ...]`
+then one line naming what was typed, and end the turn. A script reads the rest of the line and stops on the same line.
 
 ## Which phase - one call first
 
@@ -32,14 +41,17 @@ and moves an old layout.
   ```
 
   'Update this install' -> name `/alfred-code:update` for the USER to type and end the turn; 'Fresh install anyway'
-  -> the INSTALL phase. Unattended: `/alfred-code:update` named, the run ends.
+  -> the INSTALL phase. Unattended: `/alfred-code:update` named, the run ends. With words typed, name
+  `/alfred-code:update <the words>`.
 - `worktree-of-installed <main>` -> print exactly 'This is a git worktree of <main>, which holds the install - run
   /alfred-code:init from there' and stop - a worktree shares that checkout's install, and nothing is written into
   this tree, or into that one from here.
 - `installed` or `initialised` -> the BOOTSTRAP phase - unless the install phase ran in THIS session: then stop, name
   the restart and `/alfred-code:init` in the new session (what it installed is on disk but not loaded here). A
   bootstrap run after an earlier one only finishes what that one left; changing the selection is
-  `/alfred-code:configure`, a plain refresh `/alfred-code:update`.
+  `/alfred-code:configure`, a plain refresh `/alfred-code:update`. With words typed after the name neither phase runs and
+  nothing is changed: print `/alfred-code:configure <the words>` ready to type, say that `init` installs and `configure`
+  changes, and end the turn.
 
 Every sibling command named here is `disable-model-invocation` - the user's to type, never a Skill call from this run
 (measured: a run asked WHICH sibling, then tried to invoke it and took the denial) - and belongs in its own session.
@@ -47,33 +59,36 @@ Every sibling command named here is `disable-model-invocation` - the user's to t
 **This run needs NO conversation context - so it is worth MOVING, but only out of a session that
 is actually loaded.** Measure before you ask: this session's own per-message context is `input +
 cache_read + cache_creation` off the last assistant message in the transcript. Ask ONLY when that
-figure is past the same trigger `guard-fresh-session-start.js` uses - the tier's own absolute
-trigger, `ALFRED_CODE_CONTEXT_WINDOW_FOR_1M` (default 400,000) on a window of 1M or more,
-`ALFRED_CODE_CONTEXT_WINDOW_FOR_300K` (default 280,000) on one of 300k up to 1M, or
-`ALFRED_CODE_CONTEXT_WINDOW_FOR_200K` (default 180,000) on one of 200k up to 300k - the window is the session
-model's own capacity, its row in `.claude/hooks/model-windows.json`; with no row, a window under 200k or a tier left
-unset, the trigger is `ALFRED_CODE_CONTEXT_WINDOW_DEFAULT` (default 180,000) itself (the
-install phase has no table yet: take the window this session's own model line states - '1M context' is 1,000,000 -
-and the 180,000 default trigger only when it states none) - or when that hook has already
-injected the ask into this turn. Below the trigger, or when the figure cannot be read at all, or with
-`ALFRED_CODE_AUTO_COMPACT=1` or the tier's trigger at `0` (no fresh-session offer then), SKIP the ask silently and
-start the phase: an ask with no measurement behind it is the failure this replaced (measured: it fired on the FIRST
-message of a brand-new session, twice in one run, and could quote no number when the user challenged it). Never
-author the decision in prose either way.
+figure is past the same trigger `guard-fresh-session-start.js` uses, or when that hook has already
+injected the ask into this turn. The trigger, by the window of the session's model:
+
+- 1M or more: `ALFRED_CODE_CONTEXT_WINDOW_FOR_1M` (default 400,000)
+- 300k up to 1M: `ALFRED_CODE_CONTEXT_WINDOW_FOR_300K` (default 280,000)
+- 200k up to 300k: `ALFRED_CODE_CONTEXT_WINDOW_FOR_200K` (default 180,000)
+- under 200k, a model with no row, or a tier left unset: `ALFRED_CODE_CONTEXT_WINDOW_DEFAULT` (default 180,000)
+
+The window is the model's row in `.claude/hooks/model-windows.json`. The install phase has no such file yet: take the
+window this session's own model line states - '1M context' is 1,000,000 - and the 180,000 default trigger only when it
+states none.
+
+SKIP the ask silently and start the phase below the trigger, when the figure cannot be read at all, and with
+`ALFRED_CODE_AUTO_COMPACT=1` or the tier's trigger at `0` (no fresh-session offer then). Why: an ask with no
+measurement behind it fired on the first message of a new session. Never author the decision in prose either way.
 
 When it does fire, put it through AskUserQuestion: run here anyway, or run in a fresh session
 (recommended), quoting the figure you measured - never one measured in some other session. Every
-answer names its next action: fresh session -> give the paste-ready one-liner and end the turn;
+answer names its next action: fresh session -> give the paste-ready one-liner and end the turn (the one-liner carries the
+words typed after the name);
 run here -> start the phase now; not now -> say what is owed and end the turn. If a redirect displaces
 the ask, re-offer it ONCE. Unattended, it is never asked: `unattended: fresh session -> run here (the recommended
 one hands the run to a person)`.
 
 **Read the stack's own files through the Bash tool (a Bash `cat` of the file), never the Read tool** - this
 command's phase file, the protocol, `walk.md`, a SKILL.md the plan names, every `references/` file inside one. They
-sit outside the working directory (the plugin cache, `$TMP`), where the Read tool asks before every read in default
-and acceptEdits mode, while a read-only Bash command carries the broader read access
-(code.claude.com/docs/en/security, 'Working directory boundary') and a sandboxed one runs without a
-prompt once `sandbox.autoAllowBashIfSandboxed` is on (code.claude.com/docs/en/sandboxing, 'Sandbox modes') - an unattended run has nobody to answer that ask. A
+sit outside the working directory (the plugin cache, `$TMP`), where Claude Code in Manual mode asks before a Read and
+before most read-only Bash commands (code.claude.com/docs/en/permissions, 'Read-only commands'). The plugin's run-dir
+gate (`setup-plugin/hooks/run-dir-gate.js`) passes the `cat` calls this walk spells and never a Read, and an unattended
+run has nobody to answer that ask. A
 launcher that wants the Read tool to reach them too starts the session with
 `--add-dir "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/cache" --add-dir "${TMPDIR:-/tmp}"`. Never read the installer's
 source to check a preview - `derive-state.js` IS the installer's plan.
@@ -90,13 +105,16 @@ surface where the rule forbidding it cannot yet exist).
 
 ## The phase - its own file, read whole
 
-- INSTALL -> read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/init-install.md` and `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/stack-detection.md` in ONE Bash `cat` and follow them,
-  start to finish: it is this run's instructions - ten banner steps and the closing card.
+- INSTALL -> read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/init-install.md` and `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/stack-detection.md` and `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/agents-ask.md` in ONE Bash `cat` and follow them,
+  start to finish: it is this run's instructions - ten banner steps and the closing card. Where words were typed after the
+  name, read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/typed-change.md` and `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/typed-init.md` in ONE more Bash `cat`
+  right after it: the second says which steps the line answers. With no words, read neither.
+  With `habits-dev-time` among the picks, step 8 ends with one more ask. Run `node "$TMP/repo/scripts/variables.js" recommend --root . --scope <scope> --experience ; cat "$TMP/repo/setup-plugin/references/experience-ask.md"` in ONE call and put its init ask. Step 10 writes that answer after the installer, beside the step-1 environment choices.
 - BOOTSTRAP -> the same for `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/init-bootstrap.md` - six banner steps
   and the closing card.
 
 Read only the file of the phase this run is: the other one is never this run's, and its text would ride in the
-cached prefix of every message the run sends (~8k tokens for the install phase, ~3.5k for the bootstrap).
+cached prefix of every message the run sends.
 
 ## Clean up the temp dir - ALWAYS
 

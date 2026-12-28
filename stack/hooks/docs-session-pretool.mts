@@ -9,12 +9,14 @@ import { createRequire } from 'node:module';
 import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } from './docs-session-constants.mts';
 import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
 import { claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
-import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-ledger.mts';
-import { blockWrite, isUnknown, pluginStateOnly, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-seats.mts';
-import { blockRow, consultedBy, interpreterPathWords, relative, unattendedRow } from './docs-session-writes.mts';
+import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-domains.mts';
+import { blockRow, blockWrite, unattendedRow } from './docs-session-block.mts';
+import { anchoredTargets, coveringTargets, interpreterPathWords, isUnknown, pluginStateOnly, relative, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-targets.mts';
+import { consultedBy } from './docs-session-writes.mts';
 const require = createRequire(import.meta.url);
 const MAX_HOLDS = 2;
 const INLINE_CHARS = 3000;
+const UNMATCHED_KEPT = 50;
 // A start the budget cut leaves no snapshot, and with none the Stop docs check never asks (the side review of
 // 2026-11-23: a checkout that starts slow every time would never be asked). The main session's first tool calls take it
 // again while nothing has written yet - each try cut at DEFERRED_SNAPSHOT_MS, at most DEFERRED_SNAPSHOT_TRIES of them.
@@ -30,7 +32,7 @@ const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
 // of the root's own, no such call, no typed row in the tail, a transcript that cannot be read - a hint is never worth a guess.
 const TURN_TAIL_BYTES = 4 * 1024 * 1024;
 const TURN_TOOLS = /^(?:Read|Edit|MultiEdit|Write|NotebookEdit)$/;
-export function singleMemberTurn(input: HookInput, start: string, ignoring: string = ''): string | null {
+function singleMemberTurn(input: HookInput, start: string, ignoring: string = ''): string | null {
   try {
     const file = input.transcript_path;
     if (!layout || typeof layout.memberOf !== 'function' || typeof file !== 'string' || !file) return null;
@@ -92,7 +94,7 @@ export function memberDocsHint(input: HookInput, root: string, docs: Docs): stri
   } catch { return ''; }
 }
 export const deny = (input: HookInput, reason: string, route?: string) => {
-  // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
+  // The PATH line follows the reason's first SENTENCE (preferences-session-reply.mts withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
   let text = docsSessionState.PATH_LINE ? (require('./preferences-session-command.mts') as PreferencesSession).withPathLine(reason, docsSessionState.PATH_LINE) : reason;
   if (docsSessionState.ENTRY && text.length + 2 + docsSessionState.ENTRY.text.length <= 7000 && claimed()) text += `\n\n${docsSessionState.ENTRY.text}`;
@@ -118,7 +120,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   const paths = docsSessionState.OWNER && docsSessionState.OWNER.file && !docsSessionState.isShellTool(input.tool_name || '') ? [toPosix(path.relative(root, docsSessionState.OWNER.file))] : toolPaths(input, root);
   // One root per domain, not one hardcoded architecture/ - a project documented only in preferences/ must still
   // get credit for reading it. domains() is already required to succeed for this hook to have run at all (see
-  // main()'s own gate above), so no extra guard is needed here.
+  // main()'s own gate in docs-session-command.mts), so no extra guard is needed here.
   // A recomputed domain is left out: reading the assessment is no orientation, so it earns no credit.
   const docRoots = durableOf(docs).map((d) => toPosix(path.relative(root, docs.domainDir(d))));
   // Only these tools can name a source target, so nothing else pays for the watch list.
@@ -143,8 +145,32 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   let wrote: string[] = [];
   if (fileWrite) wrote = paths;
   else if (shellWrites) {
-    wrote = relative(root, shellWrites.flatMap((x) => (x === UNKNOWN_SOURCE_WRITE ? [`${roots[0]}/*`]
-      : x === UNKNOWN_INTERPRETER_WRITE ? unknownRoots(command, roots).map((r) => `${r}/*`) : [x])));
+    // a target that IS the project root (`git restore .`) writes every source root below it, and relative() drops it as no path: it maps to each root's glob. So does a
+    // pathspec that covers a tree (`git restore src` for the root `src/Api`, `git -C .. restore .`) for the roots it equals or holds; a plain write into a folder above a root does not.
+    const trees = coveringTargets(command);
+    // a shell target is spelled from where the shell stands: the payload's cwd, else the root. A joined member's targets are the owner's, already placed from the root.
+    const from = !docsSessionState.MEMBER && typeof input.cwd === 'string' && input.cwd ? path.resolve(input.cwd) : root;
+    // ...moved by a `cd` in the command before the target (the scan's own anchor, as the cross-project guard places its targets); with none, or one it cannot follow, `from`
+    const anchors = docsSessionState.MEMBER ? new Map<string, string[]>() : anchoredTargets(command, from);
+    const placedAll = (x: string): string[] => {
+      const bare = x.replace(/^['"]|['"]$/g, '');
+      return (anchors.get(x) ?? [from]).map((dir) => path.resolve(dir, bare));
+    };
+    const coveredRoots = (x: string): string[] => {
+      const found = new Set<string>();
+      for (const target of placedAll(x)) {
+        if (target === path.resolve(root)) return roots;
+        if (!trees.has(x)) continue;
+        for (const r of roots) { const dir = path.resolve(root, r); if (dir === target || dir.startsWith(target.endsWith(path.sep) ? target : target + path.sep)) found.add(r); }
+      }
+      return [...found];
+    };
+    wrote = relative(root, shellWrites.flatMap((x) => {
+      if (x === UNKNOWN_SOURCE_WRITE) return [`${roots[0]}/*`];
+      if (x === UNKNOWN_INTERPRETER_WRITE) return unknownRoots(command, roots).map((r) => `${r}/*`);
+      const covered = coveredRoots(x);
+      return covered.length ? covered.map((r) => `${r}/*`) : placedAll(x);
+    }));
   }
   // A PreToolUse write is INTENT. It is banked at each exit below that lets the call PROCEED and never on the deny,
   // so a write this hook holds is not credited to the seat that tried it. Banked before the source-root filter,
@@ -158,14 +184,15 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   // said nothing about the section that governs the target - preferences-session.js hands them over itself.
   let prefsDir: string | null = null;
   try { prefsDir = docs.domainDir('preferences'); } catch {}
-  const notPrefs = (f: string | null | undefined): boolean => !prefsDir || !f || path.relative(prefsDir, f).startsWith('..');
+  const climbsOut = (rel: string): boolean => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  const notPrefs = (f: string | null | undefined): boolean => !prefsDir || !f || climbsOut(path.relative(prefsDir, f));
   const prefsRef = (c: string): boolean => {
     if (!prefsDir) return false;
     if (!String(c).includes('#') && /\.md$/i.test(String(c))) return !notPrefs(path.resolve(root, String(c)));
     try { const f = docs.findFile(String(c).split('#')[0]); return !!f && !notPrefs(f); } catch { return false; }
   };
   const gate = gateOf(state, input);
-  const consults = consultedBy(input, paths, docRoots, docs, planDirsOf(root).map((d) => toPosix(path.relative(root, d)))).filter((c) => !prefsRef(c));
+  const consults = consultedBy(input, paths.map(unWorktree), docRoots, docs, planDirsOf(root).map((d) => toPosix(path.relative(root, d)))).filter((c) => !prefsRef(c));
   if (consults.length) {
     // One shell command can read a doc AND write a file - the shape the orientation block and the gate together
     // teach - so the read must not swallow the write.
@@ -176,7 +203,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     return;
   }
   if (!isWrite) return;
-  const inRoots = (p: string): boolean => roots.some((x) => p === x || p.startsWith(`${x}/`));
+  const inRoots = (p: string): boolean => roots.some((x) => (x === '.' ? !/^(?:\.\.(?:\/|$)|\/|[A-Za-z]:|\.(?:alfred|claude|cursor)\/)/.test(p) : p === x || p.startsWith(`${x}/`)));
   let targets = wrote.map(unWorktree).filter(inRoots).filter((p) => !pluginStateOnly([p], root));
   // A run artifact is no source change (audit 2026-10-11 SD09, session 5e550021: `rm -f` of a git-ignored `.trx` under
   // a test project's TestResults/ was held and a 3,606-char section pasted beside it). A path git ignores, or one under a
@@ -192,7 +219,9 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     saveState(input.session_id, state);
     if (state.edits === 1) log(root, input, { event: 'first-edit', target: targets[0], consulted: gate.consults.length > 0 });
   };
-  if (docsOff('gate') || gate.consults.length || gate.candidates) { allow(); return; }
+  // A change already held with no section to hand over passes on its retry, as that hold asked (D9); gateOf sets `unmatched`.
+  const heldBefore = targets.every((p) => gate.unmatched!.includes(p));
+  if (docsOff('gate') || gate.consults.length || gate.candidates || heldBefore) { allow(); return; }
   // The preferences docs are preferences-session.js's to hand over (the user's ruling of 2026-10-21): both holds land in
   // ONE combined denial through file-guards.js, so a section pasted here too would show twice. Their domain is left out
   // of this hold - what it can read, and what it pastes or names.
@@ -212,17 +241,23 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   // cover-less section was pasted as 'the convention this change follows' for a test helper - 5e550142, 5e550008 - and
   // a module-size inventory for a one-line fix - 5e550053); word-only hits are named as candidates, and the hold does
   // not repeat. The code style is a preferences doc since 2026-10-21, handed over by preferences-session.js.
-  const covering = hits.filter((h) => { try { return h.covers && h.covers.length > 0 && docs.matches(h.covers, (targets[0] as string)); } catch { return false; } });
-  const first = covering[0];
+  // A command can change several files: a cover of any of them counts, one of the first target leading.
+  const coveredBy = (h: { covers: string[] }): string | undefined => { try { return h.covers && h.covers.length > 0 ? targets.find((t) => docs.matches(h.covers, t)) : undefined; } catch { return undefined; } };
+  const covering = hits.filter((h) => coveredBy(h) !== undefined);
+  const first = covering.find((h) => coveredBy(h) === targets[0]) ?? covering[0];
+  const target = (first && coveredBy(first)) || (targets[0] as string);
   const shown = (h: { id: string, chars: number }): string => `${h.id} (${h.chars} chars, \`${READ} show ${h.id}\`)`;
   let reason;
   if (!hits.length) {
-    reason = `Docs not read yet in this session. Before changing ${targets[0]}, see what is documented: ${READ} files`;
+    // this hold's targets are all kept, however many, so the retry it asks for passes; older ones give way
+    gate.unmatched = [...new Set([...gate.unmatched!.filter((p) => !targets.includes(p)), ...targets])].slice(-Math.max(UNMATCHED_KEPT, targets.length));
+    saveState(input.session_id, state);
+    reason = `Docs not read yet in this session. Before changing ${targets[0]}, see what is documented: ${READ} files - then make the change as it is, this hold does not repeat for it.`;
   } else if (!first) {
     gate.candidates = true;
     saveState(input.session_id, state);
     reason = [
-      `Docs not read yet in this session. No section declares ${targets[0]}; these name its words:`,
+      `Docs not read yet in this session. No section declares ${targets.length > 1 ? `${target} or the ${targets.length - 1} other file(s) of this command; these name their words` : `${target}; these name its words`}:`,
       ...hits.map((h) => `  ${shown(h)}`),
       '',
       'Read one if it bears on this change; otherwise make the change as it is - this hold does not repeat.',
@@ -235,14 +270,14 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     saveState(input.session_id, state);
     log(root, input, { event: 'consult', refs: [first.id], tool: 'gate-inline' });
     reason = [
-      `Docs not read yet in this session. ${first.id} covers ${targets[0]} - here it is:`,
+      `Docs not read yet in this session. ${first.id} covers ${target} - here it is:`,
       '', body, '',
-      ...(alsoCovering.length ? [`Also covering it: ${alsoCovering.map(shown).join(', ')}`, ''] : []),
+      ...(alsoCovering.length ? [`Also covering ${targets.length > 1 ? 'these files' : 'it'}: ${alsoCovering.map(shown).join(', ')}`, ''] : []),
       ...(words.length ? [`Naming its words: ${words.map(shown).join(', ')}`, ''] : []),
       'That is the documented context for this path. Now make the change.',
     ].join('\n');
   }
-  log(root, input, { event: 'hold', target: targets[0], offered: hits.map((h) => h.id), via: first ? 'cover' : hits.length ? 'words' : 'none' });
+  log(root, input, { event: 'hold', target, offered: hits.map((h) => h.id), via: first ? 'cover' : hits.length ? 'words' : 'none' });
   deny(input, reason);
   blockRow(root, input, reason);
 }

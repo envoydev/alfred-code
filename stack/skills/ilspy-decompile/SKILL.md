@@ -52,8 +52,8 @@ ilspycmd -il MyLibrary.dll                   # raw IL
 
 Workflow: identify what you want to understand, locate the assembly, decompile the one type (`-t`) rather than the whole thing.
 
-Confirm the output before you reason from it: a `-t` run that prints only a namespace and an empty type body means the assembly is ReadyToRun, trimmed, or a reference assembly - the implementation is not in that file. Re-run against a non-trimmed build, or the runtime `.dll` rather than the ref, before quoting anything as the real behavior. Report the assembly path and package version, the command, and the decompiled member quoted - never a paraphrase alone.
+Confirm the output before you reason from it: a `-t` run that prints only a namespace and an empty type body means the assembly is trimmed or a reference assembly - the implementation is not in that file. Re-run against a non-trimmed build, or the runtime `.dll` rather than the ref, before quoting anything as the real behavior. Report the assembly path and package version, the command, and the decompiled member quoted - never a paraphrase alone.
 
 ## Modern-build caveats
 
-ReadyToRun images, trimmed builds, and NativeAOT all reduce or omit decompilable code - prefer a non-trimmed Debug/Release build when you have the choice. Decompiling third-party code may be license-restricted; use it to understand, not to redistribute.
+Trimmed builds and NativeAOT reduce or omit decompilable code - prefer a non-trimmed Debug/Release build when you have the choice. A ReadyToRun image keeps its IL beside the native code, so it decompiles like any other assembly. Decompiling third-party code may be license-restricted; use it to understand, not to redistribute.

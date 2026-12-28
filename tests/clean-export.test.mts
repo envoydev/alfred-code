@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cleanExport } from '../scripts/clean-export.mts';
 
 // A temp repository the test context removes after the test, pass or fail.
@@ -51,6 +51,20 @@ test('a re-export into the same destination replaces it rather than merging', (t
     fs.writeFileSync(path.join(dest, 'stale.txt'), 'left over\n');
     cleanExport(repo, dest);
     assert.ok(!fs.existsSync(path.join(dest, 'stale.txt')), 'a stale file from an earlier export is gone');
+});
+
+test('a destination that is no earlier export is refused with every file kept - the exported repo above all', (t) => {
+    const { repo, dest } = fixture(t);
+    fs.mkdirSync(dest);
+    fs.writeFileSync(path.join(dest, 'notes.txt'), 'keep me\n');
+    assert.throws(() => cleanExport(repo, dest), /not an empty folder and not an earlier export/);
+    assert.strictEqual(fs.readFileSync(path.join(dest, 'notes.txt'), 'utf8'), 'keep me\n');
+    // One argument is the destination: `clean-export.mts .` typed in a repo names the repo itself.
+    const script = path.join(import.meta.dirname, '..', 'scripts', 'clean-export.mts');
+    const typed = spawnSync(process.execPath, [script, '.'], { cwd: repo, encoding: 'utf8' });
+    assert.strictEqual(typed.status, 1, typed.stderr);
+    assert.match(typed.stderr, /not an earlier export/);
+    assert.ok(fs.existsSync(path.join(repo, '.git')) && fs.existsSync(path.join(repo, 'scratch.txt')), 'the repo and its untracked files are still there');
 });
 
 test('a file mode is preserved - an installer script has to stay executable', { skip: process.platform === 'win32' && 'no mode bits on Windows' }, (t) => {

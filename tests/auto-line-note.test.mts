@@ -8,10 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { unrecordedAutoLines } from '../stack/hooks/guard-stop-contract-io.mts';
 isolateHookSuite();
-const require = createRequire(import.meta.url);
 
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -30,7 +29,7 @@ const HOUR = 3600 * 1000;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 // One project, one session; `marker` is the run marker's start (ms) or null, `rowsAt` the auto-answer rows as [ms, answers].
-function stop(reply: string, { marker = null, rows = [], typedAfterRows = false, extra = {} }: { marker?: number | null; rows?: [number, Record<string, string>][]; typedAfterRows?: boolean; extra?: Record<string, unknown> } = {})
+function stop(reply: string, { marker = null, rows = [], typedAfterRows = false, seed = [], extra = {} }: { marker?: number | null; rows?: [number, Record<string, string>][]; typedAfterRows?: boolean; seed?: unknown[]; extra?: Record<string, unknown> } = {})
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     const sid = `s${++n}`;
@@ -45,6 +44,7 @@ function stop(reply: string, { marker = null, rows = [], typedAfterRows = false,
     const at = iso(Date.now() - 60000);
     const lines: unknown[] = [{ type: 'user', timestamp: at, message: { role: 'user', content: 'go' } }];
     if (typedAfterRows) lines.push({ type: 'user', timestamp: at, message: { role: 'user', content: 'why did you pick that?' } });
+    lines.push(...seed);
     lines.push({ type: 'assistant', timestamp: at, message: { id: `m${n}`, role: 'assistant', content: [{ type: 'text', text: reply }] } });
     fs.writeFileSync(t, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
     const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', cwd: root,
@@ -62,6 +62,12 @@ test('a quoted auto line with no ledger row gets the note (C16, N01)', () =>
     const { r, context } = stop("Fixed the lint run.\n\nAuto: 'Commit now?' -> 'Commit now (Recommended)'\n");
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(context.includes(NOTE), `note: ${context}`);
+});
+
+test('the note asks for the whole answer again, as the last text', () =>
+{
+    const { context } = stop('Fixed the lint run.\n\nauto: Commit now? -> Commit now\n');
+    assert.match(context, /Then send your whole last answer again, as the last text of this turn/);
 });
 
 test('an unquoted lowercase auto line with no row gets the note', () =>
@@ -127,6 +133,24 @@ test('a reply with no auto line gets none', () =>
     assert.strictEqual(stop('Fixed the lint run. Nothing else changed.\n').context, '');
 });
 
+// Beside a hold the note states the fact only: the hold already says where the answer goes, and a second order fights it.
+const HELD: [string, string, unknown[]][] = [
+    ['a prose ask', 'Fixed.\n\nauto: Commit now? -> Commit now\n\nWant me to push it?', []],
+    ['a credential close', 'Fixed.\n\nauto: Commit now? -> Commit now\n', [{ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_t1', content: `TOKEN=${'ghp_' + 'A'.repeat(24)}` }] } }]],
+];
+for (const [name, reply, seed] of HELD)
+{
+    test(`held on ${name}: the note joins without its own order for the answer`, () =>
+    {
+        const { r } = stop(reply, { seed });
+        const said = String(r.stderr);
+        assert.strictEqual(r.status, 2, said);
+        assert.ok(said.includes(NOTE), said);
+        assert.match(said, /text right before the question/);
+        assert.doesNotMatch(said, /Then send your whole last answer again/, 'one place for the answer');
+    });
+}
+
 test('the note is context, never a block', () =>
 {
     const { r, out } = stop("Fixed.\n\nAuto: 'Which?' -> 'A'\n");
@@ -136,9 +160,8 @@ test('the note is context, never a block', () =>
     assert.strictEqual(o.hookSpecificOutput.hookEventName, 'Stop');
 });
 
-test('unrecordedAutoLines counts lines against answers, not rows (the exported check)', () =>
+test('unrecordedAutoLines counts lines against answers, not rows', () =>
 {
-    const { unrecordedAutoLines } = require(HOOK) as typeof import('../stack/hooks/guard-stop-contract-command.mts');
     const row = (answers: Record<string, string>) => ({ kind: 'auto-answer', detail: { answers } });
     assert.strictEqual(unrecordedAutoLines("Auto: 'q?' -> 'a'", []), true);
     assert.strictEqual(unrecordedAutoLines('auto: a -> b\nAuto: c -> d', [row({ x: '1', y: '2' })]), false);

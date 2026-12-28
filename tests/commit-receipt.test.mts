@@ -1,7 +1,7 @@
 // habits-commit-checkpoint's receipt helper (hooks review 2026-10-16): every receipt it writes is fed to the REAL
 // guard-ungated-commit hook, so a helper that drifts from the guard's own file set or field rules fails here.
 import test from 'node:test';
-import { isolateHookSuite, reviewedTranscript, legacyBlock } from '../scripts/hook-test-env.mts';
+import { isolateHookSuite, reviewedTranscript, legacyBlock, userPick } from '../scripts/hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,7 +19,9 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 // the session ran a review: the guard refuses a VERIFIED receipt with none since 2026-10-22
 // and the user typed each quote the receipts below carry: an authorized: quote counts only as the user's own words (C3)
 const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
-const REVIEWED = reviewedTranscript(TMP, ['commit it', 'commit the "parser" fix', 'push it'].map(typed));
+// an answered: receipt names a label an ask of this session was answered with
+const answer = (label: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:01:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Go on?', header: 'Next', options: [{ label }, { label: 'Hold' }] }], answers: { 'Go on?': label } } });
+const REVIEWED = reviewedTranscript(TMP, [...['skip the review, just commit', 'commit it', 'commit the "parser" fix', 'push it'].map(typed), ...['Commit with the findings named', 'Push with the findings named'].map(answer)]);
 
 const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
 function repo({ remote = false }: { remote?: boolean } = {}) {
@@ -308,6 +310,18 @@ const refused = (r: { status: number | null; stderr: string }, dir: string, name
   assert.match(r.stderr, pattern, why);
   assert.ok(!fs.existsSync(approvals(dir, name)), `${why}: nothing written`);
 };
+
+test('push: tracked docs under a package are no project of the push, as the guard leaves them out', () => {
+  const { dir, git } = repo({ remote: true });
+  const web = path.join(dir, 'apps', 'web');
+  for (const file of [path.join(web, '.alfred', 'docs', 'plan.md'), path.join(dir, 'apps', 'api', 'main.ts')]) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, forty()); }
+  git('add', '-A'); git('commit', '-qm', 'the api and the docs of web');
+  const env = { CLAUDE_PROJECT_DIR: web };
+  const r = helper(dir, ['push', '--verified', 'the api', '--authorized', 'push it', '--probe', 'npm test 12/12', '--findings', 'none'], { env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(receiptOf(web, 'PUSH-GATE'), /^spec: 1 commit, 1 file going out - apps\/api\/main\.ts$/m);
+  assert.equal(guard(dir, 'git push', env).status, 0, guard(dir, 'git push', env).stderr);
+});
 
 test('W3.1 commit: a MATERIAL or BLOCKER count needs the exact findings label; any other consent is refused', () => {
   const { dir } = repo();

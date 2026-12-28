@@ -52,7 +52,7 @@ findings <docs-path>/work/diagnoses/orders-sync-disposed.md:
   Observable: nightly order sync stops after the first batch; expected all batches
   Tier: 1 (ObjectDisposedException, frame OrderSyncJob.ExecuteAsync) | Gathered: 2 sources agree
   Cause: <pending>
-note 'orders-sync-disposed/diagnosis': step 3 ROOT CAUSE - mode inline, 1 hypothesis open
+note 'orders-sync-disposed/diagnosis/cursor': step 3 ROOT CAUSE - mode inline, 1 hypothesis open
 ```
 
 ## Mode - ask at start
@@ -122,7 +122,7 @@ cycle in the same chat, even when an earlier cycle already loaded it.
    Write the findings file with the observable and
    `Tier: <n>`. *Stop.*
 2. **GATHER** - per the mode: dispatch one evidence-gatherer per source (reproduce this path,
-   pull and grep that log window, capture that screen) exactly as the roster spells it, several in parallel, up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), when several
+   or pull and grep that log window) exactly as the roster spells it, several in parallel, up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (default 5), when several
    hypotheses need confirming, and reason over the compact digests they return; or run the
    bounded commands inline. Correlate multiple sources on a shared key - a correlation/trace id,
    a timestamp window, a release version - and say which sources agreed and which did not. At

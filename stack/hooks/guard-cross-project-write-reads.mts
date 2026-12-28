@@ -21,8 +21,69 @@ const SYSTEM_TOOL_ROOTS = Object.freeze(['/usr', '/bin', '/sbin', '/opt', '/etc'
 const WINDOWS_SYSTEM_ROOT_ENV = Object.freeze(['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'SystemRoot', 'windir']);
 export const SQLITE_WRITE_WHAT = 'a sqlite3 database';
 export const INTERPRETER_PATH_WHAT = 'call on a path';
+// The call as the away judge takes it: a read outside the workspace, or a program that gets an outside path.
+function awayCall(kind: 'read' | 'program', hits: readonly string[]): import('./away-acts-types.mts').AwayCall {
+  const state = guardCrossProjectWriteState;
+  return {
+    payload: state.payload, guard: 'guard-cross-project-write', kind,
+    judge: (tools) => {
+      const judge = require('./away-acts-reads.mts') as typeof import('./away-acts-reads.mts');
+      const ctx = judge.readCtx(state.payload, state.ROOT, state.HOME_REAL, hits);
+      return kind === 'read' ? judge.outsideRead(String(state.tool), state.input, state.SHELL_CWD, ctx, tools)
+        : judge.programOutside(String(state.input.command ?? ''), state.SHELL_CWD, ctx, tools);
+    },
+  };
+}
+// A plain read of folders the approved lines of a plan open, whoever is there: every hit lies in one, and the read judge
+// passes the call. A module that is not there or a throw leaves the ask.
+function readOpened(hits: readonly ReadHit[] | null): boolean {
+  try {
+    const { planFolders } = require('./guard-cross-project-write-allow.mts') as typeof import('./guard-cross-project-write-allow.mts');
+    const folders = hits?.length ? planFolders(['read', 'write']) : [];
+    if (!folders.length) return false;
+    const state = guardCrossProjectWriteState;
+    const { under } = require('./away-acts-lands.mts') as typeof import('./away-acts-lands.mts');
+    const { realAhead } = require('./away-acts-places.mts') as typeof import('./away-acts-places.mts');
+    if (!(hits as readonly ReadHit[]).every((hit) => folders.some((folder) => under(realAhead(hit.path), folder)))) return false;
+    const judge = require('./away-acts-reads.mts') as typeof import('./away-acts-reads.mts');
+    const written = planFolders(['write']);
+    const ctx = judge.readCtx(state.payload, state.ROOT, state.HOME_REAL, (hits as readonly ReadHit[]).map((hit) => hit.path));
+    const { toolsUntil } = require('./away-acts-tools.mts') as typeof import('./away-acts-tools.mts');
+    const { AWAY_BUDGET_MS } = require('./away-acts-constants.mts') as typeof import('./away-acts-constants.mts');
+    const open = { ...ctx, opened: (file: string) => written.some((folder) => under(realAhead(file), folder)) };
+    return judge.outsideRead(String(state.tool), state.input, state.SHELL_CWD, open, toolsUntil(performance.now() + AWAY_BUDGET_MS)).answer === 'pass';
+  } catch { return false; }
+}
+// The judge of a harmless read while the user is away. A module that is not there, or a throw on the way in, leaves the ask as it was.
+function clearedAway(kind: 'read' | 'program', hits: readonly ReadHit[] | null): boolean {
+  if (kind === 'read' && readOpened(hits)) return true;
+  let settle: typeof import('./away-acts.mts').settleAway;
+  let call: Parameters<typeof settle>[0];
+  try { settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway; call = awayCall(kind, (hits ?? []).map((hit) => hit.path)); }
+  catch { return false; }
+  return settle(call);
+}
+// A critical block that is the guard's own, not the plugin walk's.
+const ownCritical = (cls: string): boolean => cls === 'critical' && !guardCrossProjectWriteState.PLUGIN_ONLY;
+// The block of a program on a path is the one critical block the judge may answer; a plugin walk's blocks are not.
+const aboutProgram = (cls: string, text: string): boolean => ownCritical(cls)
+  && !String((global.BLOCK_DETAIL as { branch?: string } | undefined)?.branch ?? '').startsWith('plugin') && text.includes(INTERPRETER_PATH_WHAT);
+let actTaken = false;
+// The one command an approved plan's `Act:` line names, where the block is about a write of the shell or a program on a path.
+function actOpened(input: Payload, cls: string, text: string): boolean {
+  if (!ownCritical(cls) || input.tool_name !== 'Bash') return false;
+  const branch = String((global.BLOCK_DETAIL as { branch?: string } | undefined)?.branch ?? '');
+  if (branch !== 'shell-write' && !(aboutProgram(cls, text))) return false;
+  try {
+    const command = (input.tool_input as { command?: unknown }).command;
+    return typeof command === 'string' && (require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts')).takeAct(input, command);
+  } catch { return false; }
+}
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 export function blockCall(input: Payload, cls: string, text: string, route?: string) {
+  // The approved command's own reads are part of it: the command file judges them on the way out, so the word is kept.
+  if (actOpened(input, cls, text)) { actTaken = true; guardCrossProjectWriteState.readHits = null; process.exit(0); }
+  if (aboutProgram(cls, text) && clearedAway('program', guardCrossProjectWriteState.readHits)) process.exit(0);
   if (hasReadHits(guardCrossProjectWriteState.readHits)) { text = crossReader().joinRead(text, readPrompt(guardCrossProjectWriteState.readHits)); guardCrossProjectWriteState.readHits = null; }
   let code = 2;
   try { const p = (require('./hook-prelude.mts') as Prelude); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
@@ -46,13 +107,15 @@ function reachesBoundary(abs: string, boundary: string): boolean {
   }
   return false;
 }
-function workspaceRoots(): string[] {
+export function workspaceRoots(): string[] {
   if (guardCrossProjectWriteState.workspaceRootList) return guardCrossProjectWriteState.workspaceRootList;
   guardCrossProjectWriteState.workspaceRootList = [guardCrossProjectWriteState.ROOT];
+  // hoisted: a throw part-way through the chain keeps the members read so far, so their unreadable-settings ask stands
+  let queue: string[] = [guardCrossProjectWriteState.ROOT];
   try {
     if (!layout || !layout.workspaceOn({ env: process.env, projectRoot: guardCrossProjectWriteState.ROOT })) return guardCrossProjectWriteState.workspaceRootList;
     const files = require('./workspace-file.mts') as typeof import('./workspace-file.mts');
-    const queue = [guardCrossProjectWriteState.ROOT, ...layout.workspaceChain(layout.chainProjectOf(guardCrossProjectWriteState.ROOT)).members.map((m) => m.root)];
+    queue = [guardCrossProjectWriteState.ROOT, ...layout.workspaceChain(layout.chainProjectOf(guardCrossProjectWriteState.ROOT)).members.map((m) => m.root)];
     const seen = new Set(queue.map((r) => fold(realish(r))));
     for (let i = 0; i < queue.length && queue.length < 64; i++) {
       const read = files.readRecord(path.join((queue[i] as string), ...layout.dataRootOf((queue[i] as string)).split('/')));
@@ -63,7 +126,7 @@ function workspaceRoots(): string[] {
       }
     }
     guardCrossProjectWriteState.workspaceRootList = [...new Set([guardCrossProjectWriteState.ROOT, ...queue])];
-  } catch { /* the project alone */ }
+  } catch { guardCrossProjectWriteState.workspaceRootList = [...new Set([guardCrossProjectWriteState.ROOT, ...queue])]; }
   return guardCrossProjectWriteState.workspaceRootList;
 }
 // The session's own folder under an account's `projects/`, named by the payload's transcript: a session launched in a linked
@@ -109,10 +172,12 @@ function grantedDirs(): string[] {
 // ITEM 9 - the folders an `Edit(...)` deny rule names, read from the three files Claude Code reads for them: the project's
 // settings.local.json and settings.json, and the account's settings.json. The rule stops only Claude's edit tools, so a shell
 // copy or move there needs its own ask (the command module's `denyAsk`). The rule's one shape is the installer's
-// (`workspace-steps.mts editDenyRule`): `Edit(/<posix path>/**)`, written `Edit(//<path>/**)` for an absolute one, and on
+// (`workspace-access.mts editDenyRule`): `Edit(/<posix path>/**)`, written `Edit(//<path>/**)` for an absolute one, and on
 // Windows `/c/...` for `C:/...`. Each file is parsed with `parseJson` (a BOM stripped, garbage thrown) and never `readJson`, whose
 // `{}` on garbage would read a broken file as 'no rule' and fail open. A file that is missing, empty or only whitespace holds no
 // rule and is no failure; any other read or parse failure names the file in `unreadable` (the first one).
+// A single-slash rule (`Edit(/src/**)`) is project-relative in Claude Code but is read here as the absolute folder `/src`, on purpose (spec item 9): an
+// extra ask where a user meant the project's own `src`, never a missed one. The installer writes only the `//` form.
 // Lazy up to the final `/**)`: the installer writes a path as given, and a folder name may hold a `)`.
 const DENY_EDIT_RULE = /^Edit\((\/\/?.*?)\/\*\*\)$/;
 const WINDOWS_DRIVE_POSIX = /^\/([A-Za-z])(\/.*)?$/;
@@ -169,12 +234,37 @@ function foreignProjectFolder(t: string, account: string): boolean {
   const [first, key] = path.relative(account, t).split(path.sep);
   return memFold(first) === 'projects' && (!key || !ownMemoryKeys().has(memFold(key)));
 }
-function inReadZone(absAsWritten: string): boolean {
+// A LINK THAT LEADS OUT is judged where it leads, as if that path were typed: where it lands, when only the written path
+// is inside the boundary; else null. A `node_modules` path, as written or as resolved (npm link, workspaces, a package
+// store), stays as written, and so does a link nothing resolves (realish keeps the written path).
+const NODE_MODULES = 'node_modules';
+const throughModules = (file: string): boolean => fold(file).split(path.sep).includes(NODE_MODULES);
+function linkedOut(abs: string): string | null {
+  const t = realish(abs);
+  if (fold(t) === fold(abs) || throughModules(abs) || throughModules(t)) return null;
+  const boundary = readBoundary();
+  return !inside(t, boundary) && !stackLink(abs, t) && reachesBoundary(abs, boundary) ? t : null;
+}
+// The stack's own skill and agent links: `.claude/<kind>/<name>` of this project leading to `.alfred/stack/<kind>/<name>`,
+// wherever that store is (the installer leaves them with the workspace off), the home one through its own links too.
+const STACK_KINDS: ReadonlySet<string> = new Set(['skills', 'agents']);
+function stackLink(abs: string, t: string): boolean {
+  const parts = abs.split(path.sep);
+  const at = parts.lastIndexOf('.claude');
+  const [kind, name] = [parts[at + 1] ?? '', parts[at + 2]];
+  if (at < 1 || !STACK_KINDS.has(kind) || !name || fold(realish(parts.slice(0, at).join(path.sep))) !== fold(guardCrossProjectWriteState.ROOT)) return false;
+  const lands = realish(parts.slice(0, at + 3).join(path.sep));
+  const store = ['.alfred', 'stack', kind, name];
+  return inside(t, lands) && (fold(lands).endsWith(fold(path.sep + store.join(path.sep))) || Boolean(HOME) && fold(lands) === fold(realish(path.join(HOME, ...store))));
+}
+const isLink = (abs: string): boolean => { try { return fs.lstatSync(abs).isSymbolicLink(); } catch { return false; } };
+const keptInside = (abs: string, follow: boolean): boolean => !(follow && linkedOut(abs)) && reachesBoundary(abs, readBoundary());
+function inReadZone(absAsWritten: string, follow = true): boolean {
   if (!guardCrossProjectWriteState.HOME_REAL) return false;
   const abs = resolveTarget(String(absAsWritten), guardCrossProjectWriteState.ROOT);
   const t = realish(abs);
   if (!inside(t, guardCrossProjectWriteState.HOME_REAL) || fold(t) === fold(guardCrossProjectWriteState.HOME_REAL)) return false;
-  if (reachesBoundary(abs, readBoundary())) return false;
+  if (keptInside(abs, follow)) return false;
   const opened = guardCrossProjectWriteState.effectiveAllow.filter((d) => !guardCrossProjectWriteState.CONFIG_DIRS.some((c) => fold(c) === fold(d)));
   if (opened.some((d) => inside(t, d)) || sessionScratchAllowed(t)) return false;
   // The running plugin's own folder (CLAUDE_PLUGIN_ROOT, a `--plugin-dir` under HOME included) is read-only open, unless it holds the home folder.
@@ -184,14 +274,25 @@ function inReadZone(absAsWritten: string): boolean {
   if (account ? !foreignProjectFolder(t, account) : crossReader().firstSegmentApart(path.relative(guardCrossProjectWriteState.HOME_REAL, t).split(path.sep), process.platform)) return false;
   return !(sameRepoWorktree(t) || ownMemory(t) || trustedReadMemory(t) || (!account && grantedDirs().some((d) => inside(t, d))));
 }
+// macOS keeps a person's own apps in ~/Applications, and a tool's command (/usr/local/bin/docker) links into one: a file inside a
+// `<name>.app` there is an installed program, as under /Applications. For a read alone - toolOwnedPath keeps inReadZone's answer.
+function userAppFile(absAsWritten: string): boolean {
+  if (process.platform !== 'darwin' || !guardCrossProjectWriteState.HOME_REAL) return false;
+  const t = realish(resolveTarget(String(absAsWritten), guardCrossProjectWriteState.ROOT));
+  const apps = path.join(guardCrossProjectWriteState.HOME_REAL, 'Applications');
+  if (!inside(t, apps)) return false;
+  const [app, ...rest] = path.relative(apps, t).split(path.sep);
+  return /\.app$/i.test(app || '') && rest.length > 0;
+}
+const readsProject = (abs: string, follow = true): boolean => inReadZone(abs, follow) && !userAppFile(abs);
 // HOME or any folder above it, or a folder that holds an account dir's `projects/` (the account dir itself, or a folder
 // above it under HOME): a search from there reaches every other project's memory.
-function searchRootInZone(abs: string): boolean {
+function searchRootInZone(abs: string, follow = true): boolean {
   if (!guardCrossProjectWriteState.HOME_REAL) return false;
   const resolved = resolveTarget(String(abs), guardCrossProjectWriteState.ROOT);
   const real = realish(resolved);
   const reachesProjects = (account: string) => inside(path.join(account, 'projects'), real) && (fold(real) === fold(account) || inside(real, guardCrossProjectWriteState.HOME_REAL));
-  return (inside(guardCrossProjectWriteState.HOME_REAL, real) || guardCrossProjectWriteState.CONFIG_DIRS.some(reachesProjects)) && !reachesBoundary(resolved, readBoundary());
+  return (inside(guardCrossProjectWriteState.HOME_REAL, real) || guardCrossProjectWriteState.CONFIG_DIRS.some(reachesProjects)) && !keptInside(resolved, follow);
 }
 const readWord = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null);
 // What a Read, Grep or Glob reaches: [{ tool, path, search }] for each root past the boundary. Grep and Glob search from
@@ -211,7 +312,8 @@ export function readHitsOf(): ReadHit[] {
   const hits: ReadHit[] = [];
   for (const abs of new Set(roots)) {
     const search = guardCrossProjectWriteState.tool !== 'Read' && searchRootInZone(abs);
-    if (search || inReadZone(abs)) hits.push({ tool: guardCrossProjectWriteState.tool, path: abs, search });
+    const lands = linkedOut(abs);
+    if (search || readsProject(abs)) hits.push({ tool: guardCrossProjectWriteState.tool, path: abs, search, ...(lands ? { lands } : {}) });
   }
   return hits;
 }
@@ -219,6 +321,9 @@ export function readHitsOf(): ReadHit[] {
 const readPrompt = (hits: ReadHitList): string => crossReader().readText(hits, { boundary: readBoundary(), homes: [HOME, guardCrossProjectWriteState.HOME_REAL], seat: guardCrossProjectWriteState.SEAT, platform: process.platform });
 // One ask for the hits: the block row names the branch and the basenames, never a content.
 export function askRead(hits: ReadHitList) {
+  if (actTaken) return;
+  // A pass returns, so the caller's judging of the rest of the call goes on.
+  if (clearedAway('read', hits)) { guardCrossProjectWriteState.readHits = null; return; }
   const { READ_BRANCH, READ_PATHS_SHOWN } = crossReader();
   global.BLOCK_DETAIL = { branch: hits.some((h) => h.search) ? READ_BRANCH.search : READ_BRANCH.read, names: hits.slice(0, READ_PATHS_SHOWN).map((h) => path.basename(h.path)) };
   blockCall(guardCrossProjectWriteState.payload, 'routine', readPrompt(hits));
@@ -226,7 +331,7 @@ export function askRead(hits: ReadHitList) {
 // THE READ HALF on the shell route (the judging is cross-read.mts `shellReadHits`): the units are the command itself and each
 // script it carries - a heredoc or here-string into a shell, a `-c` string, a piped-in script, a script file - down to the
 // depth the shared reader scans (`SCAN_LIMITS.depth`, cross-read.mts `scriptUnits`: at most eight scripts, each once) - and the
-// bodies a runtime is handed. All come from the one scan above (shell-writes.mts `scanShell`: `cmds`, `carried` with the
+// bodies a runtime is handed. All come from the command file's one scan (shell-writes.mts `scanShell`: `cmds`, `carried` with the
 // `carried` and `runtimes` of each, `runtimes`), so no script file is read, parsed or charged to the scan budget a second time.
 export function shellReadHits() {
   const max = crossReader().SHELL_SCRIPTS_MAX;
@@ -245,8 +350,8 @@ export function shellReadHits() {
   const units = crossReader().scriptUnits(top, childOf);
   return crossReader().shellReadHits(units, {
     dequote: guardCrossProjectWriteState.shell.dequote, isVar: guardCrossProjectWriteState.isVar, platform: process.platform, tool: guardCrossProjectWriteState.tool, root: guardCrossProjectWriteState.ROOT, cwd: guardCrossProjectWriteState.SHELL_CWD,
-    resolve: (word, base) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
-    inZone: inReadZone, searchZone: searchRootInZone,
+    resolve: (word, base, logical) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base, logical), exists: fs.existsSync, key: fold,
+    inZone: readsProject, searchZone: searchRootInZone, isLink, linkedOut,
   });
 }
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no
@@ -271,6 +376,26 @@ export function interpreterPaths(argv: string[], cwd: string, valueOptions: Set<
   }
   return paths;
 }
+// The words of an interpreter call the deny-rule ask judges, whether or not the path exists yet: a script creates its output, so a new file
+// is the common shape. Every non-option word counts (denyAsk drops what lies inside the project, a project link followed, and asks only under
+// a rule's folder, so a relative word after a `cd` out of the project is judged too), and so does the value of `--flag=value` and of an
+// attached short flag (`-o<path>`). A value option of the interpreter (`-c`, `-e`: code) and its code are no path, as in interpreterPaths.
+export function interpreterDenyWords(argv: string[], valueOptions: Set<string> = new Set()): string[] {
+  const words: string[] = [];
+  for (let at = 0; at < argv.length; at++) {
+    const word = (argv[at] as string);
+    if (word.startsWith('-')) {
+      const split = word.match(/^(--[^=\s]+)=(.+)$/s);
+      if (split && !valueOptions.has((split[1] as string))) words.push((split[2] as string));
+      else if (valueOptions.has(word)) at++;
+      // `-o<path>`: one dash, one letter, then the value; an attached value of a code option (`-c<code>`) is code
+      else if (/^-[^-]/.test(word) && word.length > 2 && !valueOptions.has(word.slice(0, 2)) && /[\\/]/.test(word.slice(2))) words.push(word.slice(2));
+      continue;
+    }
+    if (word) words.push(word);
+  }
+  return words;
+}
 export const interpreterFamily = (name: string) => (Object.keys(INTERPRETER_FAMILY) as (keyof typeof INTERPRETER_FAMILY)[]).find((family) => INTERPRETER_FAMILY[family].test(name)) || INTERPRETER_SHELL_FAMILY;
 export function toolOwnedPath(abs: string): boolean {
   const t = realish(abs);
@@ -287,10 +412,10 @@ export function argvOf(cmd: ScanCommand, cand: ScanCandidate, next: ScanCandidat
   return own.map((word: { raw: string, s: number }) => guardCrossProjectWriteState.scan.expandVars(guardCrossProjectWriteState.shell.dequote(word.raw), word.s));
 }
 // Whether the read half already asks about this path (a project-zone database or file): its prompt covers the call, so the
-// write ask adds none.
+// write ask adds none. A hit a link put outside covers nothing: the write ask on that call stands beside it.
 export function readAsked(word: string, index: number): boolean {
   const base = guardCrossProjectWriteState.anchorAt(index);
   if (!base || !guardCrossProjectWriteState.readHits || !guardCrossProjectWriteState.readHits.length) return false;
   const abs = resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base);
-  return guardCrossProjectWriteState.readHits.some((hit) => fold(realish(hit.path)) === fold(realish(abs)));
+  return guardCrossProjectWriteState.readHits.some((hit) => !hit.lands && fold(realish(hit.path)) === fold(realish(abs)));
 }

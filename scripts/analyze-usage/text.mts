@@ -1,24 +1,42 @@
 // text readers: ledger details, MCP names, prose, corrections, front matter, skill bodies.
 
 import { createHash } from 'node:crypto';
+import { typedAnswers } from '../../stack/hooks/communication-reminder-turns.mts';
+import { pathGlob } from '../../stack/hooks/rules-session-read.mts';
+import { isShellTool } from '../../stack/hooks/shell-writes.mts';
+import { frontmatterOf, unquoted } from '../core/frontmatter.mts';
 import { SECRET_SHAPE_G } from './constants.mts';
-import type { AskQuestion, Dict, Row, ToolInput } from './types.mts';
+import { PLUGIN_SERVER_PREFIX } from './transcript-constants.mts';
+import type { AskQuestion, Block, Dict, Row, ToolInput } from './types.mts';
+
+// An MCP tool's name, `mcp__<server>__<tool>`, in its parts. A plugin's server is spelled `plugin_<plugin>_<server>`, and
+// a server name carries no underscore, so what follows the plugin is the server; a bare registration names no plugin.
+export function mcpNameOf(toolName: string): { plugin: string | null; server: string | null; tool: string } {
+  const [, segment = '', ...rest] = String(toolName).split('__');
+  const tool = rest.join('__');
+  if (!segment.startsWith(PLUGIN_SERVER_PREFIX)) return { plugin: null, server: segment || null, tool };
+  const [plugin = '', ...server] = segment.slice(PLUGIN_SERVER_PREFIX.length).split('_');
+  return { plugin, server: server.join('_') || segment, tool };
+}
+export const mcpServerOf = (toolName: string): string => mcpNameOf(toolName).server ?? '?';
+
+// A message's own text: a string as it is, else its text blocks, one a line.
+export const textOf = (content: string | Block[] | undefined): string => (typeof content === 'string' ? content
+  : Array.isArray(content) ? content.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '');
 
 // The `detail` instrument-tool-usage.js writes for a call, derived from the call's own input the same way, so a ledger
 // row that carries no tool_use_id (every row before the field) still joins by what it names: the skill, the server,
-// the seat, the file's basename, the pattern, the Bash description or its verb. Masked the hook's way, cut at its cap.
+// the seat, the file's basename, the pattern, a shell call's description or its verb. Masked the hook's way, cut at its cap.
 export function ledgerDetailOf(tool: string, input: ToolInput | null | undefined): string | null {
   const i: ToolInput = input || {};
   const hint = (v: unknown, cap = 60): string => String(v).replace(SECRET_SHAPE_G, '[redacted]').slice(0, cap);
   let d: string | null = null;
   if (tool === 'Skill') d = i.skill || i.name || null;
-  else if (String(tool).startsWith('mcp__')) {
-    const seg = String(tool).split('__')[1] || null;
-    d = seg && seg.startsWith('plugin_') ? (seg.slice(7).split('_').slice(1).join('_') || seg) : seg;
-  } else if (tool === 'Task' || tool === 'Agent') d = i.subagent_type || i.subagentType || (i.description ? hint(i.description) : null);
+  else if (String(tool).startsWith('mcp__')) d = mcpNameOf(tool).server;
+  else if (tool === 'Task' || tool === 'Agent') d = i.subagent_type || i.subagentType || (i.description ? hint(i.description) : null);
   else if (i.file_path) d = String(i.file_path).split(/[/\\]/).pop() ?? null;
   else if (i.pattern) d = hint(i.pattern);
-  else if (tool === 'Bash') {
+  else if (isShellTool(tool)) {
     if (i.description) d = hint(i.description);
     else {
       const tok = String(i.command || '').trim().split(/\s+/).filter(Boolean);
@@ -30,23 +48,7 @@ export function ledgerDetailOf(tool: string, input: ToolInput | null | undefined
   return d == null ? null : hint(d, 200);
 }
 
-// ---------- the efficiency scorecard's classifiers ----------
-// The scorecard measures each session against the practices the official Claude Code guidance and
-// the stack's own audits agree on, as NUMBERS with denominators - the report judges them. Every
-// classifier here is a measurement, never a gate: a hook grows a class only after these rows have
-// shown its rate for a week.
-// Prose as communication-reminder.js defines it (fences, tables, quotes, inline code stripped), so
-// the analyzer counts what the hook would see.
-// A PLUGIN server's tools are `mcp__plugin_<plugin>_<server>__<tool>`, so the segment between the
-// double underscores is `plugin_<plugin>_<server>`. Server names carry no underscore, so dropping
-// `plugin_<plugin>_` is one split; a bare `mcp__<server>__` row from a pre-1.0.0 transcript reads
-// the same way, which is what keeps an old session comparable with a new one.
-export function mcpServerOf(toolName: string): string
-{
-    const seg = String(toolName).split('__')[1] || '?';
-    return seg.startsWith('plugin_') ? (seg.slice(7).split('_').slice(1).join('_') || seg) : seg;
-}
-
+// Prose as the answer budget counts it: fences, tables, quotes and inline code stripped.
 export function proseOf(text: unknown): string {
   return String(text || '')
     .replace(/```[\s\S]*?```/g, '')
@@ -57,7 +59,7 @@ export function proseOf(text: unknown): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
-// Its single-turn correction test, copied verbatim (shared-rules.json `correction-turn-test`): a
+// The single-turn correction test of communication-reminder.js, copied verbatim (shared-rules.json `correction-turn-test`): a
 // short typed turn that follows an answer of any length and carries a correction marker - the
 // turns the corrections-saved row counts.
 // --- correction-turn test
@@ -69,68 +71,24 @@ function correctionMarker(text: unknown): string | null {
   return found ? found[0].trim().slice(0, 40) : null;
 }
 // --- end correction-turn test
-// The answers an AskUserQuestion result carries that match none of the offered labels - typed into the Other field.
-// The structured toolUseResult first, else the text form `"Q"="A"`; a multi-select answer is its labels joined by ', '.
+// The answers an AskUserQuestion result carries that the user TYPED: an answer that is an offered label, or labels alone,
+// is a pick and not a correction. Judged by the hook's own reader, so this row and its `via: ask-answer` row agree. The
+// text form of a transcript spells its quotes escaped.
 export function typedAskAnswers(questions: AskQuestion[] | undefined, result: Row['toolUseResult'], text: string): string[] {
-  let answers: Dict<unknown> | null = result && typeof result === 'object' && result.answers && typeof result.answers === 'object' ? result.answers : null;
-  if (!answers) {
-    answers = {};
-    for (const m of String(text || '').replace(/\\"/g, '"').matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g)) answers[m[1] ?? ''] = m[2];
-  }
-  const out: string[] = [];
-  for (const [q, a] of Object.entries(answers)) {
-    const answer = String(a || '').trim();
-    if (!answer) continue;
-    const spec = (questions || []).find((x) => x && String(x.question || '').trim() === q.trim());
-    const labels = new Set(((spec && spec.options) || []).map((x) => String((x && x.label) || '').trim()));
-    const parts = spec && spec.multiSelect ? answer.split(/,\s*/) : [answer];
-    if (labels.size && parts.every((x) => labels.has(x.trim()))) continue;
-    out.push(answer);
-  }
-  return out;
+  const response = result?.answers ? { answers: result.answers } : String(text || '').replace(/\\"/g, '"');
+  return typedAnswers({ tool_input: { questions: questions ?? [] }, tool_response: response }).map((given) => given.answer);
 }
 
-// ---------- installed inventory: what the project HAS, against what a session USED ----------
-// The report measured consumption and never its complement: a 79-skill install could show three
-// skills used and say nothing at all about the other 76, so 'unused in this corpus' was an ad-hoc
-// script every time it was asked. The inventory side is read off DISK - the project's own
-// `.claude` directory when this machine has it, the stack's own catalog otherwise, and a catalog
-// row is labeled as such because it proves the stack SHIPS the artifact, never that this project
-// installed it.
-
-// `paths:` takes globs and brace expansion only - no negation form, and an invalid pattern matches
-// nothing (the maintainer note in markdown-docs.md records the same reading of the Claude Code
-// memory docs). This is that subset, so the proxy matches what the harness would have attached.
-export function globToRe(glob: unknown): RegExp {
-  const g = String(glob).replace(/\\/g, '/');
-  let re = '';
-  let depth = 0;
-  for (let i = 0; i < g.length; i += 1) {
-    const c = g.charAt(i);
-    if (c === '*') {
-      if (g[i + 1] === '*') {
-        i += 1;
-        if (g[i + 1] === '/') { i += 1; re += '(?:.*/)?'; } else re += '.*';
-      } else re += '[^/]*';
-    } else if (c === '?') re += '[^/]';
-    else if (c === '{') { depth += 1; re += '(?:'; }
-    else if (c === '}' && depth) { depth -= 1; re += ')'; }
-    else if (c === ',' && depth) re += '|';
-    else re += c.replace(/[.+^$()|[\]\\/{},]/g, '\\$&');
-  }
-  while (depth > 0) { re += ')'; depth -= 1; }   // a malformed pattern must not kill the run
-  try { return new RegExp(`^${re}$`); } catch { return /$^/; }
-}
+// A rule's `paths:` glob as the rule loader reads it, so the proxy scores what Claude Code would have attached; a pattern
+// the loader takes for invalid matches nothing.
+export const globToRe = (glob: unknown): RegExp => pathGlob(glob) ?? /(?!)/;
 
 // A frontmatter subset - `key: value`, an inline `["a", "b"]` array, and the indented `- item`
 // block list the agent seats write their `skills:` preload as. Enough for `paths:`, `skills:` and
 // `name:`; a full YAML parser is a dependency this repo does not carry for three keys.
 export function parseFrontmatter(text: unknown): Dict<string | string[]> {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text || ''));
-  if (!m) return {};
   const out: Dict<string | string[]> = {};
-  const lines = (m[1] ?? '').split(/\r?\n/);
-  const unquote = (v: string): string => v.trim().replace(/^['"]|['"]$/g, '');
+  const lines = frontmatterOf(text).split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
     const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(lines[i] ?? '');
     if (!kv) continue;
@@ -138,16 +96,16 @@ export function parseFrontmatter(text: unknown): Dict<string | string[]> {
     const val = (kv[2] ?? '').trim();
     if (val === '') {
       const items: string[] = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1] ?? '')) { items.push(unquote((lines[i + 1] ?? '').replace(/^\s+-\s+/, ''))); i += 1; }
+      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1] ?? '')) { items.push(unquoted((lines[i + 1] ?? '').replace(/^\s+-\s+/, ''))); i += 1; }
       out[key] = items;
     } else if (val.startsWith('[')) {
       // Quoted items first: `paths: ["**/*.{ts,tsx}"]` carries a comma INSIDE a brace group, and
       // a plain split on commas tore that glob in half (which then threw on the RegExp).
       const inner = val.replace(/^\[|\]$/g, '');
       const quoted = [...inner.matchAll(/'([^']*)'|"([^"]*)"/g)].map((q) => (q[1] !== undefined ? q[1] : (q[2] ?? '')));
-      out[key] = quoted.length ? quoted : inner.split(',').map(unquote).filter(Boolean);
+      out[key] = quoted.length ? quoted : inner.split(',').map(unquoted).filter(Boolean);
     } else {
-      out[key] = unquote(val);
+      out[key] = unquoted(val);
     }
   }
   return out;

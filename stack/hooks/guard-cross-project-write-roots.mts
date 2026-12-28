@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fold, layout, real } from './guard-cross-project-write-base.mts';
+import { withoutDataAlias } from './layout-data-volume.mts';
 import { HOME, untrackedLocal } from './guard-cross-project-write-helpers.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
 import type { MemberMemory, MemoryDirs } from './guard-cross-project-write-types.mts';
@@ -36,13 +37,13 @@ export function realish(p: string): string {
     known = i;
   }
   if (known >= 0) out = path.join((guardCrossProjectWriteState.realExisting.get((chain[known] as string)) as string), ...chain.slice(0, known).reverse().map((d) => path.basename(d)));
-  if (out === null) out = abs;
+  out = withoutDataAlias(out ?? abs);
   guardCrossProjectWriteState.realishSeen.set(key, out);
   return out;
 }
 export function inside(target: string, dir: string): boolean {
-  const t = fold(realish(target));
-  const d = fold(dir);
+  const t = fold(withoutDataAlias(realish(target)));
+  const d = fold(withoutDataAlias(dir));
   return t === d || t.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
 }
 export function sessionScratchAllowed(target: string): boolean {
@@ -73,9 +74,13 @@ function commonGitDir(dir: string): string | null {
     return fold(real(common));
   } catch { return null; }
 }
+// The home folder is never a repository top for this check, as layout's gitTopOf and projectRootOf read it: a dotfiles repository in HOME would make every folder under
+// HOME 'the same repository' as the project, and a write or read to any of them would pass.
 function gitTopOf(p: string): string | null {
   let dir = p;
+  const home = HOME ? fold(real(HOME)) : null;
   for (let i = 0; i < 64; i++) {
+    if (home !== null && fold(real(dir)) === home) return null;
     if (holdsGit(dir)) return dir;
     const up = path.dirname(dir);
     if (up === dir) return null;
@@ -132,7 +137,7 @@ const memInside = (target: string, dir: string): boolean => {
 // order (`*` and `?` within a segment, a `[...]` class) until the folder's run out, the rest anything - and a `**`
 // segment (bash globstar) matches any number of folders, none included (final review m5: it counted as one).
 const GLOB_CHAR = /[*?[]/;
-const segGlob = (seg: string): RegExp => new RegExp(`^${seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`, 's');
+const segGlob = (seg: string): RegExp => new RegExp(`^${seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`, 's');
 function globReaches(target: string, dir: string): boolean {
   const t = memFold(realish(target)).split(path.sep);
   const d = memFold(dir).split(path.sep);
@@ -157,6 +162,9 @@ export function memberMemory(t: string): MemberMemory | null {
   const hit = members.find((m) => memInside(t, m.dir)) || (GLOB_CHAR.test(String(t)) && members.find((m) => globReaches(t, m.dir)));
   return hit && !own.some((o) => memInside(o, hit.dir) && memInside(t, o)) ? hit : null;
 }
+// The memory folder the user's own settings name outside the account dir (the managed or account settings.json, or a
+// settings.local.json git does not track - never a file a clone can carry), whatever the switch says - unless it holds
+// the project or the home folder, which would swallow the gate (`ownMemory` below tests that).
 export function trustedMemoryFolder(): string | null {
   if (guardCrossProjectWriteState.memoryFolder === undefined) {
     guardCrossProjectWriteState.memoryFolder = null;

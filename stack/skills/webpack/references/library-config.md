@@ -8,7 +8,7 @@ Loaded from the `webpack` skill when writing or restructuring configs. The facto
 // packages/build-config/webpack.base.js
 const path = require('node:path');
 const { defineConfig } = require('webpack'); // 5.108+: identity fn, gives types in plain JS
-const ForkTsCheckerPlugin = require('fork-ts-checker-webpack-plugin');
+const ForkTsCheckerPlugin = require('fork-ts-checker-webpack-plugin'); // 9.x: TypeScript 6 or older - on 7 drop it and run tsc --noEmit
 
 module.exports.createLibraryConfig = ({ packageDir, pkg }) => {
   const externals = [
@@ -58,7 +58,7 @@ const { createLibraryConfig } = require('@myscope/build-config/webpack.base');
 module.exports = createLibraryConfig({ packageDir: __dirname, pkg: require('./package.json') });
 ```
 
-Config typing options: `defineConfig` (plain-JS autocomplete, runtime no-op - it validates nothing); JSDoc `@type {import('webpack').Configuration}` on older webpack; or `webpack.config.ts` - first-class since webpack-cli 7 via Node type-stripping, no ts-node. Environment handling: the `(env, argv) => defineConfig({...})` function form with `--env`; anything env-driven that changes output must fold into `cache.version` or the cache serves stale output.
+Config typing options: `defineConfig` (plain-JS autocomplete, runtime no-op - it validates nothing); JSDoc `@type {import('webpack').Configuration}` on older webpack; or `webpack.config.ts` - webpack-cli 7 loads it through Node's own type stripping from Node 22.18, with no ts-node, where the config holds erasable syntax only - no `enum`, no parameter property (an older Node still needs tsx or ts-node). Environment handling: the `(env, argv) => defineConfig({...})` function form with `--env`; anything env-driven that changes output must fold into `cache.version` or the cache serves stale output.
 
 ## Output format decision
 
@@ -79,4 +79,4 @@ Dual builds run as a multi-compiler array (two factory calls with a format overr
 
 ## Version floor notes (verified mid-2026; re-check at adoption)
 
-webpack 5.108.x / webpack-cli 7 / webpack-dev-middleware 8 (both Node >= 20.9); `tsconfig-paths-webpack-plugin` is obsolete (5.105+ resolves tsconfig `paths` natively); `experiments.topLevelAwait` stable since 5.83 and `experiments.layers` since 5.102 - drop those flags; `experiments.outputModule` removed in 5.111 - `output.module: true` works alone; webpack-cli 7 removed the programmatic API and renamed `--node-env` to `--config-node-env`.
+webpack 5.108.x / webpack-cli 7 / webpack-dev-middleware 8 (both Node >= 20.9); `tsconfig-paths-webpack-plugin` is obsolete (5.105+ reads tsconfig `paths` itself once `resolve.tsconfig: true` is set); `experiments.topLevelAwait` stable since 5.83 and `experiments.layers` since 5.102 - drop those flags; `experiments.outputModule` removed in 5.111 - `output.module: true` works alone; webpack-cli 7 removed the programmatic API and renamed `--node-env` to `--config-node-env`.

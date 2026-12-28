@@ -1,11 +1,53 @@
-// analyzeTranscript's row steps (Rule L2) - the user-row step: tool results and the typed prompt.
+// the step of a user row: its tool results and the prompt the person typed.
 
 import { HOOK_DENIAL_SHAPE_RE, MCP_TOOL_RE, SAVE_WINDOW, STREAK_SHORT } from './constants.mts';
 import { docsJsTouches, missingInResult, plainResult } from './doc-touch.mts';
-import { correctionMarker, mcpServerOf, typedAskAnswers } from './text.mts';
+import { correctionMarker, mcpServerOf, textOf, typedAskAnswers } from './text.mts';
+import { PLAN_COMPLETE_OK_RE, SKILL_BODY_MIN_CHARS, TOP_RESULTS_KEPT } from './transcript-constants.mts';
 import type { TranscriptContext } from './transcript-context.mts';
-import { attributeDenial, firstOfTurn, isInjectedText, onHumanTurn, stopCandidate } from './transcript-steps.mts';
+import { attributeDenial, countStopBlock, firstOfTurn, isInjectedText, onHumanTurn, stopCandidate } from './transcript-steps.mts';
 import type { Block, Row } from './types.mts';
+import { STOP_FEEDBACK_RE } from '../../stack/hooks/guard-stop-contract-rows-constants.mts';
+
+// The documents a call was seen to touch, counted once its result shows what it did.
+function releaseDocTouches(ctx: TranscriptContext, c: Block): void {
+  const held = ctx.pendingDocTouch.get(c.tool_use_id);
+  if (held) {
+    ctx.pendingDocTouch.delete(c.tool_use_id);
+    for (const [rel, e] of held) {
+      // A read whose result says the file is not there read nothing.
+      if (e.r && !e.w && !e.c && missingInResult(plainResult(c), e.p)) continue;
+      // A bare `VAR=<path>` binding, or a `mkdir` of its directory, opens no row.
+      if (!e.w && !e.c && !e.r) continue;
+      const d = ctx.s.docTouches[rel] || (ctx.s.docTouches[rel] = { reads: 0, writes: 0 });
+      if (e.w && !c.is_error) d.bashWrites = (d.bashWrites || 0) + 1;
+      else if (e.w && c.is_error) d.bashWritesDenied = (d.bashWritesDenied || 0) + 1;
+      if (e.c && !c.is_error) d.cleared = (d.cleared || 0) + 1;
+      if (e.r && !e.w && !e.c) d.bashReads = (d.bashReads || 0) + 1;
+    }
+  }
+  const verbs = ctx.pendingDocsJs.get(c.tool_use_id);
+  if (!verbs) return;
+  ctx.pendingDocsJs.delete(c.tool_use_id);
+  for (const [rel, kind] of docsJsTouches(plainResult(c), verbs)) {
+    const d = ctx.s.docTouches[rel] || (ctx.s.docTouches[rel] = { reads: 0, writes: 0 });
+    d[kind] = (d[kind] || 0) + 1;
+    d.docsJs = (d.docsJs || 0) + 1;
+  }
+}
+
+// The commits and merges a call was seen to make, counted once its result is no error. A commit is CHECKED when a test,
+// build, lint or ci-status call sat within the window before it - run, not necessarily green.
+function releaseGitActs(ctx: TranscriptContext, c: Block, ts: string | undefined): void {
+  const acts = ctx.pendingGitActs.get(c.tool_use_id);
+  if (!acts) return;
+  ctx.pendingGitActs.delete(c.tool_use_id);
+  if (c.is_error) return;
+  ctx.s.gitCommits += acts.commits; ctx.s.prMerges += acts.merges;
+  if (!acts.commits) return;
+  if (acts.checked) ctx.s.efficiency.commitsChecked += acts.commits;
+  else ctx.s.efficiency.commitsUnchecked.push(acts.ts || ts || null);
+}
 
 // a user row's tool results and typed prompt, once its text-only and shape exits are past.
 export function userTurn(ctx: TranscriptContext, o: Row, content: Block[]): void {
@@ -14,7 +56,7 @@ export function userTurn(ctx: TranscriptContext, o: Row, content: Block[]): void
   // stub while the ~4k-token body drove the jump (measured: cause off by 2 orders).
   if (o.isMeta && ctx.lastToolName === 'Skill') {
     const bodyChars = content.filter((c) => c.type === 'text').reduce((n, c) => n + (c.text || '').length, 0);
-    if (bodyChars > 500) ctx.pending.push({ name: 'skill-body', chars: bodyChars });
+    if (bodyChars > SKILL_BODY_MIN_CHARS) ctx.pending.push({ name: 'skill-body', chars: bodyChars });
   }
   let hasResult = false;
   for (const c of content) {
@@ -31,7 +73,7 @@ export function userTurn(ctx: TranscriptContext, o: Row, content: Block[]): void
     if (imgs) ctx.s.imageResults = (ctx.s.imageResults || 0) + imgs;
     if (ctx.planCompleteCalls.has(c.tool_use_id)) {
       const plain = typeof c.content === 'string' ? c.content : parts ? parts.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '';
-      if (/(?:^|\n)plan-status: complete ok - plan /.test(plain)) ctx.stopFlowOpen = false;
+      if (PLAN_COMPLETE_OK_RE.test(plain)) ctx.stopFlowOpen = false;
     }
     const info = ctx.toolById.get(c.tool_use_id);
     const ix = ctx.callIdxById.get(c.tool_use_id);
@@ -50,7 +92,7 @@ export function userTurn(ctx: TranscriptContext, o: Row, content: Block[]): void
     // capped, so this costs nothing on a long session.
     ctx.s.topResults.push({ name: info.name, label: info.label || '', chars, ts: o.timestamp || null, error: !!c.is_error && !info.rmVerifyTail });
     ctx.s.topResults.sort((a, b) => b.chars - a.chars);
-    if (ctx.s.topResults.length > 12) ctx.s.topResults.length = 12;
+    if (ctx.s.topResults.length > TOP_RESULTS_KEPT) ctx.s.topResults.length = TOP_RESULTS_KEPT;
     const t = ctx.s.toolCalls[info.name];
     // A PreToolUse guard denial is the gate WORKING, not a tool failure - bucketing them
     // as errors made reports call a working gate 'the session's weak point' (measured in
@@ -83,47 +125,8 @@ export function userTurn(ctx: TranscriptContext, o: Row, content: Block[]): void
     const isHookBlock = readsAsBlock && !harnessDenial;
     if (isHookBlock) attributeDenial(ctx, text, o.timestamp);
     else if (readsAsBlock) ctx.s.harnessDenials = (ctx.s.harnessDenials || 0) + 1;  // reads as a block, is the harness's
-    const held = ctx.pendingDocTouch.get(c.tool_use_id);
-    if (held) {
-      ctx.pendingDocTouch.delete(c.tool_use_id);
-      for (const [rel, e] of held) {
-        // An occurrence that classified as NOTHING - a bare `VAR=<path>` binding, a `mkdir` of
-        // its directory - must not open a row: an all-zero row is one of the 79 the report
-        // printed for ~6 real documents.
-        // A read whose result says the file is not there read nothing (audit 2026-10-10: 5e550067 and 5e550033
-        // scored `code-style/CODE-STYLE.md +1r` over 'No such file or directory').
-        if (e.r && !e.w && !e.c && missingInResult(plainResult(c), e.p)) continue;
-        if (!e.w && !e.c && !e.r) continue;
-        const d = ctx.s.docTouches[rel] || (ctx.s.docTouches[rel] = { reads: 0, writes: 0 });
-        if (e.w && !c.is_error) d.bashWrites = (d.bashWrites || 0) + 1;
-        else if (e.w && c.is_error) d.bashWritesDenied = (d.bashWritesDenied || 0) + 1;
-        if (e.c && !c.is_error) d.cleared = (d.cleared || 0) + 1;
-        if (e.r && !e.w && !e.c) d.bashReads = (d.bashReads || 0) + 1;
-      }
-    }
-    const djs = ctx.pendingDocsJs.get(c.tool_use_id);
-    if (djs) {
-      ctx.pendingDocsJs.delete(c.tool_use_id);
-      for (const [rel, kind] of docsJsTouches(plainResult(c), djs)) {
-        const d = ctx.s.docTouches[rel] || (ctx.s.docTouches[rel] = { reads: 0, writes: 0 });
-        d[kind] = (d[kind] || 0) + 1;
-        d.docsJs = (d.docsJs || 0) + 1;
-      }
-    }
-    const acts = ctx.pendingGitActs.get(c.tool_use_id);
-    if (acts) {
-      ctx.pendingGitActs.delete(c.tool_use_id);
-      if (!c.is_error) {
-        ctx.s.gitCommits += acts.commits; ctx.s.prMerges += acts.merges;
-        // A commit is CHECKED when a test / build / lint / ci-status call sat within the window
-        // before it (ran - not necessarily green; the report opens the run). One Bash call
-        // carrying the check and the commit counts as checked.
-        if (acts.commits) {
-          if (acts.checked) ctx.s.efficiency.commitsChecked += acts.commits;
-          else ctx.s.efficiency.commitsUnchecked.push(acts.ts || o.timestamp || null);
-        }
-      }
-    }
+    releaseDocTouches(ctx, c);
+    releaseGitActs(ctx, c, o.timestamp);
     {
       const e = ctx.s.efficiency;
       if (info.buildDir && info.readTarget) {
@@ -170,12 +173,9 @@ export function userTurn(ctx: TranscriptContext, o: Row, content: Block[]): void
       }
     }
   }
-  const textJoined = content.filter((c) => c.type === 'text').map((c) => c.text || '').join('\n');
-  if (/^\s*Stop hook feedback:/.test(textJoined)) {
-    ctx.s.stopHookBlocks = (ctx.s.stopHookBlocks || 0) + 1;
-    attributeDenial(ctx, textJoined, o.timestamp);
-  }
-  if (!hasResult && !o.isMeta && textJoined.trim() && !isInjectedText(ctx, o, textJoined) && firstOfTurn(ctx, o)) {
+  const textJoined = textOf(content);
+  if (STOP_FEEDBACK_RE.test(textJoined)) countStopBlock(ctx, textJoined, o.timestamp);
+  if (!hasResult && !o.isMeta && textJoined.trim() && !isInjectedText(o, textJoined) && firstOfTurn(ctx, o)) {
     ctx.s.userPrompts++;
     onHumanTurn(ctx, textJoined, o.timestamp);
     stopCandidate(ctx, o.timestamp);

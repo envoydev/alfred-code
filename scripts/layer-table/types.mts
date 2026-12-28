@@ -1,8 +1,9 @@
 // types.mts - the shapes of the layer-table gate (setup-plugin/hooks/guard-layer-table-command.mts): the payload, a transcript row and its blocks, a walk step, a decision table, a void.
 // Types only: nothing here runs, so the entry loads no code from this file.
-export interface Question
+interface Question
 {
   question?: unknown;
+  header?: unknown;
   options?: { label?: unknown }[] | undefined;
 }
 export interface ToolInput
@@ -14,10 +15,13 @@ export interface ToolResponse
 {
   is_error?: boolean;
   stdout?: unknown;
+  stderr?: unknown;
+  interrupted?: unknown;
+  backgroundTaskId?: unknown;
   answers?: Record<string, unknown>;
   annotations?: unknown;
 }
-// `tool_name` and `transcript_path` are read only after the gate below has left on a payload without them.
+// `tool_name` and `transcript_path` are read only after the gate's command has left on a payload without them.
 export interface Payload
 {
   tool_name: string;
@@ -42,7 +46,7 @@ export interface Block
   is_error?: boolean;
   typed?: false | undefined;
 }
-export type Content = string | Block[] | undefined;
+type Content = string | Block[] | undefined;
 export interface Row
 {
   type?: string;
@@ -52,9 +56,10 @@ export interface Row
   toolUseID?: string;
   attachment?: { toolUseID?: string; blockingError?: unknown };
   blockingError?: unknown;
+  toolUseResult?: { answers?: Record<string, unknown> } | string;
 }
 // A walk step: a tool_use block, or a typed reply where the user typed one.
-export interface TypedReply
+interface TypedReply
 {
   typed: true;
   name?: undefined;
@@ -70,6 +75,8 @@ export interface TableSpec
   from?: RegExp;
   layerAsks?: boolean;
   askProof?: RegExp;
+  // an audit, or the reconcile table made from one: validate's judgment question rests on its rows
+  audit?: boolean;
 }
 export interface Printed
 {
@@ -93,7 +100,6 @@ export interface Walk
 {
   walk: string | undefined;
   compacted: boolean;
-  change: boolean;
   uses: Use[];
   results: Record<string, string>;
   failed: Record<string, boolean>;
@@ -103,7 +109,7 @@ export interface Verdict
   decision: string;
   hookSpecificOutput: { permissionDecisionReason: string } & Record<string, unknown>;
 }
-export interface AskOptions
+interface AskOptions
 {
   guard: string;
   cls: string;

@@ -115,6 +115,38 @@
           []
         ],
         "flags": {
+          "--agents": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            }
+          ],
+          "--agents-mine": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "team"
+            }
+          ],
           "--delta-out": [
             {
               "kind": "runDir",
@@ -411,6 +443,20 @@
           []
         ],
         "flags": {
+          "--agents": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            }
+          ],
           "--auto-compact": [
             {
               "kind": "literal",
@@ -488,6 +534,38 @@
           "--add": [
             {
               "kind": "phrase"
+            }
+          ],
+          "--agents": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            }
+          ],
+          "--agents-mine": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "team"
             }
           ],
           "--docs-root-leave": [
@@ -913,6 +991,12 @@
               "kind": "word"
             }
           ],
+          "--inherited": [
+            {
+              "kind": "runDir",
+              "suffix": "parent.json"
+            }
+          ],
           "--inherited-check": [
             {
               "kind": "runDir",
@@ -1056,6 +1140,130 @@
         ]
       }
     },
+    "scripts/typed-selection.js": {
+      "": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--accepted": [
+            {
+              "kind": "runDir",
+              "suffix": "accepted.txt"
+            }
+          ],
+          "--agreed": [
+            {
+              "kind": "literal",
+              "value": "clash"
+            },
+            {
+              "kind": "literal",
+              "value": "needs"
+            },
+            {
+              "kind": "literal",
+              "value": "takes"
+            }
+          ],
+          "--for": [
+            {
+              "kind": "literal",
+              "value": "init"
+            },
+            {
+              "kind": "word"
+            }
+          ],
+          "--found": [
+            {
+              "kind": "runDir",
+              "suffix": "found.json"
+            }
+          ],
+          "--inherited": [
+            {
+              "kind": "runDir",
+              "suffix": "parent.json"
+            }
+          ],
+          "--installed": [
+            {
+              "kind": "runDir",
+              "suffix": "installed.json"
+            }
+          ],
+          "--out": [
+            {
+              "kind": "runDir",
+              "suffix": "typed.json"
+            }
+          ],
+          "--recs": [
+            {
+              "kind": "runDir",
+              "suffix": "repo/meta/recommendations.json"
+            }
+          ],
+          "--refused": [
+            {
+              "kind": "literal",
+              "value": "clash"
+            },
+            {
+              "kind": "literal",
+              "value": "needs"
+            },
+            {
+              "kind": "literal",
+              "value": "takes"
+            }
+          ],
+          "--selection": [
+            {
+              "kind": "runDir",
+              "suffix": "raw.json"
+            }
+          ],
+          "--stacks": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--words": [
+            {
+              "kind": "phrase"
+            }
+          ]
+        },
+        "required": [
+          "--for",
+          "--out",
+          "--words"
+        ]
+      },
+      "answer": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--asked": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--typed": [
+            {
+              "kind": "phrase"
+            }
+          ]
+        },
+        "required": [
+          "--asked",
+          "--typed"
+        ]
+      }
+    },
     "scripts/update-preflight.js": {
       "": {
         "positionals": [
@@ -1108,6 +1316,21 @@
       }
     },
     "scripts/variables.js": {
+      "agents": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      },
       "env": {
         "positionals": [
           []
@@ -1156,6 +1379,9 @@
           "--child": [
             true
           ],
+          "--experience": [
+            true
+          ],
           "--root": [
             {
               "kind": "cwdPath"
@@ -1173,6 +1399,7 @@
       },
       "set": {
         "positionals": [
+          [],
           [
             {
               "kind": "word",
@@ -1182,6 +1409,15 @@
         ],
         "flags": {
           "--anyway": [
+            true
+          ],
+          "--from": [
+            {
+              "kind": "runDir",
+              "suffix": "experience.json"
+            }
+          ],
+          "--mine": [
             true
           ],
           "--root": [
@@ -1640,6 +1876,60 @@
         },
         "required": [
           "--project"
+        ]
+      }
+    },
+    "stack/skills/habits-dev-time/scripts/profile.js": {
+      "remove": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      },
+      "save": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--from": [
+            {
+              "kind": "runDir",
+              "suffix": "experience.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--from",
+          "--root"
+        ]
+      },
+      "show": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
         ]
       }
     }
