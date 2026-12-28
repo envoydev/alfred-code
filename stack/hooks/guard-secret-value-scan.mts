@@ -8,7 +8,7 @@ import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { ParsedShell, Payload, ShellEntry, ShortLink, ToolInput } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { appendRow } from './guard-secret-value-collect.mts';
-import { filesNamed, onlyLists, unledNames } from './guard-secret-value-named.mts';
+import { filesNamed, loadedWords, onlyLists, unledNames } from './guard-secret-value-named.mts';
 import { anchorDirs, candidatePaths, expandBraces, realOf, shellFiles } from './guard-secret-value-paths.mts';
 import { dataRootRel, isDataRootSecrets, sensitiveRoots, sensitiveStores } from './guard-secret-value-stores.mts';
 import { readText, secretIn } from './guard-secret-value-text.mts';
@@ -149,8 +149,8 @@ export function unledFile(sh: ShellEntry[], command: string, cwd: string): { fil
   const none = { file: null, partial: false };
   try {
     if (onlyLists(sh, command)) return none;
-    const words = sh.flatMap((e) => (baseOf(e.argv[0] || '') === pathMod.basename(ENTRY_FILE) && OWN_MODES.includes(e.argv[1] as string) ? []
-      : e.argv.concat(e.cmd.redirs.flatMap((r) => (r.op === '<' && r.target ? [guardSecretValueState.shellWrites.dequote(e.sh.text.slice(r.target.s, r.target.e))] : [])))))
+    const words = loadedWords(sh, command).flatMap(({ step: e, words: args }) => (baseOf(e.argv[0] || '') === pathMod.basename(ENTRY_FILE) && OWN_MODES.includes(e.argv[1] as string) ? []
+      : args.concat(e.cmd.redirs.flatMap((r) => (r.op === '<' && r.target ? [guardSecretValueState.shellWrites.dequote(e.sh.text.slice(r.target.s, r.target.e))] : [])))))
       // a substitution stands for one folder; a message holds blanks, and a pattern opens with an escape: neither is a path
       .map((w) => w.replace(/\$\([^()]*\)|`[^`]*`/g, '$'))
       .flatMap((w) => (/\s/.test(w) || w.startsWith('\\') ? [] : w.replace(/\$env:\w+/gi, '$').split(/[=:]/)));

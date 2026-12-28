@@ -275,12 +275,38 @@ test('the check says in one line that its search stopped at a limit, and refuses
   assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /^# credential guard: the search .* stopped at its limit[^\n]*$/);
 });
 
-test('a search its time stops before the named file is read withholds a print of it, and nothing else', () => {
+test('a search its time stops masks what it read, adds its line and withholds nothing', () => {
   const at = fixture({ 'a-slow/x': '', 'z/deep/.env': env(34) });
   const preload = path.join(top, 'slow-folder.cjs');
   fs.writeFileSync(preload, "const fs = require('node:fs'); const list = fs.readdirSync;\nfs.readdirSync = (dir, ...rest) => { if (String(dir).endsWith('a-slow')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200); return list(dir, ...rest); };\n");
-  for (const command of ['cat */.env', 'head -1 "$D/.env"', 'git -C z/deep show HEAD:.env', "find . -name '.env*' -exec cat {} +", "find . -name '.env*' | xargs cat"]) {
-    assert.match(shown(at, command, env(34), ['--require', preload]), /output withheld: .*ran out of time/, command);
+  for (const command of ['grep -rn ".env" z', 'cat .env*', 'tar -czf x.tgz --exclude=.env .', 'cat */.env']) {
+    const r = run(at, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_response: { stdout: 'all good\n', stderr: '', interrupted: false, isImage: false } }, ['--require', preload]);
+    const got = JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput;
+    assert.strictEqual(got.stdout, 'all good\n', command);
+    assert.match(got.stderr, /stopped at its limit/, command);
   }
-  for (const command of ['git commit -m "docs: .env" z', 'echo "$D/.env"', 'git commit -m "see .env" z && cat README.md']) assert.strictEqual(shown(at, command, env(34), ['--require', preload]), env(34), command);
+});
+
+// commands that name a dotenv and print none of its values: they leave it out, list it, search for the word or load it
+const PRINTS_NOTHING: readonly string[] = Object.freeze(['tar --exclude .env -czf x.tgz .', 'tar --exclude=.env -czf x.tgz .', 'rsync -a --exclude .env . host:/srv/', "zip -r x.zip . -x '*.env'",
+  "find . -name '.env*'", "find . -name '.env*' | wc -l", "/usr/bin/find . -name '.env*' | sort | head", 'fd .env', 'grep -rn ".env" .', 'rg .env', 'rg -g "*.ts" .env src', 'git grep -n .env', '. ./.env', 'source ./.env && npm start',
+  'docker build --secret id=e,src=.env .', 'docker run -v ./src:/src --env-file .env x', 'node --env-file-if-exists=.env server', 'npx dotenv -e .env -- node server', 'npx dotenv -e .env -- npm run build --prefix src', "find . -name '.env*' | xargs grep -l .env"]);
+
+test('a command that names a dotenv and prints none of it is not refused for a deeper one', () => {
+  const at = fixture({ 'web/.env': `API_KEY=${value(35)}\n`, 'src/a.ts': '' });
+  for (const tool of ['Bash', 'PowerShell']) assert.deepStrictEqual(PRINTS_NOTHING.filter((command) => refused(at, command, tool)), [], tool);
+  const printing = ["find . -name '.env*' -exec cat {} +", "find . -name '.env*' | xargs cat", "find . -name '.env*' | while read f; do cat \"$f\"; done", "cat $(find . -name '.env*')", 'fd .env -x cat', "rg -g .env ''", "grep -r '' --include=.env",
+    'grep -e KEY -r . --include=.env', 'tar -xOf x.tar .env', "git grep -h '' -- '*.env'", "/usr/bin/find . -name '.env' -exec cat {} +", 'env -C web cat ./.env'];
+  assert.deepStrictEqual(printing.filter((command) => !refused(at, command)), []);
+});
+
+test('a brace word longer than any path is not expanded by the search', async () => {
+  const { unledNames } = await import('../stack/hooks/guard-secret-value-named.mts');
+  const { guardSecretValueState } = await import('../stack/hooks/guard-secret-value-state.mts');
+  guardSecretValueState.nativePath = (p: unknown) => String(p);
+  guardSecretValueState.HOME = top;
+  const word = `${'{a,b}/'.repeat(10000)}.env`;
+  const started = Date.now();
+  unledNames([word], 'cat', [top], new Set(), () => false);
+  assert.ok(Date.now() - started < 200, `${Date.now() - started} ms`);
 });

@@ -10,7 +10,7 @@ import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { LedgerDetail, ParsedShell, Payload, ToolResponse, ValueSource, Wanted } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { WITHHELD, WITHHELD_FAILED, WITHHELD_UNSEEN, appendRow, commandNames, maskText, pathFragments, spentMs, valuesOf } from './guard-secret-value-collect.mts';
-import { filesNamed, keysOf, meansUnled, onlyLists, printedWords, unledNames, wantedName } from './guard-secret-value-named.mts';
+import { filesNamed, onlyLists, unledNames, wantedName } from './guard-secret-value-named.mts';
 import { shellEntries, spelledCds } from './guard-secret-value-scan.mts';
 import { accountDir, candidatePaths, realOf } from './guard-secret-value-paths.mts';
 import { MASK_MIN, OUTPUT_MASK_MIN, dataRootRel, denyStores, secretChain, sensitiveChain, sensitiveFile } from './guard-secret-value-stores.mts';
@@ -75,8 +75,7 @@ const BODY_SHELL = /(?:^|[\s;&|(){}<>`"'=/\\])(?:(?:ba|z|da|k|c|tc|fi)?sh|pwsh|p
 const UNLED_LIST_MS = 1000;
 const UNLED_READ_MS = 1800;
 const UNLED_SPARE_MS = 1500;
-const WITHHELD_UNREAD = 'The command ran. Check the files it changed before you run it again. output withheld: the search for a file this command prints ran out of time. Do not repeat the command for its output: print what you need alone, with the folder written out.';
-const PARTIAL_NOTE ='# credential guard: the search for the credential files this command names stopped at its limit - a value from a file it did not read may be printed.\n';
+const PARTIAL_NOTE = '# credential guard: the search for the credential files this command names stopped at its limit - a value from a file it did not read may be printed.\n';
 
 const isDir = (d: string) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
 
@@ -137,7 +136,7 @@ function cdFolders(command: string, cwd: string, project: string, dirs: (string 
 // { values: Map<value, { key, source, file }>, files: the files read, unseen: a file it names could not be looked for,
 // partial: the search for a file no word leads to stopped at a limit }.
 // `every` is false for the observe-only branches, where a named dotenv's PORT is no exposure.
-function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = true): { values: Map<string, ValueSource>, files: string[], unseen: boolean, partial: boolean, unread: boolean } {
+function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = true): { values: Map<string, ValueSource>, files: string[], unseen: boolean, partial: boolean } {
   const values: Map<string, ValueSource> = new Map();
   const files: Set<string> = new Set();
   const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : process.cwd();
@@ -176,27 +175,15 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   // a name no word leads to: a variable or a glob in the path, a folder the program is given, a file a finder finds
   let unled = every ? unledNames(commandNames(command.replace(/\$env:\w+/gi, '$')), command, dirList, moved, read) : [];
   // the command's steps, parsed only where a search is in question
-  const steps = unled.length ? shellEntries(command, cwd) : [];
-  if (onlyLists(steps, command)) unled = [];
+  if (unled.length && onlyLists(shellEntries(command, cwd), command)) unled = [];
   const started = Date.now();
   const late = (limit: number) => Date.now() - started > limit || spentMs() > ctx.MASK_BUDGET_MS - UNLED_SPARE_MS;
   const walked = filesNamed(project, [...wanted.values()], unled, () => late(UNLED_LIST_MS));
   for (const file of walked.lost ?? []) take(file, every, 'named');
   let partial = walked.partial && unled.length > 0;
-  let timedOut = walked.timedOut && unled.length > 0;
-  const fresh: string[] = []; // what the search read that the words had not led to
   for (const file of walked.unled) {
-    if (late(UNLED_READ_MS)) { partial = true; timedOut = true; break; }
-    const before = files.size;
+    if (late(UNLED_READ_MS)) { partial = true; break; }
     take(file, every, 'named');
-    if (files.size > before) fresh.push(file);
-  }
-  // Its time ended it before a file this command prints was read: that output is not passed on. Steps that could not be
-  // read count as printing.
-  let unread = false;
-  if (timedOut) {
-    const printed = keysOf((steps.length ? printedWords(steps) : [command]).flatMap(commandNames));
-    unread = unled.some((u) => printed.has(u.key) && !fresh.some((file) => meansUnled(file, u)));
   }
   // 2. the well-known files, 3. the stores and the key file, 4. credential-named variables
   const base: Record<string, string> = { home: guardSecretValueState.HOME, config: accountDir(), project };
@@ -209,7 +196,7 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   try { stores = denyStores().map((s) => s.file); } catch { /* no chain reader */ }
   for (const f of stores.concat([project, cwd].flatMap((d) => [d, pathMod.resolve(d, dataRootRel())]).concat(guardSecretValueState.HOME, accountDir()).filter(Boolean).map((d) => pathMod.join(d, KEY_FILE)))) take(f, true, 'store');
   for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(unnumbered(k)) && holdsCredential(k, v)) add(k, v as string, 'env', null);
-  return { values, files: [...files], unseen: walked.lost === null, partial, unread };
+  return { values, files: [...files], unseen: walked.lost === null, partial };
 }
 
 // The hook has 10 s, and one Claude Code kills there leaves the output as printed. So the read and the line pass run
@@ -256,7 +243,7 @@ export function postRun(ctx: SecretValueContext): void {
   // A throw here would exit 1, and a failed PostToolUse hook leaves the result as it was - unmasked. It withholds the
   // output instead, as the time budget does (audit 2026-11-19 B6-S1); the row names the error's class, never its text.
   const withhold = (why: string = WITHHELD) => { ledgerRow(ctx, 'probe', { kind: 'mask-withheld' }); answer(why, ''); done(); };
-  let masked: [ReturnType<typeof maskText>, ReturnType<typeof maskText>] | 'unseen' | 'unread' | null = null;
+  let masked: [ReturnType<typeof maskText>, ReturnType<typeof maskText>] | 'unseen' | null = null;
   let partial = false;
   try {
     masked = withinBudget(ctx, () => {
@@ -265,7 +252,6 @@ export function postRun(ctx: SecretValueContext): void {
       // the values are partial past the budget, so nothing is masked from them
       if (spentMs() > ctx.MASK_BUDGET_MS) return null;
       if (got.unseen) return 'unseen';
-      if (got.unread) return 'unread';
       partial = got.partial;
       return [maskText(res.stdout, got.values), maskText(res.stderr, got.values)];
     });
@@ -277,7 +263,6 @@ export function postRun(ctx: SecretValueContext): void {
   }
   if (!masked) withhold();
   if (masked === 'unseen') withhold(WITHHELD_UNSEEN);
-  if (masked === 'unread') withhold(WITHHELD_UNREAD);
   const [out, err] = masked as [ReturnType<typeof maskText>, ReturnType<typeof maskText>];
   const count = out.count + err.count;
   const notes: string[] = [];

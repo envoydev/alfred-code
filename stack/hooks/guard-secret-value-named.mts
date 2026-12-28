@@ -12,15 +12,30 @@ const NAMED_FILES = 200;  // files it reads for one command, of each kind of nam
 const NAME_MAX = 255;     // characters a file or folder name has at most
 const WALK_SKIP: ReadonlySet<string> = new Set(['.git', 'node_modules']);
 // a program or option that goes and finds the files itself, so a bare name says nothing about the folder
-const FINDERS = /^(?:find|gfind|fd|fdfind|xargs|rg|ag|locate|tar|bsdtar|unzip|gci|get-childitem|--include)$/i;
+const FINDERS = /^(?:.*[\\/])?(?:find|gfind|fd|fdfind|xargs|rg|ag|locate|tar|bsdtar|unzip|gci|get-childitem|--include)$/i;
+const HERE = /^(?:\.[\\/]?)$/;       // the current folder as a word
+const HERE_FIRST = /^(?:\.[\\/])+/;  // and written before a name
 // a command of these alone prints names, never what a file holds
 const LISTERS = /^(?:ls|dir)$/i;
 const GIT_LISTS = /^(?:add|status|ls-files)$/;
 const GIT_SHOWS = /^(?:-[A-Za-z]*[epiv][A-Za-z]*|--patch|--interactive|--edit|--verbose)$/;
 const SUBSTITUTED = /\$\(|`|<\(/;
-// the programs that print what a file holds, and those that run another program over what they are given
-const PRINTERS = /^(?:cat|head|tail|less|sed|awk|grep|rg|tar|unzip|get-content|gc|type)$/i;
-const RUNNERS = /^(?:find|gfind|fd|fdfind|xargs|env|gci|get-childitem)$/i;
+const FIND_STEP = /^(?:find|gfind|fd|fdfind)$/;
+const FIND_RUNS = /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)(?:=|$)/;
+const COUNTERS = /^(?:wc|sort|uniq|head|tail)$/;
+const SEARCHERS = /^(?:grep|egrep|fgrep|rg|ag)$/;
+const LIST_ONLY = /^(?:-[A-Za-z]*l[A-Za-z]*|--files-with(?:out)?-match(?:es)?)$/;
+// a pattern given by an option, or none at all
+const PATTERN_APART = /^(?:-[A-Za-z]*[ef]|--regexp(?:=.*)?|--file(?:=.*)?|--files)$/;
+// a search option whose value is the next word
+const SEARCH_VALUE = /^(?:-[gABCmtTdD]|--glob|--include|--exclude|--exclude-dir|--type|--max-count)$/;
+// a step that hands names on to the next
+const FED = /^(?:xargs|read)$/;
+// an option whose value is left out of what the command reads: excluded, mounted or loaded into an environment
+const LEFT_OUT = /^(?:--exclude|--secret|--env-file|--env-file-if-exists)$/;
+const LEFT_OUT_INLINE = /^(?:--exclude|--secret|--env-file|--env-file-if-exists)=/;
+// a word no longer than any path: the braces of a longer one are not expanded
+const PATH_MAX = 4096;
 const EXPANDED = /[$`]/;
 const VARIABLE = /\$\{?\w+\}?|%\w+%/g;
 const GLOB = /[*?[]/;
@@ -85,20 +100,45 @@ const gitVerb = (argv: string[]): string => {
 export const onlyLists = (steps: Step[], command: string): boolean => steps.length > 0 && !SUBSTITUTED.test(command)
   && steps.every((s) => LISTERS.test(s.name) || (s.name === 'git' && GIT_LISTS.test(gitVerb(s.argv)) && !s.argv.some((a) => GIT_SHOWS.test(a))));
 
-// The words of the steps that print a file: a printer's own, and those of a finder where a printer is run over them
-export function printedWords(steps: Step[]): string[] {
-  const prints = (s: Step) => PRINTERS.test(s.name) || (s.name === 'git' && s.argv.includes('show'));
-  const run = steps.some((s) => prints(s) || (RUNNERS.test(s.name) && s.argv.some((a) => PRINTERS.test(a))));
-  return steps.flatMap((s) => (prints(s) || (run && RUNNERS.test(s.name)) ? s.argv : []));
+const nameOf = (program: string): string => program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1);
+const namesOnly = (argv: string[]): boolean => argv.some((a) => LIST_ONLY.test(a));
+// a find or fd that runs nothing, a count or a sort, a search that lists file names: none prints what a file holds
+const isQuiet = ({ name, argv }: Step): boolean => (FIND_STEP.test(nameOf(name)) && !argv.some((a) => FIND_RUNS.test(a)))
+  || COUNTERS.test(nameOf(name)) || (nameOf(name) === 'xargs' && SEARCHERS.test(argv[0] ?? '') && namesOnly(argv)) || (SEARCHERS.test(nameOf(name)) && namesOnly(argv));
+
+// The words of each step that a file it prints or changes can stand under, for a call no masker follows. Left out: what a
+// step excludes or only loads, a search's pattern, and the words of a finder where every step is quiet.
+export function loadedWords<S extends Step>(steps: S[], command: string): Array<{ step: S, words: string[] }> {
+  const substituted = SUBSTITUTED.test(command);
+  const fed = substituted || steps.some((s) => FED.test(nameOf(s.name)));
+  const quiet = !substituted && steps.every(isQuiet);
+  return steps.map((step) => {
+    const program = nameOf(step.name);
+    const { argv } = step;
+    if (quiet && FIND_STEP.test(program)) return { step, words: [] };
+    const drop: Set<number> = new Set();
+    const dotenv = program === 'dotenv' || argv.includes('dotenv');
+    argv.forEach((word, i) => {
+      if (LEFT_OUT_INLINE.test(word)) drop.add(i);
+      else if (LEFT_OUT.test(word) || (dotenv && word === '-e')) drop.add(i + 1);
+      else if (program === 'zip' && word === '-x') for (let j = i + 1; j < argv.length && !(argv[j] as string).startsWith('-'); j++) drop.add(j);
+    });
+    // where the search stands: the step itself, git's `grep`, or the program xargs runs
+    const from = SEARCHERS.test(program) ? 0 : (program === 'git' && gitVerb(argv) === 'grep') || (program === 'xargs' && SEARCHERS.test(argv[0] ?? '')) ? argv.findIndex((a) => SEARCHERS.test(a)) + 1 : -1;
+    const rest = argv.slice(from);
+    // its pattern is no path, unless the pattern is given apart or the names it finds are handed on
+    if (from >= 0 && !rest.some((a) => PATTERN_APART.test(a)) && (namesOnly(rest) || !fed)) {
+      for (let i = from; i < argv.length; i++) {
+        const word = argv[i] as string;
+        if (SEARCH_VALUE.test(word)) i++;
+        else if (!word.startsWith('-')) { drop.add(i); break; }
+      }
+    }
+    return { step, words: argv.filter((_, i) => !drop.has(i)) };
+  });
 }
 
-// Whether a file is one a name can mean
-export const meansUnled = (file: string, name: Unled): boolean => meansSegments(file.split(pathMod.sep), name);
-
-// The keys of the names the words give
-export const keysOf = (words: string[]): Set<string> => new Set(words.flatMap(expandBraces).flatMap((w) => unledName(w)?.key ?? []));
-
-const meansSegments = (segments: string[], { parts }: Unled): boolean => {
+const meansSegments =(segments: string[], { parts }: Unled): boolean => {
   const skip = segments.length - parts.length;
   return skip >= 0 && parts.every((re, i) => {
     const at = segments[skip + i] as string;
@@ -119,9 +159,13 @@ const isDir = (d: string) => { try { return fs.statSync(d).isDirectory(); } catc
 export function unledNames(words: string[], command: string, bases: string[], moved: ReadonlySet<string>, led: (path: string) => boolean, onlyElsewhere: boolean = false): Unled[] {
   const out: Map<string, Unled> = new Map();
   let elsewhere: boolean | undefined;
-  const namesFolder = () => (!onlyElsewhere && EXPANDED.test(command)) || commandNames(command).some((w) => FINDERS.test(w)
-    || bases.some((b) => { const at = pathMod.resolve(b, w); return !moved.has(at) && isDir(at); }));
-  for (const word of new Set(words.flatMap(expandBraces))) {
+  const namesFolder = () => {
+    if (!onlyElsewhere && EXPANDED.test(command)) return true;
+    const names = commandNames(command);
+    return (names.includes('git') && names.includes('grep')) || names.some((w) => FINDERS.test(w)
+      || (!(onlyElsewhere && HERE.test(w)) && bases.some((b) => { const at = pathMod.resolve(b, w); return !moved.has(at) && isDir(at); })));
+  };
+  for (const word of new Set(words.flatMap((w) => (w.length > PATH_MAX ? [w] : expandBraces(w))))) {
     const name = unledName(word);
     if (!name) continue;
     if (onlyElsewhere && name.glob) {
@@ -129,9 +173,11 @@ export function unledNames(words: string[], command: string, bases: string[], mo
       if (!KEY_ENDING.test(last) && !last.startsWith('.')) continue;
     }
     // every path of the word is read, the ones after the first that leads somewhere too
-    const found = candidatePaths(word).map(led).includes(true);
-    const bare = !name.glob && !/[\\/]/.test(word);
-    if (onlyElsewhere && !/[\\/]/.test(word) && (bare || GLOB.test(word))) { if (elsewhere ??= namesFolder()) out.set(name.key, name); continue; }
+    const found = word.length <= PATH_MAX && candidatePaths(word).map(led).includes(true);
+    // a check of a call reads `./name` as the bare name
+    const path = /[\\/]/.test(onlyElsewhere ? word.replace(HERE_FIRST, '') : word);
+    const bare = !name.glob && !path;
+    if (onlyElsewhere && !path && (bare || GLOB.test(word))) { if (elsewhere ??= namesFolder()) out.set(name.key, name); continue; }
     if (!found || name.glob || (bare && (elsewhere ??= namesFolder()))) out.set(name.key, name);
   }
   return [...out.values()];
@@ -147,11 +193,11 @@ export function filesNamed(project: string, wanted: Wanted[], unled: Unled[], la
   const lost: string[] = [];
   const other: string[] = [];
   let partial = false;
-  const stop = (timedOut: boolean = false): NamedFiles => ({ lost: wanted.length ? null : lost, unled: other, partial: true, timedOut });
+  const stop = (): NamedFiles => ({ lost: wanted.length ? null : lost, unled: other, partial: true });
   const dirs = wanted.length || unled.length ? [project] : [];
   for (let i = 0; i < dirs.length; i++) {
     if (i >= WALK_DIRS) return stop();
-    if (!wanted.length && late()) return stop(true);
+    if (!wanted.length && late()) return stop();
     const dir = dirs[i] as string;
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) {
@@ -163,12 +209,12 @@ export function filesNamed(project: string, wanted: Wanted[], unled: Unled[], la
     for (const entry of entries) {
       const at = pathMod.join(dir, entry.name);
       if (entry.isDirectory()) { if (!WALK_SKIP.has(entry.name)) dirs.push(at); continue; }
-      if (wanted.some((w) => meansFile(at, w))) { if (lost.push(at) > NAMED_FILES) return { lost: null, unled: other, partial: true, timedOut: false }; continue; }
+      if (wanted.some((w) => meansFile(at, w))) { if (lost.push(at) > NAMED_FILES) return { lost: null, unled: other, partial: true }; continue; }
       if (!unled.length || !credentialByName(at)) continue;
       const segments = at.split(pathMod.sep);
       if (!unled.some((u) => meansSegments(segments, u))) continue;
       if (other.length < NAMED_FILES) other.push(at); else partial = true;
     }
   }
-  return { lost, unled: other, partial, timedOut: false };
+  return { lost, unled: other, partial };
 }
