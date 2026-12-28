@@ -9,13 +9,14 @@
 //   `## after <version> - <title>`  owed when the stamp's version is AT or below <version> (the next release carries it)
 //   `## table - <title>`            printed only with --table (a reference the installer's `renamed:` lines already cover)
 // A stamp with no version (a legacy install, a garbled line) owes every dated section.
+// Past NOTES_MAX characters the sections print short, so the lines after them in the update's command are not cut off.
 //
 //   node scripts/install/release-notes.js [--file <update-history.md>] (--root <project> | --since <version>) [--table]
 import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readVersion, stampFiles } from './stamp-command.mts';
-import { HEADING } from './release-notes-constants.mts';
+import { BLANK_LINE, HEADING, NOTES_MAX, WHAT_YOU_DO } from './release-notes-constants.mts';
 import type { Section } from './release-notes-types.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./release-notes.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -62,6 +63,37 @@ export function owed(sections: Section[], since: unknown, { table = false }: { t
     });
 }
 
+// A section as its heading, its first paragraph and, where it has one, what the user does after the update.
+function shortText(text: string): string
+{
+    const [heading = '', ...body] = text.split('\n');
+    const paragraphs = body.join('\n').split(BLANK_LINE).map((p) => p.replace(/^\n+/, '').trimEnd()).filter(Boolean);
+    const first = paragraphs[0];
+    const todo = paragraphs.find((p) => p.startsWith(WHAT_YOU_DO));
+    return [heading, first, todo === first ? '' : todo].filter(Boolean).join('\n\n');
+}
+
+// The texts to print and, past NOTES_MAX, the line that says so: each dated section short, and where that is still past it
+// the oldest ones a heading alone, as few as fit. A table prints whole and does not count.
+function fitted(list: Section[], file: string): { texts: string[]; note: string }
+{
+    const size = (texts: string[]): number => texts.filter((_, i) => list[i]?.kind !== 'table').join('\n\n').length;
+    const whole = list.map((s) => s.text);
+    const length = size(whole);
+    if (length <= NOTES_MAX) return { texts: whole, note: '' };
+    const dated = list.filter((s) => s.kind !== 'table');
+    let alone = 0;
+    const shortened = (): string[] => list.map((s) =>
+    {
+        if (s.kind === 'table') return s.text;
+        return dated.indexOf(s) < alone ? s.text.split('\n')[0] as string : shortText(s.text);
+    });
+    let texts = shortened();
+    while (size(texts) > NOTES_MAX && alone < dated.length) { alone++; texts = shortened(); }
+    const headings = alone ? `, ${alone} section(s) as a heading alone` : '';
+    return { texts, note: `release notes: shortened from ${length} characters${headings} - Read the whole text of a heading in ${path.resolve(file)}` };
+}
+
 function main(argv: string[]): number
 {
     const arg = (name: string): string | null | undefined => { const i = argv.indexOf(name); return i === -1 ? null : argv[i + 1]; };
@@ -79,7 +111,8 @@ function main(argv: string[]): number
     const from = since ? since : 'no recorded version';
     if (!list.length) { console.log(`release notes: none owed since ${from}`); return 0; }
     console.log(`release notes since ${from}: ${list.length} section(s)`);
-    for (const s of list) console.log(`\n${s.text}`);
+    const { texts, note } = fitted(list, file);
+    for (const block of note ? [...texts, note] : texts) console.log(`\n${block}`);
     return 0;
 }
 

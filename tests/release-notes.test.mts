@@ -70,6 +70,92 @@ test('the shipped history: every heading places, the newest release owes nothing
     assert.deepEqual([...versions].sort(compareVersions), versions, 'sections run oldest first');
 });
 
+// The long hop (2026-12-28): Claude Code cuts a command's output at about 30,000 characters, and the notes share the
+// update's one command with the workspace plan, so past 16,000 they print short.
+const LIMIT = 16000;
+const printed = (md: string, ...extra: string[]): { file: string; out: string } =>
+{
+    const file = path.join(tmp(), 'h.md');
+    fs.writeFileSync(file, md);
+    return { file, out: execFileSync(process.execPath, [SCRIPT, '--file', file, '--since', '1.0.0', ...extra], { encoding: 'utf8' }) };
+};
+const section = (name: string, ...paragraphs: string[]): string => `## in 2.0.0 - ${name}\n\n${paragraphs.join('\n\n')}`;
+const lastLine = (chars: number, file: string, headings = 0): string =>
+    `release notes: shortened from ${chars} characters${headings ? `, ${headings} section(s) as a heading alone` : ''} - Read the whole text of a heading in ${file}`;
+// Two sections whose texts, with the blank line between them, are `total` characters.
+const pair = (total: number): string[] =>
+{
+    const first = section('a', 'first a', 'detail a', 'What you do after the update: nothing.');
+    const head = section('b', 'first b', '');
+    return [first, `${head}${'x'.repeat(total - first.length - 2 - head.length)}`];
+};
+
+test('short form: at 16,000 characters the sections print whole, byte for byte', () =>
+{
+    const [a, b] = pair(LIMIT) as [string, string];
+    assert.equal(`${a}\n\n${b}`.length, LIMIT);
+    assert.equal(printed(`${a}\n\n${b}\n`).out, `release notes since 1.0.0: 2 section(s)\n\n${a}\n\n${b}\n`);
+});
+
+test('short form: one over prints heading, first paragraph and what you do, then says where the whole text is', () =>
+{
+    const [a, b] = pair(LIMIT + 1) as [string, string];
+    const { file, out } = printed(`${a}\n\n${b}\n`);
+    assert.equal(out, 'release notes since 1.0.0: 2 section(s)\n\n## in 2.0.0 - a\n\nfirst a\n\nWhat you do after the update: nothing.\n\n' +
+        `## in 2.0.0 - b\n\nfirst b\n\n${lastLine(LIMIT + 1, file)}\n`);
+});
+
+test('short form: a first paragraph that is a list stays whole, and a what-you-do first paragraph prints once', () =>
+{
+    const list = section('list', '- one\n- two\n  still two', 'detail'.repeat(4000));
+    const only = section('only', 'What you do after the update: restart.', 'more detail');
+    const { out } = printed(`${list}\n\n${only}\n`);
+    assert.ok(out.includes('## in 2.0.0 - list\n\n- one\n- two\n  still two\n\n## in 2.0.0 - only\n\nWhat you do after the update: restart.\n\nrelease notes: shortened'), out.slice(0, 400));
+    assert.equal(out.split('restart.').length, 2);
+});
+
+test('short form: far over, the oldest sections are a heading alone and the newest stay short', () =>
+{
+    const all = Array.from({ length: 100 }, (_, i) => section(`n${i}`, `first ${i} ${'y'.repeat(500)}`, 'detail'));
+    const { file, out } = printed(`${all.join('\n\n')}\n`);
+    const lines = out.trimEnd().split('\n');
+    const whole = all.join('\n\n').length;
+    const alone = all.filter((_, i) => !out.includes(`first ${i} `)).length;
+    assert.ok(alone > 0 && alone < 100);
+    assert.equal(lines.at(-1), lastLine(whole, file, alone));
+    for (let i = 0; i < 100; i++)
+    {
+        assert.ok(lines.includes(`## in 2.0.0 - n${i}`), `heading n${i}`);
+        assert.equal(out.includes(`first ${i} `), i >= alone, `section n${i}`);
+    }
+    const body = lines.slice(1, -1).join('\n').trim();
+    assert.ok(body.length <= LIMIT, `${body.length}`);
+    // as few headings alone as fit: the newest of them, short again, would pass the limit
+    assert.ok(body.length + `\n\nfirst ${alone - 1} ${'y'.repeat(500)}`.length > LIMIT);
+});
+
+test('short form: the table prints whole and does not count', () =>
+{
+    const table = `## table - names\n\n${'| was | now |\n'.repeat(1500).trimEnd()}`;
+    const small = section('a', 'first a', 'detail a');
+    assert.equal(printed(`${small}\n\n${table}\n`, '--table').out, `release notes since 1.0.0: 2 section(s)\n\n${small}\n\n${table}\n`);
+    const [a, b] = pair(LIMIT + 1) as [string, string];
+    const { file, out } = printed(`${a}\n\n${b}\n\n${table}\n`, '--table');
+    assert.ok(out.includes(`\n\n${table}\n\n${lastLine(LIMIT + 1, file)}\n`));
+});
+
+for (const since of ['3.28.0', '3.10.0'])
+{
+    test(`short form: the shipped history since ${since} fits and keeps every heading`, () =>
+    {
+        const out = execFileSync(process.execPath, [SCRIPT, '--since', since], { encoding: 'utf8' });
+        const lines = out.trimEnd().split('\n');
+        assert.match(lines.at(-1) as string, /^release notes: shortened from \d+ characters.* - Read the whole text of a heading in .*update-history\.md$/);
+        assert.ok(lines.slice(1, -1).join('\n').trim().length <= LIMIT, `${out.length}`);
+        for (const s of owed(sectionsOf(fs.readFileSync(HISTORY, 'utf8')), since)) assert.ok(lines.includes(s.text.split('\n')[0] as string), s.text.split('\n')[0]);
+    });
+}
+
 test('a 2.10.0 install owes the modes section, and it names the four flags and the old ones', () =>
 {
     const s = sectionsOf(fs.readFileSync(HISTORY, 'utf8'));
