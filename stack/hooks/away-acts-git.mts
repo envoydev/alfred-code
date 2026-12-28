@@ -53,7 +53,7 @@ function fileNotRef(word: string, dir: string, tools: AwayTools): boolean
 
 // Each filter the repository's config names, emptied. git compares a file by its content where the file is as new as the index,
 // and a clean filter is part of that, plumbing included. Reading the config runs nothing.
-function noFilters(dir: string, tools: AwayTools): string[]
+export function noFilters(dir: string, tools: AwayTools): string[]
 {
     const keys = tools.git(dir, [...GIT_QUIET, 'config', '--list', '--name-only', '-z']).split('\0');
     const names = [...new Set(keys.flatMap((key) => /^filter\.(.*)\.[^.]+$/s.exec(key)?.[1] ?? []))];

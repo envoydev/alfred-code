@@ -2149,6 +2149,12 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     A git patch that names such a file stops too, and so does an outside text file whose head the data guard's `dumpVerdict`
     would deny (`HEADS_MAX` 300 files and `HEADS_MS` 2 s a call). LIMIT: personal data inside a `.json` or `.txt` that a git
     patch shows is not seen.
+    A permission prompt the build list does not take is judged in its parts (`away-acts-prompts*.mts`, a `Bash` call with no ask
+    rule): a delete in the scratchpad or of files git holds as they are, a plain `curl` or `wget` GET, `docker compose up` or
+    `stop` of the tracked compose files. LIMITS: a fetch follows a redirect (`-L`) and a DNS name to an address nobody reads
+    here; a loopback GET can change a local service; `wget` reads `~/.netrc` by itself; a compose file's own `build:` runs;
+    a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
+    size and time were put back reads as clean to git.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;
