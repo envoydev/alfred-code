@@ -104,7 +104,9 @@ test('L1-02: "Are you back from lunch?" is no more answered under auto-run than 
     assert.strictEqual(answeredByAuto('Are you back?'), false, 'control: the short form is blocked');
     for (const question of ['Are you back from lunch?', 'Are you back at your desk?', 'Are you there with the team now?'])
         assert.strictEqual(answeredByAuto(question), false, question);
-    assert.strictEqual(answeredByAuto('Are you back to the old plan or the new one?'), true, 'a question about a plan stays an ordinary ask');
+    // a question that opens on 'Are you' asks for a fact only the user knows, so it waits; the same choice asked plainly is answered
+    assert.strictEqual(answeredByAuto('Are you back to the old plan or the new one?'), false, 'it opens on the user');
+    assert.strictEqual(answeredByAuto('Back to the old plan or the new one?'), true, 'a question about a plan stays an ordinary ask');
 });
 
 test('L1-03: "Hold the push until green and deploy now" deploys, so the ask waits', () =>

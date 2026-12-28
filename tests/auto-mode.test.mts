@@ -1352,9 +1352,11 @@ const AGED_BASE = () => Date.now() - AWAY_AFTER_MS - 60000;
 const agedTypedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(AGED_BASE() + msFromNow).toISOString(), message: { role: 'user', content: text } });
 const agedStamp = (p: Project) => { const at = new Date(AGED_BASE() - 30000); fs.utimesSync(p.gate, at, at); };
 const STOPS_THE_RUN = ['stop', 'Pause.', 'wait', 'could you stop everything until I ask run again?', 'pause the run', 'please stop until I ask', 'wait until I ask', 'stop auto run',
-    'stop now', 'stop please', 'Stop, please', 'ok stop', 'stop it', 'if the build fails, stop everything and tell me'];
+    'stop now', 'stop please', 'Stop, please', 'ok stop', 'stop it', 'if the build fails, stop everything and tell me',
+    'can you pause what you are doing?', 'pause of what you are doing', 'stop what you\u2019re doing', 'halt whatever you are doing'];
 const NO_STOP = ['stop the dev server', 'add a pause button', 'wait for the build to finish, then continue', "don't stop everything, keep going", 'why did the run stop?', 'the stop button does not work',
-    'do not wait until I say go', 'hold off on the commit until I say', 'stop the run-time check'];
+    'do not wait until I say go', 'hold off on the commit until I say', 'stop the run-time check',
+    'can you pause the video player when the tab hides?'];
 test("auto-mode Stop: a typed 'stop everything until I ask' ends the run - no hold, the marker goes, the stamp stays (A2d)", () =>
 {
     const p = project();

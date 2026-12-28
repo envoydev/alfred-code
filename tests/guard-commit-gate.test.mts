@@ -17,6 +17,7 @@ import { GIT_BUDGET_MS } from '../stack/hooks/guard-ungated-commit-constants.mts
 import { must } from '../scripts/test-assert.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import { forty, runIn, scratchRepo } from './auto-run-fixture.mts';
+import { ask as askAway, picked } from './auto-run-away-fixture.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 import { hookCpuMs } from './cpu-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
@@ -1764,6 +1765,42 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   const unreviewed = gateWith(dir, 'git commit -am x', { transcript_path: noReview });
   assert.equal(unreviewed.status, 2, 'no review in the transcript: the ask is not judged, the receipt is refused (2026-10-22)');
   assert.match(unreviewed.stderr, /names no review and no review ran in this session/);
+});
+
+// An answer guard-stop-contract writes for an away user is a hook's, so it consents to nothing: not a commit, not a push, not a deletion.
+test('the answer an auto-run hook writes is no consent for the commit gate, the push gate or a deletion', () => {
+  const question = 'Approve the plan? Each stage ends in a local commit.';
+  const written = askAway([picked(question, 'Approve - run it in this session')]).r;
+  const label = (JSON.parse(written.stdout) as { hookSpecificOutput: { updatedInput: { answers: Record<string, string> } } }).hookSpecificOutput.updatedInput.answers[question] ?? '';
+  assert.equal(label, 'Approve - run it in this session (Recommended)', 'the first hook answers the approval');
+  const rows = (source: string, picked = label) => [
+    { type: 'assistant', timestamp: '2026-10-10T09:10:00Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } },
+    resultRow('2026-10-10T09:12:00Z'),
+    { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(source), toolUseResult: { answers: { [question]: picked } } },
+  ];
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
+  fs.writeFileSync(path.join(dir, 'a.txt'), forty());
+  for (const f of ['a.txt', 'b.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
+  const head = headOf(dir);
+  // the transcripts first: a receipt written before the session began is absent
+  const byHook = writeTranscript(dir, 'hook-answer', rows('hook'));
+  const personRows = writeTranscript(dir, 'person-answer', rows('user_temporary'));
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', auth: `answered: ${label}` }));
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `answered: ${label}`, spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  for (const command of ['git commit -am x', 'git push']) {
+    const r = gateWith(dir, command, { transcript_path: byHook });
+    assert.equal(r.status, 2, `${command}: ${r.stderr.slice(0, 200)}`);
+  }
+  // the label the hook takes is no yes to a commit even from a person
+  assert.match(gateWith(dir, 'git commit -am x', { transcript_path: personRows }).stderr, /was not a yes to this commit/);
+  // the control: the same receipt opens the commit on a commit label, so the refusals above are about the label the hook wrote
+  const commit = 'Commit (Recommended)';
+  const person = writeTranscript(dir, 'person-commit', rows('user_temporary', commit));
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', auth: `answered: ${commit}` }));
+  assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: person }).status, 0, 'a person\'s pick');
+  const removal = runIn('shell-guards.js', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf .git' }, transcript_path: byHook }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
+  assert.equal(removal.status, 2, `a deletion still asks: ${removal.stderr.slice(0, 200)}`);
 });
 
 // H3 (file-splits): the publish block of a commit-and-push reads the commit caches early, through the PUSH-GATE receipt's answered: pick. Before the

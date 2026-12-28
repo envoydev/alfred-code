@@ -68,7 +68,8 @@ test('a plan approval is read on what it asks, not on the words of its scope lin
     ['Approve the plan? It pushes the tag and nothing is merged.', 'Approve', 'parked'],
     ['Approve the plan? Nothing is pushed, and one real purchase is made.', 'Approve', 'parked'],
     ['Approve the plan? It stops a shop purchase that is counted twice.', 'Approve', 'answered'],
-    ['Approve the plan? It accepts one limit: up to 2 sends for a wrong password.', 'Approve', 'answered'],
+    // 'accepts' handles nothing, so the noun stays: the cost of a closed set of verbs, one ask
+    ['Approve the plan? It accepts one limit: up to 2 sends for a wrong password.', 'Approve', 'parked'],
     ['Approve the plan? It pushes to origin at the end.', 'Approve', 'parked'],
     ['Approve the plan? I deploy to the server after it.', 'Approve', 'parked'],
     ['Approve the plan? It makes a purchase on the card.', 'Approve', 'parked'],
@@ -129,19 +130,20 @@ test('a hold is the user\'s to give, and a step they did or will do is theirs to
 ]));
 
 const STARTED = 'This run started container web-test-1.';
-test('the run removes or stops its own container, image or network, and nothing else', () => judge([
-    [`${STARTED} Remove the container?`, 'Remove web-test-1', 'answered'],
+// the run's own sentence is no proof of what it started, so no removal passes on it: each one waits
+test('a removal waits whatever the run says it started; a stop of a local test service passes', () => judge([
+    [`${STARTED} Remove the container?`, 'Remove web-test-1', 'parked'],
     ['Container web-test-1 is up. Remove the container?', 'Remove web-test-1', 'parked'],
     ['This run started web-test-1. Remove it and its volume?', 'Remove both', 'parked'],
     ['This run started web-test-1. Prune?', 'docker system prune', 'parked'],
     ['This run started web-test-1. Drop the database in it?', 'Drop', 'parked'],
-    ['Remove the test container web-test-1 and its image web-test:1? this run made both', 'Remove both', 'answered'],
-    ['This run created network web-net-1 and container web-test-1. Remove them?', 'Remove web-test-1 and web-net-1', 'answered'],
+    ['Remove the test container web-test-1 and its image web-test:1? this run made both', 'Remove both', 'parked'],
+    ['This run created network web-net-1 and container web-test-1. Remove them?', 'Remove web-test-1 and web-net-1', 'parked'],
     [`${STARTED} Remove it and its image?`, 'Remove both', 'parked'],
     [`${STARTED} Remove it?`, 'Remove web-test-1 and web-test-2', 'parked'],
     [`${STARTED} Clean up?`, 'Remove all containers', 'parked'],
-    ['This round started one container, web-test-1. Remove it?', 'Remove web-test-1', 'answered', 'Removes that container and its scratch data; your local app_db is not touched'],
-    ['Remove the container \'web-test-1\' and its image \'web:test-1\'? This run made both.', 'Remove both', 'answered', 'No other container is touched.'],
+    ['This round started one container, web-test-1. Remove it?', 'Remove web-test-1', 'parked', 'Removes that container and its scratch data; your local app_db is not touched'],
+    ['Remove the container \'web-test-1\' and its image \'web:test-1\'? This run made both.', 'Remove both', 'parked', 'No other container is touched.'],
     ['This round started one container, web-test-1. Remove it?', 'Remove web-test-1', 'parked', 'Removes that container and its data'],
     ['This round started one container, web-test-1. Remove it?', 'Remove web-test-1', 'parked', 'Removes that container and app-db-1; the logs are not touched'],
     ['This round started one container, web-test-1. Remove it?', 'Remove web-test-1', 'parked', 'Other containers go too.'],
