@@ -21,8 +21,17 @@ export function toolsUntil(at: number): AwayTools
             // gitSafe sets windowsHide too; it is named here for the check that reads each process start.
             const run = spawnSync(cmd, args, { ...opts, windowsHide: true });
             // An empty output is git's answer: the judge that needs a line checks for it.
-            if (run.error || run.status !== 0 || typeof run.stdout !== 'string') throw new Error(`git ${argv[0] ?? ''} gave no answer`);
+            if (run.error || run.status !== 0 || typeof run.stdout !== 'string')
+                throw Object.assign(new Error(`git ${argv[0] ?? ''} gave no answer`), { status: run.error ? null : run.status });
             return run.stdout;
         },
     };
+}
+
+// Git exits 1 where a setting is unset or a word is no revision (`--verify --quiet`): its own 'no'. A timeout, a throw and each
+// other code are no answer, and are thrown on.
+export function saidNo(error: unknown): true
+{
+    if ((error as { status?: unknown } | null)?.status === 1) return true;
+    throw error;
 }
