@@ -4,10 +4,11 @@
 // opens is what the question names. It narrows consent only: a reader of a refusal reads every answer.
 // What the hook is for: see guard-ungated-commit-command.mts.
 import {
-  ADMIN_MERGE, ANSWER_WORDS, BARE_REQUEST, BESIDE_PUSH, DELETING_FLAG, EVERY_BRANCH_FLAG, FIRST_VERB, FORCE_FLAG, HANGING, KNOWN_PUSH_FLAG, LONE_VERBS,
-  MERGE_PART, MERGE_REPO, NAMES_ACT, NAMES_PUBLISH, NEXT_STEP, PERMISSION_QUESTIONS, PHRASE_SPLIT, PULL_NUMBER, PUSH_ALL, PUSH_PART, TAGS_FLAG,
+  ANSWER_WORDS, BARE_REQUEST, BESIDE_PUSH, DELETING_FLAG, EVERY_BRANCH_FLAG, FIRST_VERB, FORCE_FLAG, HANGING, KNOWN_PUSH_FLAG, LONE_VERBS,
+  MERGE_PART, NAMES_ACT, NAMES_PUBLISH, NEXT_STEP, PERMISSION_QUESTIONS, PHRASE_SPLIT, PULL_NUMBER, PUSH_PART, TAGS_FLAG,
   TAGS_TOO, TARGET, VALUE_FLAG, WH_QUESTION, YES_WORDS,
 } from './guard-ungated-commit-free-constants.mts';
+import { askText, unsaidOf } from './guard-ungated-commit-free-ask.mts';
 import { NO_PICK } from './guard-ungated-commit-consent-constants.mts';
 import { bareLabel, consentIn, straightText } from './guard-ungated-commit-consent.mts';
 import { DELETE_FLAG, PUSH_GATE } from './guard-ungated-commit-gate-constants.mts';
@@ -19,14 +20,14 @@ import type { Answer, AskedQuestion, Call } from './guard-ungated-commit-types.m
 
 type Wanted = Act | 'delete';
 /** What the command does: its acts, and what each of them takes. */
-type Command = {
+export type Command = {
   acts: Wanted[], deleted: string[], push: string[], remotes: string[], merge: string[],
-  force: boolean, all: boolean, tags: boolean, moves: boolean, odd: boolean, line: string,
+  force: boolean, all: boolean, tags: boolean, oddFlags: string[], twoSided: string[], beside: string[], line: string,
 };
 /** What a question names for a push and a merge. */
 type Named = { push: Set<string>, remotes: Set<string>, merge: Set<string> };
 type Grant = { acts: Wanted[], named: Named, elsewhere: boolean };
-type Here = { current: string, branches: Set<string>, remotes: Set<string> };
+export type Here = { current: string, branches: Set<string>, remotes: Set<string> };
 
 // What a word for one act also opens: a publish takes the commit under it, never another kind of act.
 const OPENS: Readonly<Record<string, readonly Wanted[]>> = {
@@ -173,11 +174,12 @@ function addPush(ctx: UngatedCommitContext, command: Command, argv: readonly str
   command.force ||= argv.some((a) => FORCE_FLAG.test(a)) || sent.some((spec) => spec.startsWith('+'));
   command.all ||= argv.some((a) => EVERY_BRANCH_FLAG.test(a));
   command.tags ||= argv.some((a) => TAGS_FLAG.test(a)) || sent.some((spec) => spec.includes('refs/tags/'));
-  // a flag the gate does not read, or a refspec whose two sides differ
-  command.odd ||= argv.some((a) => a.startsWith('-') && !KNOWN_PUSH_FLAG.test(a)) || sent.some((spec) => {
+  // a flag the gate does not read, and a refspec whose two sides differ
+  command.oddFlags.push(...argv.filter((a) => a.startsWith('-') && !KNOWN_PUSH_FLAG.test(a)));
+  command.twoSided.push(...sent.filter((spec) => {
     const [from = '', to = from] = spec.replace(/^\+/, '').split(':').map((side) => side.replace(/^refs\/heads\//, ''));
     return from !== to && !/^head$/i.test(from);
-  });
+  }));
   if (gone.length || argv.some((a) => DELETING_FLAG.test(a))) command.acts.push('delete');
   if (gone.length && gone.length === specs.length) return;
   command.acts.push('push');
@@ -199,7 +201,7 @@ function forgeMerges(ctx: UngatedCommitContext, here: () => Here): string[] {
 // sources and the current branch.
 function commandOf(ctx: UngatedCommitContext, gate: string | undefined, here: () => Here): Command {
   const gitMerge = ctx.calls.filter((c) => c.sub === 'merge').flatMap((c) => [...(c.argv || []).map(String).filter((a) => !a.startsWith('-')).map((a) => a.toLowerCase().replace(/^origin\//, '')), here().current]);
-  const command: Command = { acts: [], deleted: [], push: [], remotes: [], merge: gitMerge, force: false, all: false, tags: false, moves: false, odd: false, line: ctx.command };
+  const command: Command = { acts: [], deleted: [], push: [], remotes: [], merge: gitMerge, force: false, all: false, tags: false, oddFlags: [], twoSided: [], beside: [], line: ctx.command };
   if (gate !== PUSH_GATE) {
     if (!gitMerge.length || ctx.calls.some((c) => c.sub === 'commit')) command.acts.push('commit');
     if (gitMerge.length) command.acts.push('merge');
@@ -211,7 +213,7 @@ function commandOf(ctx: UngatedCommitContext, gate: string | undefined, here: ()
   if (command.merge.length) command.acts.push('merge');
   if (ctx.createsPr) command.acts.push('pr');
   if (ctx.createsRelease) command.acts.push('release');
-  command.moves = ctx.calls.some((c) => !BESIDE_PUSH.test(String(c.sub)) || movesHead(c.sub, (c.argv || []).map(String)));
+  command.beside = ctx.calls.filter((c) => !BESIDE_PUSH.test(String(c.sub)) || movesHead(c.sub, (c.argv || []).map(String))).map((c) => String(c.sub));
   command.acts = [...new Set(command.acts)];
   return command;
 }
@@ -238,7 +240,7 @@ function goesElsewhere(named: Named, command: Command): boolean {
   const misses = (names: Set<string>, targets: readonly string[]) => names.size > 0 && targets.length > 0 && !targets.some((target) => names.has(target));
   return misses(named.push, command.push) || misses(named.merge, command.merge)
     || (named.remotes.size > 0 && !command.remotes.every((remote) => named.remotes.has(remote)))
-    || (command.moves && (named.push.size > 0 || named.remotes.size > 0));
+    || (command.beside.length > 0 && (named.push.size > 0 || named.remotes.size > 0));
 }
 
 // The acts the answer to one question is a word for. A whole request names its own: a commit, a push and a pull request
@@ -252,7 +254,6 @@ function answerGrant(q: AskedQuestion, gate: string | undefined, command: Comman
   const said = `${q.question} ${q.answer}`;
   const named = namesIn([...phrases, ...(own || request.length ? [requestOf(answer)] : [])], said, here);
   const elsewhere = !named || goesElsewhere(named, command);
-  const lacks = (need: boolean, word: RegExp) => need && !word.test(said);
   const none: Grant = { acts: [], named: noNames(), elsewhere };
   if (!named || (!own && !closedWords(q.answer, q.question, here))) return none;
   const { asked: sentence } = askedSentence(q.question);
@@ -263,13 +264,12 @@ function answerGrant(q: AskedQuestion, gate: string | undefined, command: Comman
   const acts = wants.length
     ? [...opened(wants.filter((verb) => OWN_WORD.test(verb))), ...asked.filter((act) => wants.some((verb) => OPENS[verb]?.includes(act)))]
     : asked;
-  const names = (branch: string) => new RegExp(`(?<![\\w./-])(?:origin/)?${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|[./]\\w)`).test(said);
-  const unsaid = command.odd || lacks(command.force, /\bforce/i) || lacks(command.all, PUSH_ALL) || lacks(command.tags, /\btags?\b/i);
+  const unsaid = unsaidOf(command, said);
+  const pushHeld = command.oddFlags.length > 0 || command.twoSided.length > 0 || unsaid.force || unsaid.all || unsaid.tags;
   // a forge merge past its branch's rules, or in a repository the call writes, needs that said too
-  const repository = MERGE_REPO.exec(command.line)?.[1];
-  const unsaidMerge = lacks(ADMIN_MERGE.test(command.line), /\badmin\b/i) || (!!repository && !said.toLowerCase().includes(repository.toLowerCase()));
-  const kept = acts.filter((act) => !(act === 'delete' && !command.deleted.every(names)) && !(act === 'push' && (elsewhere || unsaid)) && !(act === 'merge' && (elsewhere || unsaidMerge)));
-  return { acts: kept, named, elsewhere: elsewhere || unsaid || unsaidMerge };
+  const mergeHeld = unsaid.admin || !!unsaid.repo;
+  const kept = acts.filter((act) => !(act === 'delete' && unsaid.deleted.length) && !(act === 'push' && (elsewhere || pushHeld)) && !(act === 'merge' && (elsewhere || mergeHeld)));
+  return { acts: kept, named, elsewhere: elsewhere || pushHeld || mergeHeld };
 }
 
 // Is every branch the command's push or merge takes one the questions granting it named (or did one of them name none)?
@@ -278,10 +278,25 @@ function takes(grants: readonly Grant[], act: 'push' | 'merge', targets: readonl
   return own.some((grant) => !grant.named[act].size) || targets.every((target) => own.some((grant) => grant.named[act].has(target)));
 }
 
-// Would the quote stand on words a person typed into a question that does not open this act? For the denial, which names
-// why. `holds` reads one answer's text as a typed turn is read.
-export function typedElsewhere(ctx: UngatedCommitContext, answers: readonly Answer[], gate: string | undefined, holds: (text: string) => boolean): boolean {
-  return answers.some((a) => a.user && (a.asked || []).some((q) => !openAnswer(ctx, a, gate).texts.includes(q.answer) && holds(q.answer)));
+// The held answer a refusal speaks of, the newest one `match` takes: null where none is held, '' where there is nothing to
+// name (a commit), else what is missing and what to ask.
+export function heldAnswer(ctx: UngatedCommitContext, answers: readonly Answer[], gate: string | undefined, match: (q: AskedQuestion, open: Answer & { texts: string[] }) => boolean): string | null {
+  for (const a of [...answers].reverse()) {
+    if (!a.user) continue;
+    const open = openAnswer(ctx, a, gate);
+    const q = (a.asked || []).find((one) => match(one, open));
+    if (!q) continue;
+    if (gate !== PUSH_GATE) return '';
+    // a yes to a question about something else is told only the plain route: advice there would ask for a push nobody spoke of
+    if (!NAMES_ACT.test(q.answer) && !questionPhrases(q).flatMap(verbsOf).some((verb) => verb !== 'commit')) return '';
+    let found: Here | undefined;
+    const here = () => (found ??= standing(ctx));
+    const command = commandOf(ctx, gate, here);
+    const said = `${q.question} ${q.answer}`;
+    const named = namesIn([...questionPhrases(q), requestOf(flat(q.answer))].filter(Boolean), said, here);
+    return askText(command, here(), said, !named || goesElsewhere(named, { ...command, beside: [] }));
+  }
+  return null;
 }
 
 // The answer as a consent reader may take it: the picks, and the other words where the answers of the call are between

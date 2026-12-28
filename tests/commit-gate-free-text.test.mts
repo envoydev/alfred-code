@@ -426,3 +426,83 @@ test('a push whose remote git cannot say is held where the question names one', 
     assert.equal(passes('push', [ask('Push to origin?', 'yes')], 'yes', 'git push').passed, false);
   } finally { process.env['PATH'] = before; }
 });
+
+// ---- a held push says what is missing, and the question it writes opens it ----
+
+// The refusal of a picked 'Push' under a question that says too little, then the question it writes, asked to the letter.
+function told(command: string, held: string, says: RegExp) {
+  const first = passes('push', [ask(held, 'Push (Recommended)', ['Push (Recommended)', 'Hold'])], 'answered: Push (Recommended)', command);
+  assert.equal(first.passed, false, first.said);
+  assert.match(first.said, says);
+  assert.match(first.said, /Asking the same question again is refused again; the user's own typed request/);
+  return { question: /written as "([^"]+)"/.exec(first.said)?.[1], label: /and '([^']+ \(Recommended\))' first/.exec(first.said)?.[1], said: first.said };
+}
+function opens(command: string, question = '', label = '') {
+  const got = passes('push', [ask(question, label, [label, 'Hold'])], `answered: ${label}`, command);
+  assert.equal(got.passed, true, `${question} / ${label}: ${got.said}`);
+}
+
+const HELD: Array<[string, string, string, RegExp]> = [
+  ['the forced push', 'git push --force origin develop', CLOSING_PUSH, /missing: the forced push\./],
+  ['the tags', 'git push --follow-tags origin develop', CLOSING_PUSH, /missing: the tags\./],
+  ['the tags alone', 'git push --tags origin', CLOSING_PUSH, /missing: the tags/],
+  ['every branch', 'git push --all origin', CLOSING_PUSH, /missing: 'push all branches'/],
+  ['the branch', 'git push origin side', CLOSING_PUSH, /missing: the branch or the remote it goes to\./],
+  ['admin', 'gh pr merge 5 --merge --admin', 'Merge pull request 5?', /missing: 'admin'/],
+  ['the repository', 'gh pr merge 5 --merge --repo other/x', 'Merge pull request 5?', /missing: the repository 'other\/x'/],
+  ['two of them', 'git push --force --tags origin develop', CLOSING_PUSH, /missing: the forced push; the tags/],
+];
+// a local branch beside develop, for a push the question does not name
+for (const r of [small, large]) spawnSync('git', ['-C', r.dir, 'branch', 'side']);
+for (const [name, command, held, says] of HELD) {
+  test(`a held push names ${name}, and its question opens it`, () => {
+    const { question, label } = told(command, held, says);
+    opens(command, question, label);
+  });
+}
+test('a held push asks for a flag written in full, and the question opens the push written so', () => {
+  const { question, label } = told('git push --force-w origin develop', CLOSING_PUSH, /missing: the flag --force-w, which the gate does not read\b.*Write the flag in full/);
+  opens('git push --force-with-lease origin develop', question, label);
+});
+test('a held push asks to be sent alone, and the question opens it alone', () => {
+  const { question, label } = told('git tag v2 && git push origin develop', CLOSING_PUSH, /another git call runs beside the push \(git tag\).*send the push alone/);
+  opens('git push origin develop', question, label);
+});
+for (const [name, command, says] of [
+  ['a refspec with two sides', 'git push origin develop:other', /two sides \(develop:other\), which no question opens: push the branch under its own name, or ask the user for a typed message/],
+  ['a mirror', 'git push --mirror origin', /--mirror and --prune delete branches they do not name, which no question opens/],
+] as const) {
+  test(`a held push says no question opens ${name}`, () => {
+    const { question } = told(command, CLOSING_PUSH, says);
+    assert.equal(question, undefined);
+  });
+}
+test('a typed yes held for a deletion names the branch, and its question opens it', () => {
+  const command = 'git push origin --delete feature/old';
+  const got = passes('push', [ask(CLOSING_PUSH, 'yes')], 'yes', command);
+  assert.equal(got.passed, false, got.said);
+  assert.match(got.said, /missing: the branch the deletion removes \(feature\/old\)/);
+  opens(command, /written as "([^"]+)"/.exec(got.said)?.[1], /and '([^']+ \(Recommended\))' first/.exec(got.said)?.[1]);
+});
+test('a typed yes held for the tags says the same', () => {
+  const got = passes('push', [ask(CLOSING_PUSH, 'yes')], 'yes', 'git push --follow-tags origin develop');
+  assert.equal(got.passed, false);
+  assert.match(got.said, /did not ask about this act - missing: the tags\..*written as "Push develop to origin with the tags\?"/);
+});
+test('a two-sided refspec with no consent at all is refused', () => {
+  spawnSync('git', ['-C', small.dir, 'tag', 'v1']);
+  spawnSync('git', ['-C', large.dir, 'tag', 'v1']);
+  const got = run('push', [], undefined, 'git push origin v1:refs/tags/v1');
+  assert.equal(got.passed, false, got.said);
+});
+test("the user's typed request in the chat opens a forced and a two-sided push", () => {
+  for (const command of ['git push --force origin develop', 'git push origin develop:other']) {
+    const got = run('push', [typed('push it')], 'push it', command);
+    assert.equal(got.passed, true, `${command}: ${got.said}`);
+  }
+});
+test('a picked no is told to ask nothing again', () => {
+  const got = passes('push', [ask(CLOSING_PUSH, 'Hold', ['Push', 'Hold'])], 'answered: Hold');
+  assert.equal(got.passed, false);
+  assert.doesNotMatch(got.said, /written as|Asking the same question again/);
+});
