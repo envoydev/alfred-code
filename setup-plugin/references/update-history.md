@@ -1986,4 +1986,8 @@ A push question that names a branch opens that branch alone.
 redirected into the project's settings file, and a `cd` into a folder that is not there before a discard. The password guard also
 withholds a `.env` file printed from a folder that the command moved into through a variable or `$(...)`.
 
+**A path is judged by where it really leads:** a read or a write through a link in the project that leads outside now asks, as the
+same path typed out does. On a Mac a path under `/System/Volumes/Data` is read as the plain path it is. A command that names a `.env`
+through a folder, a glob or a finder has its values hidden, and is refused in the background, where nothing can hide them.
+
 What you do after the update: nothing.
