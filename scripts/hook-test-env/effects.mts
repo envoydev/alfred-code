@@ -34,7 +34,7 @@ function leaveFolder(dir: string): void
     let rel: string;
     try { rel = path.relative(fs.realpathSync.native(dir), fs.realpathSync.native(process.cwd())); }
     catch { return; }
-    if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) process.chdir(path.dirname(dir));
+    if (rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))) process.chdir(path.dirname(dir));
 }
 
 function removeSuiteTemp(tmp: string): void

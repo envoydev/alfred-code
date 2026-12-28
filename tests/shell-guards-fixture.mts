@@ -64,7 +64,7 @@ export interface LedgerRow {
   mode?: string; hook?: string; kind?: string; tool?: string; decision?: string; tool_use_id?: string;
   detail?: { branch?: string; count?: number; total_ms?: number; guards?: Record<string, number>; startup_ms?: number; own_ms?: number; permissionMode?: string };
 }
-// A hook that never ends is ended here and fails its own row; one stood idle for 20 minutes in a loaded run and named nothing.
+// A hook that never ends is ended here and fails its own row, so it names itself.
 const HOOK_LIMIT_MS = 120_000;
 export function run(file: string, payload: object, { cwd, env = {}, args = [] }: RunOptions = {}) {
   const r = spawnSync(process.execPath, [file, ...args], {

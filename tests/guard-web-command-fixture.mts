@@ -33,8 +33,7 @@ export function hooksWithout(...names: string[]): string
     return copy;
 }
 
-// A hook that never ends is ended here and fails its own row: with no limit it held a macOS part of CI for 25 minutes and named
-// nothing (2026-12-28).
+// A hook that never ends is ended here and fails its own row, so it names itself.
 const HOOK_LIMIT_MS = 120_000;
 
 export interface Ran { status: number | null; stdout: string; stderr: string; ms: number }
