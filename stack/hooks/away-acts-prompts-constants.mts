@@ -5,8 +5,13 @@
 export const WAY_PART = (parts: string): string => `Send this part alone: ${parts} - and the rest without it, as a call of its own. The rest is then judged by itself.`;
 export const WAY_ADDRESS = (parts: string): string => `Send the fetch alone with its address written out, no variable in it, and the rest as a call of its own: ${parts}`;
 export const WAY_COMPOSE = (command: string): string => `The .env here can name another compose file or have up remove containers, so the command must say both. Run in place of that part: ${command}`;
+export const WAY_SHAPE = (scratch: string): string => `Send each delete or fetch as a call of its own, every path and address written out in full: no variable but the scratch folder's own, no brace, no glob, no \${...:?}. This shape passes: rm -rf ${scratch}/<name> ${scratch}/<name>. Send the rest as another call.`;
 export const REST_KEY = 'rest:';
 export const COMPOSE_KEY = 'compose:';
+export const SHAPE_KEY = 'shape:';
+export const WALK_KEY = 'walk:';
+// The programs whose call is worth sending apart from a command nobody can read in full.
+export const APART_NAMES: readonly string[] = ['rm', 'rmdir', 'curl', 'wget'];
 // The `$(...)` of a part is judged this deep.
 export const INNER_MAX = 2;
 

@@ -1,15 +1,17 @@
 // away-acts-prompts.mts - a permission prompt judged in its parts, for the away judge. Each simple command is a delete, a fetch,
 // harmless, or none of these: all of the first three pass; one of the last beside a delete or a fetch gets the way to send it
-// apart; alone it stops, as does a command that cannot be read in full.
+// apart; alone it stops. A command that cannot be read gets the shape that passes where it deletes or fetches, else it stops.
 // A flat hook module by contract (HOOK_MODULES).
 
+import { COMMAND_MAX } from './away-acts-lex-constants.mts';
 import { judgePart, UNREAD } from './away-acts-part.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { composeKind } from './away-acts-prompts-compose.mts';
-import { COMPOSE_KEY, INNER_MAX, REST_KEY, WAY_ADDRESS, WAY_COMPOSE, WAY_PART } from './away-acts-prompts-constants.mts';
+import { COMPOSE_KEY, INNER_MAX, REST_KEY, SHAPE_KEY, WALK_KEY, WAY_ADDRESS, WAY_COMPOSE, WAY_PART, WAY_SHAPE } from './away-acts-prompts-constants.mts';
 import { fileKind } from './away-acts-prompts-files.mts';
 import { fetchKind } from './away-acts-prompts-net.mts';
 import type { PromptKind, PromptPart } from './away-acts-prompts-types.mts';
+import { deletesOrFetches } from './away-acts-prompts-words.mts';
 import { readCtx } from './away-acts-reads.mts';
 import { SYSTEM_DIRS } from './away-acts-reads-constants.mts';
 import type { AwayTools, AwayVerdict, Part, Payload } from './away-acts-types.mts';
@@ -68,22 +70,35 @@ function kindOf(at: PromptPart, facts: ParkFacts, listed: { ran: boolean; assign
     return { kind: 'fine' };
 }
 
+const once = (way: string, key: string): AwayVerdict => ({ answer: 'way', way, unless: key, note: key });
+
+// A command the judge cannot read, whole or in a part: one that deletes or fetches is refused with the shape that passes.
+function unreadAnswer(why: string, payload: Payload, command: string): AwayVerdict
+{
+    if (command.length > COMMAND_MAX || !deletesOrFetches(command)) return stop(why);
+    const scratch = typeof payload.scratchpad_dir === 'string' && payload.scratchpad_dir ? payload.scratchpad_dir : '<scratch>';
+    return once(WAY_SHAPE(scratch), `${SHAPE_KEY}${command}`);
+}
+
+const isUnread = (part: Part): boolean =>
+    part.variable || part.argv.some((word) => word.includes(UNREAD)) || part.redirects.some((r) => r.target.includes(UNREAD));
+
 // The answer for the whole call, from what each of its commands is.
-function answerFor(all: readonly Part[], kinds: ReadonlyMap<Part, PromptKind>, built: boolean): AwayVerdict
+function answerFor(p: { payload: Payload; command: string }, all: readonly Part[], kinds: ReadonlyMap<Part, PromptKind>, built: boolean): AwayVerdict
 {
     const found = [...kinds.values()];
     const has = (...wanted: PromptKind['kind'][]): boolean => found.some((kind) => wanted.includes(kind.kind));
     const textOf = (...wanted: PromptKind['kind'][]): string =>
         [...new Set(all.filter((part) => wanted.includes((kinds.get(part) as PromptKind).kind)).map((part) => part.text))].join('; ');
-    const once = (way: string, key: string): AwayVerdict => ({ answer: 'way', way, unless: key, note: key });
     const narrower = found.find((kind) => kind.kind === 'way');
-    if (narrower?.kind === 'way') return { answer: 'way', way: narrower.way };
+    if (narrower?.kind === 'way') return once(narrower.way, `${WALK_KEY}${p.command}`);
     const env = [...new Set(found.flatMap((kind) => (kind.kind === 'env' ? [kind.command] : [])))];
     if (has('no'))
     {
         const rest = textOf('no', 'env');
         const key = `${REST_KEY}${rest}`;
-        return has('delete', 'get', 'get-unread') ? once(WAY_PART(rest), key) : stop('a part no rule takes', key);
+        if (has('delete', 'get', 'get-unread')) return once(WAY_PART(rest), key);
+        return all.some(isUnread) ? unreadAnswer('a part no rule takes', p.payload, p.command) : stop('a part no rule takes', key);
     }
     if (env.length) return once(WAY_COMPOSE(env.join('; ')), `${COMPOSE_KEY}${textOf('env')}`);
     if (has('get-unread')) return once(WAY_ADDRESS(textOf('get-unread')), `${REST_KEY}${textOf('get-unread')}`);
@@ -94,7 +109,7 @@ function judged(p: { payload: Payload; command: string; cwd: string; facts: Park
 {
     const parts = partsOf(p.command, p.cwd);
     const all = parts && inOrder(parts);
-    if (!all?.length) return stop('a command that cannot be read in full');
+    if (!all?.length) return unreadAnswer('a command that cannot be read in full', p.payload, p.command);
     const ctx = readCtx(p.payload, p.facts.root, process.env.HOME ?? '', []);
     if (!ctx.root) return stop('no project');
     const project = { deletes: false };
@@ -111,7 +126,7 @@ function judged(p: { payload: Payload; command: string; cwd: string; facts: Park
     // What a fetch is piped into counts for the fetch.
     for (const [part, kind] of kinds)
         if ((kind.kind === 'get' || kind.kind === 'get-unread') && part.next.some((one) => kinds.get(one)?.kind === 'no')) kinds.set(part, { kind: 'no' });
-    return answerFor(all, kinds, project.deletes && listed.ran);
+    return answerFor(p, all, kinds, project.deletes && listed.ran);
 }
 
 export function promptVerdict(p: { payload: Payload; command: string; cwd: string; facts: ParkFacts }, tools: AwayTools): AwayVerdict

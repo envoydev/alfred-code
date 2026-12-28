@@ -2161,7 +2161,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     patch shows is not seen.
     A permission prompt the build list does not take is judged in its parts (`away-acts-prompts*.mts`, a `Bash` call with no ask
     rule): a delete in the scratchpad or of files git holds as they are, a plain `curl` or `wget` GET, `docker compose up` or
-    `stop` of the tracked compose files. LIMITS: a fetch follows a redirect (`-L`) and a DNS name to an address nobody reads
+    `stop` of the tracked compose files. A command it cannot read, whole or in a part, that runs `rm`, `rmdir`, `curl` or
+    `wget` is refused once with the shape that passes (the guards' own reader finds the command word); each way is given once
+    a session, then the call parks. LIMITS: a fetch follows a redirect (`-L`) and a DNS name to an address nobody reads
     here; a loopback GET can change a local service; `wget` reads `~/.netrc` by itself; a compose file's own `build:` runs;
     a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
     size and time were put back reads as clean to git.
@@ -2190,11 +2192,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     the same, since another hook's 'ask' reaches this hook like any prompt - except an entry the installer wrote:
     its keys are `matcher` and `hooks` only, and every hook in it has `type` 'command', only the keys `type`, `command`, `timeout`,
     `async`, `onFailure` and `statusMessage` (no `args`, no `shell`), and a `command` equal, character for character, to one the installer writes for a
-    PreToolUse row (`"$CLAUDE_PROJECT_DIR/.claude/hooks/<file>"`, no argument). Those strings are `STACK_PRETOOL_COMMANDS` in
-    `permission-park-constants.mts`, a hand-kept list that a test holds equal to what `writeSettings` writes for the whole manifest,
-    so a new hook or a changed argument fails there. Anything else parks: another command, one with an extra argument (the hook
-    `guard-secret-value.js --with-sensitive -- node x.js` runs `x.js`), a dispatcher row naming a subset of guards (a de-selected
-    hook), the older bare spelling, the `${CLAUDE_PROJECT_DIR}` form, a stack file from another folder, a hook that is no command, an
+    PreToolUse row: `"$CLAUDE_PROJECT_DIR/.claude/hooks/<file>"`, or a dispatcher's with its own guard names after it (a copy
+    install that leaves a guard out). Those are `STACK_PRETOOL_COMMANDS` and `DISPATCHED_GUARDS` in
+    `permission-park-constants.mts`, hand-kept lists that a test holds equal to what `writeSettings` writes and to each
+    dispatcher's own list, so a new hook or a changed argument fails there. Anything else parks: another command, one with any
+    other argument (the hook `guard-secret-value.js --with-sensitive -- node x.js` runs `x.js`), the older bare spelling, the `${CLAUDE_PROJECT_DIR}` form, a stack file from another folder, a hook that is no command, an
     entry that mixes a stack hook with another. Not read, so a known gap: another plugin's own `hooks.json`, and `PreToolUse` hooks in
     skill and subagent frontmatter. A stale copy-route row from an older version parks until the update rewrites it. A relative `CLAUDE_CONFIG_DIR` parks every call (it would read against the hook's folder). A file that exists and cannot be read or parsed counts as an ask rule, so an unparseable managed file is
     one, and so is a settings text that holds one key twice in one object (`JSON.parse` keeps the last, and which one Claude Code keeps

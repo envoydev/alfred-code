@@ -64,9 +64,10 @@ const judge = (command: string, cwd: string = P): { answer: string; way?: string
     const facts = gatherFacts(payload, process.env, () => []);
     return promptVerdict({ payload, command: text, cwd, facts }, toolsUntil(performance.now() + 3000));
 };
-const table = (rows: string[], answer: 'pass' | 'stop' | 'way', cwd: string = P): void =>
+// 'refused': any answer but a pass - the harmful rows, where a park and a refusal with a way are both right.
+const table = (rows: string[], answer: 'pass' | 'stop' | 'way' | 'refused', cwd: string = P): void =>
 {
-    const off = rows.flatMap((command) => { const said = judge(command, cwd); return said.answer === answer ? [] : [`${command} -> ${said.answer} ${said.why ?? said.way ?? ''}`]; });
+    const off = rows.flatMap((command) => { const said = judge(command, cwd); return (answer === 'refused' ? said.answer !== 'pass' : said.answer === answer) ? [] : [`${command} -> ${said.answer} ${said.why ?? said.way ?? ''}`]; });
     assert.deepStrictEqual(off, []);
 };
 
@@ -78,12 +79,12 @@ test('a delete in the scratchpad passes, and one a link or a split value can car
         'rm -rf {S}/b/', 'rm -rf {S}/*/', "S='{S}/a /etc'; rm -rf $S/x", 'cd {S}/none; rm -rf dist', 'cd {S}/none && true; rm -rf dist', 'rm -rf {S}', 'rm -rf {S}/', 'rm -rf {S}/../x',
         'rm -rf $NONE/x', 'D=; rm -rf $D/x', 'D={S}; D={O}; rm -rf $D/x', 'rm() { command rm -rf /x; }; rm {S}/a', 'alias rm=x; rm {S}/a', 'PATH={S}:$PATH; rm {S}/a',
         '{S}/rm -rf {S}/x', '/tmp/x/rm -rf {S}/x', '/bin/../tmp/x/rm -rf {S}/x', 'PATH={S}:$PATH rm -rf {S}/x', 'TMPDIR=/x; rm -rf "$TMPDIR/{T}/x"', 'rm -rf "$HOME/x"',
-        'HOME={S}; rm -rf $HOME/x', 'for f in {S}/a {O}/a; do rm -rf $f; done', 'rm -rf {S}/x/.git', 'rm -rf {O}/src', 'find {S} -delete', 'xargs rm < {S}/f.txt'], 'stop');
+        'HOME={S}; rm -rf $HOME/x', 'for f in {S}/a {O}/a; do rm -rf $f; done', 'rm -rf {S}/x/.git', 'rm -rf {O}/src', 'find {S} -delete', 'xargs rm < {S}/f.txt'], 'refused');
 });
 
-test('a shape the reader does not take stays a stop', POSIX, () =>
+test('a shape the reader does not take never passes', POSIX, () =>
 {
-    table(['rm -rf {S}/{a,b}', 'rm {S}/*.log', 'rm -rf "${D:?}/x"', 'mkdir -p {S}/n && cd {S}/n && rm -rf dist'], 'stop');
+    table(['rm -rf {S}/{a,b}', 'rm {S}/*.log', 'rm -rf "${D:?}/x"', 'mkdir -p {S}/n && cd {S}/n && rm -rf dist'], 'way');
 });
 
 test('a write and a move stay in the scratchpad, and take no link and no file with a second name with them', POSIX, () =>
@@ -147,7 +148,7 @@ test('a fetch of a plain address passes, and one that sends or writes anything s
         'https_proxy=http://h.test curl https://x.test', 'CURL_HOME={S} curl https://x.test', "curl 'https://x.test/a[1-100]'", 'curl --dat x=1 https://x.test', 'curl -sd x https://x.test',
         'curl -so ~/a https://x.test', 'curl -sXPOST https://x.test', 'wget --post-dat=x https://x.test', 'wget -i f', 'curl @f', 'wget https://x.test/a', 'wget -O out https://x.test',
         'curl x.test', 'curl file:///etc/hosts', 'curl -w %{json} -o src/a https://x.test', "curl -w '@f' https://x.test", "curl -w '%output{f}x' https://x.test",
-        'curl "https://x.test/$(cat a)"', 'curl "http://127.0.0.1\\@x.test/"'], 'stop');
+        'curl "https://x.test/$(cat a)"', 'curl "http://127.0.0.1\\@x.test/"'], 'refused');
     table(['http://2852039166/', 'http://0xA9FEA9FE/', 'http://169.254.170.23/', 'http://169.254.169.254/latest', 'http://[::ffff:169.254.169.254]/', 'http://[fe80::1]/',
         'http://metadata.google.internal./', `https://${'a1'.repeat(24)}.x.test/`, 'https://loadLedgerRows.x.test/', 'https://x.test/?token=abc', 'https://x.test/?X-Amz-Signature=1',
         `https://x.test/?q=${'a'.repeat(200)}`, 'https://x.test/?q=loadLedgerRows', 'https://x.test/loadLedgerRows', 'https://x.test/LoadLedgerRows/x', 'https://x.test/loadledgerrows',
@@ -238,4 +239,37 @@ test('a compose up or stop of the project files passes, and beside a .env the co
     fs.rmSync(path.join(P, '.env'));
     table(['docker compose up -d'], 'stop');
     table(['docker compose up -d'], 'stop', path.join(P, 'src'));
+});
+
+test('a command nobody can read, with a delete or a fetch in it, gets the shape that passes', POSIX, () =>
+{
+    const rows: [string, string][] = [
+        ["rm -rf {S}/x && node - <<E\nconsole.log(`$A`)\nE", 'rm -rf {S}/x'],
+        ['rm -rf {S}/{a,b}', 'rm -rf {S}/a {S}/b'],
+        ['rm -rf "${D:?}"/out "${D:?}"/*.log', 'rm -rf {S}/out {S}/run.log'],
+        ['for i in {1..3}; do curl -s "https://x.test/$i"; done', 'curl -s https://x.test/1'],
+        ['mkdir -p {S}/c && rm -rf {S}/c/* && tar xzf {S}/t.tgz -C {S}/c && { ls {S}/c; } > {S}/a/log', 'rm -rf {S}/c'],
+        ['cd {S} || exit 1\nrm -rf x\nPATH=$PATH:/x tool', 'rm -rf {S}/x'],
+        ['rm -rf {S}/x; until grep -q done {S}/f.txt; do sleep 5; done', 'rm -rf {S}/x'],
+        ['rm -rf "$UNSET_DIR"/x', 'rm -rf {S}/x'],
+        // Read in full, with one part whose value nobody knows.
+        ['D=$(cat {O}/a.txt); rm -rf "$D"/x', 'rm -rf {S}/x'],
+    ];
+    for (const [command, alone] of rows)
+    {
+        const said = judge(command);
+        assert.ok(said.answer === 'way' && (said.way ?? '').includes(`rm -rf ${S}/<name> ${S}/<name>`) && said.unless === `shape:${fill(command)}` && said.note === said.unless,
+            `${command} -> ${JSON.stringify(said)}`);
+        table([alone], 'pass');
+    }
+    table(['cat <<E\n$A rm x\nE', 'echo "rm -rf x" && { ls; }', "echo 'a; curl x' && { ls; }", '# rm -rf x\n{ ls; }', '{ ls; } > {S}/a/log', 'ssh host rm x && { ls; }', 'rm src/changed.ts'], 'stop');
+});
+
+test('a way from a folder walk has a once-key too', POSIX, () =>
+{
+    for (const command of ['cp -r ~/.config {S}/c', 'tar czf {S}/x.tgz ~'])
+    {
+        const said = judge(command);
+        assert.ok(said.answer === 'way' && said.unless === `walk:${fill(command)}` && said.note === said.unless, JSON.stringify(said));
+    }
 });

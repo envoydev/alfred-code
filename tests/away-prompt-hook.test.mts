@@ -64,6 +64,24 @@ test('a part no rule takes is named in the deny with no parked row, and parks th
     assert.ok(second.message.startsWith('alfred-code permission-park: parked for the user - '), second.message);
 });
 
+test('a command nobody can read and a way from a folder walk are given once, then parked', POSIX, () =>
+{
+    const env = saved('away');
+    const p = project(env);
+    const home = process.env.HOME as string;
+    fs.mkdirSync(path.join(home, '.aws'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.aws', 'credentials'), 'x\n');
+    let parked = 0;
+    for (const command of [`rm -rf ${p.scratch}/{a,b}`, `tar czf ${p.scratch}/x.tgz ~`])
+    {
+        const first = ask(p, command, env);
+        assert.deepStrictEqual([first.behavior, first.parked, first.done], ['deny', parked, 0], command);
+        assert.ok(first.message.includes('not done this way while the user is away'), first.message);
+        const second = ask(p, command, env);
+        assert.deepStrictEqual([second.behavior, second.parked], ['deny', ++parked], command);
+    }
+});
+
 test('a prompt the judge does not pass parks as before', POSIX, () =>
 {
     const env = saved('away');
