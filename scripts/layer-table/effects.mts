@@ -3,7 +3,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { ASK_ROW_STEP_MS, ASK_ROW_WAIT_MS, TRANSCRIPT_TAIL } from './constants.mts';
+import { canon, isAbsoluteWord } from '../run-dir-gate/paths.mts';
+import { ASK_ROW_STEP_MS, ASK_ROW_WAIT_MS, FILE_MAX_BYTES, RUN_DIR_NAME, RUN_SESSION, TRANSCRIPT_TAIL } from './constants.mts';
 import { layerTableState } from './state.mts';
 import { unappliedVoids } from './transcript.mts';
 
@@ -89,6 +90,41 @@ export function readBack(marked: (line: string) => boolean, tail: number, maxRow
 
 export const printedPath = (session: string | undefined, id: string) => path.join(os.tmpdir(), `alfred-layer-printed-${safeName(session || 'nosession')}-${safeName(id)}`);
 export const wasPrinted = (session: string | undefined, id: string) => { try { return !!id && fs.existsSync(printedPath(session, id)); } catch { return false; } };
+// The marker of a call that had nothing to show: its ask needs no paste, and its answer is no answer to a printed table.
+export const EMPTY_MARK = 'empty';
+export const wasEmpty = (session: string | undefined, id: string) => { try { return fs.readFileSync(printedPath(session, id), 'utf8') === EMPTY_MARK; } catch { return false; } };
+// The whole of a table that is printed cut, beside its marker and swept with it; null where it cannot be written.
+export function writeWhole(session: string | undefined, id: string, text: string): string | null {
+  const file = `${printedPath(session, id)}.txt`;
+  try { fs.writeFileSync(file, text, { flag: 'wx' }); } catch { return null; }
+  return file;
+}
+
+// A file the call sent its table to, read for the print: a regular file, no link, up to FILE_MAX_BYTES, straight inside this
+// session's run dir. null for anything else, an unexpanded or relative path included.
+export function readRunFile(target: string, session: string | undefined, win = process.platform === 'win32'): string | null {
+  if (!session || /[$`]/.test(target) || !isAbsoluteWord(target, win)) return null;
+  // Git Bash's /tmp is the user's temp folder.
+  const file = canon(win && target.startsWith('/tmp/') ? path.join(os.tmpdir(), target.slice(5)) : target, win);
+  const dir = path.dirname(file);
+  try {
+    if (!RUN_DIR_NAME.test(path.basename(dir)) || !fs.lstatSync(dir).isDirectory() || regularText(path.join(dir, RUN_SESSION))?.trim() !== session) return null;
+    return regularText(file);
+  } catch { return null; }
+}
+function regularText(file: string): string | null {
+  if (!fs.lstatSync(file).isFile()) return null;
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > FILE_MAX_BYTES) return null;
+    const buf = Buffer.alloc(stat.size);
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.toString('utf8').replace(/\r\n/g, '\n');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 // Whether the ask's own row is on disk, waited for as long as ASK_ROW_WAIT_MS (constants.mts says why).
 export function ownAskOnDisk() {

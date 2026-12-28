@@ -6,6 +6,7 @@ export const redirectsStdout = (cmd: string) => STDOUT_TO_FILE.test(cmd.replace(
 const targetsOf = (cmd: string) => [...cmd.replace(STDERR_ONLY, ' ').matchAll(TARGET_RE)]
   .map((m) => ({ file: m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '', tee: m[4] !== undefined || m[5] !== undefined || m[6] !== undefined }))
   .filter((t) => t.file && !NULL_DEVICE.test(t.file));
+export const filesNamed = (cmd: string): string[] => targetsOf(cmd).map((t) => t.file);
 // The files a REDIRECTED validate audit call sent its tables to, [] where the call prints them: no stdout file, a target that
 // cannot be read, or a `tee` that printed its table (its result then holds it) - the verdict stays as it was.
 export const auditFiles = (cmd: string, result: string): string[] => {

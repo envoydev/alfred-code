@@ -64,7 +64,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/file-guards-command.mts': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/docs-session-block.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/preferences-session-reply.mts': { route: 1, critical: 0, routine: 0 },
-  'setup-plugin/hooks/guard-layer-table-command.mts': { route: 5, critical: 0, routine: 0 },
+  'setup-plugin/hooks/guard-layer-table-command.mts': { route: 6, critical: 0, routine: 0 },
   'scripts/run-dir-gate/effects.mts': { route: 1, critical: 0, routine: 0 },
 };
 

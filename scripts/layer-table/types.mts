@@ -3,6 +3,7 @@
 interface Question
 {
   question?: unknown;
+  header?: unknown;
   options?: { label?: unknown }[] | undefined;
 }
 export interface ToolInput
@@ -14,6 +15,9 @@ export interface ToolResponse
 {
   is_error?: boolean;
   stdout?: unknown;
+  stderr?: unknown;
+  interrupted?: unknown;
+  backgroundTaskId?: unknown;
   answers?: Record<string, unknown>;
   annotations?: unknown;
 }
@@ -71,6 +75,8 @@ export interface TableSpec
   from?: RegExp;
   layerAsks?: boolean;
   askProof?: RegExp;
+  // an audit, or the reconcile table made from one: validate's judgment question rests on its rows
+  audit?: boolean;
 }
 export interface Printed
 {

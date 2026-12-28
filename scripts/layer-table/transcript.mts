@@ -1,6 +1,6 @@
 // transcript.mts - what the rows of a transcript say to the layer-table gate: the text of a result, the voids Claude Code recorded, the span back to the typed prompt with its texts, commands and denials, the table calls, the layer asks and the step banners.
 // Pure apart from the call's own id, which it reads from the cell (state.mts).
-import { AUDIT_RE, BANNER, GUIDED, LAST_LINE_REPORTS, LAYER_ASK, MARKER, MAX_DENIALS, TABLE_RE, WS_PLAN_RE } from './constants.mts';
+import { AUDIT_RE, BANNER, GUIDED, LAST_LINE_REPORTS, LAYER_ASK, MARKER, MAX_DENIALS, PLUGIN_COMMAND, TABLE_RE, WS_PLAN_RE } from './constants.mts';
 import { layerTableState } from './state.mts';
 import type { Row, ToolInput } from './types.mts';
 
@@ -110,6 +110,17 @@ export const bannerGap = (rs: string[]) => {
   const missing: number[] = [];
   for (let n = lo; n <= hi; n++) if (!seen.has(n)) missing.push(n);
   return missing.length ? { missing, total } : null;
+};
+// Whether the newest typed command of the plugin is validate: a typed reply after it is no new command, any later command is.
+export const inValidate = (rs: string[]): boolean => {
+  for (let i = rs.length - 1; i >= 0; i--) {
+    let o: Row;
+    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
+    const content = o && o.message && o.message.content;
+    const command = o && o.type === 'user' && typeof content === 'string' ? PLUGIN_COMMAND.exec(content) : null;
+    if (command) return command[1] === 'validate';
+  }
+  return false;
 };
 export const guidedRun = (rs: string[]) => {
   const s = span(rs, 'step banner');

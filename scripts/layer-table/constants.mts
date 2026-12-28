@@ -41,6 +41,33 @@ export const ROW_WORDS: Array<{ flag: RegExp; prefixes: string[]; word: string }
   { flag: /--evidence-gaps\b/, prefixes: ['evidence-missing:'], word: 'MISSING' },
   { flag: /--judgment\b/, prefixes: ['overlap:', 'dormant:'], word: 'JUDGMENT-DROP' },
 ];
+// A table past this many characters is cut: the host keeps 10,000 characters of a `systemMessage` and replaces a longer one with a
+// file path and a preview (code.claude.com/docs/en/hooks, read 2026-12-28).
+export const PRINT_MAX = 9000;
+// A file a table was sent to is read only as a regular file, no link, up to this size, straight inside a walk's run dir: the folder
+// the resolve block makes, which holds the session's own id in RUN_SESSION.
+export const FILE_MAX_BYTES = 256 * 1024;
+export const RUN_DIR_NAME = /^alfred-code\.[A-Za-z0-9]{6}$/;
+export const RUN_SESSION = 'run-session';
+// Validate's per-layer table. The gate prints it and never voids for it.
+export const RECONCILE_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--reconcile\s+["']?([a-z]+)/;
+// Validate's own questions that name no item: the environment round and the user's own copies. A judgment row of an item no
+// catalog holds, and the command that asks step 9.
+export const OWN_QUESTIONS = /^\s*Environment:|of these adds are your own copies/;
+export const ROW_OF_A_LAYER = /\bJUDGMENT-(?:DROP|ADD):\s*(?:rule|agent|skill|hook|plugin)s?\s+\S/;
+// A layer's or the environment's round, whatever its wording: a count beside a state word, or the header.
+export const ROUND_COUNT = /\b\d+\s+(?:MISSING|REDUNDANT|DISABLED)\b/;
+export const ROUND_HEADER = /^\s*Environment\s*$/i;
+export const KIND_AND_NAME = /\b(?:rule|agent|skill|hook|plugin)s?\s+['"`]?([\w-]+)/gi;
+export const RECOMMENDED_TAIL = /\(Recommended\)\s*$/i;
+// A typed slash command of the plugin, as the transcript holds it: the words alone or the harness's command tags.
+export const PLUGIN_COMMAND = /^\s*(?:<command-(?:message|name)>\s*\/?|\/)alfred-code:([\w:-]+)/;
+export const RECONCILE_TOTAL = /total:\s*\d+\s+(?:rules|agents|skills|hooks|plugins)\b/;
+export const RECONCILE_ROWS = /total:\s*[1-9]\d*\s+(?:rules|agents|skills|hooks|plugins)\b/;
+// An audit's own lines that no question rests on, a failed audit's lines, and a redirect that hides them.
+export const AUDIT_SILENT = /^(?:dormant:|baseline:|\(Bash completed with no output\))/;
+export const AUDIT_ERROR = /^(?:stack-select:|.*Error\b)/m;
+export const STDERR_DROPPED = /(?:^|[\s;|&])2>>?\s*(?!&)/;
 // Reports proven by their LAST line in the assistant text. `skip` is the flag that makes the same
 // script print no table; `empty` is the all-clear line, which init's install phase and validate pass over silently.
 const NEVER = /(?!)/;

@@ -13,7 +13,9 @@
 //   PreToolUse Bash              a walk that never ASKS gives the checks above nothing to judge: its next step is denied
 //                                while the latest layer table has no answered ask after it, and in init while an earlier
 //                                layer's table never ran
-//   PostToolUse Bash             prints a table for the user when it is made, so the ask after it needs no paste
+//   PostToolUse Bash             prints a table for the user when it is made, so the ask after it needs no paste: an audit's rows
+//                                from the files it wrote in the run dir too, validate's reconcile table, and a table past the
+//                                host's limit cut, with a line naming the file that holds it whole
 //
 // Each check gives up after MAX_DENIALS for the same table since the last ANSWERED ask, so a paste the transcript never
 // shows cannot loop the walk. `guard-layer-table:void` and `guard-layer-table:print` in ALFRED_CODE_HOOKS_OFF switch those
@@ -28,13 +30,16 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INVENTORY_RE, MARKER, MAX_DENIALS, PRINTED, WALK_TAIL } from '../../scripts/layer-table/constants.mts';
-import { INVENTORY_NEVER_RAN, nextStep, tableNeverRan, type Denial } from '../../scripts/layer-table/denials.mts';
-import { appendRow, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readBack, readRows, wasPrinted, type Back } from '../../scripts/layer-table/effects.mts';
+import { AUDIT_RE, INVENTORY_RE, MARKER, MAX_DENIALS, PRINT_MAX, PRINTED, RECONCILE_RE, RECONCILE_ROWS, RECONCILE_TOTAL, TABLE_RE, WALK_TAIL } from '../../scripts/layer-table/constants.mts';
+import { auditFiles, filesNamed, redirectsStdout } from '../../scripts/layer-table/audit-redirects.mts';
+import { auditRows, cutTable, judgmentFirst } from '../../scripts/layer-table/shown.mts';
+import { INVENTORY_NEVER_RAN, NAMES_NO_ROW, nextStep, QUESTION_NAMES_NO_ROW, tableNeverRan, type Denial } from '../../scripts/layer-table/denials.mts';
+import { namesNoRow } from '../../scripts/layer-table/named.mts';
+import { appendRow, EMPTY_MARK, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readBack, readRows, readRunFile, wasEmpty, wasPrinted, writeWhole, type Back } from '../../scripts/layer-table/effects.mts';
 import { installerCalls } from '../../scripts/layer-table/installer-call.mts';
-import { tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
+import { latestIsShownAudit, tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
-import { bannerGap, guidedRun, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
+import { bannerGap, guidedRun, inValidate, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
 import type { Payload, Prelude, ToolInput, Verdict } from '../../scripts/layer-table/types.mts';
 import { BACK_CHUNK_BYTES, BACK_ROWS_MB, BACK_SCAN_BYTES, BACK_SCAN_MS } from '../../scripts/layer-table/typed-constants.mts';
 import { dropsBy, farWalk, markOf, typedState, typedStep, typedWalk, UNFOUND, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
@@ -52,8 +57,8 @@ const TYPED_STEP = /(?:stack-select|apply-plan|typed-selection|alfred-code)\.js\
 const PRE_STEP = new RegExp(`${WALK_STEP.source}|${TYPED_STEP.source}`);
 // The scripts whose output is a decision table - printed for the user at PostToolUse Bash (2026-11-10, below).
 const TABLE_SCRIPT = /(?:stack-select|workspace|plugin-settings|audit-install|update-preflight)\.js\b/;
-// A table past this many characters is not printed: the paste check stays its gate.
-const PRINT_MAX = 9000;
+// The print of validate's audit rows, which one call may have made four audits of.
+const AUDIT_VIEW = 'audit rows';
 // configure step 1's closing ask (its two templates open with this question): the inventory table must have RUN since
 // the typed prompt - audit 2026-10-11, session 5e550055 asked 'Installed set is shown above' over a collapsed result.
 // Once it ran, the paste check holds its `total:` line to the assistant text like any other table.
@@ -94,14 +99,15 @@ function blockCall(input: Payload, cls: string, text: string, route: string, bra
 }
 
 const asksStep1 = (input: ToolInput | undefined) => (input && Array.isArray(input.questions) ? input.questions : []).some((q) => STEP1_ASK.test(String((q && q.question) || '')));
-const pasteOf = (rows: string[]) => {
+const pasteFacts = () => {
   const { session_id: session, tool_input: input } = layerTableState.payload;
-  return unpasted(rows, { ownId: layerTableState.ownId, input, askTimedOut: layerTableState.askTimedOut, wasPrinted: (id) => wasPrinted(session, id) });
+  return { ownId: layerTableState.ownId, input, askTimedOut: layerTableState.askTimedOut, wasPrinted: (id: string) => wasPrinted(session, id) };
 };
+const pasteOf = (rows: string[]) => unpasted(rows, { ...pasteFacts(), wasEmpty: (id) => wasEmpty(layerTableState.payload.session_id, id) });
 // The printed-table marker (`wasPrinted` reads it), one per session and tool id, created exclusively: the table is then on
 // screen when the user answers, so the PostToolUse void leaves the answer alone. False where it cannot be written.
-function markPrinted(session: string | undefined, id: string): boolean {
-  try { fs.closeSync(fs.openSync(printedPath(session, id), 'wx')); } catch { return false; }
+function markPrinted(session: string | undefined, id: string, mark = ''): boolean {
+  try { fs.writeFileSync(printedPath(session, id), mark, { flag: 'wx' }); } catch { return false; }
   try { if (prelude) prelude.sweepStale(os.tmpdir(), 'alfred-layer-printed-'); } catch { /* housekeeping only */ }
   return true;
 }
@@ -111,10 +117,12 @@ function markPrinted(session: string | undefined, id: string): boolean {
 // on screen above the ask's open dialog (the render check of 2026-11-10, Claude Code 2.1.321) - and the model is told so.
 // `guard-layer-table:print` in ALFRED_CODE_HOOKS_OFF switches it off.
 function printTable(cmd: string) {
-  const { tool_response: resp, session_id: session } = layerTableState.payload;
-  if (!layerTableState.ownId || !resp || resp.is_error) return;
+  const { tool_response: resp, session_id: session, ownId } = { ...layerTableState.payload, ownId: layerTableState.ownId };
+  // a background or cut-off call has not finished: its files and output say nothing yet
+  if (!ownId || !resp || resp.is_error || resp.interrupted || resp.backgroundTaskId) return;
   const raw = typeof resp === 'string' ? resp : typeof resp.stdout === 'string' ? resp.stdout : '';
   const text = raw.replace(/\r\n/g, '\n');
+  const stderr = typeof resp === 'object' && typeof resp.stderr === 'string' ? resp.stderr : '';
   // Only a command word runs a table script: a heredoc body that names one is text, unless a shell is fed it. A throw
   // prints nothing. `carriedScripts` is the reader the shell guards have for what a shell is handed to run. Named limit: a
   // fed body that ends before the call, or writes the call to a file by an inner heredoc, prints when the output looks
@@ -123,17 +131,59 @@ function printTable(cmd: string) {
   const { carriedScripts } = require('../../stack/hooks/shell-writes-carry.mts') as typeof import('../../stack/hooks/shell-writes-carry.mts');
   const fed = new Set(carriedScripts(cmd).map((s) => s.text.trim()));
   const run = blankHeredocs(cmd, heredocsOf(cmd).filter((h) => !fed.has(heredocBody(cmd, h).trim())));
-  if (!text.trim() || !tableCall(run)) return;
+  if (!tableCall(run) && !RECONCILE_RE.test(run)) return;
+  const view = viewOf(run, text, `${text}\n${stderr}`);
+  if (!view || partOff('print')) return;
+  // nothing to show: no print, and the ask after it needs no paste
+  if (!view.shown) { markPrinted(session, ownId, EMPTY_MARK); return; }
+  let shown = view.shown;
+  let past = '';
+  if (shown.length > PRINT_MAX) {
+    if (view.name === AUDIT_VIEW) shown = judgmentFirst(shown);
+    const file = writeWhole(session, ownId, shown);
+    if (!file) return;
+    shown = cutTable(shown, PRINT_MAX, file);
+    past = `; it is cut: paste the rows past the cut that a question rests on, from ${file}`;
+  }
+  if (!markPrinted(session, ownId)) return;
+  const said = view.name === AUDIT_VIEW
+    ? `the audit rows are on the user's screen now (printed under this call) - do not paste the printed rows again${past}; go on with the command's next step`
+    : `the ${view.name} is on the user's screen now (printed under this call) - do not paste it again${past}; send the step banner, at most one line, then the ask`;
+  emit({ systemMessage: `Alfred - the ${view.name}:\n${shown}`, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: said } });
+  probeRow('layer-table-print', ownId);
+}
+
+// What a table call has to show: the table in its result, else the one in the files it sent it to (the run dir's alone); an audit's
+// rows with their state words; validate's reconcile table. `shown: ''` is an audit with an empty set; null is nothing the gate can show.
+function viewOf(run: string, text: string, output: string): { name: string; shown: string } | null {
+  const { session_id: session } = layerTableState.payload;
+  const read = (files: string[]) => {
+    const texts = files.map((file) => readRunFile(file, session));
+    return texts.every((t): t is string => t !== null) ? texts : null;
+  };
+  const reconcile = RECONCILE_RE.exec(run);
+  if (reconcile) {
+    // one call may have made more layers than one: the print ends at the last layer's total, and an all-empty call prints nothing
+    return RECONCILE_ROWS.test(text) ? { name: `${reconcile[1]} reconcile table`, shown: tableAlone(text, { to: RECONCILE_TOTAL }) } : null;
+  }
   const spec = tableSpec(run, text);
-  if (!spec || !spec.proof || !spec.proof.test(text)) return;
-  const shown = tableAlone(text, spec);
-  if (!shown || shown.length > PRINT_MAX || partOff('print') || !markPrinted(session, layerTableState.ownId)) return;
-  emit({
-    systemMessage: `Alfred - the ${spec.name}:\n${shown}`,
-    hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `the ${spec.name} is on the user's screen now ` +
-      `(printed under this call) - do not paste it again; send the step banner, at most one line, then the ask` },
+  if (!spec) return null;
+  const audit = AUDIT_RE.test(run) && !TABLE_RE.test(run);
+  const sent = audit ? auditFiles(run, text) : [];
+  // the result shows the table itself
+  if (!sent.length && spec.proof && spec.proof.test(text)) return { name: spec.name, shown: tableAlone(text, spec) };
+  const files = read(audit ? sent : redirectsStdout(run) ? filesNamed(run) : []);
+  if (!files) return null;
+  if (audit) {
+    const rows = auditRows(run, files, output);
+    return rows === null || (!rows && !files.length) ? null : { name: AUDIT_VIEW, shown: rows };
+  }
+  // the one file that holds the table's own line: another file the call wrote is never printed
+  const tables = files.flatMap((file) => {
+    const found = tableSpec(run, file);
+    return found?.proof?.test(file) ? [{ name: found.name, shown: tableAlone(file, found) }] : [];
   });
-  probeRow('layer-table-print', layerTableState.ownId);
+  return tables.length === 1 ? tables[0] ?? null : null;
 }
 
 // PostToolUse: the ask's own message is on disk now. A missing paste or banner voids the answer.
@@ -177,10 +227,16 @@ function printAnswerProbe(tableId: string) {
   probeRow('layer-table-print-answer', layerTableState.ownId, { answer, table: tableId });
 }
 
+// Whether nothing is left to judge: the table is printed, or the latest set printed as empty and no earlier table needs a paste.
+const shownAlready = (rows: string[]) => {
+  const found = pasteOf(rows);
+  return found ? found.printed !== undefined : unpasted(rows, pasteFacts())?.printed !== undefined;
+};
+
 // PreToolUse: an ask whose table is not in the message is held before the user sees it.
 function holdUnpasted() {
-  // an ask with no decision table in the tail - nearly every ask - waits for nothing
-  if (partOff('void') || !tailHasTable(readRows()) || !ownAskOnDisk()) return;
+  // an ask with no decision table in the tail - nearly every ask - waits for nothing, and so does one whose table is printed
+  if (partOff('void') || !tailHasTable(readRows()) || shownAlready(readRows()) || !ownAskOnDisk()) return;
   const { payload } = layerTableState;
   const found = pasteOf(readRows());
   if (!found || found.printed !== undefined) return;
@@ -202,10 +258,25 @@ function holdUnpasted() {
       : p.blockVerdict(payload, line, { guard: 'guard-layer-table', cls: 'route', route: found.shown ? RESEND : 'send ONE message: the step banner, the output byte-for-byte in a fenced code block, then this same ask', env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } });
   } catch { /* no prelude: today's deny */ }
   const output = verdict ? verdict.hookSpecificOutput : { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: line }; // guard-ask fallback: no prelude
-  emit({ ...(found.shown ? { systemMessage: `Alfred - the ${name}:\n${found.shown}` } : {}), hookSpecificOutput: output });
+  // past the host's limit the print is cut, and names the file that holds the table whole
+  const whole = found.shown && found.shown.length > PRINT_MAX && found.tableId ? writeWhole(payload.session_id, found.tableId, found.shown) : null;
+  const shown = found.shown && whole ? cutTable(found.shown, PRINT_MAX, whole) : found.shown;
+  emit({ ...(shown ? { systemMessage: `Alfred - the ${name}:\n${shown}` } : {}), hookSpecificOutput: output });
   blockRow(line, found.branch);
   if (verdict) hostGlobal.BLOCK_VERDICT = { ...hostGlobal.BLOCK_VERDICT, decision: verdict.decision, reason: verdict.hookSpecificOutput.permissionDecisionReason };
   process.exit(verdict ? loaded().blockExitCode(payload, verdict.decision) : 0);
+}
+
+// Validate's question after its printed or empty audit is never voided, so it carries the rows it asks about: judged on the
+// question before it is shown. With no catalog nothing can be told apart, and the ask goes on.
+function holdUnnamed(rows: string[]) {
+  const { payload } = layerTableState;
+  if (partOff('void') || !inValidate(readRows(WALK_TAIL))) return;
+  const names = catalog();
+  if (!names || !namesNoRow(payload.tool_input, names) || !latestIsShownAudit(rows, pasteFacts())) return;
+  if (span(rows, QUESTION_NAMES_NO_ROW).denials >= MAX_DENIALS) return;
+  const { text, route, branch } = NAMES_NO_ROW;
+  blockCall(payload, 'route', text, route, branch);
 }
 
 // PreToolUse (AskUserQuestion), the checks that need no paste: a layer's ask whose table never ran, and step 1's ask
@@ -221,6 +292,7 @@ function judgeAsk() {
     const { text, route, branch } = tableNeverRan(missing);
     blockCall(payload, 'route', text, route, branch);
   }
+  holdUnnamed(rows);
   if (!asksStep1(payload.tool_input)) return;
   const s = span(rows, 'the install inventory never ran');
   if (s.commands.some((c) => INVENTORY_RE.test(c)) || s.denials >= MAX_DENIALS) return;

@@ -226,6 +226,8 @@ node "$TMP/repo/scripts/stack-select.js" --judgment "$TMP/repo/meta/judgment.jso
   --installed "$TMP/installed.json" > "$TMP/judgment.out"
 ```
 
+A hook prints the rows of these four files for the user under the call, with their state words. Where its note says so, do not paste them again. With no note, paste the rows an ask rests on.
+
 `redundant:` lines = installed, whole owning stack absent, no evidence signal (remove candidates). `missing:` lines =
 detected-stack + baseline closure not installed (add candidates), each with `needed by <stack|baseline>`.
 `evidence-missing:` lines = the scan found a signal for an artifact that is not installed (add
@@ -263,7 +265,7 @@ accepting it drops the key - the installers' own env pass does the same on their
 The layer order is the dependency order rules -> agents -> skills -> hooks -> plugins. Per
 layer, announce its banner and run the SAME shape:
 
-1. **Show one table**, from ONE call per layer, printed under the step banner and pasted as printed in a code fence:
+1. **Show one table**, from ONE call per layer, under the step banner. A hook prints it for the user under the call: where its note says so, do not paste it. With no note, paste it as printed in a code fence:
 
 ```bash
 node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redundant "$TMP/redundant.out" --reconcile-missing "$TMP/missing.out" --reconcile-evidence "$TMP/evidence.out" --reconcile-migrations "$TMP/preflight.out" --reconcile-installed "$TMP/installed.json"
@@ -407,6 +409,16 @@ the usual per-item consent round:
  2 | skill dotnet-realtime      | JUDGMENT-DROP · MINOR    | advisory, corroborated: 0 hits for SignalR/hub/web-host across src/ (3 greps); outbound ClientWebSocket is the skill's own do-not-load case
  3 | skill dotnet-cryptography  | JUDGMENT-ADD             | corroborated: AesGcm in src/Vault/Sealer.cs, Rfc2898DeriveBytes in src/Auth/Hasher.cs (2 greps, hits quoted); no crypto package = no scanner signal; no exclusion match
 ```
+
+The consent question carries its row, since the user may not have your table on screen. One question per proposal, up to four in a call:
+
+```ask
+JUDGMENT-DROP: skill <name> - <citation in a few words>. Drop it?
+- 'Keep it (Recommended)' - nothing changes; put 'Drop it' first and mark it instead for a MATERIAL row
+- 'Drop it' - step 10 removes it
+```
+
+An add reads `JUDGMENT-ADD: <kind> <name> - <citation>. Add it?` with 'Add it' and 'Skip it'. A question that names no row is held before the user sees it.
 
 This step is model judgment, not a signal: it is non-deterministic and can be confidently wrong,
 which is exactly why every row carries its quotation and nothing here ever auto-applies. A
