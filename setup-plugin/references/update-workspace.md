@@ -37,8 +37,8 @@ Two cases ask nothing and take 'Yes, update them too', said in one line:
 
 - no child row changes: each has one version on both sides of its `->`, `add=-`, `drop=-`, no indented ask, and the plan
   names no `rescan:` row;
-- this run's join ask (`workspace-include.md`) was just answered with children to include, and no child row carries an
-  indented ask: that answer is the yes for them.
+- this run's join ask (`workspace-include.md`) was just answered, that ask named every child row of the plan, each has
+  `drop=-`, none carries an indented ask, and the plan names no `rescan:` row: that answer is the yes for them.
 
 Else ask. In the same AskUserQuestion call as step 2's own asks while it holds fewer than four questions, else a call of its own right after. When a child
 row carries its own asks:

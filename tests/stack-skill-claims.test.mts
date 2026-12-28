@@ -356,7 +356,8 @@ test('update: no cascade ask where no child row changes or the join was just ans
 {
     const workspace = squash(read('setup-plugin/references/update-workspace.md'));
     assert.match(workspace, /no child row changes: each has one version on both sides of its `->`, `add=-`, `drop=-`, no indented ask, and the plan names no `rescan:` row/);
-    assert.match(workspace, /join ask \(`workspace-include\.md`\) was just answered with children to include, and no child row carries an indented ask/);
+    assert.match(workspace, /join ask \(`workspace-include\.md`\) was just answered, that ask named every child row of the plan, each has `drop=-`, none carries an indented ask, and the plan names no `rescan:` row/);
+    assert.match(workspace, /Else ask\./);
     const close = squash(read('setup-plugin/references/update-close.md'));
     assert.match(close, /ONE ask names them all[^.]*never one ask per child/);
     assert.match(close, /`<data root>\/variables\.json` as untracked, say once that both are for the project's commit/);
