@@ -32,13 +32,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AUDIT_RE, INVENTORY_RE, MARKER, MAX_DENIALS, PRINT_MAX, PRINTED, RECONCILE_RE, RECONCILE_ROWS, RECONCILE_TOTAL, TABLE_RE, WALK_TAIL } from '../../scripts/layer-table/constants.mts';
 import { auditFiles, filesNamed, redirectsStdout } from '../../scripts/layer-table/audit-redirects.mts';
-import { auditRows, cutTable } from '../../scripts/layer-table/shown.mts';
-import { INVENTORY_NEVER_RAN, nextStep, tableNeverRan, type Denial } from '../../scripts/layer-table/denials.mts';
+import { auditRows, cutTable, judgmentFirst } from '../../scripts/layer-table/shown.mts';
+import { INVENTORY_NEVER_RAN, NAMES_NO_ROW, nextStep, QUESTION_NAMES_NO_ROW, tableNeverRan, type Denial } from '../../scripts/layer-table/denials.mts';
+import { namesNoRow } from '../../scripts/layer-table/named.mts';
 import { appendRow, EMPTY_MARK, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readBack, readRows, readRunFile, wasEmpty, wasPrinted, writeWhole, type Back } from '../../scripts/layer-table/effects.mts';
 import { installerCalls } from '../../scripts/layer-table/installer-call.mts';
-import { tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
+import { latestIsShownAudit, tableSpec, unpasted } from '../../scripts/layer-table/paste.mts';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
-import { bannerGap, guidedRun, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
+import { bannerGap, guidedRun, inValidate, layersAsked, span, tableCall, tailHasTable } from '../../scripts/layer-table/transcript.mts';
 import type { Payload, Prelude, ToolInput, Verdict } from '../../scripts/layer-table/types.mts';
 import { BACK_CHUNK_BYTES, BACK_ROWS_MB, BACK_SCAN_BYTES, BACK_SCAN_MS } from '../../scripts/layer-table/typed-constants.mts';
 import { dropsBy, farWalk, markOf, typedState, typedStep, typedWalk, UNFOUND, wholeUninstall, type TypedState, type TypedWalk } from '../../scripts/layer-table/typed.mts';
@@ -98,10 +99,11 @@ function blockCall(input: Payload, cls: string, text: string, route: string, bra
 }
 
 const asksStep1 = (input: ToolInput | undefined) => (input && Array.isArray(input.questions) ? input.questions : []).some((q) => STEP1_ASK.test(String((q && q.question) || '')));
-const pasteOf = (rows: string[]) => {
+const pasteFacts = () => {
   const { session_id: session, tool_input: input } = layerTableState.payload;
-  return unpasted(rows, { ownId: layerTableState.ownId, input, askTimedOut: layerTableState.askTimedOut, wasPrinted: (id) => wasPrinted(session, id) });
+  return { ownId: layerTableState.ownId, input, askTimedOut: layerTableState.askTimedOut, wasPrinted: (id: string) => wasPrinted(session, id) };
 };
+const pasteOf = (rows: string[]) => unpasted(rows, { ...pasteFacts(), wasEmpty: (id) => wasEmpty(layerTableState.payload.session_id, id) });
 // The printed-table marker (`wasPrinted` reads it), one per session and tool id, created exclusively: the table is then on
 // screen when the user answers, so the PostToolUse void leaves the answer alone. False where it cannot be written.
 function markPrinted(session: string | undefined, id: string, mark = ''): boolean {
@@ -116,7 +118,8 @@ function markPrinted(session: string | undefined, id: string, mark = ''): boolea
 // `guard-layer-table:print` in ALFRED_CODE_HOOKS_OFF switches it off.
 function printTable(cmd: string) {
   const { tool_response: resp, session_id: session, ownId } = { ...layerTableState.payload, ownId: layerTableState.ownId };
-  if (!ownId || !resp || resp.is_error) return;
+  // a background or cut-off call has not finished: its files and output say nothing yet
+  if (!ownId || !resp || resp.is_error || resp.interrupted || resp.backgroundTaskId) return;
   const raw = typeof resp === 'string' ? resp : typeof resp.stdout === 'string' ? resp.stdout : '';
   const text = raw.replace(/\r\n/g, '\n');
   const stderr = typeof resp === 'object' && typeof resp.stderr === 'string' ? resp.stderr : '';
@@ -136,15 +139,16 @@ function printTable(cmd: string) {
   let shown = view.shown;
   let past = '';
   if (shown.length > PRINT_MAX) {
+    if (view.name === AUDIT_VIEW) shown = judgmentFirst(shown);
     const file = writeWhole(session, ownId, shown);
     if (!file) return;
     shown = cutTable(shown, PRINT_MAX, file);
-    past = `; the rows past the cut are in ${file}`;
+    past = `; it is cut: paste the rows past the cut that a question rests on, from ${file}`;
   }
   if (!markPrinted(session, ownId)) return;
   const said = view.name === AUDIT_VIEW
-    ? `the audit rows are on the user's screen now (printed under this call)${past} - do not paste these rows again; go on with the command's next step`
-    : `the ${view.name} is on the user's screen now (printed under this call)${past} - do not paste it again; send the step banner, at most one line, then the ask`;
+    ? `the audit rows are on the user's screen now (printed under this call) - do not paste the printed rows again${past}; go on with the command's next step`
+    : `the ${view.name} is on the user's screen now (printed under this call) - do not paste it again${past}; send the step banner, at most one line, then the ask`;
   emit({ systemMessage: `Alfred - the ${view.name}:\n${shown}`, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: said } });
   probeRow('layer-table-print', ownId);
 }
@@ -174,9 +178,12 @@ function viewOf(run: string, text: string, output: string): { name: string; show
     const rows = auditRows(run, files, output);
     return rows === null || (!rows && !files.length) ? null : { name: AUDIT_VIEW, shown: rows };
   }
-  const whole = files.join('\n');
-  const found = tableSpec(run, whole);
-  return files.length && found?.proof?.test(whole) ? { name: found.name, shown: tableAlone(whole, found) } : null;
+  // the one file that holds the table's own line: another file the call wrote is never printed
+  const tables = files.flatMap((file) => {
+    const found = tableSpec(run, file);
+    return found?.proof?.test(file) ? [{ name: found.name, shown: tableAlone(file, found) }] : [];
+  });
+  return tables.length === 1 ? tables[0] ?? null : null;
 }
 
 // PostToolUse: the ask's own message is on disk now. A missing paste or banner voids the answer.
@@ -193,7 +200,7 @@ function voidAsk() {
     `[step ${gap.missing[0]}/${gap.total} - <step name>] and its one line before the next step` : '';
   let found = tailHasTable(rows) ? pasteOf(rows) : null;
   if (found && found.printed !== undefined) {
-    if (!wasEmpty(layerTableState.payload.session_id, found.printed)) printAnswerProbe(found.printed);
+    printAnswerProbe(found.printed);
     found = null;
   }
   if (!found && !note) return;
@@ -254,6 +261,18 @@ function holdUnpasted() {
   process.exit(verdict ? loaded().blockExitCode(payload, verdict.decision) : 0);
 }
 
+// Validate's question after its printed or empty audit is never voided, so it carries the rows it asks about: judged on the
+// question before it is shown. With no catalog nothing can be told apart, and the ask goes on.
+function holdUnnamed(rows: string[]) {
+  const { payload } = layerTableState;
+  if (partOff('void') || !inValidate(readRows(WALK_TAIL))) return;
+  const names = catalog();
+  if (!names || !namesNoRow(payload.tool_input, names) || !latestIsShownAudit(rows, pasteFacts())) return;
+  if (span(rows, QUESTION_NAMES_NO_ROW).denials >= MAX_DENIALS) return;
+  const { text, route, branch } = NAMES_NO_ROW;
+  blockCall(payload, 'route', text, route, branch);
+}
+
 // PreToolUse (AskUserQuestion), the checks that need no paste: a layer's ask whose table never ran, and step 1's ask
 // without the inventory.
 function judgeAsk() {
@@ -267,6 +286,7 @@ function judgeAsk() {
     const { text, route, branch } = tableNeverRan(missing);
     blockCall(payload, 'route', text, route, branch);
   }
+  holdUnnamed(rows);
   if (!asksStep1(payload.tool_input)) return;
   const s = span(rows, 'the install inventory never ran');
   if (s.commands.some((c) => INVENTORY_RE.test(c)) || s.denials >= MAX_DENIALS) return;

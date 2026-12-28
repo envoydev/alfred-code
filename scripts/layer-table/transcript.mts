@@ -111,6 +111,17 @@ export const bannerGap = (rs: string[]) => {
   for (let n = lo; n <= hi; n++) if (!seen.has(n)) missing.push(n);
   return missing.length ? { missing, total } : null;
 };
+// Whether the newest typed guided command is validate: a typed reply after it is no new command.
+export const inValidate = (rs: string[]): boolean => {
+  for (let i = rs.length - 1; i >= 0; i--) {
+    let o: Row;
+    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
+    const content = o && o.message && o.message.content;
+    const command = o && o.type === 'user' && typeof content === 'string' ? GUIDED.exec(content) : null;
+    if (command) return command[1] === 'validate';
+  }
+  return false;
+};
 export const guidedRun = (rs: string[]) => {
   const s = span(rs, 'step banner');
   return GUIDED.test(s.prompt) && s.texts.some((t) => t.search(BANNER) >= 0);

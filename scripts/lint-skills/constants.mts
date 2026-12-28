@@ -313,7 +313,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // detection confirm and its dispute follow-up, which was asked in plain text (audit 2026-10-21 commands T2-08).
     // +3: the layer and environment consent rounds and the install audit's high-row ask (T2-12).
     // +1: the layer round's second question for a user's own copies, 'Move mine aside' recommended and first (D5.2, 2026-12-19).
-    'setup-plugin/commands/validate.md': 7,
+    // +1: step 9's judgment question, its row in the question (2026-12-28).
+    'setup-plugin/commands/validate.md': 8,
 };
 // A reference init reads with ONE `cat` is held at its size: init-install.md passed the Bash output cap (2026-10-27), so
 // a new screen-B call went into a reference of its own, and growing this file again would cut its tail off that read.

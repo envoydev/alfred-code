@@ -410,6 +410,16 @@ the usual per-item consent round:
  3 | skill dotnet-cryptography  | JUDGMENT-ADD             | corroborated: AesGcm in src/Vault/Sealer.cs, Rfc2898DeriveBytes in src/Auth/Hasher.cs (2 greps, hits quoted); no crypto package = no scanner signal; no exclusion match
 ```
 
+The consent question carries its row, since the user may not have your table on screen. One question per proposal, up to four in a call:
+
+```ask
+JUDGMENT-DROP: skill <name> - <citation in a few words>. Drop it?
+- 'Keep it (Recommended)' - nothing changes; put 'Drop it' first and mark it instead for a MATERIAL row
+- 'Drop it' - step 10 removes it
+```
+
+An add reads `JUDGMENT-ADD: <kind> <name> - <citation>. Add it?` with 'Add it' and 'Skip it'. A question that names no row is held before the user sees it.
+
 This step is model judgment, not a signal: it is non-deterministic and can be confidently wrong,
 which is exactly why every row carries its quotation and nothing here ever auto-applies. A
 decline is final for this run - never re-litigate it. Accepted judgment drops join step 10's

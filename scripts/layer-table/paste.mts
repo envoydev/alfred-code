@@ -15,6 +15,8 @@ interface PasteFacts
   input: ToolInput | undefined;
   askTimedOut: (response: string) => boolean;
   wasPrinted: (tableId: string) => boolean;
+  // a call the gate found nothing to show for; absent where an empty set counts as a table
+  wasEmpty?: (tableId: string) => boolean;
 }
 interface LatestTable
 {
@@ -42,7 +44,7 @@ export function tableSpec(cmd: string, text: string): TableSpec | null {
   }
   if (am) {
     const printedNothing = NO_OUTPUT.test(text.trim()) && !redirectsStdout(cmd);
-    return { name: `${am[1]} audit`, proof: printedNothing ? null : AUDIT_PROOF, askProof: AUDIT_ROWS_NAMED, layerAsks: true };
+    return { name: `${am[1]} audit`, proof: printedNothing ? null : AUDIT_PROOF, askProof: AUDIT_ROWS_NAMED, layerAsks: true, audit: true };
   }
   if (report) {
     const last = text.split('\n').map((l) => l.trim()).filter(Boolean).pop();
@@ -59,13 +61,13 @@ export function tableSpec(cmd: string, text: string): TableSpec | null {
 // no paste. Unprinted it is no table, as before.
 function printedReconcile(cmd: string, printed: () => boolean): TableSpec | null {
   const layer = RECONCILE_RE.exec(cmd);
-  return layer && printed() ? { name: `${layer[1]} reconcile table`, proof: null } : null;
+  return layer && printed() ? { name: `${layer[1]} reconcile table`, proof: null, audit: true } : null;
 }
 
 // Walks backwards, collecting assistant text, tool results and our own earlier voids until the latest decision-table call.
 // The walk goes on PAST the latest table call, only to count our own voids of that table back to the last answered ask (or
 // typed prompt), so re-running the table cannot reset the valve.
-function latestTable(rows: string[], { ownId, askTimedOut, wasPrinted }: PasteFacts): LatestTable {
+function latestTable(rows: string[], { ownId, askTimedOut, wasPrinted, wasEmpty }: PasteFacts): LatestTable {
   const out: LatestTable = { texts: '', table: null, tableId: '', tableCmd: '', files: [], output: '', foreignAsk: false, voids: [] };
   const records = blockingRecords(rows);
   const results: Record<string, string> = {};
@@ -100,7 +102,8 @@ function latestTable(rows: string[], { ownId, askTimedOut, wasPrinted }: PasteFa
         // or audit table's judgment - that table belonged to a decision this ask is not part of.
         if (!out.table && settledElsewhere(b) && !layersAsked(b.input).length) out.foreignAsk = true;
       }
-      if (out.table || errored.has(b.id)) continue;
+      // an empty set is no table: an earlier one the gate could not print still needs its paste
+      if (out.table || errored.has(b.id) || wasEmpty?.(b.id)) continue;
       const cmd = String((b.input && b.input.command) || '');
       const result = results[b.id] || '';
       out.table = tableSpec(cmd, result) ?? printedReconcile(cmd, () => wasPrinted(b.id));
@@ -160,10 +163,16 @@ function voidOf(table: TableSpec, { texts, tableId, tableCmd, files, output }: L
 }
 
 // The five asks of a typed selection carry their rows in the question, so no table precedes them (setup-plugin/references/typed-change.md).
-const isTypedAsk = (input: ToolInput | undefined): boolean => {
+export const isTypedAsk = (input: ToolInput | undefined): boolean => {
   const questions = Array.isArray(input?.questions) ? input.questions : [];
   return questions.length > 0 && questions.every((q) => Object.values(TYPED_ASK).some((re) => typeof q?.question === 'string' && re.test(q.question)));
 };
+// Whether the latest table is an audit the gate printed or found empty, or a printed reconcile table: the ask after it is then never
+// voided, so what it asks about has to be in the question (named.mts). `facts` hold no `wasEmpty` here: an empty set counts.
+export function latestIsShownAudit(rows: string[], facts: PasteFacts): boolean {
+  const { table, tableId } = latestTable(rows, facts);
+  return Boolean(table?.audit) && facts.wasPrinted(tableId);
+}
 // The paste check: a void, `{ printed }` for a table the gate printed under its own call (it was on screen when the user
 // answered, 2026-11-10), or null.
 export function unpasted(rows: string[], facts: PasteFacts): Printed | Voided | null {

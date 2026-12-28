@@ -70,6 +70,16 @@ function layersNeverWalked(missing: string[]): Denial {
   };
 }
 
+// Validate's question after its audit rows: they are on screen or empty, and a judgment the model made of them is not.
+export const QUESTION_NAMES_NO_ROW = 'the question names no row';
+export const NAMES_NO_ROW: Denial = {
+  text: `${MARKER}: ${QUESTION_NAMES_NO_ROW} - the user sees the question and its options, never your own table. Send this ` +
+    `ask again with each row it asks about written into the question, as 'JUDGMENT-DROP: skill <name> - <citation>. Drop ` +
+    `it?' (or 'JUDGMENT-ADD: ...').\n`,
+  route: 'send the ask again with each row it asks about in the question: \'JUDGMENT-DROP: skill <name> - <citation>. Drop it?\'',
+  branch: 'question names no row',
+};
+
 // A layer's selection ask whose table never ran since the typed prompt.
 export function tableNeverRan(layer: string): Denial {
   return {

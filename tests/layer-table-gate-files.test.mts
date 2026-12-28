@@ -39,18 +39,22 @@ const battery = (dir: string, files: Partial<Record<keyof typeof FILES, string>>
   }).join('\n');
 
 // One walk: the call's PostToolUse, then the question's PreToolUse and PostToolUse over the same session and temp folder.
-function walk(command: string, stdout = '', { stderr = '', session = SESSION, env = {} as NodeJS.ProcessEnv } = {}) {
+// A question that names a row, so that only the paste checks judge it.
+const named = { questions: [{ ...ask.questions[0], question: 'Drop dotnet-testing?' }] };
+
+function walk(command: string, stdout = '', { stderr = '', session = SESSION, env = {} as NodeJS.ProcessEnv, response = {} as Record<string, unknown>, before = '' } = {}) {
   const tmp = fs.mkdtempSync(path.join(TMP, 'os-'));
   const where = inProject({ TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env });
   const run = (payload: Record<string, unknown>) => {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: session, ...payload }), encoding: 'utf8', ...where });
     return { status: r.status, stderr: r.stderr, out: r.stdout.trim() ? JSON.parse(r.stdout) : null };
   };
-  const rows: Row[] = [typed('/alfred-code:validate'), call('t1', 'Bash', { command }), result('t1', stdout || '(Bash completed with no output)')];
-  const print = run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_use_id: 't1', tool_response: { stdout, stderr }, transcript_path: transcriptOf(rows) });
-  const asked = transcriptOf([...rows, thought(), call('a9', 'AskUserQuestion', ask)]);
-  const pre = () => run({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: ask, tool_use_id: 'a9', transcript_path: asked });
-  const post = () => run({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: ask, tool_use_id: 'a9', tool_response: ANS, transcript_path: asked });
+  const earlier = before ? [call('t0', 'Bash', { command: before }), result('t0', '(Bash completed with no output)')] : [];
+  const rows: Row[] = [typed('/alfred-code:validate'), ...earlier, call('t1', 'Bash', { command }), result('t1', stdout || '(Bash completed with no output)')];
+  const print = run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_use_id: 't1', tool_response: { stdout, stderr, ...response }, transcript_path: transcriptOf(rows) });
+  const asked = transcriptOf([...rows, thought(), call('a9', 'AskUserQuestion', named)]);
+  const pre = () => run({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: named, tool_use_id: 'a9', transcript_path: asked });
+  const post = () => run({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: named, tool_use_id: 'a9', tool_response: ANS, transcript_path: asked });
   return { print, pre, post, tmp };
 }
 const shownOf = (w: ReturnType<typeof walk>): string => String(w.print.out?.systemMessage ?? '');
@@ -140,13 +144,93 @@ test('files: a table past the print limit is cut, keeps its last line and names 
   assert.strictEqual(w.post().out, null, 'no void');
 });
 
-// A printed table needs no wait for the ask's own row (it lands after the hooks in an interactive session): the hold answers at once.
+// A printed table needs no wait for the ask's own row (it lands after the hooks in an interactive session): the hold answers at
+// once. Measured against the same hook on a walk with no table, which never waits, so a slow runner's start-up is on both sides.
 test('files: the hold does not wait for the ask row where the table is printed', () => {
   const w = walk(battery(runDir()));
-  const p = transcriptOf([typed('/alfred-code:validate'), call('t1', 'Bash', { command: battery(runDir()) }), result('t1', ''), say('x')]);
   const where = inProject({ TMPDIR: w.tmp, TEMP: w.tmp, TMP: w.tmp });
-  const started = Date.now();
-  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: ask, tool_use_id: 'a9', session_id: SESSION, transcript_path: p }), encoding: 'utf8', ...where });
-  assert.strictEqual(r.stdout, '');
-  assert.ok(Date.now() - started < 1400, `no 1.5 s wait: ${Date.now() - started} ms on ${os.platform()}`);
+  const took = (rows: Row[]) => {
+    const started = Date.now();
+    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: named, tool_use_id: 'a9', session_id: SESSION, transcript_path: transcriptOf(rows) }), encoding: 'utf8', ...where });
+    assert.strictEqual(r.stdout, '');
+    return Date.now() - started;
+  };
+  const bare = took([typed('/alfred-code:validate'), say('x')]);
+  const printed = took([typed('/alfred-code:validate'), call('t1', 'Bash', { command: battery(runDir()) }), result('t1', ''), say('x')]);
+  assert.ok(printed < bare + 1200, `no 1.5 s wait: ${printed} ms beside ${bare} ms`);
+});
+
+// An audit that only may have run shows nothing: a file is empty, and the call said something the reader does not know.
+test('files: a crashed, cut-off or background audit keeps the void', () => {
+  const empty = () => `${node} --redundant --installed i.json > "${put(runDir(), 'r.out', '')}"`;
+  for (const said of ['TypeError: object is not iterable', 'RangeError: too deep', 'bash: node: command not found', 'Killed: 9', 'done'])
+    keptTodays(walk(empty(), said), said);
+  keptTodays(walk(empty(), '', { stderr: 'zsh: command not found: node' }), 'on stderr');
+  const two = runDir();
+  keptTodays(walk(`${node} --redundant --installed i.json > "${put(two, 'r.out', '')}"\n${node} --missing --installed i.json > "${put(two, 'm.out', FILES.missing)}"`, 'TypeError: x'), 'rows in one file, a failed audit for the other');
+  keptTodays(walk(empty(), '', { response: { backgroundTaskId: 'b1' } }), 'a background call');
+  keptTodays(walk(empty(), '', { response: { interrupted: true } }), 'an interrupted call');
+});
+
+test('files: an empty audit does not stand for an earlier one the gate could not print', () => {
+  const dir = runDir();
+  const judgment = `${node} --judgment c.json --installed i.json > "${put(dir, 'j.out', '')}"`;
+  const w = walk(judgment, '', { before: `${node} --redundant --installed i.json > r.out` });
+  assert.ok(voided(w.post()), 'the unreadable audit still needs its paste');
+});
+
+test('files: a redirected table is the one file that holds its total line', () => {
+  const dir = runDir();
+  const w = walk(`node "/snap/repo/scripts/variables.js" show > "${put(dir, 'vars.out', 'KEY=value\n')}"\n${node} --table rules > "${put(dir, 's.out', 'total: 9 rules - 3 marked\n')}"`);
+  assert.strictEqual(shownOf(w), 'Alfred - the rules table:\ntotal: 9 rules - 3 marked');
+});
+
+test('files: a cut audit print leads with the judgment rows and tells the model to paste what an ask rests on', () => {
+  const many = Array.from({ length: 200 }, (_, i) => `missing: skill item-number-${i} - needed by baseline, not installed`).join('\n');
+  const w = walk(battery(runDir(), { missing: `${many}\n`, judgment: 'overlap: skill a + skill b - shared: x\n' }));
+  assert.match(shownOf(w), /^Alfred - the audit rows:\nJUDGMENT-DROP: skill a \+ skill b/);
+  assert.match(w.print.out.hookSpecificOutput.additionalContext, /paste the rows past the cut that a question rests on, from /);
+});
+
+// Step 9's question is the model's own words: nothing of its judgment table is printed, so the question carries the rows.
+const question = (q: string, labels = ['Keep it (Recommended)', 'Drop it'], header = 'Judgment') => ({ questions: [{ question: q, header, multiSelect: false, options: labels.map((label) => ({ label, description: 'd' })) }] });
+const held = (input: unknown, { command = '/alfred-code:validate', session = SESSION, extra = [] as Row[], stdout = '', audit = '' } = {}) => {
+  const w = walk(audit || battery(runDir()), stdout);
+  const cmd = audit || battery(runDir());
+  const p = transcriptOf([typed(command), call('t1', 'Bash', { command: cmd }), result('t1', stdout || '(Bash completed with no output)'), ...extra]);
+  const where = inProject({ TMPDIR: w.tmp, TEMP: w.tmp, TMP: w.tmp });
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: input, tool_use_id: 'a9', session_id: session, transcript_path: p }), encoding: 'utf8', ...where });
+  return r.stdout.includes('names no row') || r.stderr.includes('names no row');
+};
+
+test('files: a validate question that names no row is held before it is shown, until the denials are spent', () => {
+  const bare = question('Apply the judgment proposals?', ['Yes (Recommended)', 'No']);
+  assert.ok(held(bare));
+  assert.ok(held(question('The code is only a two-line stub. Apply the stack-owned proposals?', ['Yes (Recommended)', 'No'])), 'a hyphened word is no row');
+  const denials = [1, 2, 3].flatMap((n) => [call(`d${n}`, 'AskUserQuestion', bare), result(`d${n}`, 'alfred-code layer-table gate: the question names no row', true)]);
+  assert.ok(held(bare, { extra: denials.slice(0, 4) }), 'two denials');
+  assert.ok(!held(bare, { extra: denials }), 'three denials: it gives up');
+  assert.ok(!held(bare, { command: '/alfred-code:init' }), 'validate alone');
+});
+
+test('files: the questions of the validate walk that name their rows, or carry their own, are not held', () => {
+  const pass: Array<[string, unknown]> = [
+    ['the template', question('JUDGMENT-DROP: skill sqlite - 0 hits. Drop it?')],
+    ['an add of the user\'s own', question('JUDGMENT-ADD: skill mine - 2 hits. Add it?')],
+    ['a recorded question that names its skills', question('Two skills show no use: dotnet-performance (hot paths) and dotnet-diagnostics (dumps). Drop either?', ['Keep both (Recommended)', 'Drop both'])],
+    ['a recorded question whose options name them', question('Judgment review: these 3 skills have no hits. Which should be removed?', ['Keep all (Recommended)', 'dotnet-performance', 'dotnet-diagnostics'])],
+    ['a wrong pick', question('No item is named sqlit. Which one did you mean?', ['sqlite (Recommended)', 'Leave it out'])],
+    ['the redundant drop', question('Skills: 0 MISSING, 1 REDUNDANT - apply the reconcile?', ['Accept all (Recommended)', 'Skip'])],
+    ['the missing add', question('Rules: 2 MISSING, 0 REDUNDANT - apply the reconcile?', ['Accept all (Recommended)', 'Skip'])],
+    ['the typed line\'s own', question('Your items need 2 more: a - needed by b. Add them too?', ['Add them too (Recommended)', 'Stop here'])],
+    ['the environment round', question('Environment: 2 rows to write - apply them?', ['Accept all (Recommended)', 'Skip'])],
+    ['the user\'s own copies', question('2 of these adds are your own copies of the same name (the MISSING (yours) rows) - move them aside and link the maintained ones?', ['Move mine aside (Recommended)', 'Keep mine'])],
+  ];
+  for (const [why, input] of pass) assert.ok(!held(input), why);
+});
+
+test('files: an empty audit holds a bare question too, and a layer table holds none', () => {
+  const bare = question('Apply them?', ['Yes (Recommended)', 'No']);
+  assert.ok(held(bare, { audit: battery(runDir(), {}) }), 'empty set');
+  assert.ok(!held(bare, { audit: `${node} --table rules`, stdout: 'total: 9 rules' }), 'no audit');
 });

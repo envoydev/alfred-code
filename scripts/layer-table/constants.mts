@@ -51,11 +51,16 @@ export const RUN_DIR_NAME = /^alfred-code\.[A-Za-z0-9]{6}$/;
 export const RUN_SESSION = 'run-session';
 // Validate's per-layer table. The gate prints it and never voids for it.
 export const RECONCILE_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--reconcile\s+["']?([a-z]+)/;
+// Validate's own questions that name no item: the environment round and the user's own copies. A judgment row of an item no
+// catalog holds, and the command that asks step 9.
+export const OWN_QUESTIONS = /^\s*Environment:|of these adds are your own copies/;
+export const ROW_OF_A_LAYER = /\bJUDGMENT-(?:DROP|ADD):\s*(?:rule|agent|skill|hook|plugin)s?\s+\S/;
+export const VALIDATE_RE = /\balfred-code:validate\b/;
 export const RECONCILE_TOTAL = /total:\s*\d+\s+(?:rules|agents|skills|hooks|plugins)\b/;
 export const RECONCILE_ROWS = /total:\s*[1-9]\d*\s+(?:rules|agents|skills|hooks|plugins)\b/;
 // An audit's own lines that no question rests on, a failed audit's lines, and a redirect that hides them.
 export const AUDIT_SILENT = /^(?:dormant:|baseline:|\(Bash completed with no output\))/;
-export const AUDIT_ERROR = /^(?:stack-select:|.*\bError\b)/m;
+export const AUDIT_ERROR = /^(?:stack-select:|.*Error\b)/m;
 export const STDERR_DROPPED = /(?:^|[\s;|&])2>>?\s*(?!&)/;
 // Reports proven by their LAST line in the assistant text. `skip` is the flag that makes the same
 // script print no table; `empty` is the all-clear line, which init's install phase and validate pass over silently.
