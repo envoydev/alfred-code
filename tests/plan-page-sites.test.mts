@@ -32,6 +32,8 @@ const NON_SITES: [string, RegExp][] = [
     ['stack/skills/issue-diagnoser/SKILL.md', /Build it from that file|Build it here: \/task-solve|Build it in a fresh session/],
     ['stack/skills/task-implement/SKILL.md', /Build it here\?/],
     ['stack/skills/habits-explain-topic/SKILL.md', /Build it as one self-contained HTML file/],
+    // names the labels that open the plan's lines; puts no ask
+    ['stack/skills/habits-plan-writing/SKILL.md', /The lines open with the user's own pick/],
     ['stack/skills/dotnet-hosted-services/references/resilience-and-io.md', /Build it:/],
 ];
 const APPROVAL_LABEL = /Approve and build|Approve - build|Build as planned|Build it/;

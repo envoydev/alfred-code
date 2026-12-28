@@ -490,7 +490,7 @@ test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the use
     assert.match(t, /\*\*Under auto-run the gate is answered, not skipped - and only when the user turned auto-run on, the hook's contract in context\.\*\*/);
     assert.match(t, /the old `--auto`, 'auto mode' or `auto-mode` wording starts nothing, and the gate stands/);
     assert.match(t, /Hard stops, auto-run included:/);
-    assert.ok(t.includes('Under auto-run nothing more runs and no ask is put: the lines below the options say where they go. In any other run stop and put it through ONE AskUserQuestion'), 'the ask is the attended run\'s');
+    assert.ok(t.includes('Under auto-run, unless the user typed `auto-run on present`, nothing more runs and no ask is put: the lines below the options say where they go. In any other run stop and put it through ONE AskUserQuestion'), 'the ask is the attended run\'s');
     assert.match(t, /commit: held - the diff is uncommitted Left for you: none/, 'the report has the line a hard stop goes on');
     assert.match(t, /Under auto-run put the same options with the safe one marked `\(Recommended\)`, the question opening 'waits for you: a hard stop\.' - auto-run never answers it\./);
     // the attended ask keeps its mark, and the modes paragraph is untouched
@@ -574,7 +574,7 @@ test('the blocked-task ask keeps its mark and gains the wip option', () => {
     assert.strictEqual(blocked.options[1], 'Keep it apart and go on', 'second, unmarked');
     const text = flat(skill('task-solve'));
     assert.ok(text.includes("- 'Keep it apart and go on' - its work goes to a wip/ branch with a note, and the run builds the tasks that do not need it"));
-    assert.ok(text.includes('Auto-run: no ask (`## Failed work under auto-run`).'));
+    assert.ok(text.includes('Auto-run: see `## Failed work under auto-run`.'));
     // the lines the wip trim had dropped are back (final review M4)
     for (const piece of ['resumes at its cursor, never a passed step', 'EVERY stop, step-done ones too.', 'an omitted line is not.', '(it ticks tasks via the script)', 'waits for the user\'s pick (`GIT-PREFERENCES.md`):'])
         assert.ok(text.includes(piece), `the body keeps: ${piece}`);

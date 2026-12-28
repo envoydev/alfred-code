@@ -69,7 +69,7 @@ Both write routes refused the approval stamp: <the refusal>.
 - 'Run this stage inline' - no dispatch, no stamp
 ```
 
-Per stage, in the plan's order, in the mode the gate's answer chose: through the seats, dispatch the domain **implementer (sonnet/medium)** with the stage as a scoped brief (trivial manifest bumps: edit inline); in this session, make the stage's edits here (no approval stamp needed - nothing dispatches); run the stage's verification (build + tests); a red routes to the matching **resolver (sonnet/high)** for that stack - the seat covering build errors, or the one covering test failures, matched from your installed agents; with none matching, resolve the red inline and say so; gate green before the next stage. Hard stops, auto-run included: a resolver returning BLOCKED_CONTRACT_CHANGE, a stage that stays red after its resolver pass, or reality contradicting the plan. Under auto-run nothing more runs and no ask is put: the lines below the options say where they go. In any other run stop and put it through ONE AskUserQuestion, never push through or skip a stage gate:
+Per stage, in the plan's order, in the mode the gate's answer chose: through the seats, dispatch the domain **implementer (sonnet/medium)** with the stage as a scoped brief (trivial manifest bumps: edit inline); in this session, make the stage's edits here (no approval stamp needed - nothing dispatches); run the stage's verification (build + tests); a red routes to the matching **resolver (sonnet/high)** for that stack - the seat covering build errors, or the one covering test failures, matched from your installed agents; with none matching, resolve the red inline and say so; gate green before the next stage. Hard stops, auto-run included: a resolver returning BLOCKED_CONTRACT_CHANGE, a stage that stays red after its resolver pass, or reality contradicting the plan. Under auto-run, unless the user typed `auto-run on present`, nothing more runs and no ask is put: the lines below the options say where they go. In any other run stop and put it through ONE AskUserQuestion, never push through or skip a stage gate:
 
 ```ask
 Stage <N> hit a hard stop: <the resolver's BLOCKED_CONTRACT_CHANGE | the red that stayed | what contradicts the plan>.
@@ -94,7 +94,7 @@ commit: held - the diff is uncommitted
 Left for you: none (after a hard stop under auto-run: the stop and its options, the safe one marked)
 ```
 
-Then the commit decision, ONE AskUserQuestion once the report prints (an early stop asks it too when a stage landed; under auto-run no commit is asked - a diff the user's typed words did not ask to commit goes under `Left for you:`):
+Then the commit decision, ONE AskUserQuestion once the report prints (an early stop asks it too when a stage landed; under auto-run, unless the user typed `auto-run on present`, no commit is asked - a diff the user's typed words did not ask to commit goes under `Left for you:`):
 
 ```ask
 <N> upgrade stage(s) landed, uncommitted (<suite green | stopped at stage <k>>). Commit them on this machine?

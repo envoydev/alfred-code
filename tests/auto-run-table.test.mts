@@ -26,18 +26,26 @@ const SKILL = 'stack/skills/mode-auto-run/SKILL.md';
 const CONTRACT = 'stack/hooks/guard-fresh-session-start-command.mts';
 const rows = Object.entries(AUTO_COLUMNS);
 
-test('the command file says each typed form of the table with its questions', () =>
+// Equality, not inclusion: a swapped cell, a negated clause, a second row or a dropped clause is a different text.
+const AFTER: Readonly<Record<string, string>> = { present: ', the user', clock: ', the 10-minute clock deciding the rest', off: '.' };
+const LEAD = 'What each form does with a question about the project: ';
+
+test('the command file says each typed form of the table with its questions, and nothing else', () =>
 {
-    const clauses = flat(COMMAND).split(';');
-    for (const [name, { typed, questions }] of rows)
-        assert.ok(clauses.some((c) => c.includes(`\`${typed}\``) && c.includes(questions)), `${name}: \`${typed}\` - ${questions}`);
+    const lines = read(COMMAND).split('\n').filter((line) => line.startsWith(LEAD));
+    assert.strictEqual(lines.length, 1);
+    assert.deepStrictEqual((lines[0] as string).slice(LEAD.length).split('; '),
+        rows.map(([name, { typed, questions }]) => `\`${typed}\` - ${questions}${AFTER[name] ?? ''}`));
 });
 
-test('the skill holds the table with all four fields', () =>
+test('the skill holds the table of the four forms, cell for cell, and the commit sentence', () =>
 {
-    const table = read(SKILL).split('\n').filter((line) => line.startsWith('|'));
-    for (const [name, { typed, questions, acts, parked }] of rows)
-        assert.ok(table.some((line) => [`\`${typed}\``, questions, acts, parked].every((field) => line.includes(`${field}`))), `${name}: a row with ${typed}`);
+    assert.deepStrictEqual(read(SKILL).split('\n').filter((line) => line.startsWith('|')), [
+        '| Typed | Questions about the project | Permission prompts and guard asks | Parked acts |',
+        '|---|---|---|---|',
+        ...rows.map(([, { typed, questions, acts, parked }]) => `| \`${typed}\` | ${questions} | ${acts} | ${parked} |`),
+    ]);
+    assert.ok(flat(SKILL).includes('a force push, the commit gate (a typed `auto-run on away` is the word for a local commit), a recursive delete'));
 });
 
 // Pin: the run contract says who is asked by presence, in its own words.
@@ -81,7 +89,7 @@ test('each mode command says how to switch during a run, with its own example', 
     for (const [name, example] of [['auto-run', 'auto-run on away'], ['auto-compact', 'auto-compact on'], ['scoring', 'scoring on'], ['guard-level', 'guard-level high']])
     {
         assert.ok(read(`setup-plugin/commands/mode/${name}.md`).split('\n').includes(
-            `During a run type it as a plain message (\`${example}\`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - press Esc and type it, or use the plain message.`), name as string);
+            `The user can switch during a run with a plain message (\`${example}\`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - then they press Esc and type it, or use the plain message.`), name as string);
     }
 });
 
@@ -89,8 +97,11 @@ test('the skill says what presence a run has, what an approved plan opens and wh
 {
     const skill = flat(SKILL);
     for (const part of [
-        'A request started with /mode-auto-run from off has no saved presence: the 10-minute clock decides who is there. Type `auto-run on away` for a run without you.',
+        'A request started with /mode-auto-run from off has no saved presence: the 10-minute clock decides who is there. For a run without them, the user types `auto-run on away`.',
+        'After `auto-run on present`: put each question about the project, a plan approval, a commit and a push to them, and park nothing. A pick about how the run works (order, seats, where to build) takes its (Recommended) option and is logged as `auto:`.',
+        'The lines of a plan the USER approved in this session do open:', 'A plan auto-run approved opens none: its act is parked.',
         '`Outside: read <folder> - <why>`', '`Outside: write <folder> - <why>`', '`Act: <command> - <why>`', 'Done alone while you were away:',
+        'A block that says "not done this way while the user is away" names the way: take it once.', 'a delete outside the project (an approved `Act:` line aside)',
     ]) assert.ok(skill.includes(part), part);
     for (const gone of ['and walked away', 'No word of a prompt opens an act. A read', 'A read, create or edit outside the project']) assert.ok(!skill.includes(gone), gone);
 });
@@ -98,8 +109,14 @@ test('the skill says what presence a run has, what an approved plan opens and wh
 test('the plan skill says both line forms and the short list an Act: line opens', () =>
 {
     const skill = flat('stack/skills/habits-plan-writing/SKILL.md');
+    // the lines are read bare: an example in backticks would teach a form that opens nothing
+    assert.match(read('stack/skills/habits-plan-writing/SKILL.md'), /```text\nOutside: read \/srv\/logs\/other-app - [^\n`]+\nOutside: write \/srv\/shared\/dist - [^\n`]+\nAct: docker stop web - [^\n`]+\n```/);
     for (const part of [
-        '`Outside: read /srv/logs/other-app - ', '`Outside: write /srv/shared/dist - ', '`Act: docker stop web - ',
+        "The lines open with the user's own pick of an approval option (`Approve ...`, `Build as planned ...`) on a question that holds them",
+        'Each stands on its own row, in the plan and in the question, with no backticks, bold or fence around it, and no ` - ` inside the why (the last one ends the command).',
+        'It also opens deletes inside the folder, never of the folder itself, and no git call: say so in the why when the plan deletes there.',
+        '`rm` and `rmdir` open nothing inside the project, at the top of a disk, or on a folder in, or holding, a repository.',
+        'A no, a stop or `auto-run off` closes the `Outside:` lines too; so do 24 hours, a completed plan and a new session. Guard level `high` opens none.',
         '`rm`, `rmdir`, `mkdir`, `touch`, `sleep`, `docker|podman start|stop|restart <names>`, `docker|podman compose stop`',
         'no redirect, no glob and no variable', 'no `..`, no `--`, and no `rm` of a folder directly in the home folder', '`open these lines`',
         'a bare `yes` or `continue` opens none', 'closes the `Act:` lines again', 'It lifts the guard alone',
@@ -108,7 +125,17 @@ test('the plan skill says both line forms and the short list an Act: line opens'
 
 test('the flows ask a present user once before the first task and repeat the plan lines in the approval', () =>
 {
-    assert.ok(flat('stack/skills/task-solve/SKILL.md').includes('Under `on present`: all in ONE first ask.'));
+    const solve = flat('stack/skills/task-solve/SKILL.md');
+    assert.ok(solve.includes('After `auto-run on present`, ask them all in ONE first ask.'));
+    assert.ok(solve.includes('Auto-run: see `## Failed work under auto-run`.'));
+    for (const file of ['stack/skills/task-solve/references/step-mechanics.md', 'stack/skills/task-solve-cross/references/execution-modes.md'])
+        assert.ok(flat(file).includes('only a line in a question the user answers themselves opens; an answer auto-run gave opens none.'), file);
+    for (const [file, sentence] of [
+        ['stack/skills/task-version-upgrade/SKILL.md', 'Under auto-run, unless the user typed `auto-run on present`, nothing more runs'],
+        ['stack/skills/task-version-upgrade/SKILL.md', 'under auto-run, unless the user typed `auto-run on present`, no commit is asked'],
+        ['stack/skills/capture-preferences/SKILL.md', 'Under auto-run, unless the user typed `auto-run on present`, this ask is not put'],
+        ['stack/skills/loop-quality/references/workspace-run.md', 'With auto-run on, unless the user typed `auto-run on present`, the hook parks it'],
+    ] as const) assert.ok(flat(file).includes(sentence), sentence);
     const mechanics = flat('stack/skills/task-solve/references/step-mechanics.md');
     assert.ok(mechanics.includes('repeats each `Outside:` and `Act:` line of the plan, word for word'));
     assert.ok(mechanics.includes('With `on present` the blocked-task ask is put to them'));
@@ -119,7 +146,8 @@ test('the flows ask a present user once before the first task and repeat the pla
 
 test('the update close and the inventory name the two forms', () =>
 {
-    assert.ok(flat('setup-plugin/references/update-close.md').includes('Auto-run now does harmless acts by itself once you are away for 10 minutes, and lists them at the close. To keep them parked: ALFRED_CODE_HOOKS_OFF=permission-park:away-acts.'));
+    assert.ok(flat('setup-plugin/references/update-close.md').includes('Auto-run now does harmless acts by itself once you are away for 10 minutes, and lists them at the close. To keep them parked, add `permission-park:away-acts` to ALFRED_CODE_HOOKS_OFF.'));
+    assert.ok(flat('setup-plugin/references/update-history.md').includes('To keep them parked, add `permission-park:away-acts` to ALFRED_CODE_HOOKS_OFF.'));
     const html = read('docs/alfred-code.html');
     assert.ok(html.includes('/alfred-code:mode:auto-run on [present|away]|off'));
     assert.ok(!html.includes('mode:auto-run on|off'));

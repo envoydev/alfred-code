@@ -17,4 +17,4 @@ The user typed `/alfred-code:mode:auto-run $ARGUMENTS`.
   ask outranks the pick: then ask per act, as before.
 
 What each form does with a question about the project: `auto-run on present` - shown to you, the user; `auto-run on away` - the (Recommended) option is taken and logged; `auto-run on` - the (Recommended) option is taken and logged, the 10-minute clock deciding the rest; `auto-run off` - shown to you.
-During a run type it as a plain message (`auto-run on away`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - press Esc and type it, or use the plain message.
+The user can switch during a run with a plain message (`auto-run on away`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - then they press Esc and type it, or use the plain message.

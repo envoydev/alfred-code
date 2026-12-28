@@ -72,7 +72,7 @@ When the user's words name one case - a type, a file, an API, a single call such
 - 'Only this case' - the entry's Rule: is '<the words as given>', and nothing else is bound
 ```
 
-Under auto-run this ask is not put: write nothing for that preference, go on with the others, and list it under `Left for you:` as `/capture-preferences <the preference>` with the same options, the safe one marked `(Recommended)`, the question opening 'waits for you: a standing rule.' - auto-run never answers it.
+Under auto-run, unless the user typed `auto-run on present`, this ask is not put: write nothing for that preference, go on with the others, and list it under `Left for you:` as `/capture-preferences <the preference>` with the same options, the safe one marked `(Recommended)`, the question opening 'waits for you: a standing rule.' - auto-run never answers it.
 
 ### 3. CONFLICT CHECK
 

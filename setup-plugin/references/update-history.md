@@ -1913,3 +1913,13 @@ asked. It writes to no tracker and commits nothing. `/alfred-code:update` offers
 - `dev-log-convert` makes no estimate from a repository any more. It takes the notes of an estimate as they are.
 
 What you do after the update: nothing. Pick the skill in the update's ask, or later with `/alfred-code:configure`.
+
+## after 3.28.0 - auto-run on present and on away
+
+**Auto-run takes a presence word.** `auto-run on present` puts each question about the project to you and parks nothing. `auto-run on away` takes the
+(Recommended) option and does harmless acts and a local commit without asking. A plain `auto-run on` lets a 10-minute clock decide.
+
+Auto-run now does harmless acts by itself once you are away for 10 minutes, and lists them at the close.
+To keep them parked, add `permission-park:away-acts` to ALFRED_CODE_HOOKS_OFF.
+
+What you do after the update: nothing.

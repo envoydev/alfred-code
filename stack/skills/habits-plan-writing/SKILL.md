@@ -100,15 +100,23 @@ four fields in place of `files`, `anchors`, `traps`, `test`, `acceptance` and `l
 
 ## What reaches outside the project
 
-A plan that needs an act outside the project names it in a line of its own, with the reason, and the approval question repeats each line word for word:
+A plan that needs an act outside the project names it in a line of its own, with the reason, and the approval question repeats each line word for word. Each stands on its own row, in the plan and in the question, with no backticks, bold or fence around it, and no ` - ` inside the why (the last one ends the command).
 
-- `Outside: read <absolute folder> - <why>`, as `Outside: read /srv/logs/other-app - the error the fix must reproduce`
-- `Outside: write <absolute folder> - <why>`, as `Outside: write /srv/shared/dist - the build is copied there`. A copy, a move or an archive takes this line. It lifts the guard alone: while the user is away, a permission mode that prompts still parks the write.
-- `Act: <command> - <why>`, one run of exactly that command, as `Act: docker stop web - the port must be free`
+- `Outside: read <absolute folder> - <why>`
+- `Outside: write <absolute folder> - <why>`: a copy, a move or an archive takes this line. It lifts the guard alone: while the user is away, a permission mode that prompts still parks the write. It also opens deletes inside the folder, never of the folder itself, and no git call: say so in the why when the plan deletes there.
+- `Act: <command> - <why>`: one run of exactly that command.
 
-`Act:` opens a short list only: `rm`, `rmdir`, `mkdir`, `touch`, `sleep`, `docker|podman start|stop|restart <names>`, `docker|podman compose stop`, with no redirect, no glob and no variable. Write it as a plain command with full paths: no `..`, no `--`, and no `rm` of a folder directly in the home folder.
+One row each (the fence belongs to this example alone):
 
-The lines open with the user's `Approve` pick on a question that holds them, or with their typed `open these lines` right after a reply that shows them: a bare `yes` or `continue` opens none. A later message closes the `Act:` lines again, unless it is a plain go-ahead, thanks, a command that turns auto-run on or a word that they are leaving. A home folder, a credential place or a settings file opens by no line.
+```text
+Outside: read /srv/logs/other-app - the error the fix must reproduce
+Outside: write /srv/shared/dist - the build is copied there
+Act: docker stop web - the port must be free
+```
+
+`Act:` opens a short list only: `rm`, `rmdir`, `mkdir`, `touch`, `sleep`, `docker|podman start|stop|restart <names>`, `docker|podman compose stop`, with no redirect, no glob and no variable. Write it as a plain command with full paths: no `..`, no `--`, and no `rm` of a folder directly in the home folder. `rm` and `rmdir` open nothing inside the project, at the top of a disk, or on a folder in, or holding, a repository.
+
+The lines open with the user's own pick of an approval option (`Approve ...`, `Build as planned ...`) on a question that holds them, or with their typed `open these lines` right after a reply that shows them: a bare `yes` or `continue` opens none. A later message closes the `Act:` lines again, unless it is a plain go-ahead, thanks, a command that turns auto-run on or a word that they are leaving. A no, a stop or `auto-run off` closes the `Outside:` lines too; so do 24 hours, a completed plan and a new session. Guard level `high` opens none. A home folder, a credential place or a settings file opens by no line.
 
 ## What the script records
 

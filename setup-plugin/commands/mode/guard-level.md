@@ -12,4 +12,4 @@ The user typed `/alfred-code:mode:guard-level $ARGUMENTS`.
   session starts at medium. Then hold to it until they say otherwise: high asks wherever a person can
   answer, medium asks only for an act that cannot be undone, low parks such an act under auto-run at once, unless they typed `auto-run on present`.
 
-During a run type it as a plain message (`guard-level high`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - press Esc and type it, or use the plain message.
+The user can switch during a run with a plain message (`guard-level high`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - then they press Esc and type it, or use the plain message.

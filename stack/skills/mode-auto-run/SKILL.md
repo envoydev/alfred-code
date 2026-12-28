@@ -30,8 +30,8 @@ Who is there depends on the form the user typed. In this table 'you' is the user
 | `auto-run on` | the (Recommended) option is taken and logged | after 10 minutes with no word of yours as away, before that as present | as that column |
 | `auto-run off` | shown to you | shown to you | none |
 
-A request started with /mode-auto-run from off has no saved presence: the 10-minute clock decides who is there. Type `auto-run on away` for a run without you.
-After `auto-run on present`, ask them what this skill answers or parks: nothing is answered for them, and nothing is parked.
+A request started with /mode-auto-run from off has no saved presence: the 10-minute clock decides who is there. For a run without them, the user types `auto-run on away`.
+After `auto-run on present`: put each question about the project, a plan approval, a commit and a push to them, and park nothing. A pick about how the run works (order, seats, where to build) takes its (Recommended) option and is logged as `auto:`.
 
 Two acts go on alone, on what this run made, so run them and do not park them yourself:
 
@@ -50,17 +50,18 @@ asked: set it aside, do the rest, and list it at the end. After a typed `auto-ru
 it in the close, never one of a credential place; else, unless their request names it, skip it and list it. A folder the
 user names in `AllowWriteOutside` needs no ask.
 
-The lines of an approved plan do open: `Outside: read <folder> - <why>`, `Outside: write <folder> - <why>` and
+The lines of a plan the USER approved in this session do open: `Outside: read <folder> - <why>`, `Outside: write <folder> - <why>` and
 `Act: <command> - <why>`, which takes a short list of commands only (the plan-writing skill holds it). An `Outside: write` line lifts the
-guard alone: a permission prompt can still park that write while the user is away.
+guard alone: a permission prompt can still park that write while the user is away. A plan auto-run approved opens none: its act is parked.
 
 Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash drop, a delete outside
-the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate (a typed `auto-run on away` is the word for a local commit), a recursive delete
+the project (an approved `Act:` line aside), a secret, a guard switched off, remote or encoded code, a force push, the commit gate (a typed `auto-run on away` is the word for a local commit), a recursive delete
 of a root, home, project or current folder. A seat gets no pass: the main session runs the act.
 
 A guard block goes by its class:
 
 - A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
+- A block that says "not done this way while the user is away" names the way: take it once.
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
   force-push to a protected branch) asks the user while they are present. It is parked when they are away (they typed
   `auto-run on away`, or, with neither form typed, 10 minutes with no typed or queued message and no answered ask) or the

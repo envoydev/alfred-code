@@ -33,7 +33,7 @@ Commit each finished type locally?
 - 'Leave everything uncommitted' - the close prints the command with the commit words
 ```
 
-Record it: `node .claude/hooks/quality-run.js set <run id> --commit <yes|no>`. With auto-run on the hook parks it, and the run goes on uncommitted. A stored answer opens no commit: the gate reads what the person typed in this session.
+Record it: `node .claude/hooks/quality-run.js set <run id> --commit <yes|no>`. With auto-run on, unless the user typed `auto-run on present`, the hook parks it, and the run goes on uncommitted. A stored answer opens no commit: the gate reads what the person typed in this session.
 
 **A resumed run** prints its mode, its commit answer and the opening. `opening: due`: it prints each open unit; put the opening call over them, without a question whose answer stands on the `mode:` line or behind `answers`. `opening: done`: ask nothing of it again. `commit: asked yes` or `asked no` is this session's own answer to the question above. `commit: ask` in a new session: put the question, whatever an earlier session answered.
 
