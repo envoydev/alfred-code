@@ -42,11 +42,14 @@ const PWD_ROOT = /^(?:\$PWD|\$\{PWD\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+
 // What may stand before such a `find` for `$PWD` to be surely the project root: these commands, with no word the shell
 // expands and no redirect, and a `cd` to the root itself. A closed list: whatever is not on it may move the shell or give
 // `$PWD` or `pwd` another meaning.
-const STAYS_PUT = /^(?:echo|ls|mkdir|pwd|true|set|:)(?![^ \t])[^;&|<>()$`'"{}\\#\n]*$/;
+const STAYS_PUT = /^(?:echo|ls|mkdir|pwd|true|:)(?![^ \t])[^;&|<>()$`'"{}\\#\n]*$/;
+// `set` with plain option words alone: zsh's `set -A PWD <folder>` sets the name.
+const SET_STEP = /^set(?:[ \t]+[-+]?[a-z]+)*$/;
 // A quoted word the shell takes as written, set aside before the step is read.
 const LITERAL_QUOTED = /'[^'\n]*'|"[^"$`\\\n]*"/g;
 const CD_STEP = /^cd[ \t]+("[^"\n]*"|'[^'\n]*'|[^\s;&|<>()`'"{}\\#]+)$/;
-const PROJECT_VARIABLE = /^"?\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})"?$/;
+// In quotes alone: unset and with none, it leaves a bare `cd`, which goes to the home folder.
+const PROJECT_VARIABLE = /^"\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})"$/;
 const STEP_END = /&&|;|\n/;
 // A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
 const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t\r\n]*\))/;
@@ -480,7 +483,7 @@ function staysPut(before: string): boolean {
   if (steps.pop() !== '') return false;
   return steps.every((step) => {
     const to = CD_STEP.exec(step)?.[1];
-    if (to === undefined) return step === '' || STAYS_PUT.test(step.replace(LITERAL_QUOTED, 'q'));
+    if (to === undefined) return step === '' || SET_STEP.test(step) || STAYS_PUT.test(step.replace(LITERAL_QUOTED, 'q'));
     return PROJECT_VARIABLE.test(to) || isProjectRoot(to.replace(/^["']|["']$/g, ''));
   });
 }

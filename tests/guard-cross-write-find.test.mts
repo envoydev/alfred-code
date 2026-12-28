@@ -455,6 +455,7 @@ test('the folder the shell stands in is the root after the plain commands that l
   const commands = [
     `cd ${ROOT} && find "$PWD" ${BACKUP}`, `cd "${ROOT}"; find $(pwd) ${BACKUP}`, `cd "$CLAUDE_PROJECT_DIR" && find "$PWD" ${BACKUP}`,
     `echo start && find "$PWD" ${BACKUP}`, `mkdir -p docs\nfind "$PWD" ${BACKUP}`, `set -euo pipefail; ls; pwd; find \`pwd\` ${BACKUP}`,
+    `cd "\${CLAUDE_PROJECT_DIR}" && find "$PWD" ${BACKUP}`, `set -e; set -o pipefail; set +x; find "$PWD" ${BACKUP}`,
   ];
   assert.deepStrictEqual(verdicts(commands), twice(0, commands));
 });
@@ -464,6 +465,8 @@ test('a command that may move the shell, or change what pwd says, keeps the ask'
   const before = [
     'cd &&', 'cd;', 'cd -P &&', 'cd ~ &&', 'pushd;', 'popd;', 'cd "" &&', '. ./env.sh &&', 'source env.sh;', 'eval "$(cat x)";', `PATH=${OUT}:$PATH;`,
     'docs;', 'env -C /', 'hash -p /bin/echo pwd;', 'echo "$(cd)";', 'echo x | cd;', 'if true; then', 'go() {', 'alias g=ls;', 'ls "$HOME";',
+    // with no quotes an unset name leaves a bare `cd`, which goes to the home folder; zsh's `set -A` sets a name
+    'cd $CLAUDE_PROJECT_DIR;', 'cd ${CLAUDE_PROJECT_DIR} &&', "cd '$CLAUDE_PROJECT_DIR';", `set -A PWD ${OUT};`, `set +A PWD ${OUT};`,
   ];
   const commands = before.flatMap((words) => [`${words} find "$PWD" ${BACKUP}`, `${words} find $(pwd) ${BACKUP}`]);
   assert.deepStrictEqual(verdicts(commands).filter((line) => !line.startsWith(`${ask} `)), []);
