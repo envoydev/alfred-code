@@ -135,8 +135,8 @@ export function modePrompt() {
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return false; }
   const root = projectRoot();
   const markerFile = pre.runMarkerFile(root, sid);
-  // Of a parked session only its seen list goes: the parked list is a close's to print, however old.
-  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'AUTO-APPROVED-', 'PARKED-', 'AWAY-DONE-', 'AWAY-WAYS-', 'AWAY-ACT-', 'MODE-QUEUED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' ? { suffix: '.seen' } : {});
+  // Of the parked and the done lists only a seen list goes: each list is a close's to print, however old.
+  if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-', 'AUTO-APPROVED-', 'PARKED-', 'AWAY-DONE-', 'AWAY-WAYS-', 'AWAY-ACT-', 'MODE-QUEUED-']) pre.sweepStale(nodePath.dirname(markerFile), prefix, prefix === 'PARKED-' || prefix === 'AWAY-DONE-' ? { suffix: '.seen' } : {});
   const flags = pre.modeFlags(prompt);
   let stamp = null;
   try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }

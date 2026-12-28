@@ -25,7 +25,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { blockCall, gitTimedOut, gitTimeout, refuseTimedOut } from './guard-ungated-commit-block.mts';
-import { LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT } from './guard-ungated-commit-constants.mts';
+import { AWAY_WORDS, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT } from './guard-ungated-commit-constants.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { leave, refuseLaterNo, refusePushReceipt, refuseUnseenMerges, refuseUnwantedPr, refuseUnwantedRelease } from './guard-ungated-commit-publish.mts';
 import { prelude } from './guard-ungated-commit-receipts.mts';
@@ -294,6 +294,8 @@ function smallReceiptProblem(ctx: UngatedCommitContext, carried: Verdict | null,
     const c = carried ?? file;
     if (!c) return '';
     const where = file ? `at ${file.gate}` : 'this command writes';
+    // The typed away is in no message: the judge proved it from the mode file, so this commit answers to the newest message as a large one does.
+    if (!c.problem && c.quote && AWAY_WORDS.test(c.quote)) { refuseBarred(ctx, newestBarOrRefuse(ctx)); process.exit(0); }
     if (c.waived || c.verified) {
       // a word no message holds is named first: the large path's own reason for it is not this route's
       const unproven = c.quote || c.answered ? unprovenWord(ctx, c) : '';

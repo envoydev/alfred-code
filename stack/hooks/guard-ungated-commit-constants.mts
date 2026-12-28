@@ -66,6 +66,9 @@ export const DOCS_CODE_EXTENSIONS = Object.freeze(['.js', '.cjs', '.mjs', '.ts',
 export const CODE_SHAPED_TEXT = /^(?:requirements|constraints)[^/]*\.txt$|^CMakeLists\.txt$/i;
 export const CHANGELOG_NAME = /^CHANGELOG/i;
 
+// The receipt's word for local commits under a typed `auto-run on away`: the switch as the user can type it, nothing around it.
+export const AWAY_WORDS = /^\/?(?:alfred-code:mode:)?auto[- ]run on away\.?$/i;
+
 export const PUSH_SET_FLAG = /^--(?:all|branches|tags|mirror|follow-tags)$/;
 export const PUSH_VALUE_OPT = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
 export const SCAN_LIMIT = 2 * 1024 * 1024;

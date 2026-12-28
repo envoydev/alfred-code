@@ -123,19 +123,19 @@ test('a queued message counts as the next one, a teammate\'s or a hook\'s row do
         assert.strictEqual(after(() => typed(text, Date.now() + 1000)), 'deny', text);
 });
 
-test('the sweep takes an old seen list and never the parked list', () =>
+test('the sweep takes an old seen list, and never the parked list or the done list a close has not printed', () =>
 {
     const { fx } = made();
     const s = session(fx);
     const dir = path.join(fx.proj, '.alfred', 'state', 'sessions');
     fs.mkdirSync(dir, { recursive: true });
     const past = (Date.now() - 30 * 24 * 60 * MINUTE_MS) / 1000;
-    const files = ['PARKED-old.jsonl', 'PARKED-old.jsonl.seen'].map((name) => path.join(dir, name));
+    const files = ['PARKED-old.jsonl', 'PARKED-old.jsonl.seen', 'AWAY-DONE-old.jsonl'].map((name) => path.join(dir, name));
     for (const file of files) { fs.writeFileSync(file, '{}\n'); fs.utimesSync(file, past, past); }
     const r = spawnSync(process.execPath, [path.join(path.dirname(OUTSIDE), 'guard-fresh-session-start.js')], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx),
         input: JSON.stringify({ cwd: fx.proj, session_id: s.sid, transcript_path: s.file, hook_event_name: 'UserPromptSubmit', prompt: 'go on' }) });
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.deepStrictEqual(files.map((file) => fs.existsSync(file)), [true, false]);
+    assert.deepStrictEqual(files.map((file) => fs.existsSync(file)), [true, false, true]);
 });
 
 test('the park says who runs the act again, and hands the user no command', () =>
