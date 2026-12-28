@@ -125,7 +125,7 @@ export function sedApplied(command: string, before: string): { text: string, app
 // Both sides as REAL paths: the same file spelled through a symlinked root read as outside (audit 2026-10-08). A file not
 // created yet resolves through its deepest existing folder, the rest re-attached: left as spelled, a short 8.3 parent
 // (RUNNER~1) or a symlinked one read as outside a root that resolved long (3.6.0 CI).
-export const real = (p: string): string => {
+const climbed = (p: string): string => {
   const abs = path.resolve(p);
   const rest: string[] = [];
   for (let dir = abs; ;) {
@@ -135,6 +135,15 @@ export const real = (p: string): string => {
     rest.unshift(path.basename(dir));
     dir = up;
   }
+};
+// Each path is asked of the disk once: a hook process judges one call, nothing moves under it, and one long command can
+// name the same path in every word.
+const resolved = new Map<string, string>();
+export const real = (p: string): string => {
+  const abs = path.resolve(p);
+  let out = resolved.get(abs);
+  if (out === undefined) resolved.set(abs, (out = climbed(abs)));
+  return out;
 };
 // Case folds on win32 and on darwin (APFS and HFS+ fold case by default), so a case variant of a watched name is the same file there (whole-branch review C3).
 export const foldCase = (p: unknown): string => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));

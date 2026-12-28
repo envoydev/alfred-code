@@ -8825,12 +8825,12 @@
       "_note": "Audit 2026-12-04 B74-S1: a path that may not exist yet is resolved through its deepest existing folder with the rest re-attached, so a symlinked or 8.3-short parent reads the same as a root that resolved long. Three homes because the config guard's helpers, the preferences hook and layout-roots.mts (loaded by every hook through layout.mts) ship apart. layout-roots.mts realpathOrSelf resolves the full path first, as the others do, then climbs the same way; its one extra step is a non-native realpath attempt before the climb, so its marker is its whole function. The cross-project guard's climb (guard-cross-project-write-roots.mts realish) reads a cache first and writes its state cell, so it differs for a reason and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
       "owner": {
         "file": "stack/hooks/guard-config-protection-helpers.mts",
-        "marker": "export const real = (p: string): string => { const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; } };"
+        "marker": "const climbed = (p: string): string => { const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; } };"
       },
       "sites": [
         {
           "file": "stack/hooks/preferences-session-paths.mts",
-          "marker": "export function real(p: string): string { let cur = path.resolve(p); const rest = []; for (;;) { try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { /* not there yet: one folder up */ } const up = path.dirname(cur); if (up === cur) return path.resolve(p); rest.unshift(path.basename(cur)); cur = up; } }"
+          "marker": "function climbed(p: string): string { let cur = path.resolve(p); const rest = []; for (;;) { try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { /* not there yet: one folder up */ } const up = path.dirname(cur); if (up === cur) return path.resolve(p); rest.unshift(path.basename(cur)); cur = up; } }"
         },
         {
           "file": "stack/hooks/layout-roots.mts",

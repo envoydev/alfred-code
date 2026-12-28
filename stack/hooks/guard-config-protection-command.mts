@@ -247,6 +247,18 @@ function guardOffShell(): Hit | null {
     const a = foldCase(real(abs));
     return written.some((w) => w.index < step.index && (!step.argv || w.argv !== step.argv) && (w.at === a || under(w.at, a) !== null || under(a, w.at) !== null)) ? carriedNow() : null;
   };
+  // The download program of the command each plain redirect stands on, read once for all of them.
+  let downloads: Map<number, string | undefined> | null = null;
+  const downloadAt = (at: number): string | undefined => {
+    if (!downloads) {
+      downloads = new Map();
+      for (const cmd of scan.cmds ?? []) {
+        const name = cmd.cands.map((cand) => cand.name.toLowerCase()).find((n) => DOWNLOADS.has(n));
+        for (const redir of cmd.redirs) if (!redir.op.includes('>>') && !downloads.has(redir.at)) downloads.set(redir.at, name);
+      }
+    }
+    return downloads.get(at);
+  };
   const done: Set<unknown> = new Set();
   for (const t of scan.targets) {
     const resolveWord = (word: string | undefined) => wordAt(scan, t, word);
@@ -277,7 +289,7 @@ function guardOffShell(): Hit | null {
     if (!abs) continue;
     // `curl URL > f` is the same download as `curl -o f URL`: the program whose own output this redirect takes
     const fetched = verb !== '>' ? [verb].find((name) => DOWNLOADS.has(name))
-      : scan.cmds?.find((cmd) => cmd.redirs.some((redir) => redir.at === t.index && !redir.op.includes('>>')))?.cands.map((cand) => cand.name.toLowerCase()).find((name) => DOWNLOADS.has(name));
+      : downloadAt(t.index);
     if (fetched) {
       // what a download writes does not exist when the hook fires
       const landed = isDirAt(abs) || /[\\/]$/.test(String(t.raw)) ? landedAt(abs, null, { any: true }) : landedAt(abs, null);
