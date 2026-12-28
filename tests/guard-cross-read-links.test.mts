@@ -150,8 +150,10 @@ test('a task runner or git reading through a link asks as the typed path does', 
 
 test('a word that is no path for its program does not ask, and one that is does', withFixture((fx) => {
   linkDir(fx, 'docs', outside(fx));
+  // a loop's words are the only place a path its variable stands for is seen
+  for (const command of ['for f in docs; do cat "$f"; done', 'for d in docs src; do ls $d; done']) asks(fx, bash(command), {}, command);
   for (const command of ['docker compose up docs', 'docker compose build docs', 'gh pr edit 1 --add-label docs', 'cargo run docs', 'rake docs', 'gradle docs', 'tox -e docs',
-    'nox -s docs', 'kubectl get docs', 'dotnet new docs', 'for d in docs src; do echo $d; done', 'case docs in a) ;; esac', 'basename docs', 'dirname docs',
+    'nox -s docs', 'kubectl get docs', 'dotnet new docs', 'case docs in a) ;; esac', 'basename docs', 'dirname docs',
     'which docs', 'type docs', '[ "$x" = docs ]', 'test docs != "$x"']) passes(fx, bash(command), {}, command);
   for (const command of ['docker build docs', 'docker cp docs c:/x', 'docker compose -f docs up', 'kubectl apply -f docs', 'gh pr create -F docs', 'gh release create v1 docs',
     'dotnet build docs', 'cargo build --manifest-path docs', '[ -d docs ]', 'someprogram docs', 'sed s/x/y/ x docs']) asks(fx, bash(command), {}, command);
@@ -160,7 +162,8 @@ test('a word that is no path for its program does not ask, and one that is does'
 test('a copy or an archive that keeps the link itself does not ask', withFixture((fx) => {
   linkDir(fx, 'lnk', outside(fx));
   for (const command of ['cp -P lnk c', 'cp -a lnk c', 'cp -R lnk c', 'tar cf o.tar lnk', 'tar -czf o.tgz lnk', 'zip -ry o.zip lnk', 'rsync -a lnk c']) passes(fx, bash(command), {}, command);
-  for (const command of ['cp lnk/notes.md c', 'cp -RL lnk c', 'cp -a lnk/ c', 'tar chf o.tar lnk', 'tar -cf o.tar -C lnk .', 'zip -r o.zip lnk', 'rsync -aL lnk c']) asks(fx, bash(command), {}, command);
+  // `cp -r` follows a link on macOS
+  for (const command of ['cp -r lnk c', 'cp lnk/notes.md c', 'cp -RL lnk c', 'cp -a lnk/ c', 'tar chf o.tar lnk', 'tar -cf o.tar -C lnk .', 'zip -r o.zip lnk', 'rsync -aL lnk c']) asks(fx, bash(command), {}, command);
 }));
 
 test('a `..` behind a link is read as the system reads it', { skip: process.platform === 'win32' && 'Windows folds `..` itself' }, withFixture((fx) => {
@@ -176,6 +179,30 @@ test('a `..` behind a link is read as the system reads it', { skip: process.plat
     'echo x > lnk/../n.txt', 'cp x lnk/../n.txt', 'touch lnk/../n.txt', 'rm lnk/../beside.txt', `echo x > ${fx.proj}/lnk/../n.txt`]) asks(fx, bash(command), {}, command);
   for (const command of ['cat src/../beside.txt', 'cd lnk/.. && cat beside.txt', 'cat inner/../beside.txt', 'cat node_modules/dep/../x', 'echo x > src/../n.txt',
     'echo x > inner/../n.txt', 'echo x > node_modules/dep/../n.txt']) passes(fx, bash(command), {}, command);
+}));
+
+const POSIX_WALK = { skip: process.platform === 'win32' && 'Windows folds `..` itself' };
+
+test('a word whose text is outside the project keeps the answer of its text', POSIX_WALK, withFixture((fx) => {
+  fs.mkdirSync(path.join(fx.tmp, 'sub'), { recursive: true });
+  fx.put('tmp-area/x.js');
+  fx.put('work/other/x.js');
+  fs.symlinkSync(path.join(fx.tmp, 'sub'), fx.at('work', 'other', 'tl'), 'junction');
+  for (const command of ['node ../other/tl/../x.js', 'npm --prefix ../other/tl/.. test']) asks(fx, bash(command), {}, command);
+}));
+
+test('a `..` in a path of a stack link stays quiet where both spellings are one place', POSIX_WALK, withFixture((fx) => {
+  for (const rel of ['work/.alfred/stack/skills/s/SKILL.md', 'work/.alfred/stack/skills/s/scripts/a', 'work/.alfred/stack/skills/o/SKILL.md']) fx.put(rel);
+  for (const name of ['s', 'o']) linkDir(fx, `.claude/skills/${name}`, fx.at('work', '.alfred', 'stack', 'skills', name));
+  const off = { ALFRED_CODE_WORKSPACE: '0' };
+  for (const command of ['cat .claude/skills/s/scripts/../SKILL.md', 'cat .claude/skills/s/../o/SKILL.md']) passes(fx, bash(command), off, command);
+}));
+
+test('a `cd` whose folded folder is not there is walked', POSIX_WALK, withFixture((fx) => {
+  linkDir(fx, 'lnk', outside(fx));
+  asks(fx, bash('cd lnk/../other-proj && echo x > n.txt'), {}, 'the shell walks it');
+  fs.mkdirSync(inProj(fx, 'other-proj'));
+  passes(fx, bash('cd lnk/../other-proj && echo x > n.txt'), {}, 'the folded folder is there, so the shell folds it');
 }));
 
 test('a workspace and a git worktree keep their own links', withFixture((fx) => {

@@ -1982,7 +1982,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     link, a copy or an archive that stores it, git where it neither runs in the folder nor reads the file) - and so does a bare word a
     known program takes as a name (`NAME_VERBS`), the value of a path flag aside. Such a hit covers no write ask on the same call
     (`readAsked`), so a program on a path behind a link keeps its block. A shell word's `..` behind a link is walked as the system
-    walks it, for reads and writes alike (`resolveTarget`; not a `cd` operand, Windows, `node_modules` or a file tool's path).
+    walks it, for reads and writes alike (`resolveTarget`: only for a word whose text is inside the project and that leads to
+    another place outside it; a `cd` operand only while the folded folder is missing; not on Windows, through `node_modules` or
+    for a file tool's path).
     KNOWN LIMIT: only the paths a call itself names are resolved, not what a walk meets below them. A Grep or Glob root that is HOME, a folder above it, or holds the account
     dir's `projects/` asks too (`searchRootInZone`); a Grep or Glob with no path judges the payload's `cwd`. `HOME=/` or no HOME:
     the half is off. THE ROUTES: the file tools (`readHitsOf`, a Glob pattern's fixed prefix counted) and the shell route

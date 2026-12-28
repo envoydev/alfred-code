@@ -34,11 +34,11 @@ export const LINK_TEST_VERBS = new Set(['test', '[', '[[']);
 export const LINK_TEST_FLAG = /^-[Lh]$/;
 export const GIT_FOLDER_FLAGS = new Set(['-C', '--git-dir', '--work-tree']);
 export const TRAILING_SEPARATOR = /[\\/]\.?$/;
-// The programs for which a word with no separator in it is a name (a target, a service, a label, a list word), each with the
+// The programs for which a word with no separator in it is a name (a target, a service, a label), each with the
 // sub-commands whose words are paths after all. A word that is the value of a path flag is a path for any of them.
 const NO_PATH_SUBCOMMAND = /(?!)/;
 export const NAME_VERBS = new Map<string, RegExp>([
-  ...['make', 'gmake', 'npm', 'pnpm', 'yarn', 'bun', 'just', 'task', 'nx', 'turbo', 'cargo', 'rake', 'gradle', 'tox', 'nox', 'for', 'case', 'basename', 'dirname', 'which', 'type']
+  ...['make', 'gmake', 'npm', 'pnpm', 'yarn', 'bun', 'just', 'task', 'nx', 'turbo', 'cargo', 'rake', 'gradle', 'tox', 'nox', 'case', 'basename', 'dirname', 'which', 'type']
     .map((verb): [string, RegExp] => [verb, NO_PATH_SUBCOMMAND]),
   ['docker', /^(?:build|buildx|cp|import)$/], ['kubectl', /^cp$/], ['gh', /^(?:release|gist)$/], ['dotnet', /^(?!(?:new|tool)$)/],
 ]);
@@ -50,7 +50,7 @@ export const STRING_COMPARE = /^(?:==?|!=)$/;
 export const GIT_READING_VERBS = new Set(['apply', 'am']);
 export const GIT_READING_FLAGS = new Set(['-F', '--file', '--pathspec-from-file']);
 // A copy or an archive that stores the link and reads nothing behind it.
-export const CP_KEEPS_LINK = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*[PadRr]|--(?:no-dereference|archive|recursive)$)/;
+export const CP_KEEPS_LINK = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*[PadR]|--(?:no-dereference|archive|recursive)$)/;
 export const RSYNC_KEEPS_LINK = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*[al]|--(?:archive|links)$)/;
 export const RSYNC_FOLLOWS = /^(?:-(?=[A-Za-z]*$)[A-Za-z]*[Lk]|--copy-(?:links|dirlinks|unsafe-links)$)/;
 export const ZIP_KEEPS_LINK = /^(?:-(?=[A-Za-z0-9]*$)[A-Za-z0-9]*y|--symlinks$)/;

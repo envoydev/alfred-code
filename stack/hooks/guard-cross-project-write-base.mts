@@ -23,14 +23,20 @@ export function layoutReader(): typeof import('./layout.mts')
   return layout;
 }
 // A shell word is opened as the system walks it, so a `..` behind a link is the parent of where the link leads. `logical`
-// is a `cd` operand, which the shell folds as text, as Windows and the file tools fold every path. The walked place is
-// taken only where it is outside the project, so no word is judged more openly than its text.
+// is a `cd` operand, which the shell folds as text while the folded folder exists; Windows and the file tools fold every
+// path. The walked place is taken only for a word whose text is inside the project and that leads out of it, to another
+// place than its text: a word whose text is outside keeps the answer of its text.
 export function resolveTarget(p: string, base?: string | null | undefined, logical = false): string {
   const n = guardCrossProjectWriteState.nativePath(p);
   const root = guardCrossProjectWriteState.ROOT;
   const folded = path.isAbsolute(n) ? n : path.resolve(base || root, n);
-  const walked = logical || !SHELL_TOOLS.test(String(guardCrossProjectWriteState.tool)) ? null : walkedPath(path.isAbsolute(n) ? n : `${base || root}/${n}`);
-  return walked !== null && !fold(`${walked}${path.sep}`).startsWith(fold(`${root}${path.sep}`)) ? walked : folded;
+  if (!SHELL_TOOLS.test(String(guardCrossProjectWriteState.tool))) return folded;
+  const walked = walkedPath(path.isAbsolute(n) ? n : `${base || root}/${n}`);
+  if (walked === null) return folded;
+  const text = path.resolve(folded);
+  const inProject = (place: string) => fold(`${place}${path.sep}`).startsWith(fold(`${root}${path.sep}`));
+  if ((logical && fs.existsSync(text)) || !inProject(text) || inProject(walked) || real(walked) === real(text)) return folded;
+  return walked;
 }
 const SHELL_TOOLS = /^(?:Bash|Monitor)$/;
 // Where a POSIX path with a `..` behind a link leads; null where the text says the same: on Windows, with no such `..`,
