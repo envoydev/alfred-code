@@ -156,6 +156,10 @@ rows('a find that removes guard files asks, as the written-out removal does', [
     ['find .claude -name .DS_Store -delete', PASS],
     ['find .claude -type d -empty -delete', PASS],
     ['find .claude -type f', PASS],
+    // behind an `-o` a path test binds one branch alone, so only a prune keeps a file out
+    ["find . -path './infra/*' -o -name settings.json -exec mv {} {}.bak \\;", 'ask'],
+    ["find . -not -path './.claude/*' -o -name settings.json -delete", 'ask'],
+    ["find . -name '.claude*' -exec rm -rf {} +", 'ask'],
 ]);
 // `robocopy <dir> . /MIR` deletes what the source lacks and overwrites the rest: the guard files under the destination go.
 const MIRRORS: Array<[string, unknown]> = [

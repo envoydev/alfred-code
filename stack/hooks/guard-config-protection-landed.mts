@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
-import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_EXPRESSION, FIND_HOMES, FIND_NAME, FIND_NOT, FIND_OPTION, FIND_PATH, HERE_HEAD, HERE_WORD, MOVE_COMMAND, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, REMOVE_COMMAND, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, ROBOCOPY_SWITCH, SCRIPT_DEPTH, STORE_DIR, WATCHED_NAMES } from './guard-config-protection-constants.mts';
+import { ARCHIVE_ENTRIES_MAX, ARCHIVE_MAX, CLAUDE_BIN, CLAUDE_DIR, COMMAND_SWITCH, DROP_INS_MAX, FIND_EXEC, FIND_EXPRESSION, FIND_HOMES, FIND_NAME, FIND_NOT, FIND_OPTION, FIND_OR, FIND_PATH, HERE_HEAD, HERE_WORD, MOVE_COMMAND, PLUGIN_OFF_VERBS, PLUGIN_ON_VERBS, PLUGIN_RM_VERB, PLUGIN_SCOPE_ORDER, REMOVE_COMMAND, ROBOCOPY_LISTS, ROBOCOPY_REMOVES, ROBOCOPY_SWITCH, SCRIPT_DEPTH, STORE_DIR, TRAILING_SLASHES, WATCHED_NAMES } from './guard-config-protection-constants.mts';
 import { archiveBytes, endsOff, entryKey, findGlob, findTakes, foldCase, folderNumbers, real, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
@@ -160,14 +160,16 @@ export function findOverGuards(command: string, cwd: string): Hit | null {
     const removes = words.includes('-delete') || runs(REMOVE_COMMAND);
     if (!removes && !runs(MOVE_COMMAND)) continue;
     const names = words.filter((_, i) => FIND_NAME.test(words[i - 1] || '') && !FIND_NOT.test(words[i - 2] || ''));
-    const named = names.map((n) => n.replace(/^\*/, '')).find((n) => FIND_HOMES.has(n.toLowerCase()));
-    const paths = words.flatMap((glob, i) => (FIND_PATH.test(words[i - 1] || '') ? [{ glob, isOut: FIND_NOT.test(words[i - 2] || '') || words[i + 1] === '-prune', isPruned: words[i + 1] === '-prune' }] : []));
+    const named = names.map((n) => n.replace(/^\*|\*$/g, '')).find((n) => FIND_HOMES.has(n.toLowerCase()));
+    const tests = words.flatMap((glob, i) => (FIND_PATH.test(words[i - 1] || '') ? [{ glob, isOut: FIND_NOT.test(words[i - 2] || '') || words[i + 1] === '-prune', isPruned: words[i + 1] === '-prune' }] : []));
+    // behind an `-o` a path test binds one branch alone, so only a pruned folder is surely left out
+    const paths = words.some((w) => FIND_OR.test(w)) ? tests.filter((t) => t.isPruned) : tests;
     const isAnyGuard = !words.includes('-empty') && (!names.length || names.some((n) => [...FIND_HOMES.keys()].some((guard) => findGlob(n, guard))));
     const at = reader().anchorAt(cds, call.at, cwd, norm);
     const first = words.findIndex((w) => FIND_EXPRESSION.test(w));
     const starts = words.slice(0, first < 0 ? words.length : first).filter((w) => !FIND_OPTION.test(w));
     for (const start of starts.length ? starts : ['.']) {
-      const spelled = start.replace(HERE_WORD, '.').replace(/(?<=.)\/+$/, '');
+      const spelled = start.replace(HERE_WORD, '.').replace(TRAILING_SLASHES, '');
       if (/[$`]/.test(spelled) || (at === null && !path.isAbsolute(spelled))) continue;
       const abs = foldCase(real(path.resolve(at || cwd, norm(spelled))));
       const parts = (under(root, abs) ?? abs).split('/');

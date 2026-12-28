@@ -65,6 +65,9 @@ export const FIND_NAME = /^-i?name$/;
 export const FIND_PATH = /^-i?(?:path|wholename)$/;
 export const FIND_NOT = /^(?:!|-not)$/;
 export const FIND_OPTION = /^-[HLP]$/;
+export const FIND_OR = /^(?:-o|-or)$/;
+// A start folder's trailing slashes, taken from the first of the run: from each one in turn is slow on a long run.
+export const TRAILING_SLASHES = /(?<=[^/])\/+$/;
 export const FIND_EXPRESSION = /^(?:-(?![HLP]$)|!|\()/;
 
 // What the archive readers and the source readers take at most; past a limit the content counts as unread.
