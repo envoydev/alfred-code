@@ -196,7 +196,8 @@ export const DESCRIBED_RE = /(?<![\w-])[\w-]{2,}\.[a-z]\w{0,4}\b/i;
 export const NOT_A_FILE_RE = /\b(?:branch|copy|tree)\b/i;
 export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars?)\b|\bUSD\s?\d/i;
 export const AUTO_FORWARD_AMOUNT_RE = /(?:\babout|\baround|~|\bup\s+to|\bat\s+most|\bcap(?:ped)?(?:\s+at)?|\bbudget(?:ed)?(?:\s+of)?|\bestimated?(?:\s+at)?|\bexpected|\bworst\s+case(?:\s+of)?|\bspend)\s*(?:of\s+)?(?<![\w`'"$])\$\s?\d|\$\s?\d[\d,.]*(?:\s?-\s?\$?\d[\d,.]*)?\s+(?:expected|estimated|cap|budget|worst\s+case|max(?:imum)?)\b/i;
-export const AUTO_DECLINE_RE = /^\s*(?:skip|defer|no\b|not\b|don'?t|do\s+not|leave|hold|keep\b|wait|stop|later|none|park|cancel|decline|postpone|off\b|close\b)/i;
+// The whole label of a decline: a word that only opens one ('Keep it short', 'No review, just go') declines nothing.
+export const AUTO_DECLINE_RE = /^\s*(?:(?:skip|defer|leave|hold|keep|wait|stop|park|cancel|decline|postpone|close)(?:\s+(?:it|them|this|that))?(?:\s+(?:for\s+now|off|here))?|no(?:\s+[\w'-]+)?|not(?:\s+(?:now|yet|today))?|(?:don'?t|do\s+not)\s+[\w'-]+(?:\s+(?:it|them|this|that))?|later|none|off)(?:,?\s+thanks)?[.!]?(?:\s*\(recommended\))?\s*$/i;
 // The text a pick is judged on, its ticket keys (PROJ-12, case-sensitive) read as the word 'ticket'.
 // 'uploads' read as the files stays the files only when the PICK opens with a local verb ('Resize them', 'Fix them') and
 // the ask names nothing that sends them; any other ask holding 'uploads' waits - 'The older uploads failed. Resend
@@ -287,12 +288,12 @@ export const SCOPE_NO_RE = new RegExp(String.raw`(?<=^|[.!?;]\s*)no(?:[\s,]+(?!$
   + String.raw`|,\s*(?:and\s+)?no(?:\s+(?!${SCOPE_NO_BREAK})[\w'-]+){1,10}\s+(?:happens|is\s+made)(?=\s*(?:\.|$))`, 'gi');
 /** 'nothing is pushed', one verb or a list, and at most a tail that says by or to what */
 export const SCOPE_NOTHING_RE = new RegExp(String.raw`\bnothing\s+(?:is|gets|will\s+be)\s+${SCOPE_VERB}(?:(?:\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+)${SCOPE_VERB})*`
-  + String.raw`(?:\s+(?:to|on|by|without|in|from|here|yet)\b(?:(?!${SCOPE_BREAK})[^.;,]){0,100})?(?=\s{0,8}(?:[.;,]|$))`, 'gi');
+  + String.raw`(?:\s+(?:to|on|by|without|in|from|here|yet)\b(?:(?!${SCOPE_BREAK})[^.;,]){0,100})?(?=\s{0,8}(?:[.;]|$))`, 'gi');
 /** acts a pick's description holds back for a later ask */
 export const HELD_LIST_RE = /\bthe\s+[\w-]+(?:\s*,\s*the\s+[\w-]+){0,8}(?:\s*,)?\s+and\s+the\s+[\w-]+\s+each\s+still\s+asks?\s+first\b/gi;
 export const HELD_YOURS_RE = /\bthe\s+(?:[\w-]+\s+)??(?:push|merge|deploy|release|publish)\s*,?\s+stays\s+yours\s+to\s+(?:start|run|make)\b/gi;
 // an outward word used as a noun names a thing only as the object of a verb that handles it: any other verb may do the act
-export const THING_RE = /\b(stops|fixes|counts|shows|lists|tests|blocks|logs)\s+(?:a|an|the|\d+)\s+(?:(?!(?:and|or|then)\b)[\w-]+\s+){0,2}?(?:purchase|send|charge|post|upload)s?\b/gi;
+export const THING_RE = /\b(stops|fixes|counts|shows|lists|tests|blocks|logs)\s+(?:a|an|the|\d+)\s+(?:(?!(?:and|or|then)\b)[\w-]+\s+){0,2}?(?:purchase|send|charge|post|upload)s?\b(?!,?\s+(?:and|then|with|on|to|for|in)\b)/gi;
 /** the noun that names a part of the code ('the purchase hint'), read only in a commit's own words */
 export const THING_PART_RE = /\b(?:purchase|send|charge|post|upload)(?=\s+(?:hint|fix|test|page|screen|form|field|button|flow|handler)\b)/gi;
 export const THING_ACT_RE = /\b(?:make|place|complete|submit|confirm|start|run|do)(?:s|es|ing)?\b[^.]{0,80}\b(?:purchase|send|charge|post|upload)s?\b|\b(?:buys?|pays?|we|then|once)\b/i;

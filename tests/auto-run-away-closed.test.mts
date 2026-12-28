@@ -20,6 +20,17 @@ test('a noun is cut only as the object of a verb that handles it, a scope line e
     ['When is the change live?', 'After the deploy to production', 'parked'],
 ]));
 
+test('a noun with more words after it, a scope line with a second clause and a label that only opens like a decline cut nothing', () => judge([
+    approve('It tests a purchase with a real card.'),
+    approve('It counts the purchase and places the order.'),
+    approve('It lists a post on the public site.'),
+    approve('Nothing is pushed by hand, the script does it.'),
+    approve('Nothing is merged yet, that is the last task.'),
+    ['Send the mail to the client?', 'Keep it short', 'parked'],
+    ['Push the branch?', 'No review, just go', 'parked'],
+    ['Send the mail to the client?', 'No message', 'answered'],
+]));
+
 test('the away cover ends at a skipped hook, a discard, a credential file and an amount', () => judge([
     ['Commit with --no-verify?', 'Commit now', 'parked'],
     ['Commit now?', 'Commit now', 'parked', 'runs git commit --no-verify'],

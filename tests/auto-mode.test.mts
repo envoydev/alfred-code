@@ -1356,7 +1356,7 @@ const STOPS_THE_RUN = ['stop', 'Pause.', 'wait', 'could you stop everything unti
     'can you pause what you are doing?', 'pause of what you are doing', 'stop what you\u2019re doing', 'halt whatever you are doing'];
 const NO_STOP = ['stop the dev server', 'add a pause button', 'wait for the build to finish, then continue', "don't stop everything, keep going", 'why did the run stop?', 'the stop button does not work',
     'do not wait until I say go', 'hold off on the commit until I say', 'stop the run-time check',
-    'can you pause the video player when the tab hides?'];
+    'can you pause the video player when the tab hides?', 'I do not want you to stop what you are doing', 'add a hint that says stop what you are doing'];
 test("auto-mode Stop: a typed 'stop everything until I ask' ends the run - no hold, the marker goes, the stamp stays (A2d)", () =>
 {
     const p = project();
