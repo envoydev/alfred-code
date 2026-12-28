@@ -69,6 +69,27 @@ export const MADE_SPLIT = new RegExp(String.raw`((?:[.!?]+(?=\s|$)|\n|(?<=(?:^|[
 export const MADE_CAP = 400;
 export const SENTENCE_PARTS = /((?:[!?\n]|\.{2,}|\.(?![\p{L}\\/]))+)/u;
 
+// The user's approval in words that hold no act verb: 'I allow this push.', 'This message is my approval for the commit and
+// the push below.'. One closed shape that the message OPENS with, so a question, a negation, a quoted or pasted line and words
+// attributed to another person never match; 'push' and 'commit' stand as nouns here, and no other reader takes them. A line
+// break does not end the sentence: what stands on the next line may belong to it.
+export const ALLOWED_ACT = /^(?:(?:ok|okay|yes)[,.]?[ \t]+)?(?:i[ \t]+(?:hereby[ \t]+)?(?:allow|approve)|(?:this(?:[ \t]+message)?[ \t]+is[ \t]+)?my[ \t]+approval[ \t]+for)[ \t]+(?:this|the)[ \t]+(commit|push)(?:[ \t]+and[ \t]+(?:(?:the|this)[ \t]+)?(commit|push))?(?:[ \t]+(?:(below)|now|too))?[ \t]*(?:[.!](?=\s|$)|$)/i;
+// What may stand behind that sentence: nothing, or, where it says 'below', a list of lines. A list that holds a condition,
+// a wait, an ask, a no or another repository takes the approval back.
+export const LISTED_BEHIND = /^(?:[ \t]*\r?\n)*(?:[ \t]*(?:[-*]|\d+[.)])[ \t]+[^\n]*(?:\r?\n|$))+$/;
+export const TAKES_BACK = /\?|n['\u2019]t\b|\b(?:not|no|never|if|when|once|after|before|until|unless|wait|hold|ask|later|first|only|except|but|without|yet|stop|skip|other|another|repo|repository|project|pending|soon|provided|assuming|subject|tomorrow|tonight|then)\b/i;
+
+// The deletion of a branch on the remote, asked for: the WHOLE message is this one request. It names the branch, or says
+// 'the remote branch' for the one branch the push deletes.
+const BRANCH_NAME = String.raw`(?!(?:too|please|now|on|from|as)(?![\w./-]))[\w./-]+`;
+export const DELETE_ASK = new RegExp(String.raw`^(?:(?:ok|okay|yes|please|now|then|great|and)[ ,]+){0,3}(?<ask>(?:can|could)[ \t]+you[ \t]+(?:please[ \t]+)?)?(?:delete|remove)[ \t]+(?:the[ \t]+)?(?:old[ \t]+)?`
+  + String.raw`(?:(?<far>remote)[ \t]+branch(?:[ \t]+(?<after>${BRANCH_NAME}))?|(?<before>${BRANCH_NAME})[ \t]+branch|branch[ \t]+(?<only>${BRANCH_NAME}))`
+  + String.raw`(?<where>[ \t]+(?:on|from)[ \t]+(?:origin|github|gitlab|the[ \t]+remote))?(?:[ \t]+(?:too|as well|please|now))*[ \t]*(?<end>[.!?])?$`, 'i');
+// the branches 'the remote branch' never stands for
+export const KEPT_BRANCH = /^(?:main|master|develop|development|trunk|release(?:[/-].*)?)$/i;
+// a picked answer after the request that takes it back
+export const KEEP_PICK = /^\s*(?:hold|no|not yet|not now|cancel|keep|don'?t|do not)(?![\w-])/i;
+
 // A typed turn past twice this is judged for a consent at its head and its tail alone, a whole sentence at either; a refusal
 // is read through the whole of it. What the middle holds consents to nothing.
 export const CONSENT_WINDOW = 20000;

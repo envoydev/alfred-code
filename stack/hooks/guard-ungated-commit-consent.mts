@@ -1,6 +1,6 @@
 // guard-ungated-commit-consent.mts - one text of the user read for one gate: which clause names the act, whether it asks for it or refuses it.
 // A part of guard-ungated-commit-command.mts. The two memos below hold the last text read; every function answers from its arguments alone.
-import { ACT_BEFORE, ANSWERED_NO, BARE_EDGE, BARE_NO_AFTER, BEFORE_REACH, CI_DEFERRAL, CLASS_COMMIT, CLASS_PUSH, CLAUSE_END, CONSENT_PR, CONSENT_QUOTE_CAP, CONSENT_VERB, CONSENT_WINDOW, CURLY_APOSTROPHE, CURLY_QUOTE, DEFERRAL_CLAUSE, DRIVE_COLON, ELLIPSIS_SIGN, FILE_EXTENSION, GENERIC_CONSENT, IDE_BLOCK, JOINED_ACTS, LAND_PUBLISH_OBJECT, LAND_VERB, MADE_CAP, MADE_FILLER, MADE_OBJECT_STOP, MADE_PR_SHAPE, MADE_SPLIT, MERGE_VERB, NEGATION_AFTER, NEGATION_BEFORE, NEGATION_DIRECT, NON_WORD, NOTHING_OBJECT, NOT_PLAIN, NOUN_AFTER, NOUN_BEFORE, PIECE, POSITIVE_IDIOM, PR_REFUSED, QUOTED_SPAN, REVIEW_DEFERRAL, SENTENCE_PARTS, STATEMENT_AFTER, STOP_BEFORE, TOKEN_REACH, USER_KEEPS, WHY_CLAUSE } from './guard-ungated-commit-consent-constants.mts';
+import { ACT_BEFORE, ALLOWED_ACT, ANSWERED_NO, BARE_EDGE, BARE_NO_AFTER, BEFORE_REACH, CI_DEFERRAL, CLASS_COMMIT, CLASS_PUSH, CLAUSE_END, CONSENT_PR, CONSENT_QUOTE_CAP, CONSENT_VERB, CONSENT_WINDOW, CURLY_APOSTROPHE, CURLY_QUOTE, DEFERRAL_CLAUSE, DRIVE_COLON, ELLIPSIS_SIGN, FILE_EXTENSION, GENERIC_CONSENT, IDE_BLOCK, JOINED_ACTS, LAND_PUBLISH_OBJECT, LAND_VERB, LISTED_BEHIND, MADE_CAP, MADE_FILLER, MADE_OBJECT_STOP, MADE_PR_SHAPE, MADE_SPLIT, MERGE_VERB, NEGATION_AFTER, NEGATION_BEFORE, NEGATION_DIRECT, NON_WORD, NOTHING_OBJECT, NOT_PLAIN, NOUN_AFTER, NOUN_BEFORE, PIECE, POSITIVE_IDIOM, PR_REFUSED, QUOTED_SPAN, REVIEW_DEFERRAL, SENTENCE_PARTS, STATEMENT_AFTER, STOP_BEFORE, TAKES_BACK, TOKEN_REACH, USER_KEEPS, WHY_CLAUSE } from './guard-ungated-commit-consent-constants.mts';
 import { withoutExclusions } from './guard-ungated-commit-exclusions.mts';
 import type { ActSlices } from './guard-ungated-commit-types.mts';
 import type { Reading } from './guard-ungated-commit-reading-types.mts';
@@ -19,6 +19,16 @@ export function madePrAsk(text: string): boolean {
     else if (asked || !MADE_FILLER.test(sentence)) return false;
   }
   return requests === 1;
+}
+
+// Does the message open with the user's approval of this gate's act (ALLOWED_ACT), with nothing behind it that could take
+// it back? A push named opens the commit too, as 'push it' does. A letter the lists cannot read voids it.
+export function allowsAct(text: string, gate: string | undefined): boolean {
+  const m = ALLOWED_ACT.exec(text);
+  if (!m || foreignQuote(text)) return false;
+  const behind = text.slice(m[0].length).trimEnd();
+  if (behind && !(m[3] && LISTED_BEHIND.test(behind) && !TAKES_BACK.test(behind))) return false;
+  return gate !== 'PUSH-GATE' || [m[1], m[2]].some((act) => /^push$/i.test(act || ''));
 }
 
 const inWindow = (total: number, at: number, length: number) => total <= 2 * CONSENT_WINDOW || at + length <= CONSENT_WINDOW || at >= total - CONSENT_WINDOW;
@@ -171,6 +181,7 @@ function consentRead(text: string, gate: string | undefined, detail?: Reading | 
     }
   }
   if (push && !noPr && !detail?.turn && madePrAsk(text)) prHit = true;
+  if (!detail?.turn && !voided && !noPr && allowsAct(text, gate)) ownHit = true;
   const generic = genericHit && !otherHit && !other && !voided && !noPr;
   if (detail) {
     if (voided) detail.voided = true;
@@ -229,6 +240,7 @@ export function readTurn(text: string, gate: string | undefined, quote?: string)
     else if (said && cut && matchKey(sentence).includes(words)) refused = false;
     at += raw.length + (parts[i + 1] || '').length;
   }
+  if (!prRefused && allowsAct(text, gate)) verb = true;
   if (gate === 'PUSH-GATE' && !prRefused && madePrAsk(text)) pr = true;
   // 'make a PR' quoted stands only where the whole turn is that request, never beside a yes to something else
   else if (cut && gate === 'PUSH-GATE' && madePrAsk(quote)) return { asks: false, refused, prRefused };
