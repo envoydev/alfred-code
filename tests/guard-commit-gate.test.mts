@@ -2515,7 +2515,7 @@ test('a loop-quality unit covers what its own type reviewed, as of its own verdi
   // the ask that opens the run is answered before every verdict: it is judged against the call's start, the files against the verdict
   const ask = (minute: number) => [
     { type: 'assistant', timestamp: at(minute), message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Commit?', options: [{ label: 'Commit each unit', description: 'd' }, { label: 'Leave it to me', description: 'd' }] }] } }] } },
-    { type: 'user', timestamp: at(minute + 0.5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'User has answered your questions: "Commit?"="Commit each unit"' }] }, toolUseResult: { questions: [], answers: { 'Commit?': 'Commit each unit' } } }];
+    { type: 'user', timestamp: at(minute + 0.5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'User has answered your questions: "Commit?"="Commit each unit"' }] }, toolUseResult: { questions: [{ question: 'Commit?', options: [{ label: 'Commit each unit', description: 'd' }, { label: 'Leave it to me', description: 'd' }] }], answers: { 'Commit?': 'Commit each unit' } } }];
   const answered = { auth: 'answered: Commit each unit' };
   dir = world({ 'src/a.ts': 30 });
   tookRun(dir, 'q1', [[dir, 'c:done', at(60)]]);
