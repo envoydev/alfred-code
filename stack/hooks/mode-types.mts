@@ -11,7 +11,7 @@ export type ModeName = 'auto-run' | 'auto-compact' | 'scoring' | 'guard-level';
 // `shut`: the time of the last closing word of a mode, which a switch that ran beside it must not undo.
 export interface QueueRecord { offset: number; typed: Partial<Record<ModeName, number>>; words: Partial<Record<ModeName, string>>; said: Partial<Record<ModeName, number>>; shut?: Partial<Record<ModeName, number>> }
 export interface Applied { line: string; outcome: 'written' | 'said' | 'again' | 'older' | 'busy' | 'refused'; saved?: string }   // saved: what a write adds to the scoring line
-export interface Queued { offset: number; rowAt: number; text: string }      // offset: the byte after the row; rowAt: its first byte
+export interface Queued { offset: number; rowAt: number; text: string; noWait?: boolean }   // offset: the byte after the row; rowAt: its first byte; noWait: another's lock already stood
 export interface Standing { own: Waiting | null; blank: number | null }      // blank: the time of a held row with no text
 export interface Waiting { at: number; time: number }                        // at: the first byte of the enqueue row
 export type Route = 'prompt' | 'queue';

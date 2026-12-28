@@ -140,7 +140,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   turn: any typed row after it ends it (so does an interrupt row), a row with another `sessionId` or no readable time is
   none, and a prompt hook applies no opener - the command's own prompt does. A removal with no delivery reason and
   `popAll` take a row back, and with no place stored (offset 0) a delivered removal does too. One call reads at most 8 MB,
-  from 256 KB back at first, and waits once on another's lock. A seat's call applies and says nothing; the main session is
+  from 256 KB back at first, and waits once on another's lock: behind it only a closing word is still written. A seat's call applies and says nothing; the main session is
   told at its next call, once among calls side by side. Off: `guard-stop-contract:mode-queue`. LIMITS: after Esc a command
   runs as its own prompt and counts; after a resume, a harness turn with no typed row would still read a command left over;
   a held word behind more than 256 KB is missed where no call had read 64 KB before it; a line beside an exit-2 block or a
@@ -149,7 +149,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   transcript's last 8 MB say what waits - in this order an approval, a question, an open flow command, stopped or listed
   work - and one line follows the `[mode]` line. `again`, `older`, `busy`, `refused` and a seat get none. A flow that
   waits gets its run marker. A request is the user's own plain word, one typed mid-turn included: it leaves older todos
-  and tasks behind, and one that stops or takes back is never carried on. The approval wait is the reply's last line,
+  and tasks behind; one typed mid-turn leaves the flow open, one that stops or takes back is never carried on, and a
+  question (a last `?`) changes no flow, request, todo or task. The approval wait is the reply's last line,
   outside a code fence. LIMITS: a flow counts as closed by a `Result:`, `Done:` or `Left for you:` line or by the
   flow-end rule; a task made and not yet updated counts as open.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files

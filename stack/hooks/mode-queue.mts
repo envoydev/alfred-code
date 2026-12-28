@@ -120,6 +120,7 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
     const chunk = newBytes(transcript, record.offset);
     const refused: string[] = [];
     const written: Partial<Record<ModeName, string>> = {};
+    let behind = false;   // another's lock stood: no further wait in this call
     const ledger = (fields: Record<string, unknown>): void =>
     {
         const { ledgerRow } = require('./shell-guards-merge.mts') as typeof import('./shell-guards-merge.mts');
@@ -131,7 +132,7 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
         const found = waiting(host, chunk, record.offset === 0);
         if (found.behind) ledger({ mode: 'probe', kind: 'mode-queue-behind', reason: 'probe: more transcript than one call reads - the rest is read at the next' });
         if (found.blankRow) ledger({ mode: 'probe', kind: 'mode-queue-no-text', reason: 'probe: a queued row with no text - nothing read from it' });
-        let stuck: number | null = null;   // the first row another switch's lock holds back: read again next call
+        let stuck: number | null = null;   // the first row left for a later call
         if (found.held.length)
         {
             const apply = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
@@ -142,15 +143,16 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
                 const flags = prelude.modeFlags(one.text);
                 const name = flags.mode as ModeName;
                 // a prompt hook runs ahead of its own turn: what would open here is left over, or waits for its own prompt
-                if (only && apply.opens(flags, false, 'high')) { stuck ??= one.rowAt; continue; }
+                // and behind another's lock only what takes something away is still written, without a wait
+                if ((only && apply.opens(flags, false, 'high')) || (behind && !apply.closesNow(host, flags))) { stuck ??= one.rowAt; continue; }
                 if (name === 'scoring')
                 {
                     const state = prelude.scoringState(root, session, process.env);
                     if (!state.usable || state.copy === 'user-invocable-only' || scoringRefusal(flags)) continue;
                 }
-                const done = apply.applySwitch({ ...host, payload: { ...main, prompt: one.text } }, flags, one.time, 'queue', { offset: stuck ?? one.end, rowAt: one.rowAt, text: one.text });
-                // one wait on another's lock: the rest is read at the next call
-                if (done.outcome === 'busy') { stuck ??= one.rowAt; break; }
+                const done = apply.applySwitch({ ...host, payload: { ...main, prompt: one.text } }, flags, one.time, 'queue', { offset: stuck ?? one.end, rowAt: one.rowAt, text: one.text, noWait: behind });
+                behind ||= done.outcome === 'busy' || apply.heldByAnother(host);
+                if (done.outcome === 'busy') stuck ??= one.rowAt;
                 else if (done.outcome === 'written') written[name] = done.line;
                 else if (done.outcome === 'refused' && (!only || only.includes(name))) refused.push(done.line);
             }
@@ -165,7 +167,7 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
         }
     }
     if (Object.keys(written).length) statusAfter(main, prelude, root, session);
-    return seat ? [] : [...refused, ...untold(payload, prelude, root, session, written, only)];
+    return seat ? [] : [...refused, ...untold(payload, prelude, root, session, written, behind, only)];
 }
 
 // The status file after a held switch, as a typed one leaves it.
@@ -180,7 +182,7 @@ function statusAfter(payload: Payload, prelude: Prelude & typeof import('./hook-
 }
 
 // The line of every switch applied since the main session was last told of its mode, and its time marked as said.
-function untold(payload: Payload, prelude: Prelude, root: string, session: string, written: Partial<Record<ModeName, string>>, only?: ModeName[]): string[]
+function untold(payload: Payload, prelude: Prelude, root: string, session: string, written: Partial<Record<ModeName, string>>, noWait: boolean, only?: ModeName[]): string[]
 {
     const owed = (record: ReturnType<typeof readQueue>): ModeName[] =>
         (Object.keys(record.typed) as ModeName[]).filter((name) => (!only || only.includes(name)) && record.typed[name]! > (record.said[name] ?? 0));
@@ -188,7 +190,7 @@ function untold(payload: Payload, prelude: Prelude, root: string, session: strin
     if (!owed(record).length) return [];
     // chosen and marked under one lock, so calls side by side say a line once; with no lock it is said
     const { lockRecord, releaseRecord } = require('./hook-lock.mts') as typeof import('./hook-lock.mts');
-    const locked = lockRecord([queueFile(root, session)]);
+    const locked = !noWait && lockRecord([queueFile(root, session)]);
     let names: ModeName[] = [];
     try
     {

@@ -516,3 +516,34 @@ test('under a live lock the walk waits once, not once a word', () =>
     call(w);
     assert.ok(performance.now() - at < 5000, `${Math.round(performance.now() - at)} ms`);
 });
+
+test('behind a live lock a held closing word is still applied by this call, after one wait at most', () =>
+{
+    for (const first of ['off', 'on'])
+    {
+        const w = world(BASE, 'auto-run', 'away');
+        if (first === 'on') enqueue(w, CMD('scoring', 'on'), Date.now() - 1000);
+        enqueue(w, CMD('guard-level', 'low'), Date.now() - 500);
+        enqueue(w, CMD('auto-run', 'off'));
+        fs.mkdirSync(path.dirname(queueFile(w)), { recursive: true });
+        fs.writeFileSync(`${queueFile(w)}.lock`, 'another-1');
+        const at = performance.now();
+        call(w);
+        assert.ok(performance.now() - at < 5000, `${Math.round(performance.now() - at)} ms`);
+        assert.strictEqual(w.state('auto-run'), 'off', first);
+        assert.strictEqual(w.state('guard-level'), 'medium', first);
+        fs.rmSync(`${queueFile(w)}.lock`);
+        call(w);
+        assert.deepStrictEqual([w.state('auto-run'), w.state('guard-level')], ['off', 'low'], 'the word left behind is read at the next call');
+    }
+    // a closing word first: it waits, and nothing behind it waits again
+    const w = world(BASE, 'auto-run', 'away');
+    enqueue(w, CMD('auto-run', 'off'), Date.now() - 500);
+    enqueue(w, CMD('guard-level', 'low'));
+    fs.mkdirSync(path.dirname(queueFile(w)), { recursive: true });
+    fs.writeFileSync(`${queueFile(w)}.lock`, 'another-1');
+    const at = performance.now();
+    call(w);
+    assert.ok(performance.now() - at < 5000, `${Math.round(performance.now() - at)} ms`);
+    assert.strictEqual(w.state('auto-run'), 'off');
+});

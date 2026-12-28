@@ -264,6 +264,9 @@ const lockHeld = (file: string): boolean =>
     try { return !fs.lstatSync(`${file}.lock`).isDirectory(); }
     catch { return false; }
 };
+// Whether another writer holds this session's switch lock, and whether a switch would take something away now.
+export const heldByAnother = (host: ModeHost): boolean => lockHeld(queueFile(host.root, sessionOf(host)));
+export const closesNow = (host: ModeHost, flags: ModeFlags): boolean => closes(flags, autoOnNow(host.root), flags.mode === 'guard-level' ? levelNow(host) : undefined);
 const olderLine = (host: ModeHost, name: ModeName): string => `[mode] ${name} stays ${standsNow(host, name)}: you typed it after this command`;
 
 // `last`: a closing word just typed, which stands after whatever the record holds.
@@ -282,7 +285,7 @@ export function applySwitch(host: ModeHost, flags: ModeFlags, typed: number, rou
     const session = sessionOf(host);
     const file = session === '' ? '' : queueFile(host.root, session);
     const started = Date.now();
-    const locked = file !== '' && lockRecord([file]);
+    const locked = file !== '' && !queued?.noWait && lockRecord([file]);
     try
     {
         // While another switch holds the lock a closing word is written all the same, and any other waits to be typed again.

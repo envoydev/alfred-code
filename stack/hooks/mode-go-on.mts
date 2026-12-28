@@ -13,7 +13,6 @@ const require = createRequire(import.meta.url);
 const NAMED_MAX = 160;
 const WAITING_RE = /^Waiting for your approval:[ \t]*(\S.*)$/;
 const FENCE_LINE_RE = /^\s*(?:```|~~~)/;
-const PUT_OFF_MAX = 200;   // past this a message is work with its limits, not a word that puts the work off
 // A close's own labels: the flow they end is done.
 const CLOSE_RE = /^(?:\*\*)?(?:Result|Done|Left for you):/m;
 
@@ -80,9 +79,10 @@ function takesBack(text: string): boolean
 {
     const { heard } = require('./run-words.mts') as typeof import('./run-words.mts');
     const { stopsRun } = require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts');
-    const said = heard(text);
-    return said.stop || (said.standing && text.length <= PUT_OFF_MAX) || TAKEN_BACK_RE.test(text) || CHANGED_MIND_RE.test(text) || stopsRun(text);
+    return heard(text).stop || TAKEN_BACK_RE.test(text) || CHANGED_MIND_RE.test(text) || stopsRun(text);
 }
+// A question asks for no work and takes none back: the run stands as it was.
+const onlyAsks = (text: string): boolean => text.trim().endsWith('?') && !takesBack(text);
 // The wait a reply ends on: its last line, where no code fence holds it.
 function waitingOn(reply: string): string | undefined
 {
@@ -114,7 +114,7 @@ function read(file: string): Seen
         if (!row || row.isSidechain) continue;
         const stop = row.type === 'user' && !row.isMeta && isInterruptRow(row as Parameters<typeof isInterruptRow>[0]);
         // the stop row is no reply of the user's: it ends no flow
-        if (!stop && prelude.flowEndStep(track, row) === 'end') seen.flow = '';
+        if (!stop && prelude.flowEndStep(track, row) === 'end' && !onlyAsks(saidPlain(row))) seen.flow = '';
         if (row.type === 'assistant') { assistant(row, seen); continue; }
         // a word typed during the turn leaves an attachment, never a user row
         const midTurn = row.type === 'attachment';
@@ -128,10 +128,11 @@ function read(file: string): Seen
         if (!typed) continue;
         const flags = prelude.modeFlags(typed);
         if (flags.mode) continue;   // a switch answers nothing and asks for nothing
+        if (!midTurn) { seen.asks.clear(); seen.reply = ''; seen.stopped = false; }
+        if (onlyAsks(typed)) continue;
         const stopped = takesBack(typed);
         if (prelude.runMarkerSkill(flags)) seen.flow = typed;
-        else if (midTurn || stopped) seen.flow = '';
-        if (!midTurn) { seen.asks.clear(); seen.reply = ''; seen.stopped = false; }
+        else if (stopped) seen.flow = '';
         seen.request = stopped ? '' : typed;
         seen.todos = false;
         seen.tasks.clear();

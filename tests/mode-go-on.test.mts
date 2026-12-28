@@ -115,9 +115,11 @@ test('a text the user did not write is no request', () =>
         assert.strictEqual(lineOf([user('rename the module'), row, INTERRUPT], 'on'), words.GO_WORK('rename the module'), name);
 });
 
-test('a mid-turn word is the request, and it ends the flow', () =>
+test('a mid-turn word is the request and leaves the flow open; a stop ends it', () =>
 {
-    assert.strictEqual(lineOf([...FLOW, midTurn('also add tests'), INTERRUPT], 'on'), words.GO_WORK('also add tests'));
+    const flowLine = words.GO_FLOW('/alfred-code:task-solve add a flag');
+    assert.strictEqual(lineOf([...FLOW, midTurn('also add tests'), INTERRUPT], 'on'), flowLine);
+    assert.strictEqual(lineOf([...WORK, midTurn('no, do not delete them, archive them'), INTERRUPT], 'on'), words.GO_WORK('no, do not delete them, archive them'));
     const { w, line } = go([...FLOW, midTurn('stop the run'), said('Stopped.')], 'on');
     assert.strictEqual(line, '');
     assert.ok(!fs.existsSync(String(prelude.runMarkerFile(w.root, w.session))), 'no run marker');
@@ -134,6 +136,20 @@ test('a new request leaves old todos behind, and a stop or a take-back is never 
         assert.strictEqual(lineOf([user(word), INTERRUPT], 'on'), '', word);
         assert.strictEqual(lineOf([...FLOW, user(word), said('OK.')], 'on'), '', word);
     }
+});
+
+test('a question changes no flow, request, todos or tasks', () =>
+{
+    const asked = 'how much time is left?';
+    const flowLine = words.GO_FLOW('/alfred-code:task-solve add a flag');
+    assert.strictEqual(lineOf([...FLOW, midTurn(asked), INTERRUPT], 'on'), flowLine);
+    assert.strictEqual(lineOf([...FLOW, user(asked), said('About an hour.')], 'on'), flowLine);
+    for (const before of [TODOS, TASKS])
+    {
+        assert.strictEqual(lineOf([...before, user(asked), said('About an hour.')], 'on'), words.GO_WORK('rename the module'));
+        assert.strictEqual(lineOf([...before, midTurn(asked), said('About an hour.')], 'on'), words.GO_WORK('rename the module'));
+    }
+    assert.strictEqual(lineOf([...WORK, user(asked), INTERRUPT], 'on'), words.GO_WORK('rename the module'));
 });
 
 test('the wait for approval counts on the last line alone, outside a fence', () =>
