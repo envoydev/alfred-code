@@ -112,8 +112,16 @@ export const cutsQuotes = (text: string): boolean => reader().quotedSpans(text).
 // `keep` false: something in the command may run a message, so it is split too.
 export function splitOutsideMessages(text: string, keep: boolean = true): string[]
 {
-    const spans = reader().quotedSpans(text);
-    const spanAt = (i: number): [number, number] | undefined => spans.find(([from, to]) => from < i && i < to);
+    // The spans never overlap and the separators come in order, so one index that only moves forward finds each one's span. A
+    // search from the first span for every separator takes the square of a long text.
+    const spans = [...reader().quotedSpans(text)].sort(([one], [other]) => one - other);
+    let at = 0;
+    const spanAt = (i: number): [number, number] | undefined =>
+    {
+        while (at < spans.length && (spans[at] as [number, number])[1] <= i) at += 1;
+        const span = spans[at];
+        return span && span[0] < i ? span : undefined;
+    };
     const isMessage = new Map<number, boolean>();
     const parts: string[] = [];
     let last = 0;
