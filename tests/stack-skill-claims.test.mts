@@ -361,3 +361,13 @@ test('update: no cascade ask where no child row changes or the join was just ans
     assert.match(close, /ONE ask names them all[^.]*never one ask per child/);
     assert.match(close, /`<data root>\/variables\.json` as untracked, say once that both are for the project's commit/);
 });
+
+// the lines that answer 'is it live', 'give me the whole text' and 'is the fault there' before an hour of grading
+test('a status answer names its look, a text to copy is whole, and the fault is said before a grade', () =>
+{
+    const rule = read('stack/rules/alfred-interaction.md');
+    assert.match(rule, /A status answer - 'live', 'done', 'correct', 'what is open' - names the look made this turn, else says 'from the notes'/);
+    assert.match(rule, /lists this project's items only/);
+    assert.match(rule, /A text the user will copy is printed whole in a code block, after an edit too/);
+    assert.match(squash(read('stack/skills/mode-output-scoring/SKILL.md')), /answers whether a fault is there, say that in one line before `start` - present, not present or not proven/);
+});
