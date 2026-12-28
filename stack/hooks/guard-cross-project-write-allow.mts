@@ -187,14 +187,20 @@ export function planFolders(kinds: readonly string[]): string[]
 {
     try
     {
-        const { openLines } = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
+        const { namesPlace, openLines } = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
         const lines = openLines(guardCrossProjectWriteState.payload).filter((one) => kinds.includes(one.kind));
         if (!lines.length) return [];
         const ctx = refusalContext();
         const { namedPlace } = require('./away-acts-places.mts') as typeof import('./away-acts-places.mts');
         const { credentialByName } = require('./guard-secret-value-command.mts') as typeof import('./guard-secret-value-command.mts');
-        // The key takes a credential folder the user wrote there; a plan's line opens none.
-        return lines.flatMap((one) => { const said = keyEntry(one.value, ctx); return 'real' in said && !namedPlace(said.real, credentialByName) ? [said.real] : []; });
+        const { GIT_DIR_RE } = require('./away-acts-reads-constants.mts') as typeof import('./away-acts-reads-constants.mts');
+        // The key takes a credential folder the user wrote there; a plan's line opens none, nor one inside its folder.
+        const forbidden = (abs: string): boolean => namedPlace(abs, credentialByName) || GIT_DIR_RE.test(abs);
+        return lines.flatMap((one) =>
+        {
+            const said = keyEntry(one.value, ctx);
+            return 'real' in said && !forbidden(said.real) && !namesPlace(guardCrossProjectWriteState.payload, said.real, forbidden) ? [said.real] : [];
+        });
     }
     catch { return []; }
 }

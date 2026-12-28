@@ -2188,13 +2188,21 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
     size and time were put back reads as clean to git.
     The `Outside:` and `Act:` lines of an approved plan (`away-acts-plan*.mts`): the session's transcript alone opens a
-    line - the person's own pick of an offered `Approve` label on a question that holds it, or a typed yes (a closed set of
-    whole answers, or `open these lines`) under the last text that holds it; a later stop, change or no closes all, and a
-    plan file changed since closes what it no longer holds. An `Outside:` folder passes the key's refusal rule and is no
-    credential place. An `Act:` line is one use of one command, compared as text; `neverOpened` refuses what leaves the
-    machine, loses work, installs, shows a secret or switches a guard off, and whatever it cannot read. Level `high` and the
-    part `permission-park:away-acts` close all of it. LIMITS: a guard reads the whole transcript from the first line that
-    holds such a word; a script an approved command runs is not read.
+    line, and everything outside a closed set closes it: the whole label `Approve` or `Build as planned` picked by the
+    person, or `open these lines` or a go-ahead (`liftsHold`; a bare `yes` or `ok` is none) under the last text that holds
+    it. A refusal word closes all, and so does a rejection with words; an ask that holds a line and is answered otherwise,
+    or rejected, closes that line; any other later message closes the `Act:` lines, unless it is thanks, a go-ahead, a mode
+    command or a word that the user leaves or how far it is (`STAY_WORDS`). Also closed: a rewind past the approval, a plan
+    completed since, a plan file changed to no longer hold the line, 24 hours, and a row of another or a forked session.
+    An `Outside:` folder passes the key's refusal rule and is no credential place or `.git`, nor is such a place inside it
+    (`namesPlace`, by the call's words); a `write` line opens deletes inside its folder. An `Act:` line is one use of one
+    command, compared as text, and earlier transcript calls of that text count as uses; it may name only `rm rmdir mv cp
+    mkdir touch tar sleep cd` and a container's `run start stop restart` or `compose stop` - no script, no path to a
+    program - and `neverOpened` refuses on top what leaves the machine, loses work, installs, shows a secret or switches a
+    guard off; `rm`, `rmdir` and `mv` keep clear of the project, the home folder, a repository and a disk's top. Level
+    `high` and the part `permission-park:away-acts` close all of it. LIMITS: a guard reads the whole transcript from the
+    first line that holds such a word; an alias or a mounted image does what the line does not show; a person who answers
+    in words outside the closed set types `open these lines`; the fork and rewind rows were tried with made-up rows only.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;

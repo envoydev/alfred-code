@@ -1,5 +1,6 @@
-// away-acts-plan-never.mts - the acts no `Act:` line of a plan opens: what leaves the machine, loses work, installs, spends,
-// shows a secret or switches a guard off, and whatever cannot be read whole. Every doubt and every throw reads as such an act.
+// away-acts-plan-never.mts - the acts no `Act:` line of a plan opens. A line names one of a short list of programs, and on top
+// of that nothing that leaves the machine, loses work, installs, spends, shows a secret or switches a guard off, and nothing
+// that cannot be read whole. Every doubt and every throw reads as such an act.
 // A flat hook module by contract (HOOK_MODULES).
 
 import path from 'node:path';
@@ -7,12 +8,13 @@ import { folded, under } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { namedPlace } from './away-acts-places.mts';
 import { GUARD_READS_RE } from './away-acts-prompts-constants.mts';
-import { ACT_GIT, ACT_NAMES, ACT_TEXT_MAX, CODE_RUN_RE, GIT_DIR_RE, INSTALL_WORDS, OUTWARD_TOOLS, PACKAGE_TOOLS, SHELL_NAMES_RE, VERSION_FILE_RE } from './away-acts-reads-constants.mts';
+import { ACT_DOCKER_VERBS, ACT_GIT, ACT_NAMES, ACT_TEXT_MAX, ACT_TOOLS, CODE_RUN_RE, GIT_DIR_RE, INSTALL_WORDS, OUTWARD_TOOLS, PACKAGE_TOOLS, SHELL_NAMES_RE, TAR_RUNS_RE, VERSION_FILE_RE } from './away-acts-reads-constants.mts';
 import type { Part, ReadCtx } from './away-acts-types.mts';
 import { classifyCommand } from './forge.mts';
 import { SWITCH_NAMES } from './guard-config-protection-switches.mts';
 import { criticalKind, unreadRisk } from './guard-web-command-critical.mts';
 import { OUTWARD_RE } from './permission-park-constants.mts';
+import { alwaysAsks, startsSomething } from './run-made.mts';
 import { gitCalls } from './shell-writes.mts';
 
 // Every command of the line: its own, the ones inside its words and the later stages of its pipes.
@@ -33,8 +35,23 @@ export const atHome = (word: string, home: string): string => (word === '~' || w
 
 const nameOf = (part: Part): string => path.basename(part.name || part.rawName).toLowerCase().replace(/\.exe$/, '');
 
-// The word itself, the value of `--flag=value` and what follows the last colon.
-const spellings = (word: string): string[] => [word, ...(word.includes('=') ? [word.slice(word.indexOf('=') + 1)] : []), ...(word.includes(':') ? [word.slice(word.lastIndexOf(':') + 1)] : [])].filter(Boolean);
+// The word itself, the value of `--flag=value` or of an attached `-v<value>`, and each of those before the first colon and
+// after the last.
+const spellings = (word: string): string[] =>
+{
+    const whole = [word, ...(word.includes('=') ? [word.slice(word.indexOf('=') + 1)] : []), ...(/^-[A-Za-z]./.test(word) ? [word.slice(2)] : [])];
+    return whole.flatMap((one) => (one.includes(':') ? [one, one.slice(0, one.indexOf(':')), one.slice(one.lastIndexOf(':') + 1)] : [one])).filter(Boolean);
+};
+
+// A program by its bare name, spelled as listed: no path, no script, no other letter case.
+function listed(part: Part): boolean
+{
+    const name = part.rawName;
+    if (ACT_TOOLS.has(name)) return name !== 'tar' || !part.argv.some((word) => TAR_RUNS_RE.test(word));
+    if (name !== 'docker' && name !== 'podman') return false;
+    const [verb = '', then = ''] = part.argv;
+    return ACT_DOCKER_VERBS.has(verb) || (verb === 'compose' && then === 'stop');
+}
 
 // A word that names a place no line opens: a credential, a version file, a file git or a guard reads. Another user's `~name` is one too.
 const closedPlace = (word: string, cwd: string, ctx: ReadCtx): boolean => spellings(word).some((one) =>
@@ -43,6 +60,7 @@ const closedPlace = (word: string, cwd: string, ctx: ReadCtx): boolean => spelli
     if (one.startsWith('~') && typed === one) return true;
     if (VERSION_FILE_RE.test(typed) || GIT_DIR_RE.test(typed) || GUARD_READS_RE.test(typed.replace(/\\/g, '/'))) return true;
     const abs = path.resolve(cwd, typed);
+    if ([typed, abs].some((file) => alwaysAsks(file) || startsSomething(file))) return true;
     // The account folder and the running plugin's code, whatever their names: the settings, the transcripts and the guards.
     if ([process.env.CLAUDE_CONFIG_DIR, process.env.CLAUDE_PLUGIN_ROOT].some((dir) => dir && (under(folded(abs), folded(path.resolve(dir))) || under(folded(path.resolve(dir)), folded(abs))))) return true;
     return namedPlace(abs, ctx.shared);
@@ -83,7 +101,7 @@ export function neverOpened(command: string, cwd: string, ctx: ReadCtx): boolean
         if (classifyCommand(command, cwd).length) return true;
         const joined = all.map((part) => [part.rawName, ...part.argv, ...part.redirects.map((redirect) => redirect.target)].join(' ')).join(' ');
         if (SWITCH_NAMES.some((pattern) => pattern.test(command) || pattern.test(joined))) return true;
-        return all.some((part) => closedPart(part, ctx));
+        return all.some((part) => !listed(part) || closedPart(part, ctx));
     }
     catch { return true; }
 }

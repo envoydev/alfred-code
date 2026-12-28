@@ -124,14 +124,31 @@ export const OUTSIDE_LINE_RE = /^[ \t]*(?:[-*][ \t]+)?(Outside:[ \t]+(read|write
 export const ACT_LINE_RE = /^[ \t]*(?:[-*][ \t]+)?(Act:[ \t]+(.+)[ \t]+-[ \t]+(\S.*?))[ \t]*$/;
 export const ROOTED_RE = /^(?:\/|~(?:[\\/]|$)|[A-Za-z]:[\\/])/;
 export const CANDIDATE_LINES: readonly string[] = ['Outside: ', 'Act: '];
-// A typed yes is a whole answer of these words, one of the first set among them. The commit gate's YES_WORDS (branch
-// fix/commit-gate-words) is the same kind of set: take that one here once it is in the tree.
+// A line opens on a closed set and closes on everything else: the whole label of the pick, the words that name the lines or a
+// go-ahead (liftsHold).
+export const ACT_APPROVE_LABEL_RE = /^(?:Approve|Build as planned)(?: \(Recommended\))?$/;
 export const OPEN_SAID_RE = /^open these lines\s*\.?$/i;
-export const YES_CORE: ReadonlySet<string> = new Set(['yes', 'y', 'yep', 'yeah', 'ok', 'okay', 'sure', 'agreed', 'approved', 'confirmed', 'proceed', 'go']);
-export const YES_FILL: ReadonlySet<string> = new Set(['ahead', 'do', 'it', 'this', 'that', 'all', 'both', 'everything', 'please', 'now', 'just', 'and', 'build', 'fine', 'good']);
-export const YES_SHAPE_RE = /^[A-Za-z]+(?:[ \t\r\n]*[,.;!]*[ \t\r\n]+[A-Za-z]+)*[ \t]*[.!]*$/;
-// Words that close the lines beside what takenBack reads as a stop or a change.
-export const CLOSE_SAID_RE = /\b(?:don['’]?t|do not|never|stop|cancel|abort|wait|hold (?:off|on)|close (?:the |these )?lines?)\b/i;
+// A go-ahead to a text that says this of its lines opens nothing.
+export const SAID_CLOSED_RE = /\b(?:stays? closed|closed|parked|will not|won['’]t|not (?:run|open|be run))\b/i;
+// Words that close every line, beside what takenBack reads as a stop or a change.
+export const CLOSE_SAID_RE = /\b(?:no|nope|not|don['’]?t|never|stop|cancel|abort|wait|hold (?:off|on)|skip|forget|leave|reject|refuse|deny|decline|revise|close (?:them|it|these|those|(?:the |these )?lines?))\b/i;
+// The only other whole messages that leave an `Act:` line open: thanks, a go-ahead word, and a word that the user leaves or
+// how far it is. No negation, no act and no thing is among them.
+export const STAY_PHRASE_RE = /\b(?:without me|without asking|without stopping|be back)\b/gi;
+export const STAY_WORDS: ReadonlySet<string> = new Set(('i am im ill will going go to away out off leaving gone lunch dinner bed sleep now soon later so want you please keep continue on '
+    + 'work working run running auto yes ok thanks thank until morning tomorrow tonight in for a an hour hours minutes how much many time task tasks is are left remaining what the').split(' '));
+export const STAY_REST_RE = /^[\s\d,.;:!?'’()…-]*$/;
+export const OPEN_FOR_MS = 24 * 3_600_000;
+export const REJECTED_CALL_RE = /\btool use was rejected\b/i;
+
+// What an `Act:` line may name, and nothing else: these programs by their bare name, and a container's start and stop.
+export const ACT_TOOLS: ReadonlySet<string> = new Set(['rm', 'rmdir', 'mv', 'cp', 'mkdir', 'touch', 'tar', 'sleep', 'cd']);
+export const ACT_DOCKER_VERBS: ReadonlySet<string> = new Set(['run', 'start', 'stop', 'restart']);
+export const TAR_RUNS_RE = /^(?:-[A-Za-z]*I|-I.*|--(?:to-command|checkpoint-action|use-compress-program|rsh-command|rmt-command|info-script|new-volume-script|remove-files)(?:=.*)?)$|^[^/]+:/;
+// The programs whose targets must lie clear, and how far a target is searched for a repository.
+export const ACT_REMOVES: ReadonlySet<string> = new Set(['rm', 'rmdir', 'mv']);
+export const REPO_DEPTH = 2;
+export const REPO_LOOK_MAX = 2000;
 
 // The git verbs and the programs of an act no line opens.
 export const ACT_GIT: readonly string[] = ['push', 'merge', 'rebase', 'commit', 'tag', 'checkout', 'restore', 'reset', 'switch', 'clean', 'stash', 'branch', 'worktree', 'update-ref',

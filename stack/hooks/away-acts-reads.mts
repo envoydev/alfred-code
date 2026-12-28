@@ -138,8 +138,8 @@ function programRule(part: Part, call: Call): 'pass' | 'way' | 'stop'
         for (const file of globbed(word, part.cwd) ?? [UNREAD])
         {
             if (file === UNREAD) return 'stop';
-            if (ctx.opened(file)) continue;
-            closed = true;
+            // An opened folder opens no credential place in it, and no folder that holds one.
+            if (!ctx.opened(file)) closed = true;
             if (credentialPlace(file, ctx.shared)) return 'stop';
             if (fs.statSync(file).isDirectory() && folderWalk(file, { include: [], exclude: [], excludeDir: [], follow: true }, ctx, tools) !== 'plain') return 'stop';
         }

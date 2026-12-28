@@ -28,11 +28,11 @@ const text = (body: string): object => ({ type: 'assistant', timestamp: at(), me
 const user = (body: string, more: object = {}): object => ({ type: 'user', timestamp: at(), message: { role: 'user', content: body }, ...more });
 const queued = (body: string, kind = 'human'): object => ({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', prompt: body, origin: { kind } } });
 let calls = 0;
-interface Pick { answer?: string; source?: string; error?: string; notes?: string }
-function ask(question: string, { answer = 'Approve (Recommended)', source = 'user_temporary', error, notes }: Pick = {}): object[]
+interface Pick { answer?: string; source?: string; error?: string; notes?: string; labels?: string[] }
+function ask(question: string, { answer = 'Approve (Recommended)', source = 'user_temporary', error, notes, labels = ['Approve (Recommended)', 'Revise', 'Stop'] }: Pick = {}): object[]
 {
     const id = `toolu_ask_${++calls}`;
-    const options = [{ label: 'Approve (Recommended)' }, { label: 'Revise' }, { label: 'Stop' }];
+    const options = labels.map((label) => ({ label }));
     const result = error === undefined ? { type: 'tool_result', tool_use_id: id, content: 'answered' } : { type: 'tool_result', tool_use_id: id, content: error, is_error: true };
     return [{ type: 'assistant', timestamp: at(), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question, options }] } }] } },
         { type: 'user', timestamp: at(), message: { role: 'user', content: [result] }, permissionDecision: { source },
@@ -90,8 +90,97 @@ test('a plan file holding a new line opens nothing of it', () =>
 
 test('a typed yes over the last text that holds the lines opens them', () =>
 {
-    for (const said of ['yes', 'Yes, build it', 'open these lines', 'Open these lines.', 'ok go ahead', 'approved, do it'])
+    for (const said of ['Yes, build it', 'yes, build it', 'open these lines', 'Open these lines.', 'ok go ahead'])
         assert.deepStrictEqual(open([text(PLAN), user(said)]), BOTH, said);
+});
+
+test('a bare yes or ok opens nothing, nor does a go-ahead to a text that says the lines stay closed', () =>
+{
+    for (const said of ['yes', 'ok', 'yes please', 'approved, do it']) assert.deepStrictEqual(open([text(PLAN), user(said)]), [], said);
+    for (const note of ['I will not run this, it stays closed:', 'This was parked:', 'These stay closed.'])
+        assert.deepStrictEqual(open([text(`${note}\n${PLAN}Fine?`), user('yes, build it')]), [], note);
+});
+
+test('only a whole Approve or Build as planned label opens', () =>
+{
+    const q = `${PLAN}Approve it?`;
+    for (const label of ['Approve', 'Approve (Recommended)', 'Build as planned', 'Build as planned (Recommended)'])
+        assert.deepStrictEqual(open(ask(q, { answer: label, labels: [label, 'Revise'] })), BOTH, label);
+    for (const label of ['Approve without the Act line', 'Approve, lines stay closed', 'Approve only the read', 'Build as planned, minus the delete', 'Approve the plan'])
+        assert.deepStrictEqual(open(ask(q, { answer: label, labels: [label, 'Revise'] })), [], label);
+});
+
+test('a plain no in any words closes, and so does the same question answered otherwise', () =>
+{
+    const q = `${PLAN}Approve it?`;
+    const approved = ask(q);
+    for (const no of ['no deletes please', 'skip the delete', 'forget it', 'leave the old folder', 'not the delete', 'reject', 'close them'])
+        assert.deepStrictEqual(open([...approved, user(no)]), [], no);
+    const read = [BOTH[0]];
+    for (const other of ['go on without the delete', 'is the delete needed?', 'run the tests', 'не удаляй это', 'nein, lass das', '👎', 'yes and drop the old one'])
+    {
+        assert.deepStrictEqual(open([...approved, user(other)]), read, other);
+        assert.deepStrictEqual(open([...approved, queued(other)]), read, `queued ${other}`);
+    }
+    assert.deepStrictEqual(open([...approved, user('leave it')]).filter((line) => line.startsWith('Act')), [], 'leave it');
+    for (const stays of ['thanks', 'ok', 'auto-run on away', '/alfred-code:mode:auto-run on away', 'I am going to lunch', 'continue without me', 'how much time is left?', "I'll be back in 2 hours"])
+        assert.deepStrictEqual(open([...approved, user(stays)]), BOTH, stays);
+    assert.deepStrictEqual(open([...approved, user('run the tests'), text(PLAN), user('open these lines')]), BOTH);
+    assert.deepStrictEqual(open([...approved, ...ask(q, { answer: 'Revise' })]), [], 'asked again, answered Revise');
+    assert.deepStrictEqual(open([...approved, ...ask(q, { error: 'The user doesn\'t want to proceed with this tool use. The tool use was rejected' })]), [], 'a rejected ask, no words');
+    const rejected = (command: string, words = ''): object[] => [
+        { type: 'assistant', timestamp: at(), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_rm', name: 'Bash', input: { command } }] } },
+        { type: 'user', timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_rm', is_error: true,
+            content: `The user doesn't want to proceed with this tool use. The tool use was rejected${words ? ` To tell you how to proceed, the user said:\n${words}` : ''}` }] } }];
+    assert.deepStrictEqual(open([...approved, ...rejected(`rm -rf ${W}/old`)]), read, 'the very command rejected');
+    assert.deepStrictEqual(open([...approved, ...rejected('ls')]), BOTH, 'another call rejected with no words');
+    assert.deepStrictEqual(open([...approved, ...rejected('ls', 'not this folder')]), [], 'rejected with words');
+});
+
+test('an approval is closed by its age, a completed plan, a rewind, another session\'s row and a forked one', () =>
+{
+    const q = `${PLAN}Approve it?`;
+    const old = ask(q).map((row) => ({ ...row, timestamp: new Date(Date.now() - 25 * 3_600_000).toISOString() }));
+    assert.deepStrictEqual(open(old), [], '25 hours');
+    for (const more of [{ sessionId: 'another' }, { forkedFrom: { sessionId: 'x' } }]) assert.deepStrictEqual(open(ask(q).map((row) => ({ ...row, ...more }))), [], JSON.stringify(more));
+    const first = { ...typedRow(30) as object, uuid: 'u0' };
+    const chain = ask(q).map((row, i) => ({ ...row, uuid: `u${i + 1}`, parentUuid: `u${i}` }));
+    assert.deepStrictEqual(open([first, ...chain, user('thanks', { uuid: 'u3', parentUuid: 'u2' })]), BOTH);
+    assert.deepStrictEqual(open([first, ...chain, user('thanks', { uuid: 'u3', parentUuid: 'u0' })]), [], 'a rewind to before the approval');
+    const dir = path.join(root, '.alfred', 'docs', 'work', 'plans', '2026-01-01-done');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '2026-01-01-done.md'), '# Done\n');
+    const rows = ask(q);
+    fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify({ completedAt: new Date().toISOString() }));
+    try { assert.deepStrictEqual(open(rows), [], 'a plan completed since the approval, edited or not'); }
+    finally { fs.rmSync(path.join(root, '.alfred', 'docs', 'work', 'plans'), { recursive: true, force: true }); }
+});
+
+test('a command the transcript already ran has used its line, whatever the use files say', POSIX, () =>
+{
+    const command = `rm -rf ${W}/old`;
+    const ran = (id: string, done = true): object[] => [
+        { type: 'assistant', timestamp: at(), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } },
+        ...(done ? [{ type: 'user', timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } }] : [])];
+    const take = (rows: object[], more: object): boolean => takeAct(payloadOf(rows, more), command, env());
+    const approved = ask(`${PLAN}Approve it?`);
+    assert.strictEqual(take([...approved, ...ran('c1'), ...ran('c2', false)], { hook_event_name: 'PreToolUse', tool_use_id: 'c2' }), false, 'a second call under a new session id');
+    assert.strictEqual(take([...approved, ...ran('c2', false)], { hook_event_name: 'PreToolUse', tool_use_id: 'c2' }), true, 'its own call is no use');
+    assert.strictEqual(take([...approved, ...ran('c2', false)], { hook_event_name: 'PermissionRequest' }), true, 'the prompt of a call with no result yet');
+    assert.strictEqual(take([...ran('c0'), ...approved], { hook_event_name: 'PreToolUse', tool_use_id: 'c3' }), true, 'a call before the approval is none');
+});
+
+test('rm and mv take only places clear of the project, the home folder, a repository and a disk\'s top', POSIX, () =>
+{
+    const holds = fs.mkdtempSync(path.join(w.tmp, 'holds-'));
+    fs.mkdirSync(path.join(holds, 'a', 'b', '.git'), { recursive: true });
+    for (const command of [`rm -rf ${holds}`, `rm -rf ${holds}/a`, `mv ${holds} ${W}/moved`, 'rm -rf /Volumes/Disk/data', 'mv a.txt b.txt', `rm -rf ${W}/old ${root}`])
+    {
+        const payload = payloadOf(ask(`Act: ${command} - x\nApprove it?`), { hook_event_name: 'PermissionRequest' });
+        assert.strictEqual(takeAct(payload, command, env()), false, command);
+    }
+    const fine = `mv ${W}/old ${W}/older`;
+    assert.strictEqual(takeAct(payloadOf(ask(`Act: ${fine} - x\nApprove it?`), { hook_event_name: 'PermissionRequest' }), fine, env()), true, fine);
 });
 
 test('anything else typed, queued or returned by a tool opens nothing', () =>
@@ -118,7 +207,7 @@ test('a later no closes the lines, a later thanks does not, a later yes over the
     for (const fine of ['thanks', 'auto-run on away', 'I am going to lunch']) assert.deepStrictEqual(open([...approved, user(fine)]), BOTH, fine);
     assert.deepStrictEqual(open([...approved, ...ask('Run the tests?', { answer: 'Stop' })]), []);
     assert.deepStrictEqual(open([...approved, ...ask('Run it?', { error: 'The tool use was rejected. To tell you how to proceed, the user said:\nstop' })]), []);
-    assert.deepStrictEqual(open([...approved, user('stop'), text(PLAN), user('yes')]), BOTH);
+    assert.deepStrictEqual(open([...approved, user('stop'), text(PLAN), user('yes, build it')]), BOTH);
 });
 
 test('a transcript that cannot be read, a torn row, level high and the part switched off open nothing', () =>
@@ -227,6 +316,11 @@ test('the acts no line opens', POSIX, () =>
     ]) assert.strictEqual(never(command), true, command);
     process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(w.tmp, 'other-account-'));
     assert.strictEqual(never(`rm -rf ${process.env.CLAUDE_CONFIG_DIR}/projects`), true, 'the account folder under any name');
-    for (const command of [`rm -rf ${W}/old`, 'docker run --rm img', 'rm -rf old', 'docker compose stop', 'node build.js', 'make clean', 'npm run build', 'git add a.txt'])
+    for (const command of ['node build.js', 'make clean', 'npm run build', 'git add a.txt', 'git status', './build.sh', '/bin/rm x', 'RM x', 'env FOO=1 ls', 'python x.py', 'ls',
+        'docker exec c ls', 'docker compose up', 'docker -H h run img', 'docker run -v ~/.ssh:/s x', 'docker run -v~/.ssh:/s x', 'cp x .husky/pre-commit', 'cp x ~/.gitconfig', 'cp x ~/.zshrc',
+        'tar -xf a.tar --to-command=sh', 'tar -cf a.tar -I ./z d', 'tar --checkpoint=1 --checkpoint-action=exec=x -cf a.tar d', 'tar -cf a.tar --remove-files d', 'tar -cf host:/a.tar d'])
+        assert.strictEqual(never(command), true, command);
+    for (const command of [`rm -rf ${W}/old`, 'rm -rf old', 'rmdir d', `mv ${W}/a ${W}/b`, `cp ${W}/a ${W}/b`, 'mkdir -p out', 'touch out/x', 'tar -czf out.tgz d', 'sleep 5', 'cd /tmp && rm -rf x',
+        'docker run --rm img', 'podman start c', 'docker stop c', 'docker restart c', 'docker compose stop'])
         assert.strictEqual(never(command), false, command);
 });

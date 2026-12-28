@@ -110,6 +110,24 @@ test('a read line opens a plain read of its folder, and no write, run or credent
     }, { word: 'present' });
 });
 
+test('a place the line\'s folder may not name is refused inside it too, written or read, and a .git folder opens nothing', POSIX, () =>
+{
+    inWorld(({ W }) => [`Outside: write ${W} - the config`], (w) =>
+    {
+        w.fx.put('work/out-w/.config/gh/hosts.yml', 'x\n');
+        const cfg = `${w.W}/.config`;
+        assert.strictEqual(guards(w, { ...write(`${cfg}/other.txt`), tool_use_id: 'fine' }, next()), '', 'another file of the folder');
+        for (const payload of [write(`${cfg}/gh/hosts.yml`), write(`${w.W}/.env`), bash(`cp a ${cfg}/gh/`), bash(`cd ${cfg} && cp a gh`), bash(`cp a ${cfg}/g*`)])
+            assert.notStrictEqual(guards(w, { ...payload, tool_use_id: 'in' }, next()), '', JSON.stringify(payload));
+        for (const payload of [{ tool_name: 'Grep', tool_input: { pattern: 'x', path: cfg } }, bash(`cat ${cfg}/gh/hosts.yml`)])
+            assert.notStrictEqual(hook(w, WRITE, payload, next()).verdict, 'pass', JSON.stringify(payload));
+    });
+    inWorld(({ R }) => [`Outside: write ${R}/.git - x`], (w) =>
+    {
+        assert.notStrictEqual(guards(w, { ...write(`${w.R}/.git/config`), tool_use_id: 'git' }, next()), '');
+    });
+});
+
 test('an act line passes its command once, and no other spelling of it', POSIX, () =>
 {
     inWorld(({ O }) => [`Act: rm -rf ${O}/old - x`], (w) =>
@@ -204,7 +222,7 @@ test('typing on away and resuming the plan name the lines that are closed here',
         const closed = /Closed in this session: Act: docker run --rm img - added - reply 'open these lines' to open them/;
         const typedOn = hook(w, start, { hook_event_name: 'UserPromptSubmit', prompt: '/alfred-code:mode:auto-run on away' }, next());
         assert.match(typedOn.out, closed, typedOn.said);
-        assert.doesNotMatch(typedOn.out, /Outside: write/);
+        assert.doesNotMatch(typedOn.out, /Outside: write|deletes inside it/);
         const resumed = hook(w, start, bash('node .claude/hooks/plan-status.js resume --plan 2026-01-01-one'), next());
         assert.match(resumed.out, closed, resumed.said);
     });
