@@ -13,15 +13,15 @@ import { folded, under } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { realAhead } from './away-acts-places.mts';
 import { atHome, everyPart, neverOpened } from './away-acts-plan-never.mts';
-import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, REJECTED_CALL_RE, REPO_DEPTH, REPO_LOOK_MAX,
-    ROOTED_RE, SAID_CLOSED_RE, STAY_PHRASE_RE, STAY_REST_RE, STAY_WORDS } from './away-acts-reads-constants.mts';
+import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, FENCE_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, RECURSIVE_COPY_RE, REJECTED_CALL_RE,
+    REPO_DEPTH, REPO_LOOK_MAX, ROOTED_RE, SAID_CLOSED_RE, STAY_PHRASE_RE, STAY_REST_RE, STAY_WORDS, YES_WORDS } from './away-acts-reads-constants.mts';
 import { readCtx } from './away-acts-reads.mts';
 import type { Env, Payload, PlanLine } from './away-acts-types.mts';
 import { liftsHold, takenBack } from './auto-approval-words.mts';
 import { AWAY_NO_COMMITS } from './guard-ungated-commit-away-constants.mts';
 import { answerSource, byUser, fromUser, queuedText } from './hook-prelude-answers.mts';
 import { safeSession } from './hook-prelude-constants.mts';
-import { isSwitchAlone } from './hook-prelude-flags.mts';
+import { isSwitchAlone, modeFlags } from './hook-prelude-flags.mts';
 import { rootOfCall } from './hook-prelude-host.mts';
 import { askTimedOut, isTypedCandidate, rejectedWords, rowOf, tsOfRow, typedRowText } from './hook-prelude-transcript.mts';
 import type { Row } from './hook-prelude-types.mts';
@@ -49,8 +49,13 @@ export function planLinesIn(text: string): PlanLine[]
 
 const same = (a: PlanLine, b: PlanLine): boolean => a.kind === b.kind && a.value === b.value && a.why === b.why;
 
-// The words that name the lines, or a go-ahead.
-const saysYes = (said: string): boolean => OPEN_SAID_RE.test(said.trim()) || liftsHold(said);
+// The words that name the lines, or a go-ahead in the words of YES_WORDS alone.
+function saysYes(said: string): boolean
+{
+    if (OPEN_SAID_RE.test(said.trim())) return true;
+    const words = said.toLowerCase().match(/\p{L}+/gu) ?? [];
+    return words.every((word) => YES_WORDS.has(word)) && STAY_REST_RE.test(said.replace(/\p{L}+/gu, ' ')) && liftsHold(said);
+}
 
 // Words that close every line.
 const refuses = (said: string): boolean => CLOSE_SAID_RE.test(said.replace(STAY_PHRASE_RE, ' ')) || AWAY_NO_COMMITS.test(said) || takenBack(said, 'plan') !== '';
@@ -58,7 +63,9 @@ const refuses = (said: string): boolean => CLOSE_SAID_RE.test(said.replace(STAY_
 // A whole message that leaves an `Act:` line open: a go-ahead, a mode command, or thanks and a word that the user leaves.
 function stays(said: string): boolean
 {
-    if (saysYes(said) || isSwitchAlone(said)) return true;
+    // a switch alone leaves a line open only where it turns auto-run on
+    if (isSwitchAlone(said)) return modeFlags(said).autoRun === 'on';
+    if (saysYes(said)) return true;
     const rest = said.replace(STAY_PHRASE_RE, ' ');
     const words = rest.toLowerCase().replace(/['’]/g, '').match(/\p{L}+/gu) ?? [];
     if (!words.every((word) => STAY_WORDS.has(word)) || (!words.length && rest === said)) return false;
@@ -72,7 +79,7 @@ interface Asked { question: string; labels: string[] }
 // `pos` is the row's place among the rows read, `at` its time.
 interface Approved { line: PlanLine; at: number; pos: number }
 interface Ran { command: string; pos: number; done: boolean }
-interface Seen { open: Approved[]; text: string; calls: Map<string, Asked[]>; ran: Map<string, Ran>; rows: Map<string, number>; pos: number }
+interface Seen { open: Approved[]; text: string; textPos: number; calls: Map<string, Asked[]>; ran: Map<string, Ran>; rows: Map<string, number>; pos: number }
 
 // One question or text is one approval: a line written twice in it is two uses, and approved again it is not more.
 const addLines = (seen: Seen, lines: PlanLine[], at: number): void =>
@@ -132,6 +139,23 @@ function answered(row: Row, seen: Seen): void
     }
 }
 
+// The text's rows outside every code fence; a fence left open takes the rest.
+function unfenced(text: string): string
+{
+    let fenced = false;
+    return text.split('\n').filter((row) => { if (FENCE_RE.test(row)) { fenced = !fenced; return false; } return !fenced; }).join('\n');
+}
+
+// A message of the person's hangs from a parent row: one with none, or older than an approval or the last text, was typed
+// after a rewind to before them.
+function rewound(row: Row, seen: Seen): void
+{
+    if (row.parentUuid === undefined) return;
+    const from = typeof row.parentUuid === 'string' ? seen.rows.get(row.parentUuid) ?? -1 : -1;
+    if (seen.open.some((one) => one.pos > from)) seen.open = [];
+    if (seen.textPos > from) seen.text = '';
+}
+
 // Whether a text says of its own lines that they stay closed or were parked.
 const saysClosed = (text: string): boolean => SAID_CLOSED_RE.test(text.split('\n').filter((row) => !planLinesIn(row).length).join('\n'));
 
@@ -145,7 +169,7 @@ function readRow(row: Row, seen: Seen): void
     {
         const blocks = blocksOf(row);
         const text = blocks.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n');
-        if (text.trim()) seen.text = text;
+        if (text.trim()) { seen.text = text; seen.textPos = seen.pos; }
         for (const b of blocks)
         {
             if (b.type === 'tool_use' && b.name === 'Bash') seen.ran.set(String(b.id), { command: String(b.input?.command ?? '').trim(), pos: seen.pos, done: false });
@@ -157,13 +181,13 @@ function readRow(row: Row, seen: Seen): void
     }
     if (row.type !== 'user') return;
     if (blocksOf(row).some((b) => b.type === 'tool_result')) return answered(row, seen);
-    const said = fromUser(row) ? typedRowText(row) : '';
+    if (!fromUser(row) || row.isCompactSummary) return;
+    rewound(row, seen);   // before the look at the words: an image alone is a message too
+    const said = typedRowText(row);
     if (!said) return;
-    // A message that hangs from a row older than an approval was typed after a rewind to before it.
-    if (typeof row.parentUuid === 'string') { const from = seen.rows.get(row.parentUuid) ?? -1; if (seen.open.some((one) => one.pos > from)) seen.open = []; }
     if (saysYes(said))
     {
-        const lines = planLinesIn(seen.text);
+        const lines = planLinesIn(unfenced(seen.text));
         if (lines.length && (OPEN_SAID_RE.test(said.trim()) || !saysClosed(seen.text))) addLines(seen, lines, tsOfRow(row));
     }
     else heard(seen, said);
@@ -176,7 +200,7 @@ function proved(file: string, session: string): Pick<Seen, 'open' | 'ran'>
 {
     const bytes = fs.readFileSync(file);
     const found = CANDIDATE_LINES.map((word) => bytes.indexOf(word)).filter((at) => at >= 0);
-    const seen: Seen = { open: [], text: '', calls: new Map(), ran: new Map(), rows: new Map(), pos: 0 };
+    const seen: Seen = { open: [], text: '', textPos: 0, calls: new Map(), ran: new Map(), rows: new Map(), pos: 0 };
     if (!found.length) return seen;
     // From the first row that holds a line: no row before it can open one.
     let at = bytes.lastIndexOf(10, Math.min(...found)) + 1;
@@ -192,7 +216,7 @@ function proved(file: string, session: string): Pick<Seen, 'open' | 'ran'>
         {
             if (!row.forkedFrom && (!row.sessionId || row.sessionId === session)) readRow(row, seen);
         }
-        else if (isTypedCandidate(line) || line.includes('"queued_command"') || line.includes('"answers"')) { seen.open = []; seen.text = ''; }
+        else if (isTypedCandidate(line) || line.includes('"queued_command"') || line.includes('"answers"') || line.includes('"is_error":true')) { seen.open = []; seen.text = ''; }
         else   // a result too long to parse still ends its call
         {
             const ran = seen.ran.get(/"tool_use_id"\s*:\s*"([^"]+)"/.exec(line.subarray(0, 4096).toString('utf8'))?.[1] ?? '');
@@ -216,7 +240,8 @@ function plansNow(root: string, env: Env): { open: { lines: PlanLine[]; changed:
                 const done = (JSON.parse(fs.readFileSync(path.join(plan.dir, 'status.json'), 'utf8')) as { completedAt?: unknown }).completedAt;
                 if (done) { completed = Math.max(completed, Date.parse(String(done)) || Date.now()); continue; }
             }
-            catch { /* no status yet: the plan is open */ }
+            // no status yet: the plan is open. One that is there and does not parse may say anything, so all is closed
+            catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') completed = Infinity; }
         }
         open ??= { lines: planLinesIn(fs.readFileSync(plan.md, 'utf8')), changed: fs.statSync(plan.md).mtimeMs };
     }
@@ -317,8 +342,9 @@ function promptUse(uses: string[]): boolean
 
 // Whether a call names, inside a folder a line opens, a place the line itself may not name. A word is read against the
 // call's folder and against the line's (a `cd` into it), a glob by what its folder holds. A command with an expansion, a
-// throw, or a glob over a folder too wide to read counts as naming one.
-export function namesPlace(payload: Payload, folder: string, forbidden: (abs: string) => boolean): boolean
+// throw, or a glob over a folder too wide to read counts as naming one. `whole` judges a named folder by all it holds, for
+// a line or a tool that only reads; a recursive `cp` is judged by the top of each source folder.
+export function namesPlace(payload: Payload, folder: string, forbidden: (abs: string) => boolean, whole = true): boolean
 {
     try
     {
@@ -332,8 +358,10 @@ export function namesPlace(payload: Payload, folder: string, forbidden: (abs: st
         const inside = (file: string): boolean => under(folded(realAhead(file)), folded(folder));
         // A folder the call names is a base too: the command may move there first.
         const named = words.map((word) => path.resolve(cwd, atHome(word, home))).filter((dir) => inside(dir) && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
-        // A folder the call names whole, to search or to copy, is refused where such a place lies in it.
-        if (named.some((dir) => holds(dir, (at, entries) => entries.some((entry) => forbidden(path.join(at, entry.name)))))) return true;
+        // A folder the call reads whole is refused where such a place lies in it.
+        if ((whole || input.pattern !== undefined) && named.some((dir) => holds(dir, (at, entries) => entries.some((entry) => forbidden(path.join(at, entry.name)))))) return true;
+        if (RECURSIVE_COPY_RE.test(command) && words.map((word) => path.resolve(cwd, atHome(word, home))).some((dir) => !inside(dir)
+            && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() && fs.readdirSync(dir).some((name) => forbidden(path.join(dir, name))))) return true;
         return words.some((word) => [cwd, folder, ...named].some((base) =>
         {
             const file = path.resolve(base, atHome(word, home));
@@ -363,7 +391,18 @@ function holds(folder: string, found: (dir: string, entries: fs.Dirent[]) => boo
     };
     return look(folder, REPO_DEPTH);
 }
-const holdsRepo = (folder: string): boolean => holds(folder, (_dir, entries) => entries.some((entry) => entry.name === '.git'));
+// A `.git` folder or file, or a bare repository's HEAD beside its objects.
+const repoAt = (names: readonly string[]): boolean => names.includes('.git') || (names.includes('HEAD') && names.includes('objects'));
+const holdsRepo = (folder: string): boolean => holds(folder, (_dir, entries) => repoAt(entries.map((entry) => entry.name)));
+// Whether a folder above the path is a repository.
+function inRepo(file: string): boolean
+{
+    for (let dir = path.dirname(file); ; dir = path.dirname(dir))
+    {
+        if (repoAt(['.git', 'HEAD', 'objects'].filter((name) => fs.existsSync(path.join(dir, name))))) return true;
+        if (dir === path.dirname(dir)) return false;
+    }
+}
 
 // Whether every path the command names lies clear of the project and of the home folder: outside both, holding neither, no
 // folder at the top of a disk and no repository. `only` narrows the look to the commands of these names. For the delete
@@ -385,7 +424,7 @@ export function removesOutside(payload: Payload, command: string, env: Env = pro
             const names = lands.split(path.sep).filter(Boolean);
             // macOS mounts a disk under /Volumes, so a folder right under one is at its top.
             return names.length > (names[0]?.toLowerCase() === 'volumes' ? 3 : 2) && !under(folded(lands), folded(project))
-                && !held.some((one) => under(folded(one), folded(lands))) && !holdsRepo(lands);
+                && !held.some((one) => under(folded(one), folded(lands))) && !inRepo(lands) && !holdsRepo(lands);
         }));
     }
     catch { return false; }

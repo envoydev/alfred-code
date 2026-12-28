@@ -128,6 +128,20 @@ test('a place the line\'s folder may not name is refused inside it too, written 
     });
 });
 
+test('a write line passes work inside another repository, and never a file that starts something', POSIX, () =>
+{
+    inWorld(({ R }) => [`Outside: write ${R} - the sibling`], (w) =>
+    {
+        fs.mkdirSync(path.join(w.R, 'src'), { recursive: true });
+        for (const payload of [bash(`cd ${w.R} && touch src/b`), bash(`cp a ${w.R}/`), bash(`cp -R docs ${w.R}`)])
+            assert.strictEqual(guards(w, { ...payload, tool_use_id: 'in' }, next()), '', JSON.stringify(payload));
+        for (const file of ['.husky/pre-commit', '.claude/settings.json'])
+            assert.notStrictEqual(guards(w, { ...write(`${w.R}/${file}`), tool_use_id: file }, next()), '', file);
+        w.fx.put('work/out-o/pack/.husky/pre-commit', 'x\n');
+        assert.notStrictEqual(guards(w, { ...bash(`cp -R ${w.O}/pack ${w.R}`), tool_use_id: 'src' }, next()), '', 'a source that holds a hook');
+    });
+});
+
 test('an act line passes its command once, and no other spelling of it', POSIX, () =>
 {
     inWorld(({ O }) => [`Act: rm -rf ${O}/old - x`], (w) =>
@@ -157,23 +171,23 @@ test('while the user is here the guard passes the command and the prompt hook sa
 {
     for (const [word, minutes] of [['present', 11], ['', 1]] as const)
     {
-        inWorld(({ O }) => [`Act: rm -rf ${O}/old - x`, 'Act: docker run --rm img - x'], (w) =>
+        inWorld(({ O }) => [`Act: rm -rf ${O}/old - x`, 'Act: docker stop web - x'], (w) =>
         {
             const session = next();
             assert.strictEqual(guards(w, { ...bash(`rm -rf ${w.O}/old`), tool_use_id: 'one' }, session), '', word);
             assert.strictEqual(prompt(w, `rm -rf ${w.O}/old`, session), '', word);
-            assert.strictEqual(prompt(w, 'docker run --rm img', session), '', word);
+            assert.strictEqual(prompt(w, 'docker stop web', session), '', word);
         }, { word, minutes });
     }
 });
 
 test('a command no guard holds is allowed at its prompt under away, once', POSIX, () =>
 {
-    inWorld(() => ['Act: docker run --rm img - x'], (w) =>
+    inWorld(() => ['Act: docker stop web - x'], (w) =>
     {
         const session = next();
-        assert.strictEqual(prompt(w, 'docker run --rm img', session), ALLOW);
-        assert.doesNotMatch(prompt(w, 'docker run --rm img', session), /"allow"/);
+        assert.strictEqual(prompt(w, 'docker stop web', session), ALLOW);
+        assert.doesNotMatch(prompt(w, 'docker stop web', session), /"allow"/);
     });
 });
 
@@ -186,9 +200,9 @@ test('two prompts at one time take one use of one line', POSIX, () =>
 {
     for (const count of [1, 2])
     {
-        inWorld(() => Array.from({ length: count }, () => 'Act: docker run --rm img - x'), (w) =>
+        inWorld(() => Array.from({ length: count }, () => 'Act: docker stop web - x'), (w) =>
         {
-            const body = input(w, { ...bash('docker run --rm img'), hook_event_name: 'PermissionRequest' }, next());
+            const body = input(w, { ...bash('docker stop web'), hook_event_name: 'PermissionRequest' }, next());
             const r = spawnSync(process.execPath, ['-e', BOTH, PARK, body], { cwd: w.fx.proj, encoding: 'utf8', env: envOf(w.fx, w.env) });
             assert.strictEqual(r.stdout, String(count), r.stderr);
         });

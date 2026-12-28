@@ -6,9 +6,9 @@
 import path from 'node:path';
 import { folded, under } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
-import { namedPlace } from './away-acts-places.mts';
+import { namedPlace, realAhead } from './away-acts-places.mts';
 import { GUARD_READS_RE } from './away-acts-prompts-constants.mts';
-import { ACT_DOCKER_VERBS, ACT_GIT, ACT_NAMES, ACT_TEXT_MAX, ACT_TOOLS, CODE_RUN_RE, GIT_DIR_RE, INSTALL_WORDS, OUTWARD_TOOLS, PACKAGE_TOOLS, SHELL_NAMES_RE, TAR_RUNS_RE, VERSION_FILE_RE } from './away-acts-reads-constants.mts';
+import { ACT_BARRED_RE, ACT_DOCKER_VERBS, ACT_ESCAPE_RE, ACT_FLAGS, ACT_GIT, ACT_NAMES, ACT_TEXT_MAX, CODE_RUN_RE, CONTAINER_NAME_RE, GIT_DIR_RE, INSTALL_WORDS, OUTWARD_TOOLS, PACKAGE_TOOLS, SHELL_NAMES_RE, VERSION_FILE_RE } from './away-acts-reads-constants.mts';
 import type { Part, ReadCtx } from './away-acts-types.mts';
 import { classifyCommand } from './forge.mts';
 import { SWITCH_NAMES } from './guard-config-protection-switches.mts';
@@ -43,14 +43,28 @@ const spellings = (word: string): string[] =>
     return whole.flatMap((one) => (one.includes(':') ? [one, one.slice(0, one.indexOf(':')), one.slice(one.lastIndexOf(':') + 1)] : [one])).filter(Boolean);
 };
 
-// A program by its bare name, spelled as listed: no path, no script, no other letter case.
+// A program by its bare name, spelled as listed: no path, no script, no other letter case, no flag but its own.
 function listed(part: Part): boolean
 {
     const name = part.rawName;
-    if (ACT_TOOLS.has(name)) return name !== 'tar' || !part.argv.some((word) => TAR_RUNS_RE.test(word));
+    const flags = ACT_FLAGS.get(name);
+    if (flags)
+    {
+        const end = name === 'rm' && part.argv.includes('--') ? part.argv.indexOf('--') : part.argv.length;
+        return part.argv.slice(0, end).every((word) => !word.startsWith('-') || flags.test(word));
+    }
     if (name !== 'docker' && name !== 'podman') return false;
-    const [verb = '', then = ''] = part.argv;
-    return ACT_DOCKER_VERBS.has(verb) || (verb === 'compose' && then === 'stop');
+    const [verb = '', ...words] = part.argv;
+    if (verb === 'compose') return words.length === 1 && words[0] === 'stop';
+    if (!ACT_DOCKER_VERBS.has(verb)) return false;
+    let named = 0;
+    for (let i = 0; i < words.length; i++)
+    {
+        if (words[i] === '-t' || words[i] === '--time') { if (!/^\d+$/.test(words[++i] ?? '')) return false; }
+        else if (CONTAINER_NAME_RE.test(words[i] as string)) named++;
+        else return false;
+    }
+    return named > 0;
 }
 
 // A word that names a place no line opens: a credential, a version file, a file git or a guard reads. Another user's `~name` is one too.
@@ -60,10 +74,11 @@ const closedPlace = (word: string, cwd: string, ctx: ReadCtx): boolean => spelli
     if (one.startsWith('~') && typed === one) return true;
     if (VERSION_FILE_RE.test(typed) || GIT_DIR_RE.test(typed) || GUARD_READS_RE.test(typed.replace(/\\/g, '/'))) return true;
     const abs = path.resolve(cwd, typed);
-    if ([typed, abs].some((file) => alwaysAsks(file) || startsSomething(file))) return true;
-    // The account folder and the running plugin's code, whatever their names: the settings, the transcripts and the guards.
-    if ([process.env.CLAUDE_CONFIG_DIR, process.env.CLAUDE_PLUGIN_ROOT].some((dir) => dir && (under(folded(abs), folded(path.resolve(dir))) || under(folded(path.resolve(dir)), folded(abs))))) return true;
-    return namedPlace(abs, ctx.shared);
+    // The account folders and the running plugin's code, whatever their names: the settings, the transcripts and the guards.
+    const kept = [path.join(ctx.home, '.claude'), process.env.CLAUDE_CONFIG_DIR, process.env.CLAUDE_PLUGIN_ROOT].filter(Boolean).map((dir) => folded(realAhead(path.resolve(dir as string))));
+    // As typed and where it lands: a link on the way changes what is reached.
+    return [abs, realAhead(abs)].some((file) => alwaysAsks(file) || startsSomething(file) || GIT_DIR_RE.test(file) || namedPlace(file, ctx.shared)
+        || kept.some((dir) => under(folded(file), dir) || under(dir, folded(file)))) || alwaysAsks(typed) || startsSomething(typed);
 });
 
 function closedPart(part: Part, ctx: ReadCtx): boolean
@@ -91,7 +106,8 @@ export function neverOpened(command: string, cwd: string, ctx: ReadCtx): boolean
 {
     try
     {
-        if (!command.trim() || command.length > ACT_TEXT_MAX) return true;
+        if (!command.trim() || command.length > ACT_TEXT_MAX || ACT_BARRED_RE.test(command.trim())) return true;
+        if (process.platform !== 'win32' && ACT_ESCAPE_RE.test(command)) return true;
         if (criticalKind(command) !== null || unreadRisk(command)) return true;
         const parts = partsOf(command, cwd);
         if (!parts) return true;

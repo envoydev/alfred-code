@@ -170,16 +170,16 @@ test('a command the transcript already ran has used its line, whatever the use f
     assert.strictEqual(take([...ran('c0'), ...approved], { hook_event_name: 'PreToolUse', tool_use_id: 'c3' }), true, 'a call before the approval is none');
 });
 
-test('rm and mv take only places clear of the project, the home folder, a repository and a disk\'s top', POSIX, () =>
+test('rm takes only places clear of the project, the home folder, a repository and a disk\'s top', POSIX, () =>
 {
     const holds = fs.mkdtempSync(path.join(w.tmp, 'holds-'));
     fs.mkdirSync(path.join(holds, 'a', 'b', '.git'), { recursive: true });
-    for (const command of [`rm -rf ${holds}`, `rm -rf ${holds}/a`, `mv ${holds} ${W}/moved`, 'rm -rf /Volumes/Disk/data', 'mv a.txt b.txt', `rm -rf ${W}/old ${root}`])
+    for (const command of [`rm -rf ${holds}`, `rm -rf ${holds}/a`, 'rm -rf /Volumes/Disk/data', 'rm a.txt', `rm -rf ${W}/old ${root}`])
     {
         const payload = payloadOf(ask(`Act: ${command} - x\nApprove it?`), { hook_event_name: 'PermissionRequest' });
         assert.strictEqual(takeAct(payload, command, env()), false, command);
     }
-    const fine = `mv ${W}/old ${W}/older`;
+    const fine = `rm -rf ${W}/old`;
     assert.strictEqual(takeAct(payloadOf(ask(`Act: ${fine} - x\nApprove it?`), { hook_event_name: 'PermissionRequest' }), fine, env()), true, fine);
 });
 
@@ -320,7 +320,87 @@ test('the acts no line opens', POSIX, () =>
         'docker exec c ls', 'docker compose up', 'docker -H h run img', 'docker run -v ~/.ssh:/s x', 'docker run -v~/.ssh:/s x', 'cp x .husky/pre-commit', 'cp x ~/.gitconfig', 'cp x ~/.zshrc',
         'tar -xf a.tar --to-command=sh', 'tar -cf a.tar -I ./z d', 'tar --checkpoint=1 --checkpoint-action=exec=x -cf a.tar d', 'tar -cf a.tar --remove-files d', 'tar -cf host:/a.tar d'])
         assert.strictEqual(never(command), true, command);
-    for (const command of [`rm -rf ${W}/old`, 'rm -rf old', 'rmdir d', `mv ${W}/a ${W}/b`, `cp ${W}/a ${W}/b`, 'mkdir -p out', 'touch out/x', 'tar -czf out.tgz d', 'sleep 5', 'cd /tmp && rm -rf x',
-        'docker run --rm img', 'podman start c', 'docker stop c', 'docker restart c', 'docker compose stop'])
+    for (const command of [`cp ${W}/a ${W}/b`, `mv ${W}/a ${W}/b`, 'tar -czf out.tgz d', 'cd /tmp && rm -rf x', 'docker run --rm img', 'rm -rf x > y', 'rm -rf x 2>/dev/null', 'rm -rf x &', 'rm -rf x | cat',
+        'rm -rf x || touch y', 'rm *.log', 'rm a?', 'rm {a,b}', 'rm $X', 'rm x\ntouch y', 'rm --rec x', 'rm --recursi x', 'rm -i x', 'mkdir -m 777 x', 'mkdir --parents x', 'touch -r a b', 'sleep -h',
+        'rmdir --ignore-fail-on-non-empty d', 'docker stop --signal=KILL c', 'docker stop -s KILL c', 'docker stop a/b', 'docker stop', 'docker start -a c', 'docker compose -f x stop', 'docker compose stop web -v', 'docker compose start'])
+        assert.strictEqual(never(command), true, command);
+    for (const command of [`rm -rf ${W}/old`, 'rm -rf old', 'rm -r -f -v -d -- -x', 'rm --recursive --force --verbose --dir x', 'rmdir d', 'rmdir -p a/b', 'mkdir -p -v out', 'touch out/x', 'sleep 5',
+        'rm -rf a && mkdir -p b; touch c', 'podman start c', 'docker stop web', 'docker stop -t 5 web db_1', 'docker restart --time 2 web.x', 'docker compose stop', 'podman compose stop'])
         assert.strictEqual(never(command), false, command);
+});
+
+test('a typed yes opens by a closed set of words, and none inside a code fence', () =>
+{
+    for (const said of ['go ahead', 'ok go ahead', 'yes, build it', 'go ahead please'])
+        assert.deepStrictEqual(open([text(PLAN), user(said)]), BOTH, said);
+    for (const said of ['go ahead with no deletes', 'go ahead with only the read', 'go ahead, carefully', 'ok go ahead 👎 delete nothing'])
+        assert.deepStrictEqual(open([text(PLAN), user(said)]), [], said);
+    for (const note of ['This was refused:', 'Blocked:', 'Not done:', 'Skipped:', 'Left for you:'])
+        assert.deepStrictEqual(open([text(`${note}\n${PLAN}Fine?`), user('yes, build it')]), [], note);
+    for (const fence of ['```', '~~~'])
+    {
+        assert.deepStrictEqual(open([text(`The line looks like this:\n${fence}\n${PLAN}${fence}\nBuild it?`), user('yes, build it')]), [], fence);
+        assert.deepStrictEqual(open([text(`Open fence:\n${fence}\n${PLAN}`), user('open these lines')]), [], `${fence} unclosed`);
+        assert.deepStrictEqual(open([text(`${fence}\nx\n${fence}\n${PLAN}`), user('open these lines')]), BOTH, `${fence} closed before`);
+    }
+});
+
+test('fewer words leave a line open, and auto-run off closes all', () =>
+{
+    const approved = ask(`${PLAN}Approve it?`);
+    for (const stays of ['auto-run on away', 'auto-run on', 'I am going to lunch', 'continue without me', 'how much time is left?', 'thanks'])
+        assert.deepStrictEqual(open([...approved, user(stays)]), BOTH, stays);
+    for (const other of ['later', 'until tomorrow', 'I am out', 'keep going tonight', 'off to lunch', 'I want to leave', 'scoring on'])
+        assert.deepStrictEqual(open([...approved, user(other)]).filter((line) => line.startsWith('Act')), [], other);
+    for (const off of ['auto-run off', '/alfred-code:mode:auto-run off']) assert.deepStrictEqual(open([...approved, user(off)]), [], off);
+});
+
+test('a rewind closes by a row with no text or no parent, and takes the last text with it', () =>
+{
+    const q = `${PLAN}Approve it?`;
+    const first = { ...typedRow(30) as object, uuid: 'u0', parentUuid: null };
+    const chain = ask(q).map((row, i) => ({ ...row, uuid: `u${i + 1}`, parentUuid: `u${i}` }));
+    assert.deepStrictEqual(open([first, ...chain]), BOTH);
+    assert.deepStrictEqual(open([first, ...chain, user('thanks', { uuid: 'n', parentUuid: null })]), [], 'a null parent past the first row');
+    const image = (parent: string | null): object => ({ type: 'user', uuid: 'i', parentUuid: parent, timestamp: at(), message: { role: 'user', content: [{ type: 'image', source: {} }] } });
+    assert.deepStrictEqual(open([first, ...chain, image('u0')]), [], 'an image alone');
+    assert.deepStrictEqual(open([first, ...chain, image('u2')]), BOTH, 'an image in its place');
+    const said = { ...text(PLAN) as object, uuid: 't1', parentUuid: 'u0' };
+    assert.deepStrictEqual(open([first, said, user('yes, build it', { uuid: 'n', parentUuid: 't1' })]), BOTH);
+    assert.deepStrictEqual(open([first, said, user('yes, build it', { uuid: 'n', parentUuid: 'u0' })]), [], 'the text was rewound past');
+});
+
+test('a torn error row and a status file that does not parse close all', () =>
+{
+    const q = `${PLAN}Approve it?`;
+    const torn = payloadOf(ask(q));
+    fs.appendFileSync(torn.transcript_path as string, '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","is_error":true,"content":"The user');
+    assert.deepStrictEqual(openLines(torn, env()), []);
+    const dir = path.join(root, '.alfred', 'docs', 'work', 'plans', '2026-01-01-bad');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '2026-01-01-bad.md'), '# Bad\n');
+    fs.writeFileSync(path.join(dir, 'status.json'), '{"completedAt": ');
+    try { assert.deepStrictEqual(open(ask(q)), []); }
+    finally { fs.rmSync(path.join(root, '.alfred', 'docs', 'work', 'plans'), { recursive: true, force: true }); }
+});
+
+test('a delete reaches nothing in or of a repository, the account folder or a link into a credential place', POSIX, () =>
+{
+    const repo = fs.mkdtempSync(path.join(w.tmp, 'repo-'));
+    fs.mkdirSync(path.join(repo, '.git'));
+    fs.mkdirSync(path.join(repo, 'src'));
+    const linked = fs.mkdtempSync(path.join(w.tmp, 'linked-'));
+    fs.writeFileSync(path.join(linked, '.git'), 'gitdir: /elsewhere\n');
+    const bare = fs.mkdtempSync(path.join(w.tmp, 'bare-'));
+    fs.mkdirSync(path.join(bare, 'x', 'objects'), { recursive: true });
+    fs.writeFileSync(path.join(bare, 'x', 'HEAD'), 'ref: x\n');
+    fs.mkdirSync(path.join(W, 'aside'), { recursive: true });
+    fs.mkdirSync(path.join(w.tmp, 'keys', '.ssh'), { recursive: true });
+    fs.symlinkSync(path.join(w.tmp, 'keys', '.ssh'), path.join(W, 'aside', 'link'));
+    const take = (command: string): boolean => takeAct(payloadOf(ask(`Act: ${command} - x\nApprove it?`), { hook_event_name: 'PermissionRequest' }), command, env());
+    delete process.env.CLAUDE_CONFIG_DIR;
+    for (const command of [`rm -rf ${repo}/src`, `rm ${repo}/src/a`, `rm -rf ${linked}/a`, `rm -rf ${bare}`, `rm -rf ${bare}/x`, `rm -rf ${bare}/x/objects`,
+        `rm -rf ${process.env.HOME}/.claude/projects`, `rm ${W}/aside/link/id`, `touch ${W}/aside/link/id`])
+        assert.strictEqual(take(command), false, command);
+    for (const command of [`rm -rf ${W}/old`, `rmdir ${W}/a`, `mkdir -p ${W}/b`]) assert.strictEqual(take(command), true, command);
 });
