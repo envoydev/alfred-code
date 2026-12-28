@@ -305,8 +305,8 @@ test('a brace word longer than any path is not expanded by the search', async ()
   const { guardSecretValueState } = await import('../stack/hooks/guard-secret-value-state.mts');
   guardSecretValueState.nativePath = (p: unknown) => String(p);
   guardSecretValueState.HOME = top;
-  const word = `${'{a,b}/'.repeat(10000)}.env`;
+  const word = `${'{a,b}/'.repeat(40000)}.env`;
   const started = Date.now();
   unledNames([word], 'cat', [top], new Set(), () => false);
-  assert.ok(Date.now() - started < 200, `${Date.now() - started} ms`);
+  assert.ok(Date.now() - started < 1500, `${Date.now() - started} ms`);
 });

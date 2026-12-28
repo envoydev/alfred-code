@@ -138,7 +138,7 @@ export function loadedWords<S extends Step>(steps: S[], command: string): Array<
   });
 }
 
-const meansSegments =(segments: string[], { parts }: Unled): boolean => {
+const meansSegments = (segments: string[], { parts }: Unled): boolean => {
   const skip = segments.length - parts.length;
   return skip >= 0 && parts.every((re, i) => {
     const at = segments[skip + i] as string;
