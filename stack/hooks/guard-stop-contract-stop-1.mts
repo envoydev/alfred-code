@@ -35,6 +35,10 @@ import { settleAskFixed } from './guard-stop-contract-steps-5.mts';
 import { CLOSE_END_CHARS, CLOSE_WHOLE_CHARS, FLUSH_WAIT_MS } from './guard-stop-contract-turn-constants.mts';
 const require = createRequire(import.meta.url);
 
+// Whether a reply's last words ask something.
+export const endsOnQuestion = (tail: string): boolean => /[?\uff1f\u061f]["')\]\u300d\u300f\uff09]*\s*$/.test(tail.trim())
+  || /\b(which|what|who|where|when|how|should|do you|would you|prefer)\b[^?]{0,120}\?\s*$/i.test(tail.trim());
+
 export function setDefaults(ctx: StopContractContext): void {
   ctx.unattended = () => false;
   ctx.printMode = () => false;     // hook-prelude.mts printMode - a `claude -p` run: nobody can answer an ask
@@ -280,8 +284,7 @@ export function readClose(ctx: StopContractContext): void {
   // decision question ('What's the deploy target?', 'Which one should we go with?') walked
   // straight past it (reproduced). A turn that ends on a question and hands nothing to a tool is
   // the shape the contract is about, whatever words it uses.
-  ctx.endsOnQuestion = /[?\uff1f\u061f]["')\]\u300d\u300f\uff09]*\s*$/.test(ctx.tail.trim())
-    || /\b(which|what|who|where|when|how|should|do you|would you|prefer)\b[^?]{0,120}\?\s*$/i.test(ctx.tail.trim());
+  ctx.endsOnQuestion = endsOnQuestion(ctx.tail);
   // ...but a question ABOUT something already settled, or a rhetorical aside mid-report, is not a
   // stop: require the question to be the turn's last word, which the tests above already encode.
   ctx.closeDone = doneProse(closeWhole);

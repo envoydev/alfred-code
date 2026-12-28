@@ -82,6 +82,31 @@ test('a root 1 in a linked .claude folder is unvouched', { skip: SKIP_LINK }, ()
     assert.deepStrictEqual(inheritedFor(at), { held: 'unvouched', from: '..' });
 });
 
+test('an off typed in the child is the child\'s own: written, said by the status reading, and nothing older turns it on', { skip: SKIP_GIT }, () =>
+{
+    const at = rootAndChild(RUN('1'));
+    const child = at('root/child');
+    const script = `const fs = require('fs'); const p = require(${JSON.stringify(PRELUDE)});
+        const apply = require(${JSON.stringify(path.join(path.dirname(PRELUDE), 'mode-apply.mts'))});
+        const root = ${JSON.stringify(child)};
+        fs.writeFileSync(root + '/t.jsonl', '');
+        const host = (prompt) => ({ payload: { session_id: 'own-off', cwd: root, prompt, transcript_path: root + '/t.jsonl' }, root, prelude: p, ledgerRow() {}, sessionModelId: () => null, stamp: null, markerFile: null });
+        const word = (w) => p.modeFlags('auto-run ' + w);
+        const out = { before: p.autoRunStanding(root) };
+        const off = apply.applySwitch(host('auto-run off'), word('off'), Date.now() - 1000, 'prompt');
+        out.off = off.outcome;
+        out.typed = typeof apply.readQueue(root, 'own-off').typed['auto-run'];
+        out.after = p.autoRunStanding(root);
+        out.older = apply.applySwitch(host('auto-run on away'), word('on away'), Date.now() - 5000, 'queue', { offset: 1, rowAt: 0, text: 'auto-run on away' }).outcome;
+        out.end = p.autoRunStanding(root);
+        process.stdout.write(JSON.stringify(out));`;
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: ACCT };
+    for (const key of Object.keys(env)) if (/^ALFRED_CODE_/.test(key) || key === 'CLAUDE_PROJECT_DIR') delete env[key];
+    const r = spawnSync(process.execPath, ['-e', script], { cwd: child, env: { ...env, CLAUDE_PROJECT_DIR: child }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout), { before: true, off: 'written', typed: 'number', after: false, older: 'older', end: false });
+});
+
 test('a root value that is the number 1 is held 0: the own file\'s bar is the string 1', { skip: SKIP_GIT }, () =>
 {
     const at = rootAndChild(RUN(1));

@@ -51,7 +51,7 @@ import { AUTO_SELF_RE, AUTO_SKILL_RE, BUILTIN_REVIEW, FRONTMATTER_BYTES, HOLD_TO
 import { compactStart, idleVerdict, recordCompaction, writeCompactState } from './guard-fresh-session-start-entry.mts';
 import { skillHeads, autoModeStart, gatedStepHold, typedAfterFiles } from './guard-fresh-session-start-flow.mts';
 import { compactHoldFile, armAskGap, compactHold, armTick, idleGapOffer } from './guard-fresh-session-start-hold.mts';
-import { modePrompt, standingHere, standingFile, lasts, whoIsThere } from './guard-fresh-session-start-mode.mts';
+import { closedHere, modePrompt, standingHere, standingFile, lasts, whoIsThere } from './guard-fresh-session-start-mode.mts';
 import { OTHER_WAY_ASK, OTHER_WAY_ITEM,OWN_LIMIT_LINE, PRESENT_ASKS, PRESENT_OUTWARD } from './mode-words-constants.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planCall, planStatusEngine, askGapArm, tickCall, humanTurn, paysAt } from './guard-fresh-session-start-ticks.mts';
@@ -183,8 +183,10 @@ guardFreshSessionStartState.ASK_GAP = IS_HOLD_CALL && !IS_SKILL_CALL ? askGapArm
 guardFreshSessionStartState.TICK = IS_HOLD_CALL && !IS_SKILL_CALL
   ? tickCall() || (PLAN_CALL && PLAN_CALL.verb === 'done' && PLAN_CALL.task ? { file: PLAN_CALL.md, dir: PLAN_CALL.dir, rel: PLAN_CALL.rel, taskId: String(PLAN_CALL.task) } : null)
   : null;
+// A resumed plan's first text: the lines of it that this session holds no approval of.
+const RESUMED_CLOSED = PLAN_CALL && PLAN_CALL.verb === 'resume' ? closedHere(projectRoot()).trim() : '';
 // The common case - no hold pending - leaves before anything else is read.
-if (IS_HOLD_CALL && !IS_SKILL_CALL && !guardFreshSessionStartState.ASK_GAP && !guardFreshSessionStartState.TICK && !fs.existsSync(compactHoldFile())) process.exit(0);
+if (IS_HOLD_CALL && !IS_SKILL_CALL && !RESUMED_CLOSED && !guardFreshSessionStartState.ASK_GAP && !guardFreshSessionStartState.TICK && !fs.existsSync(compactHoldFile())) process.exit(0);
 if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmit', 'SessionStart', 'PreCompact', 'PostModelSwitch'].includes(guardFreshSessionStartState.EVENT)) process.exit(0);
 
 // The fresh-session arithmetic lives in fresh-session.mts beside this hook, shared with
@@ -239,6 +241,7 @@ if (IS_HOLD_CALL && !IS_SKILL_CALL) {
   if (guardFreshSessionStartState.ASK_GAP) armAskGap();
   compactHold();
   if (guardFreshSessionStartState.TICK) armTick();
+  if (RESUMED_CLOSED) addContext('PreToolUse', RESUMED_CLOSED);
   process.exit(0);
 }
 if (guardFreshSessionStartState.EVENT === 'UserPromptSubmit') {

@@ -6,8 +6,9 @@ import path from 'node:path';
 import { SCORING_UNUSABLE, autoRunNow, compactAt, inheritedAutoFrom, scoringFrom, scoringOnLine, scoringWords, walkLine } from './communication-reminder-modes.mts';
 import { autoLineFor } from './mode-words-constants.mts';
 import { communicationReminderState } from './communication-reminder-state.mts';
-import { SCORING_LEVEL, SCORING_ROUNDS, SCORING_STALL } from './hook-prelude-scoring-constants.mts';
-import type { AgentCap, ModeFlags, ModeSettings, ModesHost, ModesText, ScoringView } from './communication-reminder-types.mts';
+import type { AgentCap, ModeFlags, ModesHost, ModesText, ScoringView } from './communication-reminder-types.mts';
+import type { Applied } from './mode-apply.mts';
+import type { Prelude } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
 
 // An ignored ALFRED_CODE_SCORING_OUTPUTS name is ledgered once per session and name: the names already reported sit in
@@ -28,6 +29,12 @@ function noteIgnored({ prelude, root, ledgerRow }: ModesHost, sid: string | unde
     ledgerRow({ mode: 'probe', kind: 'scoring-outputs-ignored', reason: `probe: ALFRED_CODE_SCORING_OUTPUTS names '${name}', which is no automatic output - ignored`, detail: { name } });
   }
 }
+// A typed switch of this prompt through the one locked writer (mode-apply.mts); this hook switches no run.
+function applyTyped({ prelude, root, ledgerRow }: ModesHost, flags: ModeFlags): Applied {
+  const { applyPrompt } = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
+  const host = { payload: communicationReminderState.payload as Record<string, unknown>, root, prelude: prelude as unknown as Prelude, ledgerRow, sessionModelId: () => null, stamp: null, markerFile: null };
+  return applyPrompt(host, flags, Date.now());
+}
 // The scoring for this prompt: the state the loader's variables give, then the typed switch saved to the mode file (mode
 // commands v2) where the scoring can be switched. A level outside 60 to 100 or a failed save changes nothing (`said`).
 function scoringNow(host: ModesHost, flags: ModeFlags | null, sid: string | undefined): ScoringView | null {
@@ -46,43 +53,38 @@ function scoringNow(host: ModesHost, flags: ModeFlags | null, sid: string | unde
     noteIgnored(host, sid, state.ignored);
     const flag = flags && state.usable && state.copy !== 'user-invocable-only' ? flags.scoring : null;
     if (!flag || !flags) return { ...state, flag };
+    const refusal = (require('./mode-texts.mts') as typeof import('./mode-texts.mts')).scoringRefusal(flags);
+    if (refusal) return { ...state, flag: null, said: refusal };
     const level = flags.level ? Number(flags.level) : null;   // stored canonical: 080 is 80
-    if (level !== null && (level < SCORING_LEVEL.min || level > SCORING_LEVEL.max)) return { ...state, flag: null, said: `[mode] the level is a whole number from ${SCORING_LEVEL.min} to ${SCORING_LEVEL.max} - nothing changed` };
     const rounds = flags.rounds ? Number(flags.rounds) : null;   // stored canonical: 03 is 3
-    if (rounds !== null && (rounds < SCORING_ROUNDS.min || rounds > SCORING_ROUNDS.max)) return { ...state, flag: null, said: `[mode] the rounds are a whole number from ${SCORING_ROUNDS.min} to ${SCORING_ROUNDS.max} - nothing changed` };
     const stall = flags.stall ? Number(flags.stall) : null;   // stored canonical: 03 is 3
-    if (stall !== null && (stall < SCORING_STALL.min || stall > SCORING_STALL.max)) {
-      // `on level 90` reads as stall 90: with an on, no level typed and a number in the level range, name the order the user may have meant.
-      const levelLike = stall >= SCORING_LEVEL.min && stall <= SCORING_LEVEL.max;
-      const order = flag === 'on' && level === null && levelLike ? ' - to set the level, type on <level> level <stall>' : '';
-      return { ...state, flag: null, said: `[mode] the stall is a whole number from ${SCORING_STALL.min} to ${SCORING_STALL.max}${order} - nothing changed` };
-    }
     const end = flags.end === 'level' || flags.end === 'rounds' ? flags.end : null;
     const floor = flag === 'on' && flags.floor === true;
-    const modeSettings = require('./mode-settings.mts') as ModeSettings;
-    const written = modeSettings.writeModes(root, { ALFRED_CODE_SCORING: flag === 'on' ? '1' : '0', ...(level ? { ALFRED_CODE_SCORING_LEVEL: String(level) } : {}), ...(rounds ? { ALFRED_CODE_SCORING_ROUNDS: String(rounds) } : {}),
-      ...(end ? { ALFRED_CODE_SCORING_END: end } : {}), ...(stall ? { ALFRED_CODE_SCORING_STALL: String(stall) } : {}),
-      ALFRED_CODE_SCORING_FLOOR: floor ? '1' : '0' });   // the floor word sets it; any other on or off line clears it
-    if (written.why) return { ...state, flag: null, said: `[mode] scoring could not be saved: ${modeSettings.WHY[written.why]} - nothing changed` };
-    if (written.changed) ledgerRow({ mode: 'probe', kind: 'scoring-flag', reason: `probe: scoring ${flag} saved to the mode file`, detail: { state: flag, level, rounds, end, stall } });
-    return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, end: end || state.end, stall: stall || state.stall, floor, flag, saved: modeSettings.said(written), source: 'env' };   // this prompt wrote the child's own value
+    const done = applyTyped(host, flags);
+    if (done.outcome === 'written') return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, end: end || state.end, stall: stall || state.stall, floor, flag, saved: done.saved ?? '', source: 'env' };   // this prompt wrote the child's own value
+    // Not written here: what the line and the context say is what stands, never the typed word.
+    const now = prelude.scoringState(root, sid, process.env);
+    if (done.outcome === 'said') return { ...now, flag: now.on ? 'on' : 'off' };
+    return done.outcome === 'again' ? { ...now, flag: null } : { ...now, flag: null, said: done.line };
   } catch { return null; }
 }
 // The guard level for this prompt: the saved ALFRED_CODE_GUARD_LEVEL the loader gave, then the typed word saved to the mode
 // file (`medium` is the default, so it removes the key). `said` is the [mode] line of a typed guard-level command, else ''.
-function guardLevelNow({ prelude, root, ledgerRow }: ModesHost, flags: ModeFlags | null): { level: string; said: string } {
+function guardLevelNow(host: ModesHost, flags: ModeFlags | null): { level: string; said: string } {
+  const { prelude } = host;
   const read = (): string => (typeof prelude.guardLevel === 'function' ? prelude.guardLevel(process.env) : 'medium');
   try {
     if (!flags || flags.mode !== 'guard-level') return { level: read(), said: '' };
     if (flags.extra) return { level: read(), said: '[mode] the guard level is high, medium or low - nothing changed' };
     const word = flags.guardLevel;
     if (!word) return { level: read(), said: `[mode] guard level is ${read().toUpperCase()}` };
-    const settings = require('./mode-settings.mts') as ModeSettings;
-    const saved = settings.writeModes(root, { ALFRED_CODE_GUARD_LEVEL: word === 'medium' ? null : word });
-    if (saved.why) return { level: read(), said: `[mode] guard level could not be saved: ${settings.WHY[saved.why]} - nothing changed` };
-    if (saved.changed) ledgerRow({ mode: 'probe', kind: 'guard-level-flag', reason: `probe: guard level ${word} saved to the mode file`, detail: { level: word } });
-    return { level: word, said: `[mode] guard level is ${word.toUpperCase()}${settings.said(saved)}` };
+    const done = applyTyped(host, flags);
+    return { level: done.outcome === 'written' ? word : read(), said: done.line };
   } catch { return { level: 'medium', said: '' }; }
+}
+function queuedHere(payload: Record<string, unknown>): string[] {
+  try { return (require('./mode-queue.mts') as typeof import('./mode-queue.mts')).applyQueued(payload, process.env, ['scoring', 'guard-level']); }
+  catch { return []; }
 }
 // The modes for this payload, once: `prompt` is the typed text (null on the compaction route - no typed line, no stack,
 // no ON line). `host` is null where the prelude is missing or older than the modes: then no scoring, no auto-run line, no
@@ -98,9 +100,15 @@ export function modesText(prompt: string | null | undefined, host: ModesHost | n
     if (!host || payload.agent_id) return none;
     const { prelude: pre, root } = host;
     const sid = payload.session_id;
+    // A command held during the turn is applied ahead of this prompt's own switch; this hook says its own two modes.
+    const held = prompt === null ? [] : queuedHere(payload as Record<string, unknown>);
     const parsed = prompt === null ? null : pre.modeFlags(String(prompt || ''));
     const flags = parsed && parsed.family ? parsed : null;   // a mode command line, or a `/mode-auto-run <request>`
-    const auto = autoRunNow(pre, flags);
+    // This hook runs beside the one that applies an auto-run or auto-compact switch and cannot know what became of it: it says
+    // nothing of either, and leaves the status file to that hook.
+    const switched = (mode: string, word: string | null | undefined): boolean => flags?.mode === mode && !flags.extra && Boolean(word);
+    const runSwitch = switched('auto-run', flags?.autoRun);
+    const auto = !runSwitch && autoRunNow(pre, flags);
     const state = scoringNow(host, flags, sid);
     const guard = guardLevelNow(host, flags);
     const lines: string[] = [];
@@ -120,14 +128,14 @@ export function modesText(prompt: string | null | undefined, host: ModesHost | n
       lines.push(walk ? walkLine(walk) : autoLineFor(who, from || undefined));
     }
     const scoring = state !== null && state.usable && state.on;
-    // auto-compact: auto-run, or the variable - this prompt's typed on or off first, while the hook that saves it runs
-    const typed = flags && flags.compact && !pre.hookDisabled('guard-fresh-session-start', process.env) ? flags.compact : '';
-    const compact = auto || (typed ? typed === 'on' : Boolean(typeof pre.compactCause === 'function' && pre.compactCause(payload, process.env, flags)));
+    // auto-compact: auto-run, or the variable
+    const compact = !runSwitch && !switched('auto-compact', flags?.compact) && (auto || Boolean(typeof pre.compactCause === 'function' && pre.compactCause(payload, process.env, flags)));
     const on = [auto ? 'auto-run' : '', scoring ? `scoring ${scoringWords(state)}` : '', compact ? `auto-compact${compactAt()}` : '', guard.level !== 'medium' ? `guard level ${guard.level}` : ''].filter(Boolean);
     const line = parsed && parsed.mode === 'guard-level' ? guard.said
       : !(parsed && parsed.mode === 'scoring') || parsed.extra || !state ? ''
       : !state.usable || state.copy === 'user-invocable-only' ? `[mode] scoring is not available here: ${(state.copy && SCORING_UNUSABLE[state.copy]) || (state.usable ? 'the scoring skill is user-invocable-only here' : 'a scoring hook is switched off')}`
         : state.said || `[mode] alfred-code: scoring ${scoring ? `${scoringWords(state)}${state.flag ? '' : scoringFrom(root, true)}` : `off${state.flag ? '' : scoringFrom(root, false)}${state.flag === 'off' ? ` (${scoringWords(state)} kept)` : ''}`}${state.saved || ''}`;
-    return { context: lines.map((l) => ` ${l}`).join('') + cap, message: prompt !== null && on.length ? `Modes ON: ${on.join(', ')}` : '', line, autoRun: auto, scoring: state };
+    const said = [...held.filter((one) => one !== line), line].filter(Boolean).join('\n');
+    return { context: lines.map((l) => ` ${l}`).join('') + cap, message: prompt !== null && on.length ? `Modes ON: ${on.join(', ')}` : '', line: said, ...(runSwitch ? {} : { autoRun: auto }), scoring: state };
   } catch { return none; }
 }

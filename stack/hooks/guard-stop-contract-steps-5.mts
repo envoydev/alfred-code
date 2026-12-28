@@ -137,12 +137,17 @@ export function interruptedLast(ctx: StopContractContext): boolean {
     return walkBack(ctx, () => (o) => {
       if (queuedPrompt(o) !== null) return false;
       if (!o || o.type !== 'user' || !o.message || o.isMeta || o.isSidechain || o.isCompactSummary) return undefined;
-      const c = o.message.content;
-      // the interrupt words are the user's row alone: a tool result may quote them out of a file
-      const results = Array.isArray(c) ? c.filter((b: Block | null) => b?.type === 'tool_result').map((b: Block) => resultText(b)) : [];
-      return INTERRUPT_ROW_RE.test(rowText(o)) || [rowText(o), ...results].some((t) => SKIPPED_CALL_RE.test(t));
+      return isInterruptRow(o);
     }, false);
   } catch { return false; }
+}
+
+// Whether a row of the user's side is their stop of the turn.
+export function isInterruptRow(o: Parameters<typeof rowText>[0]): boolean {
+  const c = o?.message?.content;
+  // the interrupt words are the user's row alone: a tool result may quote them out of a file
+  const results = Array.isArray(c) ? c.filter((b: Block | null) => b?.type === 'tool_result').map((b: Block) => resultText(b)) : [];
+  return INTERRUPT_ROW_RE.test(rowText(o)) || [rowText(o), ...results].some((t) => SKIPPED_CALL_RE.test(t));
 }
 
 // The words of the newest turn as the commit gate reads it (typedRowText), for the consent read: '' when there is none.

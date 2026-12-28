@@ -11,6 +11,9 @@ export const AUTO_COLUMNS = Object.freeze({
 });
 export const AUTO_ON_PRESENT = '[mode] auto-run is ON with you present until /alfred-code:mode:auto-run off, new sessions included: each question about the project and each guard prompt comes to you, and nothing is parked. auto-compact is ON with it';
 export const AUTO_ON_AWAY = '[mode] auto-run is ON while you are away until /alfred-code:mode:auto-run off, new sessions included: each question takes its (Recommended) option and is logged, a harmless act and a local commit are done and listed at the close, the rest waits for you: nothing leaves this machine. auto-compact is ON with it';
+// The lines of the newest open plan that this session holds no approval of (away-acts-plan.mts closedLines).
+export const closedText = (lines: ReadonlyArray<{ line: string }>): string =>
+    `Closed in this session:\n${lines.map((one) => one.line).join('\n')}\nReply 'open these lines' to open them${lines.some((one) => one.line.startsWith('Outside: write ')) ? ' (a write line opens its folder, deletes inside it included)' : ''}`;
 export const AUTO_ON_HINT = ' - type auto-run on present to be asked, or auto-run on away for a run that finishes without you';
 
 // ---- what a hook says during a run, by who is there ------------------------------------------------------------------------
@@ -43,6 +46,15 @@ export function autoLineFor(who: Presence, from?: string): string
         ? `auto-run: on, inherited from ${from}, ${WHO_LINE[who]}; /alfred-code:mode:auto-run off here stops it for this folder`
         : `auto-run: on, ${WHO_LINE[who]}; only /alfred-code:mode:auto-run off ends it`;
 }
+
+// The line after a switch's `[mode]` line where something waits (mode-go-on.mts).
+export const GO_PLAN = (what: string): string => `Go on: ${what} - approve it as auto-run does, and start its build`;
+export const GO_PLAN_ASK = (what: string): string => `Go on: ${what} - ask the user to approve it through the question tool`;
+export const GO_QUESTION = 'Go on: the open question - take its (Recommended) option, log it as auto:, and work on';
+export const GO_QUESTION_ASK = 'Go on: the open question - ask it again through the question tool';
+export const GO_FLOW = (command: string): string => `Go on: ${command} - carry the run on from its next step`;
+export const GO_WORK = (request: string): string => `Go on: ${request}`;
+export const GO_OFF = 'Finish the current step, then leave the next choice to the user.';
 
 // Said for `auto-run` with a word it does not take; the other modes keep their own line.
 export const AUTO_EXTRA = '[mode] type the command alone on its line, then on, on present, on away or off';

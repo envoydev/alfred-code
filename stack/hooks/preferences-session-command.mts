@@ -53,7 +53,8 @@ import type { HookInput, Prelude, Session } from './preferences-session-types.mt
 import { layout, prelude } from './preferences-session-base.mts';
 import { onCall } from './preferences-session-calls.mts';
 import { EVENT, HOOK, RUN_KEYS } from './preferences-session-consts.mts';
-import { recordFiles, releaseRecord } from './preferences-session-marks.mts';
+import { releaseRecord } from './hook-lock.mts';
+import { recordFiles } from './preferences-session-marks.mts';
 import { ownerOf } from './preferences-session-members.mts';
 import { contextOf, real } from './preferences-session-paths.mts';
 import { pathLine, replyOf } from './preferences-session-reply.mts';

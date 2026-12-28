@@ -118,3 +118,74 @@ export const wayEntry = (name: string): string => `Exclude ${name}, or name a na
 export const WAY_DASH = 'Put ./ in front of the glob sign: a name there opens with -, and the program reads it as a flag.';
 export const WAY_LOOK = 'Name a narrower folder: this one could not be looked through in time, so nobody knows what the command would open.';
 export const wayProgram = (scratch: string): string => `Copy what you need into the scratchpad (${scratch}) with cp, and run the program on the copy. Write a text file with the Write tool.`;
+
+// ---- the lines of an approved plan (away-acts-plan.mts) and the acts no line opens (away-acts-plan-never.mts) ----------------
+export const OUTSIDE_LINE_RE = /^[ \t]*(?:[-*][ \t]+)?(Outside:[ \t]+(read|write)[ \t]+(.+)[ \t]+-[ \t]+(\S.*?))[ \t]*$/;
+export const ACT_LINE_RE = /^[ \t]*(?:[-*][ \t]+)?(Act:[ \t]+(.+)[ \t]+-[ \t]+(\S.*?))[ \t]*$/;
+export const ROOTED_RE = /^(?:\/|~(?:[\\/]|$)|[A-Za-z]:[\\/])/;
+export const CANDIDATE_LINES: readonly string[] = ['Outside: ', 'Act: '];
+// A line opens on a closed set and closes on everything else: the whole label of the pick, the words that name the lines or a
+// go-ahead (liftsHold).
+// The whole labels the shipped flows put on an approval of a plan (tests/away-acts-plan reads them from the ask blocks).
+const APPROVE_LABELS = ['Approve', 'Build as planned', 'Approve and build', 'Approve - build in this session', 'Approve - dispatch the agent seats',
+    'Approve - dispatch the seats one at a time', 'Approve - execute through the seats', 'Approve - execute in this session', 'Approve - execute the stages',
+    'Approve - build task 1', 'Build as planned - in this session', 'Build as planned - dispatch the agent seats', 'Build as planned - dispatch the seats one at a time'];
+export const ACT_APPROVE_LABEL_RE = new RegExp(`^(?:${APPROVE_LABELS.join('|')})(?: \\(Recommended\\))?$`);
+export const OPEN_SAID_RE = /^open these lines\s*\.?$/i;
+// A typed go-ahead holds these words alone, so `with no deletes` and `with only the read` open nothing.
+export const YES_WORDS: ReadonlySet<string> = new Set('yes yep ok okay go ahead do it build start please now approved the plan proceed'.split(' '));
+// A go-ahead to a text that says this of its lines opens nothing.
+export const SAID_CLOSED_RE = /\b(?:stays? closed|closed|parked|will not|won['’]t|not (?:run|open|be run)|refused|blocked|not done|skipped|left for you)\b/i;
+// A code fence anywhere in a text, quoted or in a list too: typed words open none of its lines, but those that name them.
+export const FENCE_RE = /```|~~~/;
+// In a call's text under a write line: a git call, and a command that takes a folder away.
+export const GIT_CALL_RE = /\bgit[\s<>]/i;
+export const FOLDER_TAKEN_RE = /(?:^|[\s;&|(/])(?:rm|mv)[\s<>]|\s--?(?:del(?:ete)?|remove-source-files)\b/i;
+// Words that close every line, beside what takenBack reads as a stop or a change.
+export const CLOSE_SAID_RE = /\b(?:no|nope|not|don['’]?t|never|stop|cancel|abort|wait|hold (?:off|on)|skip|forget|leave|reject|refuse|deny|decline|revise|close (?:them|it|these|those|(?:the |these )?lines?))\b/i;
+// The only other whole messages that leave an `Act:` line open: thanks, a go-ahead word, and a word that the user leaves or
+// how far it is. No negation, no act and no thing is among them.
+export const STAY_PHRASE_RE = /\b(?:without me|without asking|without stopping|be back)\b/gi;
+export const STAY_WORDS: ReadonlySet<string> = new Set(('i am im ill will going go to away leaving gone lunch dinner bed sleep now soon so you please continue on '
+    + 'work working run running auto yes ok thanks thank until morning in for a an hour hours minutes how much many time task tasks is are left remaining what the').split(' '));
+export const STAY_REST_RE = /^[\s\d,.;:!?'’()…-]*$/;
+export const OPEN_FOR_MS = 24 * 3_600_000;
+export const REJECTED_CALL_RE = /\btool use was rejected\b/i;
+
+// What an `Act:` line may name, and nothing else: these programs by their bare name, each with the flags listed for it, and
+// a named container's start, stop and restart or `compose stop`. Every other word that begins with `-` is refused.
+export const ACT_FLAGS: ReadonlyMap<string, RegExp> = new Map([['rm', /^(?:-[rRfvd]+|--(?:recursive|force|verbose|dir))$/], ['rmdir', /^-p$/], ['mkdir', /^-[pv]$/], ['touch', /(?!)/], ['sleep', /(?!)/]]);
+export const ACT_DOCKER_VERBS: ReadonlySet<string> = new Set(['start', 'stop', 'restart']);
+export const CONTAINER_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+// Text no `Act:` line holds: a glob, a brace, an expansion, a redirect, a pipe, a background `&`, a subshell, a second
+// row, the `--` that ends flags, or `..`, which a link turns elsewhere. `;` and `&&` stay. An escape is one too, except
+// where it separates a path's folders.
+export const ACT_BARRED_RE = /[*?[\]{}$`<>|()\r\n]|(?<!&)&(?!&)|\s--(?:\s|$)|\.\./;
+export const ACT_ESCAPE_RE = /\\/;
+// The programs whose targets must lie clear, and how far a target is searched for a repository.
+export const ACT_REMOVES: ReadonlySet<string> = new Set(['rm', 'rmdir']);
+export const REPO_DEPTH = 2;
+export const REPO_LOOK_MAX = 2000;
+export const RECURSIVE_COPY_RE = /(?:^|[;&|]\s*)cp\s+(?:[^;&|]*\s)?(?:-[A-Za-z]*[rRa][A-Za-z]*|--recursive|--archive)\s/;
+
+// The git verbs and the programs of an act no line opens.
+export const ACT_GIT: readonly string[] = ['push', 'merge', 'rebase', 'commit', 'tag', 'checkout', 'restore', 'reset', 'switch', 'clean', 'stash', 'branch', 'worktree', 'update-ref',
+    'filter-branch', 'gc', 'prune', 'reflog', 'send-email', 'svn', 'pull', 'cherry-pick', 'revert', 'am', 'config', 'remote', 'submodule', 'notes', 'replace'];
+export const ACT_SENDS: readonly string[] = ['rsync', 'sftp', 'ftp', 'nc', 'ncat', 'telnet', 'mail', 'sendmail', 'twine', 'upload', 'npx', 'bunx', 'dlx', 'gh', 'glab', 'aws', 'az', 'gcloud', 'kubectl', 'terraform'];
+// Refused by name: they fetch, publish, spend, hold credentials, change what runs later, or run what nobody can read here.
+export const ACT_NAMES: ReadonlySet<string> = new Set([...ACT_SENDS, 'curl', 'wget', 'claude', 'codex', 'openai', 'stripe', 'vercel', 'netlify', 'heroku', 'fly', 'flyctl', 'firebase',
+    'wrangler', 'serverless', 'pulumi', 'fastlane', 'security', 'op', 'pass', 'vault', 'gpg', 'ssh-add', 'ssh-keygen', 'printenv', 'sudo', 'doas', 'su', 'launchctl', 'crontab', 'systemctl',
+    'osascript', 'open', 'eval', 'source', '.', 'xargs']);
+// A program whose every operand is read for an outward word, and the ones among them that install by a short word.
+export const PACKAGE_TOOLS: ReadonlySet<string> = new Set(['npm', 'pnpm', 'yarn', 'bun', 'pip', 'pip3', 'pipx', 'uv', 'poetry', 'gem', 'cargo', 'composer', 'brew', 'apt', 'apt-get', 'go', 'dotnet', 'nuget']);
+export const OUTWARD_TOOLS: ReadonlySet<string> = new Set([...PACKAGE_TOOLS, 'docker', 'podman', 'docker-compose', 'mvn', 'gradle', 'gradlew', 'helm', 'make', 'just', 'flutter', 'dart']);
+export const INSTALL_WORDS: ReadonlySet<string> = new Set(['add', 'i', 'ci', 'update', 'upgrade', 'get', 'exec', 'x', 'create', 'init', 'version', 'bump', 'login', 'logout', 'token', 'owner', 'config', 'set']);
+export const SHELL_NAMES_RE = /^(?:sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|python[\d.]*|node|deno|bun|ruby|perl|php)$/;
+export const CODE_RUN_RE = /^(?:-[A-Za-z]*[cepE][A-Za-z]*|--(?:eval|print|command)(?:=.*)?|-enc\w*|\/c)$/i;
+export const VERSION_FILE_RE = /(?:^|[\\/])(?:package(?:-lock)?\.json|plugin\.json|marketplace\.json|pyproject\.toml|Cargo\.toml|VERSION|[^\\/]+\.(?:csproj|gemspec))$/i;
+export const GIT_DIR_RE = /(?:^|[\\/])\.git(?:[\\/]|$)/i;
+export const ACT_TEXT_MAX = 2000;
+
+// ---- one use of an Act line ---------------------------------------------------------------------------------------------------
+export const ACT_USE_PREFIX = 'AWAY-ACT';
+export const ACT_PROMPT_MS = 60_000;

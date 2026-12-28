@@ -29,6 +29,8 @@ const SESSION_STAMP_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 // The standing auto-run (spec 3.5): the mode file's own ALFRED_CODE_AUTO_RUN=1, honoured where git vouches the file is this
 // machine's alone; memoised per process and root, and a copy without the helper honours nothing.
 const standingAt = new Map<string, boolean>();
+// A switch written by this process is read again by what asks next (mode-apply.mts refreshModes).
+export const forgetStanding = (): void => { standingAt.clear(); };
 // The own file's 1, or a workspace member's (mode inheritance D2: a joined child that holds no value of its own). It throws where
 // the helper cannot be loaded or read; autoRunStanding says what a throw means to each caller.
 const heldHere = (root: string): boolean =>

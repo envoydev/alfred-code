@@ -195,6 +195,13 @@ async function main(): Promise<void>
     // an empty or cut copy loads with nothing in it
     if ((shell as { LOADED_WHOLE?: boolean }).LOADED_WHOLE !== true) askWithoutRuntime(call, guards);
     const results: GuardResult[] = [];
+    // A mode command held during the turn is applied before the first guard reads a mode; a failure says nothing.
+    try
+    {
+        const held = (require('./mode-queue.mts') as { queuedResult(stdin: Buffer): GuardResult | null }).queuedResult(stdin);
+        if (held) results.push(held);
+    }
+    catch { /* the guards judge the call */ }
     const spent: Record<string, number> = {};
     for (const g of guards)
     {

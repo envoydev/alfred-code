@@ -152,12 +152,6 @@ export const GLOB_CHARS = /[*?[]/;
 export const BRANCH_LIST = /^(?:-a|--all|-r|--remotes|-l|--list|-v|-vv|--verbose|--show-current|--contains(?:=.*)?|--no-contains(?:=.*)?|--merged(?:=.*)?|--no-merged(?:=.*)?|--points-at(?:=.*)?|--format(?:=.*)?|--sort(?:=.*)?|--column(?:=.*)?|--color(?:=.*)?|--no-color)$/;
 export const APPLY_TO_INDEX = /^(?:--index|--cached|--3way|-3)$/;
 
-// ---- the lock beside a record -------------------------------------------------------------------------------------
-// A lock older than the stale time is a dead call's and is taken over; one not had within the wait leaves the call unlocked.
-export const LOCK_WAIT_MS = 3000;
-export const LOCK_STALE_MS = 10000;
-export const LOCK_POLL_MS = 15;
-
 // ---- the reply ----------------------------------------------------------------------------------------------------
 export const SENTENCE_END = /[.!?](?=\s|$)/;
 export const HOLD_ROUTE = 'read the preferences this reason hands over, then repeat the call';

@@ -73,10 +73,13 @@ const ALLOWED: Record<string, string> = {
     'scripts/install/modes.mts:AUTO_COMPACT': 'refresh reads the mode file\'s own key to copy a team 1 once, the loader\'s values (layout.variablesOf) for the team\'s, held by install-modes.test.mts',
     'scripts/install/modes.mts:env-lookup': 'setAside, refresh and remove handle the mode block in the mode file itself, held by install-modes.test.mts',
     'stack/hooks/hook-prelude.mts:AUTO_COMPACT': 'compactCause reads the env it is handed - the hook\'s env, which applyVariables fills',
-    // modeCommand's envIs is envOf(process.env, k) - the hook's env, which applyVariables fills; the file is scanned since
-    // the standing contract names .claude/settings.local.json (stage 3's final review, finding 7)
-    ...Object.fromEntries(['AUTO_COMPACT', 'CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K', 'CONTEXT_WINDOW_DEFAULT']
-        .map((k) => [`stack/hooks/guard-fresh-session-start-mode.mts:${k}`, 'modeCommand\'s envIs reads envOf(process.env, k), which applyVariables fills'])),
+    'stack/hooks/mode-apply.mts:AUTO_COMPACT': 'a typed switch writes the mode file\'s own key through writeModes and reads it back through resolved (the mode file, else what applyVariables gives); the other hits name the key to refresh',
+    'stack/hooks/mode-apply.mts:GUARD_LEVEL': 'levelNow reads through resolved - the mode file, else what applyVariables gives; the other hit names the key to refresh',
+    'stack/hooks/mode-apply.mts:SCORING': 'standsNow reads through resolved - the mode file, else what applyVariables gives',
+    ...Object.fromEntries(['CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K', 'CONTEXT_WINDOW_DEFAULT']
+        .map((k) => [`stack/hooks/mode-apply.mts:${k}`, 'commandLine\'s envIs reads envOf(process.env, k), which applyVariables fills'])),
+    ...Object.fromEntries(['SCORING', 'SCORING_LEVEL', 'SCORING_ROUNDS', 'SCORING_END', 'SCORING_STALL', 'SCORING_FLOOR']
+        .map((k) => [`stack/hooks/mode-queue-constants.mts:${k}`, 'the names of the keys refreshed after a write - no settings read'])),
     'stack/hooks/hook-prelude-scoring.mts:SCORING': 'switchOn reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude-scoring.mts:SCORING_LEVEL': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude-scoring.mts:SCORING_OUTPUTS': 'reads the hook\'s env, which applyVariables fills',

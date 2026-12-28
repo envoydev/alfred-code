@@ -3,7 +3,8 @@ import type { Context, Marks, Need, SeatDocs, Session } from './preferences-sess
 import { forgeLib, shellReader } from './preferences-session-base.mts';
 import { CODE_DOCS, CODE_MIN_ROOM, DESIGN_RUN, EDIT_TOOLS, EVENT, FS_COPY, FS_COPY_KEYS, FS_DRY_RUN, FS_PATH_KEYS, FS_WRITE, GIT_DOC, GREP_STEER, INLINE_CAP, MCP_TOOL, NAV_EDIT, NAV_READ, NO_RECORD, READ_PATH, RUN_KEYS } from './preferences-session-consts.mts';
 import { inPrefs, readDoc, readDocs, readMarks } from './preferences-session-files.mts';
-import { addMarks, blockRow, loadMarks, lockRecord, recordFiles, saveMarks } from './preferences-session-marks.mts';
+import { lockRecord } from './hook-lock.mts';
+import { addMarks, blockRow, loadMarks, recordFiles, saveMarks } from './preferences-session-marks.mts';
 import { entryPieces } from './preferences-session-members.mts';
 import { codeNeeds, codeReason, docRead, gitReason } from './preferences-session-needs.mts';
 import { exempt, isShell, real, relOf } from './preferences-session-paths.mts';

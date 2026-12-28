@@ -86,8 +86,8 @@ function entryFolder(raw: unknown, fromKey: boolean, project: string): string
 // The folders the user lists as open past the workspace: ALFRED_CODE_ALLOW_WRITE_OUTSIDE and the project's AllowWriteOutside key. A folder under
 // `root` is left out, being the project's to delete in. An entry the outside guard refuses (a link, a tracked variables.json) stays in, since
 // here a folder only ADDS an ask. So a missing layout part, a throw or a broken variables.json may give no folder from the key and never stops
-// the guard: the outside guard opens nothing from such a key either.
-export function listedFolders(project: string, root: string): string[]
+// the guard: the outside guard opens nothing from such a key either. `more` holds the folders an approved plan opens for writes.
+export function listedFolders(project: string, root: string, more: readonly string[] = []): string[]
 {
     const variable = String(process.env.ALFRED_CODE_ALLOW_WRITE_OUTSIDE || '').split(path.delimiter).map((raw) => entryFolder(raw, false, project));
     let key: string[] = [];
@@ -97,7 +97,7 @@ export function listedFolders(project: string, root: string): string[]
     }
     catch { /* no folder from the key */ }
     const fold = (file: string): string => (WINDOWS ? file.toLowerCase() : file);
-    return [...variable, ...key].filter((dir) => dir && (!root || !within(fold(dir), fold(root))));
+    return [...variable, ...key, ...more.map((raw) => entryFolder(raw, true, project))].filter((dir) => dir && (!root || !within(fold(dir), fold(root))));
 }
 
 // Whether the project's workspace lists a member outside the project's own chain. False on any failure.

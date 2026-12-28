@@ -241,9 +241,9 @@ test('the mid-run note, the bare on line and the reminder line follow the word',
     openRun(gone, 'n2');
     assert.match(submit(gone, 'n2', 'use the other endpoint instead').context, /each ask takes its \(Recommended\) option or is parked, whoever is at the terminal/);
 
-    // a bare on clears the saved word, whichever of the two hooks of the prompt runs first
-    const cleared = submit(held('n3', 'present'), 'n3', '/alfred-code:mode:auto-run on', 'communication-reminder.js').context;
-    assert.ok(cleared.includes(autoLineFor('clock')), cleared);
+    // the reminder runs beside the hook that applies the switch, so on that prompt it says nothing of auto-run
+    const switched = submit(held('n3', 'present'), 'n3', '/alfred-code:mode:auto-run on', 'communication-reminder.js').context;
+    assert.doesNotMatch(switched, /auto-run: on/);
 
     for (const [sid, word] of [['r1', 'present'], ['r2', 'away'], ['r3', '']] as const)
     {

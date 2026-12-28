@@ -147,6 +147,7 @@ export const autoRunHeld = (root: string | null, file: string = layout.modeFile(
 // The two words of InheritedVerdict.held that are no trust: no 1 in the member's file, and writeModes' word for git's 'unknown'.
 const HELD = Object.freeze({ off: '0', unknown: 'unvouched' });
 const inheritedAt: Map<string, InheritedVerdict | null> = new Map();
+export const forgetInherited = (): void => { inheritedAt.clear(); };
 function inheritedRecord(root: string, key: string, env: Env, applyVariables: typeof layout.applyVariables = layout.applyVariables)
 {
     const record = layout.inheritedModes(env);
@@ -163,7 +164,10 @@ export function autoRunInherited(root: string, env: Env = process.env): Inherite
     const key = layout.pathKey(checkout);
     const known = inheritedAt.get(key);
     if (known !== undefined) return known;
-    const entry = inheritedRecord(checkout, key, env).modes[AUTO_RUN];
+    // A record made at the hook's start outlives a write of this process: the own file's key decides over it.
+    const own = readObj(layout.modeFile(checkout));
+    const decided = isPlainObject(own) && isPlainObject(own.env) && AUTO_RUN in own.env;
+    const entry = decided ? null : inheritedRecord(checkout, key, env).modes[AUTO_RUN];
     let verdict: InheritedVerdict | null = null;
     if (entry)
     {

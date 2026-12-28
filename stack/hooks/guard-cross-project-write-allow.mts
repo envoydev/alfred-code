@@ -165,7 +165,7 @@ export function lazyAllowances(builtIns: string[], envValue: string | undefined)
         // target alone: held here, an allowance naming the link would resolve to the link and not to where it leads. The list resolves as it did at setup, with none held.
         const held = cell.linkHere;
         cell.linkHere = new Map();
-        try { own = ownAllowOf(envValue, () => (layout ? layout.allowOutsideOf(cell.ROOT) : NO_KEY)).filter((d) => !inside(cell.ROOT, d)); }
+        try { own = [...ownAllowOf(envValue, () => (layout ? layout.allowOutsideOf(cell.ROOT) : NO_KEY)), ...planFolders(['write'])].filter((d) => !inside(cell.ROOT, d)); }
         catch { own = []; }
         finally { cell.linkHere = held; }
         return own;
@@ -179,6 +179,33 @@ export function lazyAllowances(builtIns: string[], envValue: string | undefined)
     cell.keyResolved = false;
     replaceable('OWN_ALLOW', resolve);
     replaceable('effectiveAllow', () => effective ??= [...builtIns, ...resolve()]);
+}
+
+// The folders the `Outside:` lines of the session's approved plan open (away-acts-plan.mts), each by the key's own refusal
+// rule. A module that is not there, or any throw, gives none.
+export function planFolders(kinds: readonly string[]): string[]
+{
+    try
+    {
+        const { namesPlace, openLines } = require('./away-acts-plan.mts') as typeof import('./away-acts-plan.mts');
+        const lines = openLines(guardCrossProjectWriteState.payload).filter((one) => kinds.includes(one.kind));
+        if (!lines.length) return [];
+        const ctx = refusalContext();
+        const { namedPlace } = require('./away-acts-places.mts') as typeof import('./away-acts-places.mts');
+        const { credentialByName } = require('./guard-secret-value-command.mts') as typeof import('./guard-secret-value-command.mts');
+        const { GIT_DIR_RE } = require('./away-acts-reads-constants.mts') as typeof import('./away-acts-reads-constants.mts');
+        // The key takes a credential folder the user wrote there; a plan's line opens none, nor one inside its folder.
+        const { realAhead } = require('./away-acts-places.mts') as typeof import('./away-acts-places.mts');
+        const { alwaysAsks, startsSomething } = require('./run-made.mts') as typeof import('./run-made.mts');
+        // As named and where it lands: a credential, a repository's own files, and what runs by itself.
+        const forbidden = (abs: string): boolean => [abs, realAhead(abs)].some((file) => namedPlace(file, credentialByName) || GIT_DIR_RE.test(file) || alwaysAsks(file) || startsSomething(file));
+        return lines.flatMap((one) =>
+        {
+            const said = keyEntry(one.value, ctx);
+            return 'real' in said && !forbidden(said.real) && !namesPlace(guardCrossProjectWriteState.payload, said.real, forbidden, one.kind === 'read') ? [said.real] : [];
+        });
+    }
+    catch { return []; }
 }
 
 // The folders the guard opens past the workspace: the env list, and the key's part where git leaves the file untracked. Any throw in the merge - the file read,

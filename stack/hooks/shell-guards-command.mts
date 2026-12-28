@@ -42,7 +42,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { globals, runGuard } from './shell-guards-runner.mts';
 import { PROTECTIVE } from './shell-guards-runner-constants.mts';
-import type { Combined, LedgerFields, OwnChecks, Prelude, WiringRow } from './shell-guards-types.mts';
+import type { Combined, GuardResult, LedgerFields, OwnChecks, Prelude, WiringRow } from './shell-guards-types.mts';
 import { payloadOf, preludeOf } from './shell-guards-base.mts';
 import { DEADLINE_MS, GUARDS, MATCHER, SELF, SLOW_MS } from './shell-guards-constants.mts';
 import { ownChecks } from './shell-guards-checks.mts';
@@ -138,6 +138,10 @@ async function main(): Promise<void>
         if (prelude.yieldToCopiedTwin(SELF, undefined, { session })) process.exit(0);
     }
     catch { /* an install without the prelude runs every guard */ }
+    // A mode command held during the turn is applied before the first guard reads a mode; a failure says nothing.
+    let held: GuardResult | null = null;
+    try { held = (require('./mode-queue.mts') as typeof import('./mode-queue.mts')).queuedResult(stdin); }
+    catch { held = null; }
     // the dispatcher's own checks first: a zsh fix hands every guard the command that will run
     const started = performance.now();
     globals.PARK_ONCE = new Set(); // hook-prelude.mts parkAct: this call's act is listed once, whichever guard parks it
@@ -150,7 +154,7 @@ async function main(): Promise<void>
     const named = process.argv.slice(2).filter((a) => GUARDS.includes(a));
     // a command too long to read is refused at once: a guard that reads it would outlast the hook, and the refusal with it
     const guards = own.unreadable ? [] : named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER;
-    const results = [...own.results];
+    const results = held ? [held, ...own.results] : [...own.results];
     const spent: Record<string, number> = {};
     let protectiveBlock = false;
     let late = false;

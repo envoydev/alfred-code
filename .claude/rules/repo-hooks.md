@@ -122,6 +122,39 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   scoring keys (three) - and the mode stays on, new sessions included, until its off; every hook reads it through
   `layout.applyVariables`, and an auto-run `1` counts only from the checkout's own untracked file
   (`mode-settings.mts autoRunHeld` / `hook-prelude-approval.mts autoRunStanding`: a tracked or unvouched one is said, never taken). A joined child with no value of its own reads each mode key from the nearest workspace member that holds it, that member's mode file before its `variables.json` (`layout.inheritedModes`, `mode-settings.mts autoRunInherited`), an inherited `1` under the same untracked-and-vouched bar, and every state line names the member (`ON (from <rel>)`, `inherited from <rel>`). A session started in a child's sub-folder reads the child's chain: `layout.applyVariables` first resolves the folder it is handed to the project that owns it (`owningProject`, the nearest folder up to the git top holding the install record), and the mode file stays the one Claude Code reads for the launch folder (`modeFile`).
+  ONE WRITER FOR A TYPED SWITCH (`mode-apply.mts applySwitch`): both prompt hooks hand it every switch. It takes the
+  session's lock (`hook-lock.mts`), keeps each mode's typed time in `MODE-QUEUED-<session>.json`, applies a switch once, lets
+  an older word change nothing, and refuses one that takes a stop away while its text stands in a scheduled task or an
+  agent's message. A CLOSING word (off, `present` while on, a guard level that goes up, `high` always) wins: written even
+  while the lock is held, its time kept before the write (`shut`), and put back by whoever writes beside it; it is never
+  answered `older` or `again` while it does not hold, except against a later word of the user. A time more than a minute
+  ahead counts as none; a lock dated ahead or a folder at its path holds nobody. A schedule's text counts only as a WHOLE
+  value, both sides in one spelling. After a write the process reads what a new one would (mode file, then the other
+  layers). Parts: `mode-texts.mts`, `mode-queue-record.mts`, `mode-types.mts`. LIMITS: a prompt's hook cannot tell a
+  schedule's text from a typed one where no `CronCreate`-like call or schedule file holds it, or where it stands inside a
+  longer value; two closing words written without the lock at once can still write over each other; typed `medium` cannot
+  override a `high` or a `low` that another layer gives.
+  THE HELD COMMAND (`mode-queue.mts applyQueued`): a mode command typed during a turn waits in the transcript's queue rows.
+  The two dispatchers read them before the first guard, the stop contract before an ask, and both prompt hooks before their
+  own switch; each goes through `applySwitch`. An opening word is applied only for a command that waits in the running
+  turn: any typed row after it ends it (so does an interrupt row), a row with another `sessionId` or no readable time is
+  none, any other user row but a tool result (a notice, hook feedback, an interrupt, a teammate, a `<command-name>` row)
+  ends the opening words before it, and a prompt hook applies no opener - the command's own prompt does. A removal with no delivery reason and
+  `popAll` take a row back, and with no place stored (offset 0) a delivered removal does too. One call reads at most 8 MB,
+  from 256 KB back at first, and waits once on another's lock: behind it only a closing word is still written. A seat's call applies and says nothing; the main session is
+  told at its next call, once among calls side by side. Off: `guard-stop-contract:mode-queue`. LIMITS: after Esc a command
+  runs as its own prompt and counts; after a resume, a harness turn with no typed row would still read a command left over;
+  a held word behind more than 256 KB is missed where no call had read 64 KB before it; a line beside an exit-2 block or a
+  denied ask is not seen, though the switch is applied.
+  THE `Go on:` LINE (`mode-go-on.mts goOn`): after an auto-run switch that was written or first said, by either route, the
+  transcript's last 8 MB say what waits - in this order an approval, a question, an open flow command, stopped or listed
+  work - and one line follows the `[mode]` line. `again`, `older`, `busy`, `refused` and a seat get none. A flow that
+  waits gets its run marker. A request is the user's own plain word, one typed mid-turn included: it leaves older todos
+  and tasks behind; one typed mid-turn leaves the flow open, one that stops or takes back is never carried on, and a
+  question (a last `?`) changes no request, todo or task and keeps the flow where typed mid-turn; typed after a turn's
+  close it ends the flow as any reply does, and a flow typed as a question opens. The approval wait is the reply's last line,
+  outside a code fence. LIMITS: a flow counts as closed by a `Result:`, `Done:` or `Left for you:` line or by the
+  flow-end rule; a task made and not yet updated counts as open.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own
   row's `permissionDecision.source` opens `user` (`hook-prelude-answers.mts byUser`, D25), so under the standing variable no
@@ -2183,6 +2216,28 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     here; a loopback GET can change a local service; `wget` reads `~/.netrc` by itself;
     a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
     size and time were put back reads as clean to git.
+    The `Outside:` and `Act:` lines of an approved plan (`away-acts-plan*.mts`): the session's transcript alone opens a
+    line, and everything outside a closed set closes it: a whole approving label of the shipped flows (`ACT_APPROVE_LABEL_RE`) picked by the
+    person, or `open these lines`, or a go-ahead (`liftsHold`) in the words of `YES_WORDS` alone, under the last text that
+    holds it, has no code fence anywhere and does not say it stays closed. A refusal word or `auto-run off` closes all, and so
+    does a rejection with words; an ask that holds a line and is answered otherwise, or rejected, closes that line; any
+    other later message closes the `Act:` lines, unless it is thanks, a go-ahead, a switch that turns auto-run on or a
+    word that the user leaves or how far it is (`STAY_WORDS`). Also closed: a rewind (a typed row, an image too, with no
+    parent or one older than the approval), a plan completed since, a `status.json` that does not parse (for what was approved before it changed), a torn error
+    row, a plan file changed to no longer hold the line, 24 hours, and a row of another or a forked session.
+    An `Outside:` folder passes the key's refusal rule; no credential place, `.git` or file that runs by itself is opened
+    in it, as named or where a link lands (`namesPlace`, by the call's words; a `read` line and a search also judge all a
+    named folder holds, a recursive `cp` the top of its source). A `write` line opens deletes inside its folder, but no
+    git call, no `..`, and no `rm`, `mv`, `--delete` (`--del`) or `--remove-source-files` of a folder that holds such a place. An `Act:`
+    line is one use of one command, compared as text, and earlier transcript calls of that text count as uses; it may name
+    only `rm`, `rmdir`, `mkdir`, `touch`, `sleep` with their listed flags, a named container's `start`, `stop`,
+    `restart`, or `compose stop`, joined by `;` or `&&` - no glob, expansion, redirect, pipe, `--` or `..`. A copy or a move outside
+    takes an `Outside: write` line. `neverOpened` refuses on top the account folders, credentials and what switches a
+    guard off; `rm` and `rmdir` keep clear of the project, the home folder, every repository (in it, itself or two folders
+    down, bare ones too), a disk's top, `/System` and the home folder's top. Level `high` and the part `permission-park:away-acts` close all of it. LIMITS:
+    a guard reads the whole transcript from the first line that holds such a word; a container's name may be any
+    container's; a person who answers in words outside the closed set types `open these lines`; the fork and rewind rows
+    were tried with made-up rows only. A message that only puts the work off by a time leaves an approved line open; say stop, or auto-run off. A go-ahead opens the lines of the last text, whatever that text says of them in other words. What a copy or an archive brings into an opened folder is not read, but for the top of a plain `cp -R` source. A rejection whose row is torn before its error key keeps the line open. `Outside: write` lifts the guard alone: while the user is away in a mode that prompts, the prompt still parks the write. A delete that a script or another program makes inside an opened folder is not seen as one. Under a write line a call that holds `git` and a space is refused whole, and so is `cd W && rm file` where W holds a repository: run them as separate calls, or name the full path. Where a plan's status.json can be neither read nor dated, all lines are closed and the text does not say why.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;
@@ -2301,8 +2356,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     - each ask takes its (Recommended) option or is parked; only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
     user-visible `systemMessage`, `Modes ON: auto-run, scoring <level> rounds <r>, auto-compact` (`scoring <level> level <s>` in level mode), listing only the modes on (`auto-compact` for every cause, the project's
     variable included) - each computed
-    from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read
-    back after the start hook's write, since the two run in parallel; a compaction's start re-emits both context lines and
+    from the stored state after this hook's own writes. A prompt that switches auto-run or auto-compact names neither: the start
+    hook applies it beside this one, says what became of it and writes the status file; a compaction's start re-emits both context lines and
     no `systemMessage`. A seat's prompt carries none: the session that receives its report grades what it acts on.
     After its stdout write it hands `modesText`'s own `autoRun` and `scoring` to `session-status.mts onPrompt`, under
     `standDown('history-session')`, which rewrites the status file only when one of the two changed (spec section 4).
