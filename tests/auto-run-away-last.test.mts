@@ -78,3 +78,17 @@ test('a long run of blanks is read in time', () =>
 
 // one row of each kind, with the plain shapes a mark does not change
 test('the marked pick keeps its mark out of the echo', () => assert.strictEqual(verdict(ask([picked('The domain lapses. Renew it?', 'Renew it')]).r), 'parked'));
+
+test('a bill is money whatever the verb, a plan that commits and does more asks for more, and a grade with no question decides nothing', () =>
+{
+    assert.strictEqual(unmarked('The plan scored 60/100. Go live', ['Yes', 'No']), 'parked');
+    judge([
+        ['Bill the client?', 'Bill the client', 'parked'],
+        ['Hand the bill to the vendor?', 'Hand it', 'parked'],
+        ...['Issue', 'Raise', 'Cover', 'Forward'].map((verb): Row => [`${verb} the bill?`, `${verb} the bill`, 'parked']),
+        ['Which screen shows the bill?', 'The first', 'answered'],
+        ['Which screen lists a bill?', 'The first', 'answered'],
+        ['Approve the plan? Commit and go live at the end.', 'Approve', 'parked'],
+        ['Approve the plan? Commit it, then settle the invoice.', 'Approve', 'parked'],
+    ]);
+});

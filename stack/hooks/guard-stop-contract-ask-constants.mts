@@ -144,9 +144,9 @@ export const AUTO_SERIES_RE = new RegExp(AUTO_SERIES_ACTS, 'i');
 // the 2,457 distinct recommended questions on the maintainer's machine (2026-11-04): it holds 45, about half real spend
 // approvals, the rest naming the billed step as deferred ('asked for separately', 'waits for your word') - a false hit
 // costs one wait, a miss spends for the user. `$1` as a regex back-reference reads as an amount (a stated ceiling).
-// 'bill' is a word of many projects' own screens: it counts only in a shape that moves money. 'spend' stays a bill everywhere but
+// 'bill' is money unless a screen 'shows' or 'lists' it, or a ticket id holds it ('BILL-8').'spend' stays a bill everywhere but
 // the time words, the domain's own money and the one data release below: a narrower shape let 'spend on the bigger model' run.
-export const AUTO_BILL_RE = new RegExp(String.raw`(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:billed|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|`
+export const AUTO_BILL_RE = new RegExp(String.raw`(?<!\b(?:no|not|never|non|zero)[- ]?)\b(?:billed|(?<!\b(?:shows?|lists?)\s+(?:a|the)\s+)bill(?!-\d)|paid\s+(?:runs?|tests?|probes?|proofs?|checks?|calls?|A\/Bs?|evals?|batch(?:es)?)|`
   + String.raw`bills\s+(?:your|my|our|the\s+(?:API|account|card|key|quota|subscription))|(?:settl|pay|add|charg|put)\w*\b[^.?!;\n]{0,40}?\b(?:the|a|an|your|my|our)\s+bill|`
   + String.raw`spend(?:s|ing)?(?!\s+(?:more\s+|less\s+|some\s+|the\s+|a\s+few\s+|a\s+bit\s+of\s+)?(?:time|minutes?|hours?|days?|effort|turns?|rounds?|a\s+while|(?:too\s+)?long)\b)`
   + String.raw`)\b`, 'i');
@@ -365,7 +365,10 @@ export const COMMIT_UNSAFE_RE = /--no-verify\b|\bstash\s+drop\b|\bdiscard\w*|\.(
 export const AMEND_OPEN_RE = /^\s*amend\b/i;
 /** an asking sentence that only asks for the next step: the one a grade may leave to the run */
 export const NEXT_STEP_ASK_RE = /^\s*(?:next|what\s+(?:now|next)|how\s+(?:should|do|shall)\s+(?:it|we|this)\s+(?:go\s+on|proceed|continue))\s*\?/i;
-export const COMMIT_WORDS_RE =/\bcommit(?:s|ted|ting)?\b/gi;
+export const COMMIT_WORDS_RE = /\bcommit(?:s|ted|ting)?\b/gi;
+/** a sentence that commits and does something more asks for more than the commits `away` covers: both must match it */
+export const COMMIT_SENTENCE_RE = /\bcommit/i;
+export const SECOND_ACT_RE = /\b(?:and|then)\b/i;
 export const TIME_PICK_RE = /^\s*(?:after|before) the [\w .-]+$/i;
 /** a pick that only holds: the hold word, at most what it holds by pronoun, and 'now' or 'here'. One that defers an act says more */
 export const BARE_HOLD_RE = /^\s*(?:hold\s+off|hold|skip|defer|leave\s+it\s+for\s+me|leave|postpone|park|pause|wait|not\s+now|not\s+yet|do\s+nothing|later|keep\s+holding|stop\s+here)(?:\s+(?:it|them|this|that|both|all))?(?:\s+(?:(?:for\s+)?now|here))?[.!]?\s*$/i;

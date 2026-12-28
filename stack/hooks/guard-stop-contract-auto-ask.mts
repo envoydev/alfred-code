@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import type { Scan } from './guard-ungated-commit-types.mts';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
 import { approvalRead, isPlanApproval, localCommit } from './guard-stop-contract-ask.mts';
-import { AUTO_FILING_RE, AUTO_TICKET_KEY_RE, COMMIT_WORDS_RE } from './guard-stop-contract-ask-constants.mts';
+import { AUTO_FILING_RE, AUTO_TICKET_KEY_RE, COMMIT_SENTENCE_RE, COMMIT_WORDS_RE, SECOND_ACT_RE } from './guard-stop-contract-ask-constants.mts';
 import { classifierDeniedThisTurn, lastWorkCallId } from './guard-stop-contract-transcript.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { AWAY_COMMIT_REST, AWAY_COMMIT_TEXT, COMMIT_CONSENT_WHY, COVERED_TEXT, DECIDE_TEXT, HOLD_TEXT, PARK_TEXT, REPEAT_TEXT } from './guard-stop-contract-auto-ask-constants.mts';
@@ -120,7 +120,8 @@ export function routeAutoAsk(ctx: StopContractContext): void {
       // under the typed `away` a plan approval that asks for no more than local commits asks for none: the consent is gone once the
       // commit words are cut, and they are what `away` covers
       const commitsOnly = (question: string, label: string): boolean => away && isPlanApproval(question, label) && !/commit/i.test(label)
-        && !commitConsentPick(approvalRead(question).replace(COMMIT_WORDS_RE, ' '), label);
+        && !commitConsentPick(approvalRead(question).replace(COMMIT_WORDS_RE, ' '), label)
+        && !approvalRead(question).split(/(?<=[.!?])\s+/).some((s) => COMMIT_SENTENCE_RE.test(s) && SECOND_ACT_RE.test(s));
       const consenting = Object.entries(answers).filter(([question, label]) => commitConsentPick(question, label) && !commitsOnly(question, label));
       const described = (question: string, label: string): unknown => (input.questions as Array<{ question?: unknown, options?: AskOption[] }>)
         .find((q) => q.question === question)?.options?.find((o) => o.label === label)?.description;
