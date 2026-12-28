@@ -1,12 +1,12 @@
 // The held command (route B): a mode command typed during a turn is read from the transcript's queue rows and applied at
 // the next tool call (mode-queue.mts), through the same locked writer as a typed switch.
 import assert from 'node:assert';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { createRequire } from 'node:module';
-import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { isolateHookSuite, statusAccount } from '../scripts/hook-test-env.mts';
 import { apply, AUTO_BEFORE, CHANGES, LEVELS, MANY, needsReader, play, prelude, promptOf, scratchBase, stamp, world, type Change, type Mode, type State, type World } from './mode-walk-fixture.mts';
 import { OUTSIDE, envOf, fixture, gitDid, holds, passes, session, verdict, write, type Session } from './auto-run-acts-fixture.mts';
 
@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const queue = require(path.join(HOOKS, 'mode-queue.mts')) as typeof import('../stack/hooks/mode-queue.mts');
 const BASE = scratchBase();
+const ALL: ('auto-run' | 'auto-compact' | 'scoring' | 'guard-level')[] = ['auto-run', 'auto-compact', 'scoring', 'guard-level'];
 test.after(() => fs.rmSync(BASE, { recursive: true, force: true }));
 
 const CMD = (mode: string, word: string): string => `/alfred-code:mode:${mode} ${word}`;
@@ -264,7 +265,7 @@ function playLine(w: World, mode: Mode, steps: string[], change: Change): string
     let got = '';
     const submit = (text: string): string =>
     {
-        queue.applyQueued(payloadOf(w, { hook_event_name: 'UserPromptSubmit' }));
+        queue.applyQueued(payloadOf(w, { hook_event_name: 'UserPromptSubmit' }), process.env, ALL);
         return apply.applyPrompt(w.host(text), prelude.modeFlags(text), Date.now()).outcome;
     };
     for (const step of steps)
@@ -290,7 +291,7 @@ function playLine(w: World, mode: Mode, steps: string[], change: Change): string
         }
         else
         {
-            queue.applyQueued(payloadOf(w, { hook_event_name: 'UserPromptSubmit' }));
+            queue.applyQueued(payloadOf(w, { hook_event_name: 'UserPromptSubmit' }), process.env, ALL);
             got = play(w, mode, step, change);
         }
         if (change.toolCall) call(w);
@@ -316,7 +317,7 @@ test('a held off, then a typed on away at the turn\'s end, ends on away', () =>
 {
     const w = world(BASE, 'auto-run', 'away');
     enqueue(w, CMD('auto-run', 'off'), Date.now() - 2000);
-    queue.applyQueued(payloadOf(w, { hook_event_name: 'UserPromptSubmit' }));
+    queue.applyQueued(payloadOf(w, { hook_event_name: 'UserPromptSubmit' }), process.env, ALL);
     apply.applyPrompt(w.host(CMD('auto-run', 'on away')), prelude.modeFlags(CMD('auto-run', 'on away')), Date.now());
     assert.strictEqual(w.state('auto-run'), 'away');
 });
@@ -385,4 +386,133 @@ test('a scoring word out of range is never written by this route', () =>
     call(w);
     assert.strictEqual(w.file().ALFRED_CODE_SCORING_LEVEL, undefined);
     assert.strictEqual(w.state('scoring'), 'off');
+});
+
+// What the two prompt hooks of one typed prompt say, as processes.
+const submit = (w: World, prompt: string): string => ['guard-fresh-session-start.js', 'communication-reminder.js'].map((hook) =>
+{
+    const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], { cwd: w.root, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: w.root },
+        input: JSON.stringify(payloadOf(w, { hook_event_name: 'UserPromptSubmit', tool_name: undefined, prompt })) });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout;
+}).join('');
+const shell = (w: World, env: NodeJS.ProcessEnv = {}): string => spawnSync(process.execPath, [path.join(HOOKS, 'shell-guards.js')], { cwd: w.root, encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: w.root, ...env }, input: JSON.stringify(payloadOf(w, { tool_input: { command: 'ls' } })) }).stdout;
+const interrupt = (w: World): void => { userRow(w, '[Request interrupted by user]'); };
+const absorbed = (w: World, content: string): void => { enqueue(w, content); remove(w, content, 'absorbed_mid_turn'); w.row({ type: 'attachment', timestamp: stamp(), attachment: { type: 'queued_command', origin: { kind: 'human' }, prompt: content } }); };
+
+test('an opening word left by an abandoned turn is never applied', () =>
+{
+    for (const [name, left] of [['the session ends', () => {}], ['an interrupt with no popAll', interrupt]] as [string, (w: World) => void][])
+    {
+        const w = world(BASE);
+        enqueue(w, CMD('auto-run', 'on away'), Date.now() - 20 * 3600 * 1000);
+        left(w);
+        assert.ok(!submit(w, 'hello').includes('auto-run is ON'), name);
+        userRow(w, 'hello');
+        assert.ok(!shell(w).includes('auto-run is ON'), name);
+        assert.strictEqual(w.state('auto-run'), 'off', name);
+    }
+});
+
+test('a command that waits in the running turn still ends on its word', () =>
+{
+    const cmd = CMD('auto-run', 'on away');
+    for (const [name, rows] of [
+        ['a message queued before it', (w: World) => { enqueue(w, 'also fix the tests'); enqueue(w, cmd); dequeue(w); submit(w, 'also fix the tests'); userRow(w, 'also fix the tests'); shell(w); dequeue(w); }],
+        ['a message typed mid-turn after it', (w: World) => { enqueue(w, cmd); absorbed(w, 'and add a note'); shell(w); dequeue(w); }],
+        ['Esc: its own prompt follows', (w: World) => { enqueue(w, cmd); interrupt(w); dequeue(w); }],
+    ] as [string, (w: World) => void][])
+    {
+        const w = world(BASE);
+        rows(w);
+        submit(w, TAGGED('auto-run', 'on away'));
+        assert.strictEqual(w.state('auto-run'), 'away', name);
+    }
+});
+
+test('a row the reader passed by is still applied by its own prompt', () =>
+{
+    const w = world(BASE);
+    underWay(w);
+    enqueue(w, CMD('auto-run', 'on away'));
+    userRow(w, 'hello');
+    filler(w, 100 * 1024);
+    assert.deepStrictEqual(call(w), []);
+    assert.match(submit(w, CMD('auto-run', 'on away')), /auto-run is ON/);
+    assert.strictEqual(w.state('auto-run'), 'away');
+});
+
+test('a row of another session is nobody\'s command', () =>
+{
+    const foreign = (w: World, at: number) => w.row({ type: 'queue-operation', operation: 'enqueue', timestamp: stamp(at), sessionId: 'another', content: CMD('auto-run', 'on away') });
+    const w = world(BASE);
+    foreign(w, Date.now());
+    assert.deepStrictEqual(call(w), []);
+    assert.strictEqual(w.state('auto-run'), 'off');
+    const typed = world(BASE);
+    foreign(typed, Date.now() - 60000);
+    apply.applyPrompt(typed.host(CMD('auto-run', 'off')), prelude.modeFlags(CMD('auto-run', 'off')), Date.now());
+    assert.strictEqual(apply.applyPrompt(typed.host(CMD('auto-run', 'on away')), prelude.modeFlags(CMD('auto-run', 'on away')), Date.now()).outcome, 'written');
+});
+
+test('a delivered removal is dropped while no place is stored, whatever else made the record', () =>
+{
+    const w = ready(BASE, 'auto-run', 'away');
+    absorbed(w, 'auto-run on away');
+    w.set({});
+    apply.applyPrompt(w.host(CMD('scoring', 'on')), prelude.modeFlags(CMD('scoring', 'on')), Date.now());
+    assert.ok(fs.existsSync(queueFile(w)));
+    call(w);
+    assert.strictEqual(w.state('auto-run'), 'off');
+});
+
+test('a queue row with no readable time is no held command', () =>
+{
+    for (const timestamp of [undefined, 'soon'])
+    {
+        const w = world(BASE);
+        w.row({ type: 'queue-operation', operation: 'enqueue', ...(timestamp ? { timestamp } : {}), content: CMD('auto-run', 'on away') });
+        assert.deepStrictEqual(call(w), [], String(timestamp));
+        assert.strictEqual(w.state('auto-run'), 'off', String(timestamp));
+    }
+});
+
+test('a held switch at a tool call refreshes the status file', () =>
+{
+    const w = world(BASE);
+    enqueue(w, CMD('auto-run', 'on away'));
+    assert.match(shell(w, { CLAUDE_CONFIG_DIR: statusAccount() }), /auto-run is ON/);
+    const file = path.join(w.root, '.alfred', 'state', 'sessions', 'status', `${w.session}.json`);
+    assert.strictEqual((JSON.parse(fs.readFileSync(file, 'utf8')) as { autoRun?: boolean }).autoRun, true);
+});
+
+test('calls side by side say the line once', async () =>
+{
+    for (let round = 0; round < 3; round++)
+    {
+        const w = world(BASE);
+        enqueue(w, CMD('auto-run', 'on away'));
+        call(w, { agent_id: 'a' });
+        const outs = await Promise.all(Array.from({ length: 6 }, () => new Promise<string>((done) =>
+        {
+            const child = spawn(process.execPath, [path.join(HOOKS, 'shell-guards.js')], { cwd: w.root, env: { ...process.env, CLAUDE_PROJECT_DIR: w.root } });
+            let out = '';
+            child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString(); });
+            child.on('close', () => done(out));
+            child.stdin.end(JSON.stringify(payloadOf(w, { tool_input: { command: 'ls' } })));
+        })));
+        assert.strictEqual(outs.filter((out) => out.includes('auto-run is ON')).length, 1, `round ${round}`);
+    }
+});
+
+test('under a live lock the walk waits once, not once a word', () =>
+{
+    const w = world(BASE);
+    for (const word of ['on away', 'on present', 'on']) enqueue(w, CMD('auto-run', word));
+    fs.mkdirSync(path.dirname(queueFile(w)), { recursive: true });
+    fs.writeFileSync(`${queueFile(w)}.lock`, 'another-1');
+    const at = performance.now();
+    call(w);
+    assert.ok(performance.now() - at < 5000, `${Math.round(performance.now() - at)} ms`);
 });

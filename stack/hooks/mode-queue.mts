@@ -12,7 +12,7 @@ import type { Env } from './hook-prelude-types.mts';
 import type { GuardResult } from './shell-guards-types.mts';
 const require = createRequire(import.meta.url);
 
-interface Held { text: string; key: string; rowAt: number; end: number; time: number }
+interface Held { text: string; rowAt: number; end: number; time: number }
 interface Read { held: Held[]; end: number; blankRow: boolean; behind: boolean }
 
 // The part of the transcript not read yet, to its last whole line: from the stored byte, else 256 KB back.
@@ -41,9 +41,10 @@ function newBytes(file: string, offset: number): { bytes: Buffer; start: number;
     finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ } }
 }
 
-// The held commands of the new rows that still wait: a removal with no delivery, popAll and a typed row with the same words
-// take theirs away; with no record yet, a delivered removal does too.
-function waiting(host: ModeHost, chunk: { bytes: Buffer; start: number; behind: boolean }, unrecorded: boolean): Read
+// The held commands of the new rows that still wait in the running turn: a removal with no delivery, popAll and any typed
+// row end them, and with no place stored yet a delivered removal does too. Another session's row and one with no readable
+// time are no command.
+function waiting(host: ModeHost, chunk: { bytes: Buffer; start: number; behind: boolean }, unread: boolean): Read
 {
     const { typedRowText } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
     const { bytes, start } = chunk;
@@ -56,24 +57,22 @@ function waiting(host: ModeHost, chunk: { bytes: Buffer; start: number; behind: 
         const at = start + from;
         from = end;
         if (!line.includes('"queue-operation"') && !line.includes('"user"')) continue;
-        let row: { type?: string; operation?: unknown; content?: unknown; reason?: unknown; timestamp?: unknown };
+        let row: { type?: string; operation?: unknown; content?: unknown; reason?: unknown; timestamp?: unknown; sessionId?: unknown };
         try { row = JSON.parse(line); } catch { continue; }
         if (row?.type !== 'queue-operation')
         {
-            const typed = typedRowText(row as Parameters<typeof typedRowText>[0]);
-            const key = typed ? keyOf(host, typed) : '';
-            const i = key ? held.findIndex((one) => one.key === key) : -1;
-            if (i !== -1) held.splice(i, 1);
+            if (typedRowText(row as Parameters<typeof typedRowText>[0])) held.length = 0;
             continue;
         }
+        if (row.sessionId && row.sessionId !== host.payload.session_id) continue;
         const text = typeof row.content === 'string' ? row.content.trim() : '';
         if (row.operation === 'enqueue')
         {
             if (!text) blankRow = true;
-            const key = text ? keyOf(host, text) : '';
-            if (key) held.push({ text, key, rowAt: at, end: start + end, time: Date.parse(String(row.timestamp)) });
+            const time = Date.parse(String(row.timestamp));
+            if (text && time && keyOf(host, text)) held.push({ text, rowAt: at, end: start + end, time });
         }
-        else if (row.operation === 'remove' && (unrecorded || !QUEUE_DELIVERED.has(String(row.reason))))
+        else if (row.operation === 'remove' && (unread || !QUEUE_DELIVERED.has(String(row.reason))))
         {
             const i = held.findIndex((one) => one.text === text);
             if (i !== -1) held.splice(i, 1);
@@ -117,8 +116,7 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
     // A seat's call carries the main session's transcript: its switch is applied, and the main session is told.
     const { agent_id: seat, agent_type: _type, ...main } = payload;
     const file = queueFile(root, session);
-    const unrecorded = !fs.existsSync(file);
-    const record = unrecorded ? emptyRecord() : readQueue(root, session);
+    const record = fs.existsSync(file) ? readQueue(root, session) : emptyRecord();
     const chunk = newBytes(transcript, record.offset);
     const refused: string[] = [];
     const written: Partial<Record<ModeName, string>> = {};
@@ -130,7 +128,7 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
     if (chunk)
     {
         const host: ModeHost = { payload: main, root, prelude, ledgerRow: ledger, sessionModelId: () => null, stamp: null, markerFile: null };
-        const found = waiting(host, chunk, unrecorded);
+        const found = waiting(host, chunk, record.offset === 0);
         if (found.behind) ledger({ mode: 'probe', kind: 'mode-queue-behind', reason: 'probe: more transcript than one call reads - the rest is read at the next' });
         if (found.blankRow) ledger({ mode: 'probe', kind: 'mode-queue-no-text', reason: 'probe: a queued row with no text - nothing read from it' });
         let stuck: number | null = null;   // the first row another switch's lock holds back: read again next call
@@ -143,13 +141,16 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
             {
                 const flags = prelude.modeFlags(one.text);
                 const name = flags.mode as ModeName;
+                // a prompt hook runs ahead of its own turn: what would open here is left over, or waits for its own prompt
+                if (only && apply.opens(flags, false, 'high')) { stuck ??= one.rowAt; continue; }
                 if (name === 'scoring')
                 {
                     const state = prelude.scoringState(root, session, process.env);
                     if (!state.usable || state.copy === 'user-invocable-only' || scoringRefusal(flags)) continue;
                 }
                 const done = apply.applySwitch({ ...host, payload: { ...main, prompt: one.text } }, flags, one.time, 'queue', { offset: stuck ?? one.end, rowAt: one.rowAt, text: one.text });
-                if (done.outcome === 'busy') stuck ??= one.rowAt;
+                // one wait on another's lock: the rest is read at the next call
+                if (done.outcome === 'busy') { stuck ??= one.rowAt; break; }
                 else if (done.outcome === 'written') written[name] = done.line;
                 else if (done.outcome === 'refused' && (!only || only.includes(name))) refused.push(done.line);
             }
@@ -163,15 +164,39 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
             saveQueue(root, session, now);
         }
     }
+    if (Object.keys(written).length) statusAfter(main, prelude, root, session);
     return seat ? [] : [...refused, ...untold(payload, prelude, root, session, written, only)];
+}
+
+// The status file after a held switch, as a typed one leaves it.
+function statusAfter(payload: Payload, prelude: Prelude & typeof import('./hook-prelude.mts'), root: string, session: string): void
+{
+    try
+    {
+        const scoring = prelude.scoringState(root, session, process.env);
+        (require('./session-status.mts') as typeof import('./session-status.mts')).onPrompt(payload, { autoRun: Boolean(prelude.autoRunStanding(root)), scoring }, () => !prelude.standDown('history-session'));
+    }
+    catch { /* the status file never costs the call */ }
 }
 
 // The line of every switch applied since the main session was last told of its mode, and its time marked as said.
 function untold(payload: Payload, prelude: Prelude, root: string, session: string, written: Partial<Record<ModeName, string>>, only?: ModeName[]): string[]
 {
-    const record = readQueue(root, session);
-    const names = (Object.keys(record.typed) as ModeName[]).filter((name) => (!only || only.includes(name)) && record.typed[name]! > (record.said[name] ?? 0));
-    if (!names.length) return [];
+    const owed = (record: ReturnType<typeof readQueue>): ModeName[] =>
+        (Object.keys(record.typed) as ModeName[]).filter((name) => (!only || only.includes(name)) && record.typed[name]! > (record.said[name] ?? 0));
+    let record = readQueue(root, session);
+    if (!owed(record).length) return [];
+    // chosen and marked under one lock, so calls side by side say a line once; with no lock it is said
+    const { lockRecord, releaseRecord } = require('./hook-lock.mts') as typeof import('./hook-lock.mts');
+    const locked = lockRecord([queueFile(root, session)]);
+    let names: ModeName[] = [];
+    try
+    {
+        record = readQueue(root, session);
+        names = owed(record);
+        if (locked && names.length) saveQueue(root, session, { ...record, said: { ...record.said, ...Object.fromEntries(names.map((name) => [name, record.typed[name]!])) } });
+    }
+    finally { if (locked) releaseRecord(); }
     const { stateLine } = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
     const host: ModeHost = { payload, root, prelude, ledgerRow: () => { /* a state line writes nothing */ }, sessionModelId: () => null, stamp: null, markerFile: null };
     const lines = names.map((name) =>
@@ -183,16 +208,5 @@ function untold(payload: Payload, prelude: Prelude, root: string, session: strin
         const next = goOn(payload, flags.autoRun as 'on' | 'off', flags.presence ?? '', root);
         return next ? `${line}\n${next}` : line;
     });
-    const { lockRecord, releaseRecord } = require('./hook-lock.mts') as typeof import('./hook-lock.mts');
-    if (lockRecord([queueFile(root, session)]))
-    {
-        try
-        {
-            const now = readQueue(root, session);
-            for (const name of names) now.said[name] = record.typed[name]!;
-            saveQueue(root, session, now);
-        }
-        finally { releaseRecord(); }
-    }
     return lines.filter(Boolean);
 }

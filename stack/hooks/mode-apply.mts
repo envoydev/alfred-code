@@ -344,7 +344,7 @@ export function applyPrompt(host: ModeHost, flags: ModeFlags, now: number): Appl
     const prior = record.typed[name] ?? 0;
     const command = COMMAND_FORM_RE.test(prompt);
     const later = Boolean(own) && prior > own!.time && record.words[name] !== words;
-    if (own && record.offset > own.at && (command || !shut) && !(shut && !later && !holds(host, flags)))
+    if (own && record.offset > own.at && prior >= own.time && (command || !shut) && !(shut && !later && !holds(host, flags)))
     {
         if (opens(flags, auto, level) && scheduled(host, prompt)) return { line: `[mode] ${name} ${SCHEDULED_LINE}`, outcome: 'refused' };
         if (prior === own.time && record.said[name] !== prior)

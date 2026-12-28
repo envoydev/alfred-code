@@ -136,11 +136,15 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   override a `high` or a `low` that another layer gives.
   THE HELD COMMAND (`mode-queue.mts applyQueued`): a mode command typed during a turn waits in the transcript's queue rows.
   The two dispatchers read them before the first guard, the stop contract before an ask, and both prompt hooks before their
-  own switch; each goes through `applySwitch`. A row taken back (a removal with no delivery reason, `popAll`) or delivered
-  (a typed row with the same words) is dropped. One call reads at most 8 MB, from 256 KB back at first. A seat's call
-  applies and says nothing; the main session is told at its next call. Off: `guard-stop-contract:mode-queue`. LIMITS: the
-  rows of a word taken back with Esc are not measured; a held word behind more than 256 KB is missed where no call had
-  read 64 KB before it; a line beside an exit-2 block or a denied ask is not seen, though the switch is applied.
+  own switch; each goes through `applySwitch`. An opening word is applied only for a command that waits in the running
+  turn: any typed row after it ends it (so does an interrupt row), a row with another `sessionId` or no readable time is
+  none, and a prompt hook applies no opener - the command's own prompt does. A removal with no delivery reason and
+  `popAll` take a row back, and with no place stored (offset 0) a delivered removal does too. One call reads at most 8 MB,
+  from 256 KB back at first, and waits once on another's lock. A seat's call applies and says nothing; the main session is
+  told at its next call, once among calls side by side. Off: `guard-stop-contract:mode-queue`. LIMITS: after Esc a command
+  runs as its own prompt and counts; after a resume, a harness turn with no typed row would still read a command left over;
+  a held word behind more than 256 KB is missed where no call had read 64 KB before it; a line beside an exit-2 block or a
+  denied ask is not seen, though the switch is applied.
   THE `Go on:` LINE (`mode-go-on.mts goOn`): after an auto-run switch that was written or first said, by either route, the
   transcript's last 8 MB say what waits - in this order an approval, a question, an open flow command, stopped or listed
   work - and one line follows the `[mode]` line. `again`, `older`, `busy`, `refused` and a seat get none. A flow that

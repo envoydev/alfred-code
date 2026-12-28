@@ -143,10 +143,11 @@ export function standing(host: ModeHost, prompt: string): Standing
         if (held !== null && !(line.includes('"queue-operation"') && line.includes('"dequeue"'))) blank = held;
         held = null;
         if (!line.includes('"queue-operation"') && !line.includes('"user"')) continue;
-        let row: { type?: string; operation?: unknown; content?: unknown; timestamp?: unknown };
+        let row: { type?: string; operation?: unknown; content?: unknown; timestamp?: unknown; sessionId?: unknown };
         try { row = JSON.parse(line); } catch { continue; }
         if (row?.type === 'queue-operation')
         {
+            if (row.sessionId && row.sessionId !== host.payload.session_id) continue;
             const text = typeof row.content === 'string' ? row.content.trim() : '';
             const time = Date.parse(String(row.timestamp)) || 0;
             if (row.operation === 'enqueue' && !text) held = time;
