@@ -26,12 +26,22 @@ function folder(): string
     return dir;
 }
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+// A machine's own ignore file may name the local settings file, and the script reads it: the script runs under an empty home.
+const HOME = folder();
+const EMPTY_HOME = { HOME, USERPROFILE: HOME, XDG_CONFIG_HOME: HOME };
+// The repository's own ignore line for the local settings file; an empty text takes it out.
+const ignoreLocal = (dir: string, line = '.claude/settings.local.json\n'): void =>
+{
+    fs.mkdirSync(path.join(dir, '.git', 'info'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.git', 'info', 'exclude'), line);
+};
 // A stamped install in a repository of its own.
 function install(dir: string): string
 {
     fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
     git(dir, 'init', '-q', '.');
+    ignoreLocal(dir);
     return dir;
 }
 const localOf = (dir: string): string => path.join(dir, '.claude', 'settings.local.json');
@@ -56,7 +66,7 @@ interface Run { status: number | null; text: string }
 function run(cwd: string, args: string[], input = '', env: NodeJS.ProcessEnv = {}): Run
 {
     const base = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ALFRED_CODE_|CLAUDE_)/.test(name)));
-    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: 'utf8', env: { ...base, CLAUDE_CONFIG_DIR: path.join(cwd, 'acct'), ...env } });
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, input, encoding: 'utf8', env: { ...base, ...EMPTY_HOME, CLAUDE_CONFIG_DIR: path.join(cwd, 'acct'), ...env } });
     return { status: r.status, text: `${r.stdout}${r.stderr}`.trim() };
 }
 const shownBy = (cwd: string, env: NodeJS.ProcessEnv = {}): string[] => run(cwd, ['show', '--root', '.'], '', env).text.split('\n');
@@ -159,18 +169,17 @@ const UNIGNORED = 'note: git does not ignore this file here';
 
 test('a save says so where git does not ignore the file it wrote, and says nothing where it does or git cannot say', () =>
 {
-    // A machine's own ignore file may name this one already, so git reads an empty home.
-    const home = folder();
-    const clean = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home };
     const open = install(folder());
-    assert.ok(save(open, { [DEV]: 'a developer', [PROJECT]: '5 years' }, clean).text.split('\n').filter((line) => line === UNIGNORED).length === 1, 'once for one file');
+    ignoreLocal(open, '');
+    assert.ok(save(open, { [DEV]: 'a developer', [PROJECT]: '5 years' }).text.split('\n').filter((line) => line === UNIGNORED).length === 1, 'once for one file');
     const ignored = install(folder());
+    ignoreLocal(ignored, '');
     fs.writeFileSync(path.join(ignored, '.gitignore'), '.claude/settings.local.json\n');
-    assert.ok(!save(ignored, { [DEV]: 'a developer' }, clean).text.includes('git does not ignore'));
+    assert.ok(!save(ignored, { [DEV]: 'a developer' }).text.includes('git does not ignore'));
     const bare = folder();
     fs.mkdirSync(path.join(bare, '.claude'));
     fs.writeFileSync(path.join(bare, '.claude', 'alfred-code.stamp'), 'sha: x\n');
-    assert.ok(!save(bare, { [DEV]: 'a developer' }, clean).text.includes('git does not ignore'), 'no repository');
+    assert.ok(!save(bare, { [DEV]: 'a developer' }).text.includes('git does not ignore'), 'no repository');
 });
 
 test('remove takes the values out of a file git tracks, and says the history keeps the old text', () =>

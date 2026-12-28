@@ -102,6 +102,10 @@ function start(dir: string, entry: string, tool: string, input: Record<string, u
     });
 }
 const VIAS: Record<string, string[]> = { 'file-guards': ['file-guards'], 'shell-guards': ['shell-guards', 'file-guards'] };
+const CALLERS = [{}, { agent_id: 'a1', agent_type: 'general-purpose' }];
+// The bytes short of whole where every route and caller is tried: the marker gone to its first byte, its last cut that does
+// not set it (`tru`) and its first that does (`true`, with no `;`). Elsewhere a cut is started once and they take turns.
+const EVERY_WAY = new Set([MARK.length + 1, 3, 2]);
 
 for (const name of ['file-guards', 'guard-catastrophic-rm', AT_LOAD, 'guard-protected-force-push', 'guard-web-command', 'shell-guards'])
 {
@@ -109,20 +113,25 @@ for (const name of ['file-guards', 'guard-catastrophic-rm', AT_LOAD, 'guard-prot
     {
         const file = `${name}-command.mts`;
         const whole = fs.readFileSync(path.join(HOOKS, file));
-        const cuts = Array.from({ length: TAIL_BYTES }, (_, i) => whole.length - TAIL_BYTES + i);
+        const vias = VIAS[name] ?? [name, 'shell-guards'];
+        const ways = CALLERS.flatMap((extra) => vias.map((via) => ({ via, extra })));
+        const cuts = Array.from({ length: TAIL_BYTES }, (_, i) =>
+        {
+            const short = TAIL_BYTES - i;
+            return { short, ways: EVERY_WAY.has(short) ? ways : [ways[i % ways.length]!] };
+        });
         const passed: string[] = [];
         const worker = async () =>
         {
             const dir = broken(file, (text) => text);
             for (let cut = cuts.shift(); cut !== undefined; cut = cuts.shift())
             {
-                fs.writeFileSync(path.join(dir, file), whole.subarray(0, cut));
-                for (const via of VIAS[name] ?? [name, 'shell-guards'])
+                fs.writeFileSync(path.join(dir, file), whole.subarray(0, whole.length - cut.short));
+                for (const { via, extra } of cut.ways)
                 {
                     // file-guards over a cut shell runtime is asked about a read
                     const [tool, input] = CALLS[via === 'file-guards' ? via : name] as [string, Record<string, unknown>];
-                    for (const extra of [{}, { agent_id: 'a1', agent_type: 'general-purpose' }])
-                        if (!await start(dir, via, tool, input, extra)) passed.push(`${whole.length - cut} short via ${via}${'agent_id' in extra ? ', subagent' : ''}`);
+                    if (!await start(dir, via, tool, input, extra)) passed.push(`${cut.short} short via ${via}${'agent_id' in extra ? ', subagent' : ''}`);
                 }
             }
         };

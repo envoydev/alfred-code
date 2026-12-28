@@ -157,11 +157,12 @@ test('the project\'s memory folder is searched, a link out of it is not, and a m
   write(outside, 'o.md', '# Zebra outside\n');
   if (process.platform !== 'win32') fs.symlinkSync(path.join(outside, 'o.md'), path.join(dir, 'link.md'));
   const rows = find(root, ['zebra'], extra);
-  assert.deepStrictEqual(rows.map((r) => r.split(' | ')[0]), [path.join(fs.realpathSync.native(dir), 'research.md')]);
+  // find names every file with forward slashes, on Windows too.
+  assert.deepStrictEqual(rows.map((r) => r.split(' | ')[0]), [path.join(fs.realpathSync.native(dir), 'research.md').split(path.sep).join('/')]);
   const home = scratch();
   write(home, 'h.md', '# Zebra home\n');
   write(account, 'settings.json', JSON.stringify({ autoMemoryDirectory: home }));
-  assert.deepStrictEqual(find(root, ['zebra'], { ...extra, HOME: home }), ['nothing saved on: zebra']);
+  assert.deepStrictEqual(find(root, ['zebra'], { ...extra, HOME: home, USERPROFILE: home }), ['nothing saved on: zebra']);
 });
 
 // ---- the start line

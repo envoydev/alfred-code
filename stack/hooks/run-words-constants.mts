@@ -22,6 +22,11 @@ const DET = String.raw`(?:(?:the|a|an|any|my|our|your|his|her|their|its|all|of|t
 const SAFE = String.raw`(?:push|merge|commit|release|publish|deploy|run|rerun|execute|test|build|install|ask|wait|stop|worry|forget|hesitate|show|explain|mention|tell|print|read|open|check|look|see|understand|know|think|mind|care|expect|fail|work|pass|cover|support|include|match|appear|load|start|render|compile|respond|return|be|have|get|seem|exist|happen|find|reach|connect|say|mean|bother)`;
 
 const NEG = String.raw`(?:not|no|never|nothing|none|nobody|neither|nor|avoid(?:s|ing)?|refrain(?:s|ing)?|without|refus(?:e|es|ed|ing)|stop(?:ping)?|cease|quit)`;
+// `first`, and `then` anywhere after it. Read from the start of the text up to the first `first`, so a long run of `first` with no
+// `then` is read once: `first[^]*then` is tried again from every `first`, and its time grows with the square of the length.
+const inOrder = (first: string, then: string): string => `^(?:(?!${first})[^])*(?:${first})[^]*(?:${then})`;
+// 'only' as a limit, not as in 'the only failing test'.
+const ONLY = String.raw`(?<!\b(?:the|my|an|its|our|one) )\bonly\b`;
 // A negation that refuses nothing.
 export const NOT_A_REFUSAL_RE = /\b(?:not only|why not|if not|or not|not sure|not certain|no problem|no worries|no idea|no doubt|no need to (?:ask|wait|stop|check)(?: (?:me|with me))?|(?:not (?:need|have) to|need not|not) (?:ask|check with|consult) (?:me|us)|not (?:stop|wait|hesitate|forget|worry|be afraid|be shy)|without (?:stopping|asking(?! (?:me )?first)|waiting|pausing)(?! for (?:me|my)))\b/g;
 // A report, not an order: what someone or something did not do.
@@ -37,14 +42,14 @@ export const STANDING_RES: RegExp[] = [
     /(?:^|, |\bbe |\bbeing )(?:very |extra )?(?:careful|cautious)\b|\bfreez(?:e|ing) (?:the|my|our|all|this|that)\b|\bkeep (?:a )?(?:copy|copies|backups?) of\b/,
     // Said to be kept, or to stay.
     /\b(?:kept|preserved)\b|\b(?:stays|remains?)\b(?! (?:green|passing|open|visible|hidden|empty|on|unclear|broken|to be seen)\b)/,
-    new RegExp(String.raw`\b${NEG}\b[^]*\b${ACT}\b`),
+    new RegExp(inOrder(String.raw`\b${NEG}\b`, String.raw`\b${ACT}\b`)),
     new RegExp(String.raw`\b${ACT}\b(?: \w+){0,3} (?:nothing|none)\b`),
-    new RegExp(String.raw`\b${ACT}\b[^]*\b(?:not (?:allowed|ok|okay|wanted|acceptable|permitted)|forbidden)\b`),
+    new RegExp(inOrder(String.raw`\b${ACT}\b`, String.raw`\b(?:not (?:allowed|ok|okay|wanted|acceptable|permitted)|forbidden)\b`)),
     // A limit: 'only edit tests', 'fix everything except the config'. 'the only failing test' is none.
-    new RegExp(String.raw`(?<!\b(?:the|my|an|its|our|one) )\bonly\b[^]*\b${ACT}\b|\b${ACT}\b[^]*(?<!\b(?:the|my|an|its|our|one) )\bonly\b`),
-    new RegExp(String.raw`\b(?:except|apart from|other than|anything but|everything but|all but|but not)\b[^]*\b(?:${ACT}|${OBJ})\b|\b(?:${ACT}|everything|all)\b[^]*\b(?:except|apart from|other than|but not)\b`),
+    new RegExp(`${inOrder(ONLY, String.raw`\b${ACT}\b`)}|${inOrder(String.raw`\b${ACT}\b`, ONLY)}`),
+    new RegExp(`${inOrder(String.raw`\b(?:except|apart from|other than|anything but|everything but|all but|but not)\b`, String.raw`\b(?:${ACT}|${OBJ})\b`)}|${inOrder(String.raw`\b(?:${ACT}|everything|all)\b`, String.raw`\b(?:except|apart from|other than|but not)\b`)}`),
     // Ask first.
-    /\b(?:ask|check with|confirm with|consult) (?:me|us)\b|\b(?:tell|show|warn|notify|ping) (?:me|us)\b[^]*\b(?:before|first|prior)\b|\bbefore\b[^]*\b(?:tell|show|warn) (?:me|us)\b/,
+    new RegExp(String.raw`\b(?:ask|check with|confirm with|consult) (?:me|us)\b|${inOrder(String.raw`\b(?:tell|show|warn|notify|ping) (?:me|us)\b`, String.raw`\b(?:before|first|prior)\b`)}|${inOrder(String.raw`\bbefore\b`, String.raw`\b(?:tell|show|warn) (?:me|us)\b`)}`),
     /\b(?:ask|check|confirm) (?:first|before)\b|\b(?:wait for|get|need) my (?:ok|okay|yes|approval|permission|go[- ]ahead|confirmation)\b|\bwithout (?:my (?:ok|okay|yes|approval|permission|consent)|asking (?:me )?first)\b|\b(?:run|check) (?:it|that|this|them) (?:by|past) me\b/,
     // Answer, do not do; leave it to the person.
     /\b(?:not|never) (?:to )?(?:do(?=\s+(?:the|any|a|my)\b)|implement|apply|start|proceed)\b|\bavoid doing\b|\bleave (?:[\w']+ )?(?:to|for) me\b/,
@@ -56,7 +61,7 @@ export const STANDING_RES: RegExp[] = [
     /\b(?:untouched|unchanged|intact|as is|as it is|as they are|as it was|hands[- ]off|off[- ]limits|off the table|forbidden|prohibited|steer clear|stay(?:s|ing)? (?:away|out|clear)|back off)\b/,
     /\b(?:must|should|has to|have to|needs? to|is to|are to) (?:\w+ )?(?:stay|remain|survive|persist)\b/,
     /\b(?:is|are|stays?|remains?) (?:all )?(?:mine|sacred|frozen|locked)\b|\bbelongs? to me\b|\blet me (?:handle|do|take|make|deal)\b/,
-    new RegExp(String.raw`\bmyself\b[^]*\b(?:${ACT}|${OBJ})\b|\b(?:${ACT}|${OBJ})\b[^]*\bmyself\b`),
+    new RegExp(`${inOrder(String.raw`\bmyself\b`, String.raw`\b(?:${ACT}|${OBJ})\b`)}|${inOrder(String.raw`\b(?:${ACT}|${OBJ})\b`, String.raw`\bmyself\b`)}`),
     new RegExp(String.raw`\bgentle (?:with|about|around)\b|\b(?:ignore|skip) ${DET}(?:pathx|files?|folders?|director(?:y|ies))\b`),
     new RegExp(String.raw`\bi (?:still )?(?:need|want) (?:those|these|that|the|my) (?:\w+ )?(?:files?|folders?|branch(?:es)?|changes?|work|stash)\b`),
     // What is refused is named, or cannot be told apart from the run's work.

@@ -186,10 +186,22 @@ test('a bare and/or between two words reads as or', () =>
     assert.deepStrictEqual(held.filter((text) => !heard(text).standing), []);
 });
 
+// The growth is judged, not a time: four times the text costs about four times the work where the reading is linear, and about
+// sixteen times where it is not. The floor covers what a short run costs whatever its length.
+const grown = (parts: readonly string[]): (readonly [string, number, number])[] => parts.map((part) =>
+{
+    const cost = (length: number): number => { const text = part.repeat(Math.floor(length / part.length)); heard(text); return Math.min(cpuMs(() => heard(text)), cpuMs(() => heard(text))); };
+    return [part, cost(5_000), cost(20_000)] as const;
+}).filter(([, short, long]) => long > 8 * short + 40);
+
 test('a long run of quotes, slashes or drive letters is judged in linear time', () =>
 {
-    const shapes = ['"', '\'', '“', ' "', ' \'', '/', '\\', 'c:', 'c:\\', ' c:/', '"/', '\' /'].map((part) => part.repeat(Math.floor(20_000 / part.length)));
-    assert.deepStrictEqual(shapes.map((text) => [text.slice(0, 4), cpuMs(() => heard(text))] as const).filter(([, ms]) => ms > 1000), []);
+    assert.deepStrictEqual(grown(['"', '\'', '“', ' "', ' \'', '/', '\\', 'c:', 'c:\\', ' c:/', '"/', '\' /']), []);
+});
+
+test('a long run of a word a refusal opens with, with no other half, is judged in linear time', () =>
+{
+    assert.deepStrictEqual(grown(['no ', 'change ', 'only ', 'except ', 'but not ', 'all ', 'tell me ', 'before ', 'myself ', 'it ']), []);
 });
 
 test('a compaction is read past, and a boundary whose rows are gone holds', () =>

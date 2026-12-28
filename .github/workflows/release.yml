@@ -67,7 +67,8 @@ jobs:
       - name: Require a green test and lint run of this tree
         env:
           GH_TOKEN: ${{ github.token }}
-          WAIT_MINUTES: '40'
+          # a test part may run for 50 minutes (ci.yml), inside this job's 60
+          WAIT_MINUTES: '50'
           POLL_SECONDS: '30'
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
