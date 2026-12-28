@@ -39,6 +39,24 @@ test('a file the run\'s own Write created may go, and no other one', () =>
     const folder = writeCall(fx.proj, fx.put('work/proj/made-dir/f.txt'));
     assert.equal(asked(fx, folder, path.join(fx.proj, 'made-dir')), false, 'a folder');
 
+    // A link to the file is somebody's own entry: `rm` would take it, and the run never made it.
+    if (process.platform !== 'win32')
+    {
+        const link = path.join(fx.proj, 'link.txt');
+        fs.symlinkSync(made, link);
+        assert.equal(asked(fx, rows, link), false, 'a link to it');
+    }
+
+    const twice = fx.put('work/proj/twice.txt');
+    const twiceRows = writeCall(fx.proj, twice);
+    fs.linkSync(twice, path.join(fx.proj, 'kept.txt'));
+    assert.equal(asked(fx, twiceRows, twice), false, 'a second name');
+
+    const later = fx.put('work/proj/later.txt');
+    const laterRows = writeCall(fx.proj, later);
+    fs.utimesSync(later, new Date(), new Date(Date.now() + 3_600_000));
+    assert.equal(asked(fx, laterRows, later), false, 'written after the call that made it');
+
     fs.appendFileSync(made, 'typed by the user\n');
     assert.equal(asked(fx, rows, made), false, 'changed since');
 });
