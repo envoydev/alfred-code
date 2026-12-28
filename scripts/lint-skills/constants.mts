@@ -106,6 +106,7 @@ export const NON_SKILL_TOKENS = new Set([
     'min-release-age',
     'allow-file',
     'allow-remote',
+    'replace-registry-host',
     'allow-directory',
     'default-days',
     'run-s',

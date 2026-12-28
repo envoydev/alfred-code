@@ -1221,6 +1221,9 @@ test('parts: with a limit of one part a rule too long for it is left out whole, 
     assert.deepStrictEqual(out.unsent, [long.rel]);
     assert.ok(nth(out.parts, 0).includes(`Not sent - past part 1: ${long.rel}`) && !nth(out.parts, 0).includes(heading(long)), nth(out.parts, 0).slice(-200));
     assert.ok(nth(out.parts, 0).includes(heading(rule('a', 1))) && nth(out.parts, 0).includes(heading(rule('b', 1))));
+    // a rule the one part leaves out is named with what to do about it: a name alone was read past
+    assert.ok(nth(out.parts, 0).includes(`Not sent - past part 1: ${long.rel} - read each of these files now, their rules bind too`), nth(out.parts, 0).slice(-200));
+    assert.ok(!nth(loader().parts([1, 2, 3, 4, 5, 6].map((k) => rule(`z${k}`, 9000)), { limit: 5 }).parts, 4).includes('read each of these files'), 'the five-part line keeps its text');
     assert.deepStrictEqual(loader().parts([long], { limit: 5 }).unsent, [], 'five parts still cut it across parts');
 });
 
