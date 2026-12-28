@@ -2,7 +2,7 @@
 // A part of shell-writes.mts, whose head says what the reader is for and which re-exports the names its callers use.
 import type { CopyPlan, FlagValue, GitCall, TarPlan, UnzipPlan } from './shell-writes-types.mts';
 import { present, PS_VALUE_PARAMS } from './shell-writes-constants.mts';
-import { CLONE_VALUE, COPY_SHORT_LONG, COPY_VALUE_LONG, CP_VALUE_LONG, TAR_ABSOLUTE_LONG, TAR_SHORT_LONG, COPY_VALUE_SHORT, CURL_FLAGS, GH_CLONE_VALUE, INIT_VALUE, LONG_WHOLE, NO_VALUES, PATCH_VALUE, RESTORE_VALUE, SORT_FLAGS, TAR_MODE_LONG, TAR_MODES, TAR_VALUE_LONG, TAR_VERBS, WGET_FLAGS, ZIP_OUT, ZIP_VALUE } from './shell-writes-verbs-constants.mts';
+import { CLONE_VALUE, COPY_SHORT_LONG, COPY_VALUE_LONG, TAR_ABSOLUTE_LONG, TAR_EDIT_LONG, TAR_SHORT_LONG, COPY_VALUE_SHORT, CURL_FLAGS, GH_CLONE_VALUE, INIT_VALUE, LONG_WHOLE, NO_VALUES, PATCH_VALUE, RESTORE_VALUE, SORT_FLAGS, TAR_MODE_LONG, TAR_MODES, TAR_VALUE_LONG, TAR_VERBS, WGET_FLAGS, ZIP_OUT, ZIP_VALUE } from './shell-writes-verbs-constants.mts';
 
 // ---- the other write verbs' destinations (audit 2026-10-30 HK-14) --------------------------------------------------
 // `curl -o`, `wget -O`, `tar -C` / `tar cf`, `unzip -d`, `dd of=`, `patch <file>`, `ditto <src> <dst>`, `zip <archive>`, `7z a <archive>`,
@@ -69,6 +69,9 @@ export function verbDestinations(verb: string, argv: string[]): string[] {
   } else if (verb === '7z') {
     const operands = operandsOf(argv, NO_VALUES);
     if (operands[0] === 'a') take(operands[1]);
+  } else if (verb === 'rsync') {
+    // the batch file is written beside the destination, which copyPlan reads
+    walk((i) => longValue(argv, i, ['--write-batch', '--only-write-batch']));
   } else if (verb === 'gh' && argv[0] === 'repo' && argv[1] === 'clone') {
     take(operandsOf(argv.slice(2), GH_CLONE_VALUE)[1]);
   }
@@ -93,17 +96,20 @@ export function tarPlan(argv: string[]): TarPlan {
   let strip = 0;
   let renamed = false;
   let absolute = false;
+  // a word that rewrites the archive counts only where no other word names a mode, so it never takes an extract away
+  let edits = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
-    if (/^--(?:list|diff|compare|delete)$/.test(a)) { mode = a === '--list' ? 't' : mode; continue; }
+    if (/^--(?:list|diff|compare)$/.test(a)) { mode = a === '--list' ? 't' : mode; continue; }
     const word = a.includes('=') ? '' : longName(a, TAR_MODE_LONG);
     if (word) { mode = TAR_MODES[word] as string; continue; }
+    if (!a.includes('=') && longName(a, TAR_EDIT_LONG)) { edits = true; continue; }
     if (!a.includes('=') && longName(a, TAR_ABSOLUTE_LONG)) { absolute = true; continue; }
     // only a few names count shortened: bsdtar reads `--check` and `--mod` as flags, where a GNU option of those letters takes a word
     const lv = longValue(argv, i, TAR_VALUE_LONG, TAR_SHORT_LONG);
     if (lv) {
       const opt = lv.name;
-      if (opt === '--directory') dirs.push(lv.value);
+      if (opt === '--directory' || opt === '--cd') dirs.push(lv.value);
       else if (opt === '--file') archive = lv.value;
       else if (opt === '--strip-components') strip = /^\d+$/.test(String(lv.value)) ? Number(lv.value) : -1;
       else if (opt === '--transform' || opt === '--xform') renamed = true;
@@ -118,6 +124,7 @@ export function tarPlan(argv: string[]): TarPlan {
       const ch = cluster[k] as string;
       if ('xcrutd'.includes(ch) && !mode) mode = ch === 'd' ? 't' : ch;
       if (ch === 'P') absolute = true;
+      if (ch === 'A') edits = true;
       if (ch === 'f' || ch === 'C' || ch === 's') {
         const rest = cluster.slice(k + 1);
         const v = a.startsWith('-') && rest ? rest : argv[++i];
@@ -126,6 +133,7 @@ export function tarPlan(argv: string[]): TarPlan {
       }
     }
   }
+  if (!mode && edits) mode = 'u';
   return { mode, archive: archive && archive !== '-' ? archive : null, dirs: dirs.filter(present), strip, renamed, absolute };
 }
 // unzip [opts] <archive> [members] [-x excluded] [-d dir]: { archive, dir, junk (`-j`: every entry lands by its last name),
@@ -174,16 +182,17 @@ export function copyPlan(verb: string, argv: string[]): CopyPlan {
     const a = argv[i] as string;
     if (a === '--') { for (const item of argv.slice(i + 1)) operands.push(item); break; }
     if (a.startsWith('--')) {
-      // rsync takes none shortened here; `--strip` is a whole flag of install, not the first letters of --strip-program
+      // `--strip` is a whole flag of install, not the first letters of --strip-program
       const short = a === '--strip' ? [] : COPY_SHORT_LONG[verb] ?? [];
       const name = longName(a, short) || a.replace(/=.*$/, '');
       const inline = a.includes('=') ? a.slice(a.indexOf('=') + 1) : null;
       if (name === '--target-directory') tdir = inline !== null ? inline : argv[++i];
       else if (name === '--no-target-directory') fileDest = true;
       else if (name === '--recursive' || name === '--archive') recursive = true;
-      else if (name === '--parents' || name === '--relative') parents = true;
+      // `ln --relative` writes the link's text relative; only rsync's keeps the source's folders
+      else if (name === '--parents' || (name === '--relative' && verb === 'rsync')) parents = true;
       else if (name === '--symbolic') symbolic = true;
-      else if (inline === null && (COPY_VALUE_LONG.has(name) || (verb === 'cp' && CP_VALUE_LONG.includes(name)))) i++;
+      else if (inline === null && COPY_VALUE_LONG[verb]?.includes(name)) i++;
       continue;
     }
     if (a.length < 2 || a[0] !== '-') { operands.push(a); continue; }

@@ -193,6 +193,7 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     // an option's value written last (`rsync a b --exclude x`, `install a b -m 755`) is no destination: copyPlan knows which options take one
     const named = copyPlan(name, args).dest;
     if (named && args.includes(named) && !out.slice(before).some((t) => t.raw === named)) push(named, 'a copy/move destination');
+    for (const file of verbDestinations(name, args)) push(file, 'a copy/move destination');
     // `mv` REMOVES its source, so an out-of-tree source is a write to that tree even when the destination is local
     if (name === 'mv') { const src = args.find(plain); if (src) push(src, 'a move OUT of another project'); }
   } else if (PS_OUT.has(lower)) {

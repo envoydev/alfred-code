@@ -442,6 +442,32 @@ test('a shortened word is read by the option list of the program that runs', pos
   ]);
 });
 
+// A whole flag of one program is a value option of another: `--owner` is a flag of rsync and takes a name in install.
+test('a whole flag of one program is not read as another program\'s option', posix, () => {
+  archives();
+  settle('stage2/settings.json', OFF);
+  spawnSync('tar', ['-cf', at('ws/api/in.tar'), '-C', at('stage2'), 'settings.json']);
+  settle('ws/api/flat/settings.json', OFF);
+  const cut = ['--suff x', '--exclude-f x', '--bwl 1', '--timeo 5', '--max-s 1m', '--checksum-seed 1'];
+  expect('stopped', [
+    'tar -x -f in.tar --cd .claude', 'tar --insecure -xf abs.tar', 'tar --de -xf rel.tar',
+    ...cut.map((o) => `rsync flat/settings.json .claude/ ${o}`), ...cut.map((o) => `rsync build/a.txt ${OUT}/z ${o}`),
+    'cp --debug flat/settings.json .claude', 'mv --debug flat/settings.json .claude', 'install --debug flat/settings.json .claude',
+    'rsync --owner flat/settings.json .claude/', 'rsync --group flat/settings.json .claude/', 'ln -f --relative -s flat/settings.json .claude',
+    // GNU tar rewrites the archive `-f` names
+    `tar -A -f ${OUT}/z.tar b.tar`, `tar -Af ${OUT}/z.tar b.tar`, `tar --concatenate -f ${OUT}/z.tar b.tar`, `tar --catenate -f ${OUT}/z.tar b.tar`,
+    `tar --delete -f ${OUT}/z.tar a`, `tar --dele -f ${OUT}/z.tar a`,
+    `rsync -a --write-batch=${OUT}/f build/ build2/`, `rsync -a --only-write-batch ${OUT}/f build/ build2/`,
+    `cp --target-directory ${OUT} build/a.txt`, `cp --target-directory=${OUT} build/a.txt`,
+  ]);
+  expect('pass', [
+    // by first letters as by the whole word, this lands in .claude/flat/
+    'rsync --rela flat/settings.json .claude/', 'rsync --relative flat/settings.json .claude/',
+    'tar -A -f build/z.tar b.tar', 'tar --delete -f build/z.tar a', 'rsync -a --write-batch=build/f src/ build2/',
+    ...cut.map((o) => `rsync build/a.txt build/z ${o}`), 'rsync --partial --backup --compress --checksum build/a.txt build/z',
+  ]);
+});
+
 test('the same words inside the project pass', posix, () => {
   archives();
   put('ws/api/flat/notes.txt');
