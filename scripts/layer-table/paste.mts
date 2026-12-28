@@ -1,7 +1,7 @@
 // paste.mts - the paste check of the layer-table gate: the decision table a call makes, the latest one before an ask, and what the gate says when the assistant's text does not show it.
 // Pure: the transcript's rows in, a verdict out.
 import { auditFiles, fileVoidLine, redirectsStdout } from './audit-redirects.mts';
-import { AUDIT_PROOF, AUDIT_RE, AUDIT_ROWS_NAMED, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, PRINTED, TABLE_RE, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE } from './constants.mts';
+import { AUDIT_PROOF, AUDIT_RE, AUDIT_ROWS_NAMED, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, PRINTED, RECONCILE_RE, TABLE_RE, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE } from './constants.mts';
 import { blockingRecords, layersAsked, recorded, resultText } from './transcript.mts';
 import type { Block, Printed, Row, TableSpec, ToolInput, Voided } from './types.mts';
 import { TYPED_ASK } from '../typed-selection/constants.mts';
@@ -55,10 +55,17 @@ export function tableSpec(cmd: string, text: string): TableSpec | null {
   return null;
 }
 
+// Validate's reconcile table is judged only where the gate printed it: it then stands for the latest table, so an ask after it needs
+// no paste. Unprinted it is no table, as before.
+function printedReconcile(cmd: string, printed: () => boolean): TableSpec | null {
+  const layer = RECONCILE_RE.exec(cmd);
+  return layer && printed() ? { name: `${layer[1]} reconcile table`, proof: null } : null;
+}
+
 // Walks backwards, collecting assistant text, tool results and our own earlier voids until the latest decision-table call.
 // The walk goes on PAST the latest table call, only to count our own voids of that table back to the last answered ask (or
 // typed prompt), so re-running the table cannot reset the valve.
-function latestTable(rows: string[], { ownId, askTimedOut }: PasteFacts): LatestTable {
+function latestTable(rows: string[], { ownId, askTimedOut, wasPrinted }: PasteFacts): LatestTable {
   const out: LatestTable = { texts: '', table: null, tableId: '', tableCmd: '', files: [], output: '', foreignAsk: false, voids: [] };
   const records = blockingRecords(rows);
   const results: Record<string, string> = {};
@@ -96,7 +103,7 @@ function latestTable(rows: string[], { ownId, askTimedOut }: PasteFacts): Latest
       if (out.table || errored.has(b.id)) continue;
       const cmd = String((b.input && b.input.command) || '');
       const result = results[b.id] || '';
-      out.table = tableSpec(cmd, result);
+      out.table = tableSpec(cmd, result) ?? printedReconcile(cmd, () => wasPrinted(b.id));
       if (!out.table) continue;
       out.tableId = b.id;
       out.tableCmd = cmd;

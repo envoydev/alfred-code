@@ -14,6 +14,7 @@ export interface ToolResponse
 {
   is_error?: boolean;
   stdout?: unknown;
+  stderr?: unknown;
   answers?: Record<string, unknown>;
   annotations?: unknown;
 }

@@ -226,6 +226,8 @@ node "$TMP/repo/scripts/stack-select.js" --judgment "$TMP/repo/meta/judgment.jso
   --installed "$TMP/installed.json" > "$TMP/judgment.out"
 ```
 
+A hook prints the rows of these four files for the user under the call, with their state words. Where its note says so, do not paste them again. With no note, paste the rows an ask rests on.
+
 `redundant:` lines = installed, whole owning stack absent, no evidence signal (remove candidates). `missing:` lines =
 detected-stack + baseline closure not installed (add candidates), each with `needed by <stack|baseline>`.
 `evidence-missing:` lines = the scan found a signal for an artifact that is not installed (add
@@ -263,7 +265,7 @@ accepting it drops the key - the installers' own env pass does the same on their
 The layer order is the dependency order rules -> agents -> skills -> hooks -> plugins. Per
 layer, announce its banner and run the SAME shape:
 
-1. **Show one table**, from ONE call per layer, printed under the step banner and pasted as printed in a code fence:
+1. **Show one table**, from ONE call per layer, under the step banner. A hook prints it for the user under the call: where its note says so, do not paste it. With no note, paste it as printed in a code fence:
 
 ```bash
 node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redundant "$TMP/redundant.out" --reconcile-missing "$TMP/missing.out" --reconcile-evidence "$TMP/evidence.out" --reconcile-migrations "$TMP/preflight.out" --reconcile-installed "$TMP/installed.json"

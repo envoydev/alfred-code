@@ -105,12 +105,11 @@ test('print: the missing audit, the install inventory, the install audit and the
   }
 });
 
-test('print: nothing for a non-table call, a table with no proof, an over-long table, a failed run or a repeat', () => {
+test('print: nothing for a non-table call, a table with no proof, a failed run or a repeat', () => {
   const big = (n: number) => `${'a'.repeat(n - '\ntotal: 9 rules'.length)}\ntotal: 9 rules`;
   const none: Array<[string, string]> = [
     ['node x.js', RULES_OUT],
     [TABLE_CMD('rules'), 'no footer here\n'],
-    [TABLE_CMD('rules'), big(9001)],
     ['node "$TMP/repo/scripts/plugin-settings.js" --apply "$TMP/answers.json"', 'applied: 2\n'],
     ['node "$TMP/repo/scripts/plugin-settings.js"', 'nothing to offer\n'],
   ];
@@ -118,7 +117,8 @@ test('print: nothing for a non-table call, a table with no proof, an over-long t
     const r = runPrint(cmd, stdout);
     assert.deepStrictEqual([r.status, r.stdout], [0, ''], `${cmd}: ${r.stdout}`);
   }
-  assert.ok(runPrint(TABLE_CMD('rules'), big(9000)).out, 'a 9,000-character table prints');
+  assert.match(runPrint(TABLE_CMD('rules'), big(9000)).out.systemMessage, /^Alfred - the rules table:\na+\ntotal: 9 rules$/, 'a 9,000-character table prints whole');
+  assert.match(runPrint(TABLE_CMD('rules'), big(9001)).out.systemMessage, /the whole table: .+\ntotal: 9 rules$/, 'one more is cut');
   const failed = runPrint(TABLE_CMD('rules'), '', { response: { is_error: true, stdout: RULES_OUT } });
   assert.deepStrictEqual([failed.status, failed.stdout], [0, ''], 'a failed run prints nothing');
   const first = runPrint(TABLE_CMD('rules'), RULES_OUT);
