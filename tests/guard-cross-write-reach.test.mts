@@ -485,7 +485,7 @@ test('a second tar folder is read from the first, and the files rsync options na
   ]);
   expect('pass', [
     'tar -xf rel.tar --cd build', 'tar -xf rel.tar -C build', 'tar -xf rel.tar -C build -C sub', 'tar -xf rel.tar -C a x -C ../b y',
-    ...both('build'), 'rsync -a src/ build2/ --log-file=/tmp/x.log', 'rsync -a src/ build2/ --partial-dir=.rsync-partial', 'rsync -a src/ build2/ --backup-dir=old',
+    ...both('build'), `rsync -a src/ build2/ --log-file=${shellPath(at('tmp-area'))}/x.log`, 'rsync -a src/ build2/ --partial-dir=.rsync-partial', 'rsync -a src/ build2/ --backup-dir=old',
   ]);
 });
 
