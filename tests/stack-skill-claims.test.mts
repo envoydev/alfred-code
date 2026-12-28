@@ -341,8 +341,16 @@ test('mode-auto-run: what Claude Code refused stays refused, a found weakness is
 {
     const text = squash(read('stack/skills/mode-auto-run/SKILL.md'));
     assert.match(text, /The same holds for an act Claude Code itself refused: never send it again in another spelling/);
-    assert.match(text, /A weakness found inside the asked scope is fixed, not deferred/);
+    assert.match(text, /On a code change, a weakness found inside the asked scope is fixed, not deferred/);
     assert.match(text, /Never mark Recommended an option that needs the user to type a command/);
+});
+
+// docs.npmjs.com/cli/v12/using-npm/config: replace-registry-host defaults to npmjs; allow-remote takes all, none, root
+test('npm 12: the lockfile host fix comes before allow-remote=all', () =>
+{
+    const text = squash(read('stack/skills/npm/SKILL.md'));
+    assert.match(text, /A `resolved` on registry\.npmjs\.org is not stopped: `replace-registry-host` defaults to `npmjs`, which rewrites it to your registry/);
+    assert.match(text, /For another host, set `replace-registry-host=<that host>` or fix the lockfile\. `allow-remote=all` comes last: it opens every remote dependency, so say why/);
 });
 
 // the user who types a level is told once that it is a target, and the word that makes it a minimum

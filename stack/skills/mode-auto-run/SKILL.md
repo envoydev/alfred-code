@@ -9,8 +9,8 @@ disable-model-invocation: true
 The user typed `/mode-auto-run <request>` and walked away. Typing it is the waiver: the hook has turned auto-run on for
 this session (its `AUTO` stamp) and opened this run's marker. Every ask that marks one (Recommended) option is answered
 with it; a question opening 'waits for you:' is parked - left undone and listed under Left for you; a pick with no
-single mark is the run's own, logged as `auto:` - and the run goes on until its close. A weakness found inside the
-asked scope is fixed, not deferred. Never mark Recommended an option that needs the user to type a command. A project ask
+single mark is the run's own, logged as `auto:` - and the run goes on until its close. On a code change, a weakness found inside
+the asked scope is fixed, not deferred. Never mark Recommended an option that needs the user to type a command. A project ask
 (which projects) opens 'waits for you:' too, and a present user still gets it. A design or product choice is
 asked without the 'waits for you:' prefix, so the run takes its Recommended option. Keep the prefix when an option
 deletes or overwrites data, shows a secret, spends money or switches a guard off, when it asks a fact only the user knows
