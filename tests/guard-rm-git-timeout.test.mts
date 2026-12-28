@@ -24,12 +24,12 @@ function dirtyRepo(): string
     return dir;
 }
 
-// A git on PATH that sleeps past the guard's timeout on `status` and runs the real git for everything else.
-function slowGitPath(): string
+// A git on PATH that sleeps past the guard's timeout on one verb and runs the real git for everything else.
+function slowGitPath(verb: string = 'status'): string
 {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
     const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = status ] && sleep 7; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = ${verb} ] && sleep 7; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
     return `${bin}${path.delimiter}${process.env.PATH ?? ''}`;
 }
 
@@ -57,6 +57,21 @@ test('a discard whose git read outlasts the timeout is refused with a retry, nev
         assert.notEqual(r.verdict, 0, 'a timed-out read is no clean tree');
         assert.match(r.text, /git did not answer within 5s/);
         assert.match(r.text, /Run the same command again/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a list of files git did not print in time is refused with a retry, on a clean tree too', POSIX_ONLY, () =>
+{
+    const dir = dirtyRepo();
+    try
+    {
+        assert.equal(spawnSync('git', ['-C', dir, 'commit', '-qam', 'clean']).status, 0);
+        const command = 'git ls-files | xargs git checkout --';
+        assert.equal(judge(dir, command).verdict, 0, 'a clean tree loses nothing');
+        const r = judge(dir, command, { PATH: slowGitPath('ls-files') });
+        assert.notEqual(r.verdict, 0, 'a timed-out list is no empty list');
+        assert.match(r.text, /git did not answer within 5s/);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

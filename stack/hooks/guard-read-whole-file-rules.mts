@@ -8,7 +8,7 @@ import { blockCall, docsRootEnv, isVar } from './guard-read-whole-file-base.mts'
 import { CAP, CONVENTION_RULES, RANGE_CAP_EXEMPT_SEATS, RUN, SED_SCRIPT_ARG, SMALL_RANGE_LINES } from './guard-read-whole-file-constants.mts';
 import { treeState } from './guard-read-whole-file-git.mts';
 import { navHint } from './guard-read-whole-file-hint.mts';
-import { realPathOf } from './guard-read-whole-file-size.mts';
+import { realPathOf, sizeOf } from './guard-read-whole-file-size.mts';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { CdMatch } from './guard-read-whole-file-types.mts';
 import { shellWordsOf } from './guard-read-whole-file-verbs.mts';
@@ -41,12 +41,34 @@ const fileVersion = (abs: string, lineCount: number): string => { try { return `
 // 15% read at 90%), and a shell span (`sed -n a,bp`, `head`, `tail`, `awk 'NR>=a && NR<=b'`) is a row like a Read's:
 // the cap was per route, and `sed -n` / `awk NR` read the rest of a file the Read half had just refused (5e550065,
 // 5e550025, 5e550039, 5e550066).
+// A port reads whole files: one that the card of a task in progress names in full is past the cap (audit of 2026-12-27). The
+// plan, its state and its card are read by plan-status's own readers; anything that fails keeps the cap.
+function namedByRunningCard(abs: string): boolean {
+  try {
+    const { payload, anchorDirs } = guardReadWholeFileState;
+    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || anchorDirs[0] || process.cwd();
+    const rel = pathMod.relative(realPathOf(root), abs).split(pathMod.sep).join('/');
+    const { planFiles } = require('./layout-plans.mts') as typeof import('./layout-plans.mts');
+    const { readStatus } = require('./plan-status-store.mts') as typeof import('./plan-status-store.mts');
+    const { cardOf } = require('./plan-status-plan.mts') as typeof import('./plan-status-plan.mts');
+    const { cardPaths } = require('./plan-status-wip.mts') as typeof import('./plan-status-wip.mts');
+    return planFiles(root).some((plan) => {
+      const read = plan.dir ? readStatus(plan.dir) : null;
+      if (!read || !read.ok) return false;
+      const running = read.status.tasks.filter((task) => task.status === 'in_progress');
+      if (!running.length) return false;
+      const markdown = fs.readFileSync(plan.md, 'utf8');
+      return running.some((task) => cardPaths(cardOf(markdown, task.id)).includes(rel));
+    });
+  } catch { return false; }
+}
 export function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: number) {
   const fileKey = realPathOf(abs);
   const ver = fileVersion(fileKey, lineCount);
+  const size = sizeOf(fileKey);
   const rangeLog = rangeLogOf(sessionStateFile());
   const rowId = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: guardReadWholeFileState.actorKey, v: ver }) + '\n'); } catch { /* best-effort */ }
+  try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: guardReadWholeFileState.actorKey, v: ver, s: size }) + '\n'); } catch { /* best-effort */ }
   // State hygiene when this guard writes its state (hook-prelude.mts sweepStale, audit 2026-10-08 S9): its session files
   // past 7 days go.
   try { const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts'); if (typeof pre.sweepStale === 'function') pre.sweepStale(os.tmpdir(), 'guard-read-'); } catch { /* no prelude */ }
@@ -60,13 +82,18 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
   let merged: Array<[number, number]> = [];
   let prior: Array<[number, number]> | null = null; // the coverage before this range - what the cap still leaves readable
   let mine = false;
+  // Changed since this actor read it: an earlier row of its own holds another size. A file being worked on is read as often as the
+  // work needs (audit of 2026-12-27: a fix was stopped at 68% of the test file it was for). A touch moves no size.
+  let edited = false;
   try {
     for (const line of fs.readFileSync(rangeLog, 'utf8').split('\n')) {
       let row;
       try { row = JSON.parse(line); } catch { continue; }
       if (row && row.compact === true && row.ag === guardReadWholeFileState.actorKey) merged = [];
       // a row written before 2026-10-10 carries no actor or version: the main session's, of this version
-      if (!row || row.f !== fileKey || (row.ag || 'main') !== guardReadWholeFileState.actorKey || (row.v && row.v !== ver)) continue;
+      if (!row || row.f !== fileKey || (row.ag || 'main') !== guardReadWholeFileState.actorKey) continue;
+      if (typeof row.s === 'number' && row.s !== size) edited = true;
+      if (row.v && row.v !== ver) continue;
       if (Math.min(row.b, lineCount) < row.a) continue; // a range past the end of the file read nothing
       const next = mergeIn(merged, row.a, Math.min(row.b, lineCount));
       if (row.id === rowId) { prior = merged; merged = next; mine = true; break; }
@@ -75,7 +102,7 @@ export function rangeCap(abs: string, shown: string, lineCount: number, a: numbe
   } catch { /* no log - this range alone */ }
   if (!mine) { prior = merged; merged = mergeIn(merged, a, b); }
   const covered = coverOf(merged);
-  if (covered <= lineCount * CAP || b - a + 1 <= SMALL_RANGE_LINES || rangeCapExempt()) return;
+  if (covered <= lineCount * CAP || b - a + 1 <= SMALL_RANGE_LINES || edited || rangeCapExempt() || namedByRunningCard(fileKey)) return;
   // A file the working tree ADDS is under review whole - a verifier seat left half of a new 251-line test file unread
   // behind this cap (audit 2026-10-10, session 5e550060) - so its ranges complete it. A changed file names its diff.
   const state = treeState(fileKey);

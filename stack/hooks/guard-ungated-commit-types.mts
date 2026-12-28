@@ -16,7 +16,11 @@ export type ScanCall = { id: string, at: number, seat: boolean, review: string |
 export type Proof = { at: number, kind: string, after: number, parts: string[] };
 type PendingReceipt = { at: number, ts: number, cmd: string };
 export type ReceiptCall = PendingReceipt & { endTs: number, wrote: boolean };
-export type Answer = { ts: number, labels: string[], text: string, user: boolean, hook?: boolean, at?: number, picks?: Array<[question: string, label: string]> };
+/** A question of an AskUserQuestion call, as its input writes it. */
+export type AskInput = { question?: unknown, header?: unknown, multiSelect?: unknown, options?: Array<{ label?: unknown } | null> };
+/** A question and what was answered to it; `picked` holds the parts of the answer that are options of its own. */
+export type AskedQuestion = { question: string, header: string, options: string[], answer: string, picked: string[] };
+export type Answer = { ts: number, labels: string[], text: string, user: boolean, hook?: boolean, at?: number, picks?: Array<[question: string, label: string]>, asked?: AskedQuestion[] };
 /** What the transcript scan found. */
 export type Scan = {
   ran: Set<string>,
@@ -113,11 +117,11 @@ export type RowBlock = { type?: unknown, text?: unknown, id?: unknown, name?: un
 /** A transcript row, as far as the scan reads it. */
 export type TranscriptRow = {
   type?: unknown, timestamp?: unknown, cwd?: string, isMeta?: unknown, isCompactSummary?: unknown, isSidechain?: unknown, origin?: { kind?: unknown } | null,
-  message?: { content?: unknown } | null, toolUseResult?: { answers?: Record<string, unknown> | null, status?: unknown } | null,
+  message?: { content?: unknown } | null, toolUseResult?: { answers?: Record<string, unknown> | null, questions?: unknown, status?: unknown } | null,
   attachment?: { type?: unknown, prompt?: unknown, origin?: { kind?: unknown } | null } | null,
 };
 /** What the rows leave open until the scan is done: the calls, the result lines, the seats by call id (when sent, when they reported) and the receipt writer's calls. */
-export type TranscriptReading = { calls: ScanCall[], proofs: Proof[], seatIds: Set<string>, seatDone: Set<string>, agentAt: Map<string, number>, agentDoneAt: Map<string, number>, receiptPending: Map<string, PendingReceipt>, receiptCalls: ReceiptCall[] };
+export type TranscriptReading = { calls: ScanCall[], proofs: Proof[], seatIds: Set<string>, seatDone: Set<string>, agentAt: Map<string, number>, agentDoneAt: Map<string, number>, receiptPending: Map<string, PendingReceipt>, receiptCalls: ReceiptCall[], asks: Map<string, unknown[]> };
 /** A file the commit takes in that no counted review saw: when its newest covering review started (0: none), and why a later verdict does not count. */
 export type LateFile = { rel: string, at: number, note: string[] };
 /** A receipt's text as the judge reads it: the verdict line, a field by its key (null: no such line) and the gate it is judged for. */

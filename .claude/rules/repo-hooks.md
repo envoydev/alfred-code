@@ -634,7 +634,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     path `checkout` / `restore` of the working tree / `reset --hard` / a forced `checkout` or `switch` only
     when the PATHSPEC it names is dirty (judged where git runs: cwd, a leading `cd`, `-C`; `status -z`, so
     a non-ASCII name reads as written; an untracked file counts only when the target tracks it, `-` being
-    the previous branch), `clean -f` by its own `-n` dry run (ignored files included), plus
+    the previous branch; the words are read as git gets them, `guard-catastrophic-rm-path-words.mts` (B14-2, B14-3): a brace list,
+    an array written out once, `$PWD` while no word before moves the shell, a `$` in single quotes as git's `?`, and the names
+    `xargs` or `find` hands the call - what `echo` / `printf` print, a plain `git diff --name-only` / `git ls-files` asked of git
+    itself, a `find`'s start points with its one `-name` - while any other feeder is the whole tree, and with no `--` only behind a
+    lister of files, so `git branch | xargs git checkout` passes), `clean -f` by its own `-n` dry run (ignored files included), plus
     `stash drop` / `stash clear` by what they destroy; one block names every loss. A reflog expire, a prune and a `gc`
     are not read (complexity stage 1 B6, 0 fires in 442 sessions). A `merge` / `rebase` / `cherry-pick` / `revert` / `am --abort`
     earlier in the command, of an operation in progress in that repo, takes that operation's rows (staged-only or
@@ -643,7 +647,14 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     counts, and so does `cmd /c rd /s` (`cmd /c` and Git Bash's `//c` read as a wrapper, `/s` as recursion). A target is
     read as the shell expands it where that is fixed - `${HOME:?}` / `${HOME:-x}` is `$HOME`, `$(pwd)` is `$PWD` - and a
     literal path is resolved and compared with the home directory, the project root and the cwd, or any folder holding the
-    first two (audit 2026-10-20 H6: each spelling passed). A `claude plugin marketplace remove|rm` with no `--scope` - the binary by its path or inside `bash -c` too -
+    first two (audit 2026-10-20 H6: each spelling passed). A text nothing runs is no command (B14-5, B14-6, `guard-catastrophic-rm-spans.mts`):
+    a comment; a search's pattern (a word of its own that is no option), a printed line or what `gh` sends only where every step is of
+    a closed set (`SPAN_STEP_RE`, no group, substitution, brace list, `$'...'`, `$_` or redirect to a file, no pipe for the print); a
+    commit message where no function or alias is defined, no `$_` or git editor is named and nothing behind it runs a text
+    (`FEEDS_SHELL_RE`; with a loop or `&` before it, nothing anywhere); and for the marketplace gate
+    the body of a heredoc printed to the screen or to a `.md`, `.txt` or `.csv` file outside `hooks`, `.husky` and `.git`, with only
+    `cd`, `mkdir`, `echo` or a plain git, `gh`, `cat`, `ls` or `wc` step before it and no step behind it but the latter. A list of
+    unmerged (`--diff-filter=U` with `--ours` / `--theirs`) or deleted files is read behind a writing git step too. A `claude plugin marketplace remove|rm` with no `--scope` - the binary by its path or inside `bash -c` too -
     is denied (2.1.7): the CLI then removes the
     declaration from every scope and uninstalls every plugin installed from it, in every project. The SQL `DROP` probe is gone (complexity stage 1 B13).
     Audit 2026-10-30 HK-08..HK-11: a recursive rm of `.git`'s contents (objects, refs, a `.git/*` glob) blocks while git's
@@ -664,7 +675,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     error, a Write only when it created the file - at most 5 files and 40 lines (a tracked file changed in the tree with
     nothing staged, `git diff HEAD`; a stash with no untracked part whose index equals its base or its tree, `git stash
     show -p`; 32MB of transcript tail). A shell-made or seat-made line, a staged version, an added, deleted or renamed
-    file, a loop word anywhere in the command (`for`, `foreach`, `while`, `xargs`, `-exec`, `-x` - a false ask on an echo's word is the safe side) and a missing transcript still ask (five reviews 2026-11-27; known limits: background work started before the proposal can still move the stash refs, and an own Edit of a line the user moved undoes the move).
+    file, a loop word anywhere in the command (`for`, `foreach`, `while`, `xargs`, `-exec`, `-x` - a false ask on an echo's word is the safe side; `xargs` and `-exec` do not count where every name they hand over was read) and a missing transcript still ask (five reviews 2026-11-27; known limits: background work started before the proposal can still move the stash refs, and an own Edit of a line the user moved undoes the move).
   - `guard-read-whole-file.js` (PreToolUse `Read` + the shell route) - blocks whole-file dumps (also through the
     shell, any oversized file, a sweep over `.md` files). THRESHOLD is 400 lines, and the range cap and every shell span
     rule bind only above it (200 before the deep hooks review 2026-10-16, the user's ruling: 485 of 590 sized blocks in
@@ -1976,7 +1987,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     zip, read in the hook - `--strip-components`, `-P`, unzip's `-j`; `tarPlan` / `unzipPlan`, and `scanShell`'s `landing`
     option reports an extract with no destination as one into the working folder), `dd` by its `if=`. Content this hook
     CANNOT read asks the same question: a source the shell computes, a missing file no earlier step of the command fills,
-    another compressor, a link inside an archive, a download (what `curl` writes does not exist yet) - so a download and
+    another compressor, a link inside an archive, a download, by `-o` or by its own `>` (what `curl` writes does not exist yet) - so a download and
     extract in the project root asks, the stated cost. A source an earlier step fills is judged on what the command
     carries. `sponge` is a writer for every guard. THE COPIED TWIN (run B M2: a Write of `.claude/hooks/shell-guards.js`
     plus a settings entry running it stood the plugin's dispatcher down, `hook-prelude-twin.mts yieldToCopiedTwin`, and `rm -rf ~`

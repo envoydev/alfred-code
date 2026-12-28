@@ -5,6 +5,7 @@ import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { CONSENT_QUOTE_CAP, DELETE_ASK, FOREIGN_HINT, KEEP_PICK, KEPT_BRANCH, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS } from './guard-ungated-commit-consent-constants.mts';
 import { allowsAct, consentIn, foreignQuote, matchKey } from './guard-ungated-commit-consent.mts';
 import { ANSWERED_WORDS, DELETE_FLAG, DELETE_PUSH_FLAG, ENGLISH_ACT, HEAD, MADE_PR, OPTION_NUMBER, ORIGIN_REFS, PENDING, PICK_ROUTE_FILE, PLAIN_REF, PUSH_GATE, QUOTE_MARKS, SHOWN_QUOTE } from './guard-ungated-commit-gate-constants.mts';
+import { typedElsewhere } from './guard-ungated-commit-free.mts';
 import { deletionAlone } from './guard-ungated-commit-shape.mts';
 import { readGitText } from './guard-ungated-commit-git.mts';
 import { changedSince } from './guard-ungated-commit-late.mts';
@@ -155,6 +156,7 @@ function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string
     return `the authorized: quote is character-identical to an option label THIS run wrote - that is the model's sentence, not the user's. Consent given by picking an option is spelled \`answered: <the chosen label>\` instead${answerHint(ctx)}`;
   }
   if (!userTyped(ctx, receipt, quote)) {
+    if (typedElsewhere(ctx, transcriptScan(ctx).answers, gate, (text) => quoteTyped(ctx, quote, { typedRaw: [{ text, ts: 0 }], answers: [] }, gate))) return `the authorized: quote (${shownQuote(quote)}) is the user's answer to a question that did not ask about this act - ask with AskUserQuestion whether to ${forPush ? 'push' : 'commit'}, then write \`answered: <the chosen label>\``;
     if (cutApproval(transcriptScan(ctx), quote, gate)) return `the authorized: quote (${shownQuote(quote)}) is cut from a longer message - words like these approve the act only as the whole message, and this one does not: ask the user with AskUserQuestion, then write \`answered: <the chosen label>\``;
     const only = typedStart(transcriptScan(ctx), quote);
     // the advice names a quote only where that quote would pass here

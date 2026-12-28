@@ -265,6 +265,52 @@ test('a file outside the project asks without the clear-line sentence', () => {
   assert.ok(!reason.includes('clears it') && !reason.includes('.sensitive-paths'));
 });
 
+const readAt = (dir: string, file: string) => run(dir, { tool_name: 'Read', tool_input: { file_path: file } });
+const asked = (dir: string, file: string, why: string) => assert.equal(verdictOf(readAt(dir, file)), 'ask', why);
+const dumpIn = (folder: string) => path.join(folder, 'orders.csv');
+
+test('an absolute folder line of the clear list clears the outside files that really lie in that folder', () => {
+  const dir = project();
+  const base = outside({ 'lab/orders.csv': Buffer.alloc(BIG, 'a'), 'lab/deep/orders.csv': Buffer.alloc(BIG, 'a') });
+  asked(dir, dumpIn(path.join(base, 'lab')), 'no line yet');
+  put(dir, '.alfred/.sensitive-paths', `!${path.join(base, 'lab')}${path.sep}\n`);
+  silent(readAt(dir, dumpIn(path.join(base, 'lab'))));
+  silent(readAt(dir, dumpIn(path.join(base, 'lab', 'deep'))));
+});
+
+test('the folder line counts on the real path, through a link to the folder', { skip: process.platform === 'win32' }, () => {
+  const dir = project();
+  const base = outside({ 'lab/orders.csv': Buffer.alloc(BIG, 'a') });
+  fs.symlinkSync(path.join(base, 'lab'), path.join(base, 'short'), 'dir');
+  put(dir, '.alfred/.sensitive-paths', `!${base}/short/\n`);
+  silent(readAt(dir, dumpIn(path.join(base, 'lab'))));
+  silent(readAt(dir, dumpIn(path.join(base, 'short'))));
+});
+
+test('a folder line clears nothing beside, above or linked out of its folder', () => {
+  const dir = project();
+  const base = outside({ 'lab/x.txt': 'x', 'lab-old/orders.csv': Buffer.alloc(BIG, 'a'), 'orders.csv': Buffer.alloc(BIG, 'a'), 'real/orders.csv': Buffer.alloc(BIG, 'a') });
+  put(dir, '.alfred/.sensitive-paths', `!${path.join(base, 'lab')}${path.sep}\n`);
+  asked(dir, dumpIn(path.join(base, 'lab-old')), 'a folder that only starts with the name');
+  asked(dir, dumpIn(base), 'the folder above');
+  asked(dir, dumpIn(path.join(base, 'real')), 'a folder beside');
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(dumpIn(path.join(base, 'real')), path.join(base, 'lab', 'linked.csv'));
+    asked(dir, path.join(base, 'lab', 'linked.csv'), 'a link in the folder that leads out of it');
+  }
+});
+
+test('only an absolute folder line clears an outside file', () => {
+  const dir = project();
+  const base = outside({ 'lab/orders.csv': Buffer.alloc(BIG, 'a') });
+  const lab = path.join(base, 'lab');
+  const root = path.parse(base).root;
+  for (const line of [`!${lab}`, `!${dumpIn(lab)}`, `!${lab}${path.sep}**`, `!${base}${path.sep}*${path.sep}`, '!lab/', '!**', `!${root}`, `${lab}${path.sep}`]) {
+    put(dir, '.alfred/.sensitive-paths', `${line}\n`);
+    asked(dir, dumpIn(lab), line);
+  }
+});
+
 test('a session started in a subfolder judges the whole repo for names and paths', () => {
   const dir = codeProject();
   put(dir, 'docs/readme.md', 'notes');

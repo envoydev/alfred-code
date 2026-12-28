@@ -43,6 +43,24 @@ rows('the flags and the targets rm and find take', [
     ['rm -rf dist/**', PASS],
     ['find -E dist -type f -delete', PASS],
 ]);
+rows('a quoted name with a space is one word', [
+    ['rm -rf "a / b"', PASS],
+    ['rm -rf "my folder / old"', PASS],
+    ['rm -rf "Foo . Bar"', PASS],
+    ['rm -rf "$HOME/My * Files"', PASS],
+    ['rm -rf "a" / b', 'ask'],
+    ['rm -rf "a / b" /', 'ask'],
+    ['rm -rf \\" / \\"', 'ask'],
+    ['rm -rf "a;b" /', 'ask'],
+    ['rm -rf "x y" "$(pwd)"', 'ask'],
+    ['eval rm -rf "a / b"', 'ask'],
+    ['ssh host "cd /; rm -rf /"', 'ask'],
+]);
+rows('PowerShell: a quoted name with a space is one word', [
+    ['Remove-Item -Recurse "my folder \\ x"', PASS],
+    ['Remove-Item -Recurse "a b", .', 'ask'],
+    ['Remove-Item -Recurse "a`" b" /', 'ask'],
+], 'PowerShell');
 rows('PowerShell: a comma list is its items', [
     ['Remove-Item -Recurse -Force ., x', 'ask'],
     ['Remove-Item x,. -Recurse -Force', 'ask'],

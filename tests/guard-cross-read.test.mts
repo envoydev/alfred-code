@@ -12,7 +12,7 @@ import { isolateHookSuite, verdictOf, askText, blockText } from '../scripts/hook
 import { putWorkspace } from './workspace-fixture.mts';
 import * as cross from '../stack/hooks/cross-read.mts';
 import {
-  GUARD, PLUGIN_ROOT, HIGH, git, keyOf, envOf, run, read, grep, glob, blockRows, passes, asks, denies, withFixture,
+  GUARD, PLUGIN_ROOT, HIGH, git, keyOf, envOf, run, read, grep, glob, bash, blockRows, passes, asks, denies, withFixture,
 } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 // The installer's module graph loads the hook prelude, which applies the project's variables to the environment as it
@@ -102,6 +102,22 @@ test('a link inside the project is the project\'s', { skip: process.platform ===
   fs.symlinkSync(path.dirname(fx.other), path.join(fx.proj, 'node_modules', 'dep'), 'dir');
   passes(fx, read(path.join(fx.proj, 'node_modules', 'dep', 'notes.md')), {}, 'a linked dependency, judged as written');
   asks(fx, read(fx.other), {}, 'the same file by its own path');
+}));
+
+test('a program of an app in the user\'s own Applications folder is read as a program, not as a project', { skip: process.platform !== 'darwin' && 'the macOS folder' }, withFixture((fx) => {
+  const program = fx.put('Applications/Docker.app/Contents/Resources/bin/docker');
+  const bin = path.join(fx.outer, 'bin');
+  fs.mkdirSync(bin);
+  const link = (name: string, target: string) => { fs.symlinkSync(target, path.join(bin, name)); return path.join(bin, name); };
+  const docker = link('docker', program);
+  for (const command of [`ls -l ${docker}`, `[ -x ${docker} ]`, `cat ${docker}`]) passes(fx, bash(command), {}, command);
+  passes(fx, read(program), {}, 'a Read of the program');
+  asks(fx, read(link('notes', fx.other)), {}, 'a link into another project');
+  asks(fx, bash(`cat ${link('tool', fx.put('work/other-app/Tool.app/Contents/bin/tool'))}`), {}, 'an app built inside a project');
+  asks(fx, read(fx.put('Applications/notes.md')), {}, 'a file beside the apps');
+  asks(fx, read(fx.put('Applications/Docker.app-src/main.ts')), {}, 'a folder that only starts like an app');
+  asks(fx, bash(`echo x > ${docker}`), {}, 'a write to the program');
+  asks(fx, bash(`rm ${program}`), {}, 'a removal of the program');
 }));
 
 test('a linked worktree of this repository passes', withFixture((fx) => {

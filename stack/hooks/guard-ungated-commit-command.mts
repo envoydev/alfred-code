@@ -39,9 +39,10 @@ import {
   sessionStartMs,
 } from './guard-ungated-commit-places.mts';
 import { commitScope, takenExcluded } from './guard-ungated-commit-take-in.mts';
-import { AMEND_ONLY_HINT } from './guard-ungated-commit-gate-constants.mts';
+import { AMEND_ONLY_HINT, COMMIT_GATE } from './guard-ungated-commit-gate-constants.mts';
 import { recordTrivial } from './guard-ungated-commit-bar.mts';
 import { stagedFindings } from './guard-ungated-commit-content.mts';
+import { openAnswer } from './guard-ungated-commit-free.mts';
 import { newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-turns.mts';
 import type { CommitMatch, GitSafe, Prelude, PublishMatch, Verdict, WriteFn } from './guard-ungated-commit-types.mts';
 import { refuseWipPush } from './guard-ungated-commit-wip-push.mts';
@@ -180,7 +181,7 @@ const gitVerb = (w: string[]): { verb: string | undefined, rest: string[] } | nu
 // `refusals` reading, newestTurnBars). '' where neither bars it.
 function newestBar(ctx: UngatedCommitContext, refusals: boolean): string {
   let left = '';
-  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals) && !(refusals && commitHeld(ctx))) return '';
+  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals, (a) => openAnswer(ctx, a, COMMIT_GATE)) && !(refusals && commitHeld(ctx))) return '';
   return left ? leftOutText(left) : 'Blocked: git commit - the user\'s latest message refuses this commit, so the gate receipt does not open it. Ask with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'.\n';
 }
 const leftOutText = (left: string) => `Blocked: git commit - a message of the user leaves a path out of the commit, and this commit takes in ${left === '(unlisted)'
@@ -326,7 +327,7 @@ function judgeSmallCommit(ctx: UngatedCommitContext, carried: Verdict | null): v
     if (ctx.files <= 2 && ctx.lines <= 15) {
       let left = '';   // a file this commit takes in that the latest message leaves out
       const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
-      if (!trivialConsent(transcriptScan(ctx), takesExcluded) || commitHeld(ctx)) {
+      if (!trivialConsent(transcriptScan(ctx), takesExcluded, (a) => openAnswer(ctx, a, COMMIT_GATE)) || commitHeld(ctx)) {
         const problem = smallReceiptProblem(ctx, carried, takesExcluded);
         blockCall(ctx.payload, 'route',
           (left ? leftOutText(left) : '') +
