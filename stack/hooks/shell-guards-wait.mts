@@ -1,6 +1,6 @@
 // shell-guards-wait.mts - the foreground waits the dispatcher blocks: the poll loop of a shell and the PowerShell sleep and follow loops.
 // A part of the dispatcher shell-guards-command.mts: it keeps no state and does no work at load.
-import { BACKGROUND_AMP, BACKGROUND_SIMPLE, BLANK, BRACKET, COMMAND_EDGE, DO_WORD, DONE_WORD, LOOP_KEYWORD, LOOP_TOKEN, OPERATOR_MAX, PIPE_AFTER, PIPE_REACH, PS_COMMENT_AT, PS_FOLLOW, PS_TOKEN, QUOTED_REJOIN, READ_LOOP, REDIRECT_OPERATOR, REJOIN_WORD, SLEEP_WORD, TARGET_CHAR } from './shell-guards-wait-constants.mts';
+import { BACKGROUND_AMP, BACKGROUND_SIMPLE, BLANK, BRACKET, COMMAND_EDGE, DO_WORD, DONE_WORD, LOOP_KEYWORD, LOOP_TOKEN, OPERATOR_MAX, PIPE_NEXT, PIPE_REACH, PIPE_REDIRECT, PS_COMMENT_AT, PS_FOLLOW, PS_TOKEN, QUOTED_REJOIN, READ_LOOP, REDIRECT_OPERATOR, REJOIN_WORD, SLEEP_WORD, TARGET_CHAR } from './shell-guards-wait-constants.mts';
 import { LOOP_MAX_CHARS } from './shell-guards-constants.mts';
 
 // ---- the poll loop ------------------------------------------------------------------------------
@@ -40,6 +40,13 @@ function isCommandWord(code: string, at: number): boolean
     while (i > 0 && (code[i - 1] === ' ' || code[i - 1] === '\t')) i--;
     return i === 0 || COMMAND_EDGE.includes(code[i - 1] as string);
 }
+// Whether a pipe follows, behind any redirects.
+function isPiped(after: string): boolean
+{
+    let rest = after;
+    for (let redirect = PIPE_REDIRECT.exec(rest); redirect; redirect = PIPE_REDIRECT.exec(rest)) rest = rest.slice(redirect[0].length);
+    return PIPE_NEXT.test(rest);
+}
 // Where each bracket pair opens, by where it closes, and the spans whose jobs are still waited for: a `$( )`, whose
 // output is read to its end, and a group a pipe follows.
 function brackets(code: string): { openers: Map<number, number>; held: Array<[number, number]> }
@@ -53,7 +60,7 @@ function brackets(code: string): { openers: Map<number, number>; held: Array<[nu
         const at = open[mark]?.pop();
         if (at === undefined) continue;
         openers.set(index, at);
-        if ((mark === ')' && code[at - 1] === '$') || PIPE_AFTER.test(code.slice(index + 1, index + 1 + PIPE_REACH))) held.push([at, index]);
+        if ((mark === ')' && code[at - 1] === '$') || isPiped(code.slice(index + 1, index + 1 + PIPE_REACH))) held.push([at, index]);
     }
     for (const at of open[')'] ?? []) if (code[at - 1] === '$') held.push([at, code.length]);
     return { openers, held: held.sort((a, b) => a[0] - b[0]) };

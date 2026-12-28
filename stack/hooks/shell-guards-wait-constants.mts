@@ -14,7 +14,7 @@ export const BACKGROUND_AMP = /(?<![&<>|\\])&(?![&>])/g;
 // A redirect before the `&` is read backwards: its target, then its operator within OPERATOR_MAX characters.
 export const BLANK = /\s/;
 export const TARGET_CHAR = /[^\s;&|<>(){}]/;
-export const REDIRECT_OPERATOR = /(?:\d*(?:>>?|<)&?|&>>?)$/;
+export const REDIRECT_OPERATOR = /(?:(?:(?<!\d)\d+)?(?:>>?|<)&?|&>>?)$/;
 export const OPERATOR_MAX = 8;
 // How far behind a group a pipe is looked for.
 export const PIPE_REACH = 1024;
@@ -23,7 +23,10 @@ export const BACKGROUND_SIMPLE = /^[ \t]*(?:nohup|(?:ba|z|da|k)?sh|tail)[ \t]/;
 // What ends one command before the next.
 export const COMMAND_EDGE = ';\n&|(){}';
 export const BRACKET = /[(){}]/g;
-export const PIPE_AFTER = /^(?:[ \t]*(?:\d*(?:>>?|<)&?|&>>?)[ \t]*[^\s;&|<>(){}]*)*[ \t]*\|(?!\|)/;
+// One redirect behind a group, and the pipe that follows the last of them: skipped one at a time, since one pattern over
+// all of them never ends on a run of `>`.
+export const PIPE_REDIRECT = /^[ \t]*(?:\d*(?:>>?|<)&?|&>>?)[ \t]*[^\s;&|<>(){}]*/;
+export const PIPE_NEXT = /^[ \t]*\|(?!\|)/;
 export const LOOP_TOKEN = /(?<![\w$./-])(?:do|done|while|until|for|select)(?![\w./=-])/g;
 // What takes a background job back into the foreground, the quoted word as a command of its own.
 export const REJOIN_WORD = /(?<![\w$./-])(?:wait|fg)(?![\w./=-])/g;
