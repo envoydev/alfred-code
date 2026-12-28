@@ -17,7 +17,8 @@ export interface ReadEnv {
   tool?: string | undefined;
   root: string;
   cwd: string;
-  resolve: (word: string, base: string) => string;
+  // `logical`: the word is a `cd` operand, which the shell folds as text
+  resolve: (word: string, base: string, logical: boolean) => string;
   exists: (path: string) => boolean;
   key: (path: string) => string;
   // `follow` false: the command acts on the link itself, so the path is judged as written

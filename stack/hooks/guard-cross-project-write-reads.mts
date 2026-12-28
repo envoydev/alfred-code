@@ -243,7 +243,19 @@ function linkedOut(abs: string): string | null {
   const t = realish(abs);
   if (fold(t) === fold(abs) || throughModules(abs) || throughModules(t)) return null;
   const boundary = readBoundary();
-  return !inside(t, boundary) && reachesBoundary(abs, boundary) ? t : null;
+  return !inside(t, boundary) && !stackLink(abs, t) && reachesBoundary(abs, boundary) ? t : null;
+}
+// The stack's own skill and agent links: `.claude/<kind>/<name>` of this project leading to `.alfred/stack/<kind>/<name>`,
+// wherever that store is (the installer leaves them with the workspace off), the home one through its own links too.
+const STACK_KINDS: ReadonlySet<string> = new Set(['skills', 'agents']);
+function stackLink(abs: string, t: string): boolean {
+  const parts = abs.split(path.sep);
+  const at = parts.lastIndexOf('.claude');
+  const [kind, name] = [parts[at + 1] ?? '', parts[at + 2]];
+  if (at < 1 || !STACK_KINDS.has(kind) || !name || fold(realish(parts.slice(0, at).join(path.sep))) !== fold(guardCrossProjectWriteState.ROOT)) return false;
+  const lands = realish(parts.slice(0, at + 3).join(path.sep));
+  const store = ['.alfred', 'stack', kind, name];
+  return inside(t, lands) && (fold(lands).endsWith(fold(path.sep + store.join(path.sep))) || Boolean(HOME) && fold(lands) === fold(realish(path.join(HOME, ...store))));
 }
 const isLink = (abs: string): boolean => { try { return fs.lstatSync(abs).isSymbolicLink(); } catch { return false; } };
 const keptInside = (abs: string, follow: boolean): boolean => !(follow && linkedOut(abs)) && reachesBoundary(abs, readBoundary());
@@ -338,7 +350,7 @@ export function shellReadHits() {
   const units = crossReader().scriptUnits(top, childOf);
   return crossReader().shellReadHits(units, {
     dequote: guardCrossProjectWriteState.shell.dequote, isVar: guardCrossProjectWriteState.isVar, platform: process.platform, tool: guardCrossProjectWriteState.tool, root: guardCrossProjectWriteState.ROOT, cwd: guardCrossProjectWriteState.SHELL_CWD,
-    resolve: (word, base) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
+    resolve: (word, base, logical) => resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base, logical), exists: fs.existsSync, key: fold,
     inZone: readsProject, searchZone: searchRootInZone, isLink, linkedOut,
   });
 }

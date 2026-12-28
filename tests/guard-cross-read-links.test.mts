@@ -112,6 +112,72 @@ test('a command that acts on the link itself stays quiet', withFixture((fx) => {
     'echo lnk', 'git commit -m lnk', 'make lnk', 'npm run lnk']) passes(fx, bash(command), {}, command);
 }));
 
+test('a command that looked at the link first leaves a later read of it judged', withFixture((fx) => {
+  linkDir(fx, 'lnk', outside(fx));
+  fx.put('work/proj/src/a.js');
+  const full = inProj(fx, 'lnk');
+  for (const command of [`ls -ld ${full}; ls ${full}`, `ls -ld ${full} && cat ${full}/notes.md`, 'cd src && ls -ld ../lnk && cat ../lnk/notes.md',
+    `readlink ${full}; ls ${full}`, `stat ${full}; ls ${full}`, `file ${full}; ls ${full}`, `git status ${full}; ls ${full}`]) asks(fx, bash(command), {}, command);
+}));
+
+test('the stack\'s skill and agent links stay quiet with the workspace off, and no other link of that name does', withFixture((fx) => {
+  for (const rel of ['work/.alfred/stack/skills/s/SKILL.md', 'work/.alfred/stack/agents/a/a.md', '.alfred-real/stack/skills/h/SKILL.md', 'work/.alfred/stack/skills/other/SKILL.md']) fx.put(rel);
+  const off = { ALFRED_CODE_WORKSPACE: '0' };
+  linkDir(fx, '.claude/skills/s', fx.at('work', '.alfred', 'stack', 'skills', 's'));
+  linkDir(fx, '.claude/agents/a', fx.at('work', '.alfred', 'stack', 'agents', 'a'));
+  // the home store folder is itself a link to a folder with no dot
+  fs.symlinkSync(fx.at('.alfred-real'), fx.at('.alfred'), 'junction');
+  linkDir(fx, '.claude/skills/h', fx.at('.alfred', 'stack', 'skills', 'h'));
+  for (const file of ['.claude/skills/s/SKILL.md', '.claude/agents/a/a.md', '.claude/skills/h/SKILL.md']) {
+    passes(fx, read(inProj(fx, ...file.split('/'))), off, `Read ${file}`);
+    passes(fx, bash(`cat ${file}`), off, `cat ${file}`);
+    passes(fx, grep(path.dirname(inProj(fx, ...file.split('/')))), off, `Grep ${file}`);
+  }
+  linkDir(fx, '.claude/skills/bad', outside(fx));
+  linkDir(fx, '.claude/skills/renamed', fx.at('work', '.alfred', 'stack', 'skills', 'other'));
+  linkDir(fx, '.claude/rules/s', fx.at('work', '.alfred', 'stack', 'skills', 's'));
+  linkDir(fx, 'elsewhere/s', fx.at('work', '.alfred', 'stack', 'skills', 's'));
+  for (const file of ['.claude/skills/bad/notes.md', '.claude/skills/renamed/SKILL.md', '.claude/rules/s/SKILL.md', 'elsewhere/s/SKILL.md']) asks(fx, bash(`cat ${file}`), off, file);
+}));
+
+test('a task runner or git reading through a link asks as the typed path does', withFixture((fx) => {
+  linkDir(fx, 'lnk', outside(fx));
+  linkDir(fx, 'mk', fx.put('other-proj/Makefile'));
+  for (const command of ['make -C lnk', 'make --directory=lnk', 'make -f mk', 'npm --prefix lnk test', 'npm --prefix=lnk test', 'pnpm -C lnk i', 'yarn --cwd lnk test',
+    'just -f mk', 'git commit -F mk', 'git apply mk', 'git am mk', 'git config -f mk -l', 'git -c a=b apply mk']) asks(fx, bash(command), {}, command);
+  for (const command of ['make lnk', 'npm run lnk', 'git add lnk', 'git checkout -f lnk', 'git log -- lnk']) passes(fx, bash(command), {}, command);
+}));
+
+test('a word that is no path for its program does not ask, and one that is does', withFixture((fx) => {
+  linkDir(fx, 'docs', outside(fx));
+  for (const command of ['docker compose up docs', 'docker compose build docs', 'gh pr edit 1 --add-label docs', 'cargo run docs', 'rake docs', 'gradle docs', 'tox -e docs',
+    'nox -s docs', 'kubectl get docs', 'dotnet new docs', 'for d in docs src; do echo $d; done', 'case docs in a) ;; esac', 'basename docs', 'dirname docs',
+    'which docs', 'type docs', '[ "$x" = docs ]', 'test docs != "$x"']) passes(fx, bash(command), {}, command);
+  for (const command of ['docker build docs', 'docker cp docs c:/x', 'docker compose -f docs up', 'kubectl apply -f docs', 'gh pr create -F docs', 'gh release create v1 docs',
+    'dotnet build docs', 'cargo build --manifest-path docs', '[ -d docs ]', 'someprogram docs', 'sed s/x/y/ x docs']) asks(fx, bash(command), {}, command);
+}));
+
+test('a copy or an archive that keeps the link itself does not ask', withFixture((fx) => {
+  linkDir(fx, 'lnk', outside(fx));
+  for (const command of ['cp -P lnk c', 'cp -a lnk c', 'cp -R lnk c', 'tar cf o.tar lnk', 'tar -czf o.tgz lnk', 'zip -ry o.zip lnk', 'rsync -a lnk c']) passes(fx, bash(command), {}, command);
+  for (const command of ['cp lnk/notes.md c', 'cp -RL lnk c', 'cp -a lnk/ c', 'tar chf o.tar lnk', 'tar -cf o.tar -C lnk .', 'zip -r o.zip lnk', 'rsync -aL lnk c']) asks(fx, bash(command), {}, command);
+}));
+
+test('a `..` behind a link is read as the system reads it', { skip: process.platform === 'win32' && 'Windows folds `..` itself' }, withFixture((fx) => {
+  linkDir(fx, 'lnk', outside(fx));
+  fx.put('beside.txt');
+  fx.put('work/proj/beside.txt');
+  fx.put('work/proj/src/a.js');
+  fx.put('work/proj/node_modules/x');
+  linkDir(fx, 'node_modules/dep', outside(fx));
+  linkDir(fx, 'inner', inProj(fx, 'src'));
+  linkDir(fx, 'deep', path.dirname(fx.put('other-proj/sub/a')));
+  for (const command of ['cat lnk/../beside.txt', 'ls deep/..', 'cat lnk/../other-proj/notes.md', 'cd lnk && cat ../beside.txt',
+    'echo x > lnk/../n.txt', 'cp x lnk/../n.txt', 'touch lnk/../n.txt', 'rm lnk/../beside.txt', `echo x > ${fx.proj}/lnk/../n.txt`]) asks(fx, bash(command), {}, command);
+  for (const command of ['cat src/../beside.txt', 'cd lnk/.. && cat beside.txt', 'cat inner/../beside.txt', 'cat node_modules/dep/../x', 'echo x > src/../n.txt',
+    'echo x > inner/../n.txt', 'echo x > node_modules/dep/../n.txt']) passes(fx, bash(command), {}, command);
+}));
+
 test('a workspace and a git worktree keep their own links', withFixture((fx) => {
   const work = fx.at('work');
   fx.put('work/.alfred/stack/skills/s/SKILL.md');

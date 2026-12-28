@@ -6,7 +6,8 @@
 import {
     ASSIGNING_VERBS, ASSIGNS_NAME, BARE_DRIVE, BARE_M_VERBS, CD_VERBS, DATABASE_VERB, DEFAULT_ASSIGNS, EXPLICIT_PATH, FIND_EXPRESSION, FIND_OPTION, FIND_VERBS,
     GIT_FILE_ATTACHED, GIT_FILE_VERBS, KNOWN_PLACE_VARS, LISTING_VERB, LITERAL_TILDE_VERBS, LONG_FLAG_TILDE, LOOPS_OUT, OS_FOLDER, PATH_IN_TEXT, PATTERN_VERBS,
-    FOLLOWS_LINKS, GIT_FOLDER_FLAGS, LINK_TEST_FLAG, LINK_TEST_VERBS, LINK_UNLESS_FOLLOWED, LINK_VERBS, LS_SHOWS_LINK, PATH_SEPARATOR, TASK_RUNNERS, TRAILING_SEPARATOR,
+    CP_KEEPS_LINK, FOLLOWS_LINKS, GIT_FOLDER_FLAGS, GIT_READING_FLAGS, GIT_READING_VERBS, LINK_TEST_FLAG, LINK_TEST_VERBS, LINK_UNLESS_FOLLOWED, LINK_VERBS, LS_SHOWS_LINK,
+    NAME_VERBS, PATH_FLAGS, PATH_SEPARATOR, RSYNC_FOLLOWS, RSYNC_KEEPS_LINK, STRING_COMPARE, TAR_CREATES, TAR_FOLLOWS, TAR_OLD_STYLE, TAR_PATH_FLAGS, TRAILING_SEPARATOR, ZIP_KEEPS_LINK,
     PLAIN_TEXT, PLAIN_VAR, POWERSHELL_LISTING_VERB, POWERSHELL_RECURSE_FLAG, POWERSHELL_TOOL, PROSE_FLAGS, PROSE_VERBS, QUIET_VERBS, QUOTED_PATH, QUOTED_TILDE,
     QUOTED_WORD, READ_ALSO, READ_GLOB_CHAR, READ_NEXT_STEP, READ_PATHS_SHOWN, READ_SEAT_STEP, RECURSE_FLAG, ROOT_VERBS, SCRIPT_TEXT, SCRIPT_VERB, SHELL_PATHS_MAX,
     SHELL_SCRIPTS_MAX, SHELL_WORDS_MAX, SHORT_CLUSTER, SHORT_FLAG, STDIN_WORD, STEP_UP, TOOLCHAIN_SEGMENTS, WIN_ABS_PATH,
@@ -187,15 +188,34 @@ function stepsBack(cmds: readonly ShellCommand[], dequote: Dequote): Set<number>
   return new Set(steps.filter((at) => at > last));
 }
 
-// Whether the command `name`, with its own words `texts`, acts on a link named at `at` itself and reads nothing behind it.
-function actsOnLink(name: string, texts: readonly string[], at: number): boolean {
+// Whether git, with the word at `at`, takes a link as a link: not where it runs in that folder or reads that file.
+function gitKeepsLink(texts: readonly string[], at: number): boolean {
+  const before = texts[at - 1] ?? '';
+  const verb = texts.find((text, i) => !text.startsWith('-') && !GIT_FOLDER_FLAGS.has(texts[i - 1] ?? '') && texts[i - 1] !== '-c') ?? '';
+  return !(texts[at] ?? '').startsWith('-') && !GIT_FOLDER_FLAGS.has(before) && !GIT_READING_FLAGS.has(before) && !GIT_READING_VERBS.has(verb)
+    && !(verb === 'config' && before === '-f') && !texts.includes('--no-index');
+}
+
+// Whether the command `name`, with its own words `texts`, takes the word at `at` as a link or as a name and reads nothing
+// behind a link there. `type` prints a file under PowerShell.
+function actsOnLink(name: string, texts: readonly string[], at: number, powershell: boolean): boolean {
   const verb = name.toLowerCase();
-  if (LINK_VERBS.has(verb)) return !(texts.some((text) => FOLLOWS_LINKS.test(text)) && (verb === 'stat' || verb === 'file'));
-  if (LINK_UNLESS_FOLLOWED.has(verb)) return !texts.some((text) => FOLLOWS_LINKS.test(text));
-  if (verb === 'ls') return texts.some((text) => LS_SHOWS_LINK.test(text)) && !texts.some((text) => FOLLOWS_LINKS.test(text));
-  if (LINK_TEST_VERBS.has(verb)) return LINK_TEST_FLAG.test(texts[at - 1] ?? '');
-  if (TASK_RUNNERS.has(verb)) return !PATH_SEPARATOR.test(texts[at] ?? '');
-  return verb === 'git' && !GIT_FOLDER_FLAGS.has(texts[at - 1] ?? '') && !texts.includes('--no-index');
+  const before = texts[at - 1] ?? '';
+  const some = (pattern: RegExp) => texts.some((text) => pattern.test(text));
+  if (LINK_VERBS.has(verb)) return !((verb === 'stat' || verb === 'file') && some(FOLLOWS_LINKS));
+  if (LINK_UNLESS_FOLLOWED.has(verb)) return !some(FOLLOWS_LINKS);
+  if (verb === 'ls') return some(LS_SHOWS_LINK) && !some(FOLLOWS_LINKS);
+  if (verb === 'cp') return some(CP_KEEPS_LINK) && !some(FOLLOWS_LINKS);
+  if (verb === 'rsync') return some(RSYNC_KEEPS_LINK) && !some(RSYNC_FOLLOWS);
+  if (verb === 'zip') return some(ZIP_KEEPS_LINK);
+  if (verb === 'tar') return (some(TAR_CREATES) || TAR_OLD_STYLE.test(texts[0] ?? '')) && !some(TAR_FOLLOWS) && !TAR_PATH_FLAGS.has(before);
+  if (verb === 'git') return gitKeepsLink(texts, at);
+  const text = texts[at] ?? '';
+  const bare = !text.startsWith('-') && !PATH_SEPARATOR.test(text);
+  if (LINK_TEST_VERBS.has(verb)) return LINK_TEST_FLAG.test(before) || (bare && (STRING_COMPARE.test(before) || STRING_COMPARE.test(texts[at + 1] ?? '')));
+  const paths = NAME_VERBS.get(verb);
+  if (!paths || !bare || PATH_FLAGS.has(before) || (verb === 'type' && powershell)) return false;
+  return !paths.test(texts.find((word) => !word.startsWith('-')) ?? '');
 }
 
 // The words of a parsed shell command (shell-writes.mts parseShell's `cmds`) that can name a path to read, in order, each
@@ -223,7 +243,7 @@ function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powers
       const moves = CD_VERBS.has(cand.name.toLowerCase());
       const texts = own.map((word) => dequote(word.raw));
       for (const entry of argEntries(cand.name, own, dequote, powershell)) {
-        push(entry.text, moves ? (words[cand.at] as ShellWord).s : entry.word.s, entry.search, false, moves, actsOnLink(cand.name, texts, own.indexOf(entry.word)));
+        push(entry.text, moves ? (words[cand.at] as ShellWord).s : entry.word.s, entry.search, false, moves, actsOnLink(cand.name, texts, own.indexOf(entry.word), powershell));
         if (database || (scripted && SCRIPT_TEXT.test(entry.text))) scanText(entry.text, entry.word.s);
       }
     }
@@ -255,15 +275,17 @@ export function shellReadHits(units: readonly ScanUnit[], env: ReadEnv): ReadHit
       const plain = !cand.scanned && !isExplicitPath(word, env.platform) && (!base || base === env.root);
       if (plain && !base) continue;
       const fixed = READ_GLOB_CHAR.test(word) ? globPrefix(word) || '.' : word;
-      const abs = env.resolve(fixed, base || env.cwd);
+      const abs = env.resolve(fixed, base || env.cwd, Boolean(cand.moves));
       if (seen.has(env.key(abs)) || !env.exists(abs)) continue;
       const follow = !(cand.itself && !TRAILING_SEPARATOR.test(word) && env.isLink(abs));
       const lands = follow ? env.linkedOut(abs) : null;
       if (plain && !lands) continue;
-      seen.add(env.key(abs));
       existing++;
       const search = cand.search && env.searchZone(abs, follow);
-      if (search || env.inZone(abs, follow)) hits.push({ tool: env.tool, path: abs, search, ...(lands ? { lands } : {}) });
+      const hit = search || env.inZone(abs, follow);
+      if (hit) hits.push({ tool: env.tool, path: abs, search, ...(lands ? { lands } : {}) });
+      // a word judged as the link itself and let through says nothing about a later read of the same path
+      if (follow || hit) seen.add(env.key(abs));
     }
   }
   return hits;
