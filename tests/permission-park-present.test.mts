@@ -186,11 +186,12 @@ test('permission-park: present leaves the prompt, away answers it, and a user wh
 test('the write guard parks an outside read under away, and asks once the user has typed again', () =>
 {
     const { fx, s } = run('away');
-    fx.put('work/a.txt');
+    // A data file: the away judge passes a plain read, so this one is what still waits.
+    fx.put('work/a.csv');
     const read = (): string =>
     {
         const out = spawnSync(process.execPath, [path.join(HOOKS, 'guard-cross-project-write.js')], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx),
-            input: JSON.stringify(says(fx, s, { tool_name: 'Read', tool_input: { file_path: fx.at('work', 'a.txt') } })) });
+            input: JSON.stringify(says(fx, s, { tool_name: 'Read', tool_input: { file_path: fx.at('work', 'a.csv') } })) });
         return (JSON.parse(out.stdout) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision;
     };
     assert.strictEqual(read(), 'deny', 'parked');
