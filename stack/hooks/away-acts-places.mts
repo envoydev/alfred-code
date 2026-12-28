@@ -158,7 +158,7 @@ export function scratchRoot(payload: Payload, env: Env = process.env): string
 }
 
 // The real path of `abs`, taken from the nearest part of it that is there. A link with no target throws, as does a part that is a
-// file where a folder is asked for.
+// file where a folder is asked for: macOS and Linux say ENOTDIR there, Windows says only ENOENT, so the part found is looked at.
 export function realAhead(abs: string): string
 {
     try { fs.lstatSync(abs); }
@@ -166,7 +166,9 @@ export function realAhead(abs: string): string
     {
         const up = path.dirname(abs);
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || up === abs) throw error;
-        return path.join(realAhead(up), path.basename(abs));
+        const real = realAhead(up);
+        if (fs.statSync(real, { throwIfNoEntry: false })?.isDirectory() === false) throw Object.assign(new Error(`${real} is not a folder`), { code: 'ENOTDIR' });
+        return path.join(real, path.basename(abs));
     }
     return fs.realpathSync.native(abs);
 }

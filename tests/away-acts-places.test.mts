@@ -252,6 +252,24 @@ test('inScratch: strictly inside, by the real path of the nearest folder that is
     assert.strictEqual(inside(path.join(scratch, 'dangling', 'f')), false);
 });
 
+// Windows answers ENOENT for a path below a file, where macOS and Linux answer ENOTDIR.
+test('inScratch: a path below a file is outside where the system calls it merely not there', (t) =>
+{
+    const project = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    const scratch = fs.mkdtempSync(path.join(TMP, 'scratch-'));
+    const payload = { cwd: project, scratchpad_dir: scratch };
+    fs.writeFileSync(path.join(scratch, 'a'), '');
+    const lstat = fs.lstatSync;
+    t.mock.method(fs, 'lstatSync', (file: fs.PathLike) =>
+    {
+        try { return lstat(file); }
+        catch (error) { throw (error as NodeJS.ErrnoException).code === 'ENOTDIR' ? Object.assign(new Error('not there'), { code: 'ENOENT' }) : error; }
+    });
+    assert.strictEqual(places.inScratch(payload, path.join(scratch, 'a', 'b')), false, 'right below the file');
+    assert.strictEqual(places.inScratch(payload, path.join(scratch, 'a', 'b', 'c')), false, 'further below');
+    assert.strictEqual(places.inScratch(payload, path.join(scratch, 'new', 'deeper')), true, 'the control: a path that is not there yet');
+});
+
 test('a scratchpad that is no scratchpad holds nothing', () =>
 {
     const project = fs.mkdtempSync(path.join(TMP, 'proj-'));
