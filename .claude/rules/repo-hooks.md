@@ -141,6 +141,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   applies and says nothing; the main session is told at its next call. Off: `guard-stop-contract:mode-queue`. LIMITS: the
   rows of a word taken back with Esc are not measured; a held word behind more than 256 KB is missed where no call had
   read 64 KB before it; a line beside an exit-2 block or a denied ask is not seen, though the switch is applied.
+  THE `Go on:` LINE (`mode-go-on.mts goOn`): after an auto-run switch that was written or first said, by either route, the
+  transcript's last 8 MB say what waits - in this order an approval, a question, an open flow command, stopped or listed
+  work - and one line follows the `[mode]` line. `again`, `older`, `busy`, `refused` and a seat get none. A flow that
+  waits gets its run marker. LIMITS: a flow counts as closed by a `Result:`, `Done:` or `Left for you:` line or by the
+  flow-end rule; a task made and not yet updated counts as open.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own
   row's `permissionDecision.source` opens `user` (`hook-prelude-answers.mts byUser`, D25), so under the standing variable no

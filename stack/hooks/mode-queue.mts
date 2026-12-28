@@ -174,7 +174,15 @@ function untold(payload: Payload, prelude: Prelude, root: string, session: strin
     if (!names.length) return [];
     const { stateLine } = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
     const host: ModeHost = { payload, root, prelude, ledgerRow: () => { /* a state line writes nothing */ }, sessionModelId: () => null, stamp: null, markerFile: null };
-    const lines = names.map((name) => written[name] ?? stateLine(host, prelude.modeFlags(`/alfred-code:mode:${name} ${record.words[name]}`)));
+    const lines = names.map((name) =>
+    {
+        const flags = prelude.modeFlags(`/alfred-code:mode:${name} ${record.words[name]}`);
+        const line = written[name] ?? stateLine(host, flags);
+        if (name !== 'auto-run' || !flags.autoRun) return line;
+        const { goOn } = require('./mode-go-on.mts') as typeof import('./mode-go-on.mts');
+        const next = goOn(payload, flags.autoRun as 'on' | 'off', flags.presence ?? '', root);
+        return next ? `${line}\n${next}` : line;
+    });
     const { lockRecord, releaseRecord } = require('./hook-lock.mts') as typeof import('./hook-lock.mts');
     if (lockRecord([queueFile(root, session)]))
     {

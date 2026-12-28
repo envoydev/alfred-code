@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 The user typed `/alfred-code:mode:auto-run $ARGUMENTS`.
 
-- A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop.
+- A line starting `[mode]` is in this turn's context: say that line to the user, word for word. With a line starting `Go on:` do that work now. With none, go on with the user's last request where it is not finished, else stop.
 - No such line (the hooks are off, or this host runs none): say in one line that auto-run is
   on, or off, by the user's word alone, and that no hook holds the mode here, so it holds for this conversation only and a
   new session starts without it; then hold to it until they say otherwise:

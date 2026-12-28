@@ -47,5 +47,14 @@ export function autoLineFor(who: Presence, from?: string): string
         : `auto-run: on, ${WHO_LINE[who]}; only /alfred-code:mode:auto-run off ends it`;
 }
 
+// The line after a switch's `[mode]` line where something waits (mode-go-on.mts).
+export const GO_PLAN = (what: string): string => `Go on: ${what} - approve it as auto-run does, and start its build`;
+export const GO_PLAN_ASK = (what: string): string => `Go on: ${what} - ask the user to approve it through the question tool`;
+export const GO_QUESTION = 'Go on: the open question - take its (Recommended) option, log it as auto:, and work on';
+export const GO_QUESTION_ASK = 'Go on: the open question - ask it again through the question tool';
+export const GO_FLOW = (command: string): string => `Go on: ${command} - carry the run on from its next step`;
+export const GO_WORK = (request: string): string => `Go on: ${request}`;
+export const GO_OFF = 'Finish the current step, then leave the next choice to the user.';
+
 // Said for `auto-run` with a word it does not take; the other modes keep their own line.
 export const AUTO_EXTRA = '[mode] type the command alone on its line, then on, on present, on away or off';

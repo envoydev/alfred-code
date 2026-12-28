@@ -65,7 +65,11 @@ function modeCommand(pre: Prelude,flags: ModeFlags, root: string, stamp: Approva
     return flags.mode === 'auto-run' ? AUTO_EXTRA : '[mode] type the command alone on its line, then on or off';
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
-  return (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).applyPrompt(switchHost(pre, root, stamp, markerFile), flags, Date.now()).line;
+  const done = (require('./mode-apply.mts') as typeof import('./mode-apply.mts')).applyPrompt(switchHost(pre, root, stamp, markerFile), flags, Date.now());
+  // what waits is carried on once, by the word that was written or first said
+  if (flags.mode !== 'auto-run' || !flags.autoRun || (done.outcome !== 'written' && done.outcome !== 'said')) return done.line;
+  const next = (require('./mode-go-on.mts') as typeof import('./mode-go-on.mts')).goOn(guardFreshSessionStartState.payload as Record<string, unknown>, flags.autoRun as 'on' | 'off', flags.presence ?? '', root);
+  return next ? `${done.line}\n${next}` : done.line;
 }
 // The status file after a typed auto-run switch: the state the mode file holds, since the reminder, which runs beside this
 // hook, cannot know what became of the switch.
@@ -108,7 +112,9 @@ export function modePrompt() {
   let stamp = null;
   try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }
   const own = flags.mode ? modeCommand(pre, flags, root, stamp, markerFile) : '';
-  const lines = [...held.filter((line) => line !== own), own].filter(Boolean);
+  // the held command's own prompt says its mode once: the line of the switch just applied, which carries what waits
+  const [head = ''] = own.split('\n');
+  const lines = [...held.filter((line) => line !== own), held.some((line) => line.split('\n')[0] === head) ? '' : own].filter(Boolean);
   if ((flags.mode === 'auto-run' && flags.autoRun && !flags.extra) || held.length) statusAfter(pre, root);
   // a retired flag: the parser strips a flow command's leading run into `old`, and one typed with no command before
   // it is the prompt's first word. Each gets the pointer; with auto-run off for this prompt the run is said attended,

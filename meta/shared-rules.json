@@ -8771,16 +8771,12 @@
       ]
     },
     "mode-command-mode-line": {
-      "_note": "Each mode command first says the [mode] line its hook printed, word for word, and only without one falls back to the user's word. The hooks own the [mode] line (repo-hooks.md, the mode commands); the auto-run command owns this wording and the other three restate it. Pairs with mode-command-no-hook-fallback, which pins the fallback's tail in three of them: guard-level words its own.",
+      "_note": "Each mode command first says the [mode] line its hook printed, word for word, and only without one falls back to the user's word. The hooks own the [mode] line (repo-hooks.md, the mode commands); the auto-compact command owns this wording and the guard-level and scoring commands restate it. The auto-run command goes on to the `Go on:` line, so it words its own first bullet. Pairs with mode-command-no-hook-fallback, which pins the fallback's tail in three of them: guard-level words its own.",
       "owner": {
-        "file": "setup-plugin/commands/mode/auto-run.md",
+        "file": "setup-plugin/commands/mode/auto-compact.md",
         "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
       },
       "sites": [
-        {
-          "file": "setup-plugin/commands/mode/auto-compact.md",
-          "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
-        },
         {
           "file": "setup-plugin/commands/mode/guard-level.md",
           "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
