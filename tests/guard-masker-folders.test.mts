@@ -126,6 +126,15 @@ test('a heredoc body that a later step runs still adds its folders to look in', 
   assert.deepStrictEqual(printed, []);
 });
 
+test('the folders a command moves to leave room for the folders it names', () => {
+  const at = fixture({ 'deep/.env': env(17), ...Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`q${i}/.keep`, ''])) });
+  const printed = [7, 13, 14].filter((count) => {
+    const moves = Array.from({ length: count }, (_, i) => `(cd q${i} && ls); `).join('');
+    return shown(at, `cat > n.txt <<'E'\nnote\nE\n${moves}find ./deep -name .env -exec cat {} +`, env(17)) !== masked(17);
+  });
+  assert.deepStrictEqual(printed, []);
+});
+
 test('where the folders cannot be spelled out, the check of a call reads the cds as written', () => {
   const at = fixture({ 'deep/.env': `API_KEY=${value('kept')}\n` });
   const preload = path.join(top, 'no-spelling.cjs');

@@ -210,7 +210,8 @@ function collectValues(ctx: SecretValueContext, p: Payload, every: boolean = tru
   // a word that cannot be read may name the file, so the replacement path withholds
   const pathsOf = (f: string) => { try { return candidatePaths(f); } catch (e) { if (every) throw e; return []; } };
   const named = [...new Set(pathFragments(command).flatMap(pathsOf))];
-  for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < 16 && isDir(at)) dirs.push(at); }
+  const room = dirs.length + 14; // the folders the command names, beside every one it moves to
+  for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < room && isDir(at)) dirs.push(at); }
   const present = (d: string | null): d is string => Boolean(d);
   const dirList = [...new Set(dirs.filter(present))];
   for (const n of named) for (const d of pathMod.isAbsolute(n) ? [''] : dirList) take(pathMod.resolve(d, n), every, 'named');
