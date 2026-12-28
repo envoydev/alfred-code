@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import * as scrub from '../scripts/hook-env-scrub.mts';
 import { scrubbed, strayRoots, strayWrites, testGitEnv, verdictOf } from '../scripts/hook-test-env.mts';
@@ -63,3 +63,42 @@ test('session-surface and hook-env-scrub load without the node test runner; hook
     assert.equal(loaded(path.join('session-surface', 'hooks.mts')), 0);
     assert.ok(loaded('hook-test-env.mts') > 0, 'the control: the suite helper does load the runner');
 });
+
+// Windows refuses to remove the folder a process runs from, and macOS and Linux allow it: the preload gives Windows' answer.
+const REFUSES_CWD = `import fs from 'node:fs';
+import path from 'node:path';
+const rm = fs.rmSync;
+fs.rmSync = (target, options) =>
+{
+    if (fs.existsSync(target))
+    {
+        const rel = path.relative(fs.realpathSync.native(target), fs.realpathSync.native(process.cwd()));
+        if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw Object.assign(new Error('EPERM, Permission denied'), { code: 'EPERM' });
+    }
+    return rm(target, options);
+};
+`;
+
+for (const [where, goes] of [['the suite temp dir itself', 'process.chdir(os.tmpdir())'], ['a folder below it', "process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'below-')))"]] as const)
+{
+    test(`a suite that ends with its process in ${where} still removes its temp dir`, (t) =>
+    {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-cwd-'));
+        t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+        const helper = pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'hook-test-env.mts')).href;
+        fs.writeFileSync(path.join(dir, 'refuses.mjs'), REFUSES_CWD);
+        fs.writeFileSync(path.join(dir, 'suite.mjs'), `import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isolateHookSuite } from '${helper}';
+isolateHookSuite({ ownTmp: true });
+test('moves', () => { ${goes}; });
+`);
+        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_TEST_CONTEXT'));
+        const run = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(dir, 'refuses.mjs')).href, path.join(dir, 'suite.mjs')],
+            { encoding: 'utf8', env: { ...env, TMPDIR: dir, TEMP: dir, TMP: dir } });
+        assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+        assert.deepEqual(fs.readdirSync(dir).filter((name) => name.startsWith('hook-suite-')), []);
+    });
+}

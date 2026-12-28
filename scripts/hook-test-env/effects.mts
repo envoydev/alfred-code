@@ -27,8 +27,19 @@ export function testGitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Process
 
 const tempFolder = (prefix: string): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
+// Windows refuses to remove the folder a process runs from, and a suite's last `after` to move it may run later than this one:
+// root hooks run in the order they were registered. Both paths are read by their long names, which Windows spells two ways.
+function leaveFolder(dir: string): void
+{
+    let rel: string;
+    try { rel = path.relative(fs.realpathSync.native(dir), fs.realpathSync.native(process.cwd())); }
+    catch { return; }
+    if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) process.chdir(path.dirname(dir));
+}
+
 function removeSuiteTemp(tmp: string): void
 {
+    leaveFolder(tmp);
     try { fs.rmSync(tmp, { recursive: true, force: true, ...REMOVE_RETRY }); }
     catch (error)
     {
