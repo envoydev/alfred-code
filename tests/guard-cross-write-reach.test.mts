@@ -368,6 +368,10 @@ test('the bindings of a loop, a script, a pipe and sort -o are followed', () => 
     `for d in ${OUT}; do find $d -delete; done`,
     `sh -c 'D=${OUT}; rm "$D/a.txt"'`,
     `sort build/a.txt -o ${OUT}/a.txt`, `sort -uo ${OUT}/a.txt build/a.txt`, `sort --output=${OUT}/a.txt build/a.txt`,
+    // a long option by its first letters, which the program takes as the whole one
+    `cat a | sort --outp=${OUT}/z`, `sort --ou ${OUT}/z build/a.txt`, `sort --o=${OUT}/z build/a.txt`, `wget --output-doc=${OUT}/z https://x.test`,
+    `tar --extr --file=a.tar --dire=${OUT}`, `tar --cre --fil=${OUT}/a.tar src`, `cp a.txt --target-dir=${OUT}`, `patch --out=${OUT}/z build/a.txt fix.diff`,
+    `cp --targ ${OUT} a.txt`, `mv --target-dir=${OUT} build/a.txt`, `ln -s --target-d=${OUT} a.txt`,
     `find ${OUT} -print0 | while read -r f; do rm "$f"; done`,
     `find ${OUT} -type f | xargs rm`,
     'find -L . -type f -print0 | xargs -0 rm',
@@ -375,5 +379,19 @@ test('the bindings of a loop, a script, a pipe and sort -o are followed', () => 
   expect('pass', [
     'for d in build tests; do find $d -name "*.o" -delete; done', `sh -c 'D=build; rm -f "$D/a.txt"'`, 'sort build/a.txt -o build/sorted.txt', 'sort -t o -k 2 build/a.txt',
     'find build -type f | while read -r f; do rm "$f"; done', 'find . -name "*.log" | xargs rm -f', `find ${OUT} -type f | xargs grep -l v`, `for d in ${OUT}; do ls $d; done`,
+    'sort --outp=build/z a', 'sort --uniq a', 'tar --list --file=a.tar', 'tar --checkpoint -cf build/a.tar src', `curl --outp=${OUT}/z https://x.test`,
+  ]);
+});
+
+// The everyday side of the shortened options: the same verdict as before they were read.
+test('ordinary sort, tar, wget, cp, patch and curl calls inside the project or to the terminal pass', () => {
+  expect('pass', [
+    'sort build/a.txt', 'sort -u build/a.txt', 'sort --reverse --numeric-sort build/a.txt', 'sort --key=2 --field-separator=, build/a.txt', 'sort --output=build/s.txt build/a.txt',
+    'tar -czf build/a.tgz src', 'tar -xzf build/a.tgz -C build', 'tar -tzf build/a.tgz', 'tar --exclude=node_modules --create --file=build/a.tar src', 'tar --extract --file=build/a.tar --strip-components=1 --directory=build',
+    'tar --use-compress-program=zstd -cf build/a.tar.zst src', 'tar --version',
+    'wget https://x.test', 'wget -q -O - https://x.test', 'wget --quiet --output-document=- https://x.test', 'wget --no-check-certificate --output-document=build/z https://x.test', 'wget --directory-prefix=build https://x.test',
+    'cp build/a.txt build/b.txt', 'cp -r src build/src', 'cp --recursive --preserve=mode src build/src', 'cp --target-directory=build tests/small.ts', 'cp --no-clobber --verbose tests/small.ts build/',
+    'patch --dry-run -p1 -i fix.diff', 'patch --forward --strip=1 --input=fix.diff', 'patch --version', 'patch --output=build/z build/a.txt fix.diff',
+    'curl https://x.test', 'curl --silent --show-error --fail https://x.test', 'curl --output build/z https://x.test', 'curl --location --output-dir build -O https://x.test',
   ]);
 });

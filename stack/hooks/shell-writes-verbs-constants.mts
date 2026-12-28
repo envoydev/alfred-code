@@ -11,6 +11,10 @@ export const ZIP_VALUE: ReadonlySet<string> = new Set(['-b', '--temp-path', '-n'
   '-lf', '--logfile-path', '-Z', '--compression-method']);
 export const ZIP_OUT: ReadonlySet<string> = new Set(['-O', '--output-file', '--out']);
 export const GH_CLONE_VALUE: ReadonlySet<string> = new Set(['-u', '--upstream-remote-name']);
+// Whole options that open a longer name the readers know, so none of them is that name shortened.
+export const LONG_WHOLE: ReadonlySet<string> = new Set(['--list', '--checkpoint', '--version']);
+export const TAR_MODES: Record<string, string> = { '--extract': 'x', '--get': 'x', '--create': 'c', '--append': 'r', '--update': 'u' };
+export const TAR_MODE_LONG: readonly string[] = Object.keys(TAR_MODES);
 export const TAR_VALUE_LONG = ['--directory', '--file', '--strip-components', '--transform', '--xform', '--exclude', '--exclude-from', '--files-from',
   '--use-compress-program', '--owner', '--group', '--mode', '--mtime', '--newer', '--after-date', '--format', '--blocking-factor', '--record-size',
   '--label', '--volno-file', '--to-command', '--checkpoint-action', '--suffix', '--rsh-command', '--index-file', '--level', '--listed-incremental'];
