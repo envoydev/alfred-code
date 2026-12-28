@@ -248,7 +248,7 @@ test('typing on away and resuming the plan name the lines that are closed here',
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, '2026-01-01-one.md'), `# One\nOutside: write ${w.W} - x\nAct: docker run --rm img - added\n`);
         const start = path.join(HOOKS, 'guard-fresh-session-start.js');
-        const closed = /Closed in this session:\\nAct: docker run --rm img - added\\nReply 'open these lines' to open them/;
+        const closed = /Show the user these rows as they stand:\\nClosed in this session:\\nAct: docker run --rm img - added\\nReply 'open these lines' to open them/;
         const typedOn = hook(w, start, { hook_event_name: 'UserPromptSubmit', prompt: '/alfred-code:mode:auto-run on away' }, next());
         assert.match(typedOn.out, closed, typedOn.said);
         assert.doesNotMatch(typedOn.out, /Outside: write|deletes inside it/);

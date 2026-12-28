@@ -38,6 +38,11 @@ test('the command file says each typed form of the table with its questions, and
         rows.map(([name, { typed, questions }]) => `\`${typed}\` - ${questions}${AFTER[name] ?? ''}`));
 });
 
+test('the command file shows the closed rows under the mode line, each on its own row', () =>
+{
+    assert.ok(flat(COMMAND).includes('say that line to the user, word for word, and under it each row from `Closed in this session:` on, each on its own row. With a line starting `Go on:` do that work now.'));
+});
+
 test('the skill holds the table of the four forms, cell for cell, and the commit sentence', () =>
 {
     assert.deepStrictEqual(read(SKILL).split('\n').filter((line) => line.startsWith('|')), [

@@ -99,6 +99,9 @@ test('the closed lines shown in a reply are opened by the words its text asks fo
 {
     const shown = closedText(BOTH.map((line) => ({ line })));
     assert.deepStrictEqual(open([text(shown), user('open these lines')]), BOTH);
+    // the whole real text as the reply, the row telling the model to show it included
+    assert.ok(shown.startsWith('Show the user these rows as they stand:\nClosed in this session:\n'), shown);
+    assert.deepStrictEqual(open([text(`[mode] auto-run is ON while you are away.\n${shown}`), user('open these lines')]), BOTH);
 });
 
 test('a plan file holding a new line opens nothing of it', () =>
@@ -113,7 +116,7 @@ test('a plan file holding a new line opens nothing of it', () =>
         const payload = payloadOf(rows);
         assert.deepStrictEqual(openLines(payload, env()).map((line) => line.line), BOTH);
         assert.deepStrictEqual(closedLines(root, payload, env()).map((line) => line.line), ['Act: docker run --rm img - added later']);
-        assert.strictEqual(closedText(closedLines(root, payload, env())), "Closed in this session:\nAct: docker run --rm img - added later\nReply 'open these lines' to open them");
+        assert.strictEqual(closedText(closedLines(root, payload, env())), "Show the user these rows as they stand:\nClosed in this session:\nAct: docker run --rm img - added later\nReply 'open these lines' to open them");
         fs.writeFileSync(file, `Outside: read ${W}/logs - the logs\n`);
         assert.deepStrictEqual(openLines(payload, env()).map((line) => line.line), [BOTH[0]], 'a line the changed plan no longer holds is closed');
     }
