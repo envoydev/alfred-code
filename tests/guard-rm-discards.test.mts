@@ -89,6 +89,7 @@ test('a `cd` that cannot move holds for its own `&&` chain alone', () =>
         'cd nope && ls && git checkout -- a.txt', 'cd nope &&\n  git checkout -- a.txt', 'cd nope && git commit -m "a; b" && git reset --hard',
         'cd nope && (git fetch; git reset --hard)', 'cd nope && { ls; git reset --hard; }',
         'mkdir -p t; cd t; git init && git reset --hard', 'mkdir "t u"\ncd "t u"\ngit reset --hard', 'git init t2; cd t2; git reset --hard',
+        'mkdir "nope"; cd "nope"; git reset --hard', 'git init nope; cd nope; git reset --hard',
     ]) assert.equal(judge(command), PASS, command);
 });
 test('`set -e` and a folder the text makes hold only where the shell surely does not go on in its own folder', () =>
@@ -97,6 +98,8 @@ test('`set -e` and a folder the text makes hold only where the shell surely does
         'set -e; cd nope || true; git checkout -- a.txt', 'set -euo pipefail\ncd nope 2>/dev/null || echo missing\ngit reset --hard', 'set -e; if cd nope; then ls; fi; git reset --hard',
         'set -e; set +e; cd nope; git reset --hard', 'set -E; cd nope; git reset --hard', 'set -e; cd nope && ls; git checkout -- a.txt', 'set -e; ! cd nope; git reset --hard',
         'git clone u x; cd x; git reset --hard', 'git worktree add w; cd w; git checkout -- .', 'echo "then mkdir nope"; cd nope; git reset --hard', 'mkdir other; cd nope; git reset --hard',
+        'echo "a; mkdir nope"; cd nope; git reset --hard', "cat > s.sh <<'EOF'\nmkdir nope\nEOF\ncd nope; git reset --hard",
+        'false && mkdir nope; cd nope; git reset --hard', '(cd sub && mkdir nope); cd nope; git reset --hard',
     ]) assert.equal(judge(command), 'ask', command);
 });
 test('nesting past the reader\'s rounds counts as a broken chain', () =>

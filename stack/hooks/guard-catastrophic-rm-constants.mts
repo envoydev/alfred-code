@@ -111,7 +111,7 @@ export const OPEN_GROUP = /[({][\s\S]*$/;
 export const WHOLE_COMPOUND = /(?<![\w$./-])(?:for|while|until|if|case|select)(?![\w./=-])(?:(?!(?<![\w$./-])(?:for|while|until|if|case|select|done|fi|esac)(?![\w./=-]))[\s\S])*(?<![\w$./-])(?:done|fi|esac)(?![\w./=-])/g;
 export const OPEN_COMPOUND = /(?<=(?:^|&&|[;|({\n])[ \t]*)(?:for|while|until|if|case|select)(?![\w./=-])[\s\S]*$/;
 export const CHAIN_BREAK =/;|\n|\|\||(?<![&<>])&(?![&>])/;
-export const MADE_FOLDER = '(?:^|[;\\n]|&&)[ \\t]*(?:mkdir|git[ \\t]+init)(?:[ \\t]+[^\\s;&|]+)*?[ \\t]+(?:"%"|\'%\'|%(?!["\']))(?![\\w./-])';
+export const MADE_FOLDER = '(?:^|[;\\n])[ \\t]*(?:mkdir|git[ \\t]+init)(?:[ \\t]+[^\\s;&|]+)*?[ \\t]+(?:"%"|\'%\'|%(?!["\']))(?![\\w./-])';
 export const MOVES_RE =/(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
 export const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);

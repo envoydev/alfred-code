@@ -51,7 +51,9 @@ function cdHolds(before: string): boolean
     const rest = before.slice(cd.index + 2 + (cd[1] as string).length + (cd[2] as string).length);
     if (CD_AGAIN.test(rest)) return false; // a later `cd` with no folder of its own
     const folder = (cd[2] as string).replace(/^["']|["']$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(MADE_FOLDER.replaceAll('%', () => folder)).test(before.slice(0, cd.index))) return true;
+    // a `mkdir` in a heredoc body or behind a separator in quotes is text, and makes nothing
+    const plain = reader().blankHeredocs(before.slice(0, cd.index)).replace(QUOTED_WORD, (word) => (CHAIN_BREAK.test(word) ? '""' : word)).replace(JOINED_LINE, ' ');
+    if (new RegExp(MADE_FOLDER.replaceAll('%', () => folder)).test(plain)) return true;
     const head = before.slice(0, cd.index).replace(JOINED_LINE, ' ');
     if (ERREXIT.test(head) && !ERREXIT_OFF.test(before) && STATEMENT_START.test(head) && !CONDITION_OPEN.test(head) && STATEMENT_END.test(rest)) return true;
     if (!CHAINED.test(rest)) return false;
