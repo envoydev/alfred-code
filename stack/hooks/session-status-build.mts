@@ -114,7 +114,9 @@ export const scoringOf = (s: { scorer?: unknown }): Record<string, unknown> | nu
 // The modes a status names, in the words and order of the first prompt's ON line (communication-reminder.js); '' when none is on.
 export function modesLine(s: ModesSource | null | undefined): string {
   const [sc, ac]: [Record<string, unknown> | null, { on?: unknown; at?: unknown }] = s && typeof s === 'object' ? [scoringOf(s), (s.autoCompact || {}) as { on?: unknown; at?: unknown }] : [null, {}];
-  const on = [s && s.autoRun === true && 'auto-run', sc && sc.on && `scoring ${sc.level}${sc.end === 'level' && posInt(sc.stall) ? ` level ${sc.stall}` : posInt(sc.rounds) ? ` rounds ${sc.rounds}` : ''}`,
+  // the clock is the unnamed form: only a typed present or away is said
+  const who = s && (s.presence === 'present' || s.presence === 'away') ? ` on (${s.presence})` : '';
+  const on = [s && s.autoRun === true && `auto-run${who}`, sc && sc.on && `scoring ${sc.level}${sc.end === 'level' && posInt(sc.stall) ? ` level ${sc.stall}` : posInt(sc.rounds) ? ` rounds ${sc.rounds}` : ''}`,
     ac.on && `auto-compact${posInt(ac.at) ? ` (at ${Math.round((ac.at as number) / 1000)}k)` : ''}`,
     s && (s.guardLevel === 'high' || s.guardLevel === 'low') && `guard level ${s.guardLevel}`].filter(Boolean);
   return on.length ? `Modes ON: ${on.join(', ')}` : '';

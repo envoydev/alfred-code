@@ -11,3 +11,5 @@ The user typed `/alfred-code:mode:auto-compact $ARGUMENTS`.
   on, or off, by the user's word alone, and that no hook holds the mode here, so it holds for this conversation only and a
   new session starts without it; then hold to it until they say otherwise:
   offer no fresh session and put no fresh-session option in any ask.
+
+During a run type it as a plain message (`auto-compact on`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - press Esc and type it, or use the plain message.

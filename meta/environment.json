@@ -424,7 +424,7 @@
       "default": "",
       "ask": false,
       "seed": false,
-      "what": "set only by typing `/alfred-code:mode:auto-run on|off`; read only from the checkout's own settings.local.json",
+      "what": "set only by typing `/alfred-code:mode:auto-run on [present|away]|off`; read only from the checkout's own settings.local.json",
       "validate": {
         "type": "enum",
         "values": [

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Mode auto-run - any request, start to finish, without waiting
 
-The user typed `/mode-auto-run <request>` and walked away. Typing it is the waiver: the hook has turned auto-run on for
+The user typed `/mode-auto-run <request>`: they want it run to its end without waiting for them. Typing it is the waiver: the hook has turned auto-run on for
 this session (its `AUTO` stamp) and opened this run's marker. Every ask that marks one (Recommended) option is answered
 with it; a question opening 'waits for you:' is parked - left undone and listed under Left for you; a pick with no
 single mark is the run's own, logged as `auto:` - and the run goes on until its close. On a code change, a weakness found inside
@@ -21,6 +21,18 @@ where they are - nothing outward, nothing paid. A guard's security ask - a crede
 outside the project, a protective guard switched off - is never auto-run's to allow: take its safe option and list the
 act for the user in the close.
 
+Who is there depends on the form the user typed. In this table 'you' is the user:
+
+| Typed | Questions about the project | Permission prompts and guard asks | Parked acts |
+|---|---|---|---|
+| `auto-run on present` | shown to you | shown to you | none |
+| `auto-run on away` | the (Recommended) option is taken and logged | judged by harm: done, done another way, or left | only what is never done alone |
+| `auto-run on` | the (Recommended) option is taken and logged | after 10 minutes with no word of yours as away, before that as present | as that column |
+| `auto-run off` | shown to you | shown to you | none |
+
+A request started with /mode-auto-run from off has no saved presence: the 10-minute clock decides who is there. Type `auto-run on away` for a run without you.
+After `auto-run on present`, ask them what this skill answers or parks: nothing is answered for them, and nothing is parked.
+
 Two acts go on alone, on what this run made, so run them and do not park them yourself:
 
 - a discard, or a removal of a worktree it added, that loses only work its Write or Edit calls made since the user's
@@ -33,19 +45,25 @@ A message against changing, deleting or discarding, or asking to be asked first,
 'stop' or 'wait' holds both until the user's next go-ahead or message that asks for work. A worktree removal asks
 where it holds ignored files, build output aside.
 
-No word of a prompt opens an act. A read, create or edit outside the project that the user asked for is still parked or
-asked: set it aside, do the rest, and list it at the end. A folder the user names in `AllowWriteOutside` needs no ask.
+No word of a prompt opens an act. A create or edit outside the project that the user asked for is still parked or
+asked: set it aside, do the rest, and list it at the end. A plain read there passes while the user is away, a credential
+place aside. A folder the user names in `AllowWriteOutside` needs no ask.
+
+The lines of an approved plan do open: `Outside: read <folder> - <why>`, `Outside: write <folder> - <why>` and
+`Act: <command> - <why>`, which takes a short list of commands only (the plan-writing skill holds it). An `Outside: write` line lifts the
+guard alone: a permission prompt can still park that write while the user is away.
 
 Always an ask, whatever the prompt says: a discard of uncommitted work the run did not make, a stash drop, a delete outside
-the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate, a recursive delete
+the project, a secret, a guard switched off, remote or encoded code, a force push, the commit gate (a typed `auto-run on away` is the word for a local commit), a recursive delete
 of a root, home, project or current folder. A seat gets no pass: the main session runs the act.
 
 A guard block goes by its class:
 
 - A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
 - A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
-  force-push to a protected branch) asks the user while they are present. It is parked when they are away (10 minutes
-  with no typed or queued message and no answered ask) or the guard level is `low`. A routine act is parked.
+  force-push to a protected branch) asks the user while they are present. It is parked when they are away (they typed
+  `auto-run on away`, or, with neither form typed, 10 minutes with no typed or queued message and no answered ask) or the
+  guard level is `low`. A routine act is parked. After a typed `auto-run on present` both are asked, at level `low` too.
 - A block that opens '<guard>: parked for the user - ...' is a parked act: do the work that does not need it, never
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
   When the user's next message comes, run an act that is still needed again yourself: the guard then asks them with a
@@ -113,7 +131,7 @@ Each `Left for you:` command runs unattended when typed: auto-run stays on in th
   ask outranks the pick: then ask per act, as before.
 - Work the request does not name goes in the close, each line marked `Recommended - <reason>` or
   `Not worth it - <reason>`.
-- Tool permission prompts follow the user's permission mode; this skill changes none. While the user is away, the stack's permission hook answers build calls and parks the rest - list each parked call under Left for you.
+- Tool permission prompts follow the user's permission mode; this skill changes none. While the user is away, the stack's permission hook answers build calls and harmless acts and parks the rest - list each parked call under Left for you.
 
 ## Failed work
 
@@ -130,6 +148,7 @@ Done: <what the request asked for, and whether it is met>
 Broke: <each failed task - its wip/ branch, its note's first line> | none
 Changed: <files, and each commit with its subject>
 Checks: <each command run, with its result line>
+Done alone while you were away: <the Stop hook's list, word for word - only when it hands you one>
 Decisions auto-run made for you:
 - <the ask> - <the option taken> - <why, in 15 words or fewer>
 Left for you: <each outward act, each parked act, each NOT RUN and why> | none

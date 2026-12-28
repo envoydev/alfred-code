@@ -56,6 +56,8 @@ AskUserQuestion takes 2 to 4 options a question. Where the fresh-session option 
 
 Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|small|standard|cross>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted: a reused build mode never answers it, the mark stays the mode-fit verdict's, and the user still answers.
 
+The approval ask, the merged path's too, repeats each `Outside:` and `Act:` line of the plan, word for word (`habits-plan-writing` holds the forms): only a line the question holds opens under auto-run.
+
 ## The APPROVAL stamp - writing it, and its lifetime
 
 The waiver's root stamp, its `AUTO` first line and the 'an earlier session's stamp is not consent' rule
@@ -80,7 +82,8 @@ The waiver's stamp is written when the session's own decision lands.
   as attended, so the ask waits for a user who is away (usage audit 2026-11-03: deleted first, a close ask sat 3.8 hours).
 - **Under auto-run neither the commit nor the push is an ask** - the ask hook refuses both. A commit the user's typed
   words asked for runs `habits-commit-checkpoint` with no ask. Any other diff stays uncommitted. That diff and an unpushed
-  commit are each a `Leftovers:` line.
+  commit are each a `Leftovers:` line. Two typed forms differ: after `on present` both are asked, and `on away` is the
+  word for a local commit (never for a push).
 - **Under AUTO the run has no person to ask** (audit 2026-10-10, sessions 5e550025 and 5e550040: an overnight run
   asked for a fresh session nobody could take, and a waived close printed none of its fields). So the fresh-session
   offer and the post-compaction hold are logged, not asked - the hooks read a live AUTO stamp as unattended - and the
@@ -214,7 +217,8 @@ Never edit `status.json`, `scoring.json` or an approved plan: the script is the 
 ## Failed work under auto-run
 
 Under auto-run, a re-scope changes the approved plan, and the hook answers any ask with its
-Recommended option, which is the re-scope. So the run puts no blocked-task ask (`SKILL.md`, step 4). In session mode it
+Recommended option, which is the re-scope. With `on present` the blocked-task ask is put to them, and the rest of this
+section does not apply. Else the run puts no blocked-task ask (`SKILL.md`, step 4). In session mode it
 also skips `task-implement`'s `<task> FAILED` ask, whose marked option stops the build. It acts by cause:
 
 - A task blocked by something outside the run (a credential, a service, a decision only the user can make) is marked blocked with its need:

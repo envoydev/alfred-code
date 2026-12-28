@@ -29,6 +29,7 @@ interface Prelude
   scoringState?: (root: string, id: string, env: Env) => unknown;
   gitSafe?: (argv: string[], opts: ExecFileSyncOptionsWithStringEncoding) => GitCall;
   guardLevel?: (env: Env) => string;
+  presenceOf?: (p: Payload, env: Env) => string;
 }
 interface Fresh
 {
@@ -115,7 +116,7 @@ export interface Writing
 }
 export interface RemoveOptions { except?: string; rootMinAgeMs?: number }
 export interface RemoveResult { files: number; folders: string[]; lines: number; bases?: number; late?: number }
-export interface ModesSource { autoRun?: unknown; scorer?: unknown; autoCompact?: unknown; guardLevel?: unknown }
+export interface ModesSource { autoRun?: unknown; scorer?: unknown; autoCompact?: unknown; guardLevel?: unknown; presence?: unknown }
 // The bases of one git common dir, by their keys: the lines to drop from its exclude file and the ones a base still needs.
 export interface ExcludeGroup { top: string; drop: Set<string>; keep: Set<string>; bases: string[] }
 // One run of removeStatus: what it was asked, the clock it reads and what it took so far.

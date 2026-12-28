@@ -720,7 +720,7 @@ test('W3.9: the markdown-docs rule states the in-context skip its compaction cla
 test('D1.4: under auto-run a waiting act is parked and an approval is never a wait', () =>
 {
     const text = injected('alfred-interaction');
-    assert.ok(text.includes('Under auto-run a present user gets that one; the others are parked and listed under Left for you.'));
+    assert.ok(text.includes('Under auto-run a user who typed `on present` gets every ask; else a present user gets that one; the others are parked and listed under Left for you.'));
     assert.ok(text.includes('A spec, design or plan approval is never written as waits for you under auto-run: auto-run approves it.'));
     assert.ok(text.includes('`Approve` or `Build as planned`'), 'the markers bullet names the approval labels');
 });

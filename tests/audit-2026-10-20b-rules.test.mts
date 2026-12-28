@@ -92,7 +92,7 @@ test('C-1: the docs-root rule and the security rule agree on a folder AllowWrite
 // C-2: the stop hook shows the project ask to a present user under auto-run, while the rule said no such ask is put.
 test('C-2: the interaction rule gives a present user the project ask under auto-run, and says what it is', () =>
 {
-    assert.ok(injected('alfred-interaction').includes('or a project ask (which projects). Under auto-run a present user gets that one; the others are parked and listed under Left for you.'));
+    assert.ok(injected('alfred-interaction').includes('or a project ask (which projects). Under auto-run a user who typed `on present` gets every ask; else a present user gets that one; the others are parked and listed under Left for you.'));
     assert.ok(flat(read('stack/skills/mode-auto-run/SKILL.md')).includes("A project ask (which projects) opens 'waits for you:' too, and a present user still gets it."), 'the auto-run skill');
     assert.ok(flat(read('stack/skills/capture-quality/SKILL.md')).includes('The project ask of section 1 is parked only while the user is away.'), 'the skill that puts the ask');
 });

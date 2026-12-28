@@ -9,7 +9,7 @@ argument-hint: "<the task, feature or bug>"
 
 ## When to use
 
-- One task in this chat - not the dispatched multi-agent flow (task-solve-cross), not greenfield, not a one-line edit.
+- One task in this chat - not the dispatched multi-agent flow (task-solve-cross), not greenfield.
 
 ## State - the plan folder is truth and cursor
 
@@ -50,7 +50,7 @@ that waits is named: `Progress: 3 of 4 steps - step 4 waits for your OK: commit`
 **Every ask marks exactly one option `(Recommended)`, listed first** - the move this stop's rule
 recommends, the reason in its description. A multi-select question marks one option too - or asks each judgment item as its own yes/no
 question; every option marked reads as a blanket approval. The templates mark the usual pick;
-a stop's rule may move the mark, never add a second. A step-done stop:
+a stop's rule may move the mark. A step-done stop:
 
 ```ask
 <Step> done - <artifact path>. Continue to <next step>: <the one reason it is next>.
@@ -58,8 +58,8 @@ a stop's rule may move the mark, never add a second. A step-done stop:
 - 'Route back to <step>' - <the gap>
 - 'Resume in a fresh session' - required past the fresh-session trigger below
 ```
-A reply that ASKS is no pick: answer it and end the turn - the stop stays open. Concrete
-options; free text comes through the built-in Other. Without such a tool, list the same options in plain
+A reply that ASKS is no pick: answer it and end the turn - the stop stays open. Any
+free text comes through the built-in Other. Without such a tool, list the same options in plain
 text and END THE TURN.
 
 **The fresh-session resume.** A fresh session (`/clear`) resumes from the plan folder alone. Once the cycle has crossed the install's
@@ -129,7 +129,7 @@ Each step that names a skill INVOKES it via the Skill tool, again on every new c
 line names: a POINTER for the user to type, never a call.
 
 1. **DESIGN** - run `task-design`, with `habits-clarify` loaded first, once the `Size:` and `Spec:` lines
-   are printed. It writes and syncs `<feature>.md`, design rules settled IN it. Copy each number, period, count or list in the request verbatim into the plan's task line; an open point in the request is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed. *Stop* -
+   are printed. It writes and syncs `<feature>.md`, design rules settled IN it. Copy each number, period, count or list in the request verbatim into the plan's task line; an open point in the request is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed. Under `on present`: all in ONE first ask. *Stop* -
    none on a full spec (above).
 2. **GATE** - run `task-verify-plan` over the plan in the mode step 1 ran - no mode ask. It
    records its eight-field block through `gate`: `Gated: passed`; `passed - <N> fixes applied` for the

@@ -15,3 +15,5 @@ The user typed `/alfred-code:mode:scoring $ARGUMENTS`.
 
 One case says one line more, after the first: the arguments turn scoring on with a level and without `floor` - then say
 'The level is a target: auto-run may release under it. End the line with floor to make it a minimum.'
+
+During a run type it as a plain message (`scoring on`): it acts at once. The command acts at the next tool call; from another device it can wait for the turn's end - press Esc and type it, or use the plain message.

@@ -158,6 +158,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   nothing. Update prunes only what upstream deleted; what this project stopped needing is validate's pass. The
   `/alfred-code:validate` suggestion row reads `in a new session (/clear first)` after an update in the same chat, since
   validate reads the install this run just changed.
+- **AUTO-RUN** - when `<old>` is 3.28.0 or older, one report line, verbatim: 'Auto-run now does harmless acts by itself once you are away for 10 minutes, and lists them at the close. To keep them parked: ALFRED_CODE_HOOKS_OFF=permission-park:away-acts.'
 - **OWED** - the `--log` call's `owed: <n>` and `retired-kept: <n> - <kind> <name>, ...` lines. An `owed:` above 0 lists each `warn:` line under 'Owed',
   drops the verbatim 'Nothing is pending ...' line below and closes through the ask. Only on a `retired-kept:` line above 0, the ask carries:
 

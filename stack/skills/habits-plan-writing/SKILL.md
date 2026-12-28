@@ -98,6 +98,18 @@ four fields in place of `files`, `anchors`, `traps`, `test`, `acceptance` and `l
 - estimate: <N>m
 ```
 
+## What reaches outside the project
+
+A plan that needs an act outside the project names it in a line of its own, with the reason, and the approval question repeats each line word for word:
+
+- `Outside: read <absolute folder> - <why>`, as `Outside: read /srv/logs/other-app - the error the fix must reproduce`
+- `Outside: write <absolute folder> - <why>`, as `Outside: write /srv/shared/dist - the build is copied there`. A copy, a move or an archive takes this line. It lifts the guard alone: while the user is away, a permission mode that prompts still parks the write.
+- `Act: <command> - <why>`, one run of exactly that command, as `Act: docker stop web - the port must be free`
+
+`Act:` opens a short list only: `rm`, `rmdir`, `mkdir`, `touch`, `sleep`, `docker|podman start|stop|restart <names>`, `docker|podman compose stop`, with no redirect, no glob and no variable. Write it as a plain command with full paths: no `..`, no `--`, and no `rm` of a folder directly in the home folder.
+
+The lines open with the user's `Approve` pick on a question that holds them, or with their typed `open these lines` right after a reply that shows them: a bare `yes` or `continue` opens none. A later message closes the `Act:` lines again, unless it is a plain go-ahead, thanks, a command that turns auto-run on or a word that they are leaving. A home folder, a credential place or a settings file opens by no line.
+
 ## What the script records
 
 Everything stamped after the design goes through one script, run from the project's folder. Flags carry ids and fixed words; every sentence goes on stdin as `label: text` lines. `--plan` is the plan folder, its Markdown or the bare id, spelled out in the command - never held in a variable.

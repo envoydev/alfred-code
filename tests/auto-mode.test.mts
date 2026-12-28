@@ -1523,6 +1523,7 @@ test('the auto-run close carries Broke, Start here and the why', () =>
         "Broke: <each failed task - its wip/ branch, its note's first line> | none",
         'Changed: <files, and each commit with its subject>',
         'Checks: <each command run, with its result line>',
+        "Done alone while you were away: <the Stop hook's list, word for word - only when it hands you one>",
         'Decisions auto-run made for you:',
         '- <the ask> - <the option taken> - <why, in 15 words or fewer>',
         'Left for you: <each outward act, each parked act, each NOT RUN and why> | none',
@@ -1662,7 +1663,7 @@ test('the build-time stop list names a task still red after its repair route', (
 test('the route line says the permission line', () =>
 {
     assert.ok(folded(modeSkill()).includes('say the `Permissions (...)` line from the contract, word for word'));
-    assert.ok(folded(section(modeSkill(), 'The limits')).includes("Tool permission prompts follow the user's permission mode; this skill changes none. While the user is away, the stack's permission hook answers build calls and parks the rest - list each parked call under Left for you."));
+    assert.ok(folded(section(modeSkill(), 'The limits')).includes("Tool permission prompts follow the user's permission mode; this skill changes none. While the user is away, the stack's permission hook answers build calls and harmless acts and parks the rest - list each parked call under Left for you."));
 });
 
 // ---------------------------------------------------------------------------------------------

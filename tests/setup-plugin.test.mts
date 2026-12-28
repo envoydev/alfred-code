@@ -75,13 +75,13 @@ test('plugin.json is valid, the commands folder is listed (ten commands), and th
 test('the mode commands: user-typed only, on|off (a level word for guard-level), a short body around the [mode] line', () => {
     for (const name of ['scoring', 'auto-run', 'auto-compact', 'guard-level'])
     {
-        const typed = name === 'guard-level' ? 'high\\|medium\\|low' : 'on\\|off';
+        const typed = name === 'guard-level' ? 'high\\|medium\\|low' : name === 'auto-run' ? 'on \\[present\\|away\\]\\|off' : 'on\\|off';
         const text = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'mode', `${name}.md`), 'utf8');
         const fm = (/^---\n([\s\S]*?)\n---\n/.exec(text) || ['', ''])[1];
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m, 'auto-compact': /^argument-hint: on\|off \[window\]$/m }[name] || /^argument-hint: on\|off$/m;
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| stall <n> \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m, 'auto-compact': /^argument-hint: on\|off \[window\]$/m, 'auto-run': /^argument-hint: on \[present\|away\]\|off$/m }[name] || /^argument-hint: on\|off$/m;
         assert.match(fm, hint, `${name}: the argument hint`);
         assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);

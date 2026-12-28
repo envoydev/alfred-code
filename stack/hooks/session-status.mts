@@ -12,7 +12,7 @@ import { buildStatus, modesLine, scoringField } from './session-status-build.mts
 import { ID_RE, MODES_SOURCES, PRUNE_MS, PRUNE_NAME, SWEEP_ROOT_MIN_AGE_MS } from './session-status-constants.mts';
 import { readerOn } from './session-status-managed.mts';
 import { isFolder, removeStatus } from './session-status-remove.mts';
-import type { Deps, DepsInput, Gate, HistoryEntry, WriteResult } from './session-status-types.mts';
+import type { Deps, DepsInput, Gate, HistoryEntry, Payload, WriteResult } from './session-status-types.mts';
 import { msSince, probeRow, readStatusFile, statusFile, writeStatus } from './session-status-write.mts';
 // The module's face: its callers and the tests name session-status.mts, whichever file holds the part.
 export { FIELDS, PRUNE_MS, EXCLUDE_COMMENT, SWEEP_ROOT_MIN_AGE_MS } from './session-status-constants.mts';
@@ -48,6 +48,9 @@ export function pruneStatus(root: unknown, sessionId: string, now: number, deps?
 // The saved guard level the loader gave this hook's env: 'high', 'medium' or 'low'; 'medium' where the prelude is absent.
 const guardLevelOf = (d: Deps): string => { try { return d.prelude && d.prelude.guardLevel ? d.prelude.guardLevel(d.env) : 'medium'; } catch { return 'medium'; } };
 
+// Who is there, for the same line: '' where the prelude is absent or cannot read it, which names no form.
+const presenceOfStart = (d: Deps, p: Payload): string => { try { return d.prelude && d.prelude.presenceOf ? d.prelude.presenceOf(p, d.env) : ''; } catch { return ''; } };
+
 // Whether the sweep has work: the list names an absolute base, or the root holds the legacy status folder. Nothing writes
 // in either any more, so the reader's state no longer matters. An empty or absent list and no folder cost one list read.
 function sweepDue(root: string, d: Deps): boolean {
@@ -71,7 +74,7 @@ export function onSessionStart(payload: unknown, entry: HistoryEntry | null | un
     if (!on) probeRow(p, { kind: 'status-gate', result: 'off', ms: msSince(gateFrom) }, d);
     writeStatus(p, { entry }, { when: 'always', deps: d, on });
     if (MODES_SOURCES.includes(p.source)) line = modesLine({ ...(readStatusFile(statusFile(p, d, on) || '', String(p.session_id))
-      || buildStatus(p, { entry, handoffPrompt: null }, d)), guardLevel: guardLevelOf(d) });
+      || buildStatus(p, { entry, handoffPrompt: null }, d)), guardLevel: guardLevelOf(d), presence: presenceOfStart(d, p) });
     if (!root) return line;
     if (path.isAbsolute(root) && sweepDue(root, d)) {
       const sweepFrom = process.hrtime.bigint();

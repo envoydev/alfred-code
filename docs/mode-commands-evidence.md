@@ -129,3 +129,17 @@ information: the line ceilings were dropped on 2026-11-13.
   documentation's sentence).
 - The command bodies' no-hook branches in a live session.
 - C4 and C5 above, and M17-M21 in the matrix (the suites hold them).
+
+## Auto-run on present and on away
+
+A later change, not part of the stages above.
+
+| Typed | Questions about the project | Permission prompts and guard asks | Parked acts |
+|---|---|---|---|
+| `auto-run on present` | shown to the user | shown to the user | none |
+| `auto-run on away` | the (Recommended) option is taken and logged | judged by harm: done, done another way, or left | only what is never done alone |
+| `auto-run on` | the (Recommended) option is taken and logged | after 10 idle minutes as away, before that as present | as that column |
+| `auto-run off` | shown to the user | shown to the user | none |
+
+- The saved word is `ALFRED_CODE_AUTO_RUN_PRESENCE`, beside the auto-run `1` in the checkout's own local settings file. A project with auto-run saved and no such key reads as `on`.
+- Held by the unit tests (`tests/auto-run-table.test.mts`, `tests/presence.test.mts`). No live session run is recorded here.

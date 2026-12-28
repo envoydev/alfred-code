@@ -40,6 +40,13 @@ A failed tracked check on a Read counts the file as untracked, the conservative 
 - `document-listed` is always 0 here: the replay does not read a project's `.alfred/.sensitive-paths`.
 - A transcript holds only what a session called. A corpus with more outside queries is a stronger test; rerun the command as it grows.
 
+## Under auto-run
+
+- `auto-run on present`: each ask of this guard goes to the user.
+- While the user is away (a typed `auto-run on away`, or 10 idle minutes under a bare `on`), an outside query that holds project code is answered with the words to take out, so the model sends it again. A Read of a data file has no such answer: it waits, as with a user there.
+- The part `permission-park:away-acts` in `ALFRED_CODE_HOOKS_OFF` turns that answer off.
+- Proven by the unit tests (`tests/away-acts-files.test.mts`). The replay above was not run again, and no live check was made.
+
 ## Live check (2026-11-21)
 
 A throwaway project set up by the installer's copy route from the working tree (879e8bee, `file-guards.js` wired in
