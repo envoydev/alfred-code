@@ -15,6 +15,7 @@ isolateHookSuite({ ownTmp: true });
 const hook = (name: string): string => path.join(import.meta.dirname, '..', 'stack', 'hooks', `${name}.js`);
 const RM = hook('guard-catastrophic-rm');
 const CROSS = hook('guard-cross-project-write');
+const CONFIG = hook('guard-config-protection');
 const MAC = process.platform === 'darwin';
 const skip = MAC ? false : 'the second spelling is macOS alone';
 const VOLUME = '/System/Volumes/Data';
@@ -81,4 +82,38 @@ test('a folder outside the project, or one that only starts like the volume, ask
     `rm -rf ${VOLUME}X${PROJECT}/build`, `echo x > ${VOLUME}X${PROJECT}/b.txt`];
   assert.deepEqual(commands.map((command) => bash(CROSS, command)), rows('ask', commands));
   assert.equal(judge(CROSS, 'Write', { file_path: `${long(OTHER)}/d.txt`, content: 'x' }), 'ask');
+});
+
+// A write that switches a guard off, or opens a folder outside, in the settings of the project or of the account.
+const OFF = '{"env":{"ALFRED_CODE_HOOKS_OFF":"guard-catastrophic-rm"}}';
+const settingsFiles = (): [string, string][] => [
+  [path.join(PROJECT, '.claude', 'settings.json'), OFF],
+  [path.join(HOME, '.claude', 'settings.json'), OFF],
+  [path.join(PROJECT, '.alfred', 'variables.json'), JSON.stringify({ AllowWriteOutside: [OTHER] })],
+];
+function switchVerdicts(guard: string, file: string, text: string): (number | string)[] {
+  const quoted = text.replaceAll('"', '\\"');
+  return [
+    judge(guard, 'Write', { file_path: file, content: text }),
+    judge(guard, 'Edit', { file_path: file, old_string: '{}', new_string: text }),
+    judge(guard, 'Bash', { command: `echo "${quoted}" > ${file}` }),
+  ];
+}
+
+test('a write that switches a guard off is read the same under either spelling', { skip }, () => {
+  for (const [file, text] of settingsFiles()) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}');
+    const plain = switchVerdicts(CONFIG, file, text);
+    assert.ok(plain.every((verdict) => verdict !== 0), `the plain spelling is held: ${file} ${plain.join(' ')}`);
+    assert.deepEqual(switchVerdicts(CONFIG, long(file), text), plain, long(file));
+  }
+});
+
+test('without the reader of the prefix the settings guard still judges the plain spelling', { skip }, () => {
+  const copy = folder('hooks-without-reader');
+  fs.cpSync(path.dirname(CONFIG), copy, { recursive: true });
+  fs.rmSync(path.join(copy, 'data-volume.mts'));
+  const [file, text] = settingsFiles()[0] as [string, string];
+  assert.deepEqual(switchVerdicts(path.join(copy, path.basename(CONFIG)), file, text), switchVerdicts(CONFIG, file, text));
 });

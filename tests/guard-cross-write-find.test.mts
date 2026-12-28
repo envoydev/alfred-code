@@ -40,7 +40,7 @@ const OUT = shellPath(at('home/.sample-tool/data'));
 const MEM = shellPath(mem);
 const SIBLING = shellPath(at('home/other-app'));
 
-function run(command: string, session = 'xf', hook = GUARD): SpawnSyncReturns<string> {
+function run(command: string, session = 'xf', hook = GUARD, cwd = at('ws/api')): SpawnSyncReturns<string> {
   const env: NodeJS.ProcessEnv = {
     ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('ws/api'), CLAUDE_CONFIG_DIR: acct,
     TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area'), ALFRED_CODE_ALLOW_WRITE_OUTSIDE: at('home/allowed-area'),
@@ -48,7 +48,7 @@ function run(command: string, session = 'xf', hook = GUARD): SpawnSyncReturns<st
   delete env.CLAUDE_CODE_PROJECT_DIR_NAME;
   delete env.ALFRED_CODE_WORKSPACE;
   delete env.UNSET;
-  const input = JSON.stringify({ cwd: at('ws/api'), session_id: session, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+  const input = JSON.stringify({ cwd, session_id: session, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
   return spawnSync(process.execPath, [hook], { cwd: at('ws/api'), input, encoding: 'utf8', env });
 }
 const asked = (command: string, session?: string): string => {
@@ -443,7 +443,38 @@ test('the ask for a protected name says that the name is why, wherever the file 
       cwd: at('solo'), encoding: 'utf8', input: JSON.stringify({ cwd: at('solo'), session_id: 'solo', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `find ${start} -name .gitignore -exec mv {} {}.bak \\;` } }),
       env: { ...process.env, HOME: at('home'), USERPROFILE: at('home'), CLAUDE_PROJECT_DIR: at('solo'), CLAUDE_CONFIG_DIR: acct, TMPDIR: at('tmp-area'), TEMP: at('tmp-area'), TMP: at('tmp-area') },
     }).stdout;
-    assert.match(out, /a rename of the protected name '\.gitignore' \(the name is why this asks: the file itself stays under the start folder\)/);
+    assert.match(out, /a rename of the protected name '\.gitignore' asks as a write beside the searched folder, which targets /);
   }
+});
+
+// `$PWD` is read as the project root only where nothing before the find can have moved the shell or given the name another
+// meaning: a closed list of plain commands may stand there.
+const BACKUP = "-name '*.JPG' -exec mv {} {}.bak \\;";
+
+test('the folder the shell stands in is the root after the plain commands that leave it there', () => {
+  const commands = [
+    `cd ${ROOT} && find "$PWD" ${BACKUP}`, `cd "${ROOT}"; find $(pwd) ${BACKUP}`, `cd "$CLAUDE_PROJECT_DIR" && find "$PWD" ${BACKUP}`,
+    `echo start && find "$PWD" ${BACKUP}`, `mkdir -p docs\nfind "$PWD" ${BACKUP}`, `set -euo pipefail; ls; pwd; find \`pwd\` ${BACKUP}`,
+  ];
+  assert.deepStrictEqual(verdicts(commands), twice(0, commands));
+});
+
+test('a command that may move the shell, or change what pwd says, keeps the ask', () => {
+  const ask = verdictIn(`find ${OUT} -name '*.JPG' -exec mv {} {}.bak \\;`, DISPATCHER);
+  const before = [
+    'cd &&', 'cd;', 'cd -P &&', 'cd ~ &&', 'pushd;', 'popd;', 'cd "" &&', '. ./env.sh &&', 'source env.sh;', 'eval "$(cat x)";', `PATH=${OUT}:$PATH;`,
+    'docs;', 'env -C /', 'hash -p /bin/echo pwd;', 'echo "$(cd)";', 'echo x | cd;', 'if true; then', 'go() {', 'alias g=ls;', 'ls "$HOME";',
+  ];
+  const commands = before.flatMap((words) => [`${words} find "$PWD" ${BACKUP}`, `${words} find $(pwd) ${BACKUP}`]);
+  assert.deepStrictEqual(verdicts(commands).filter((line) => !line.startsWith(`${ask} `)), []);
+});
+
+test('in a folder of the allow list, or the temp folder, a backup that may rename that folder itself keeps the ask', () => {
+  const allowed = shellPath(at('home/allowed-area'));
+  for (const [command, cwd] of [
+    [`cd ${allowed} && find "$PWD" -type d -name 'allowed-*' -exec mv {} {}.bak \\;`, at('ws/api')],
+    [`find "$PWD" -type d -name 'allowed-*' -exec mv {} {}.bak \\;`, at('home/allowed-area')],
+    [`cd ${shellPath(at('tmp-area'))} && find $(pwd) -type d -name 'tmp-*' -exec mv {} {}.bak \\;`, at('ws/api')],
+  ] as const) assert.strictEqual(verdictOf(run(command, 'xf', GUARD, cwd)), 'ask', command);
 });
 

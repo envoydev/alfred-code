@@ -39,9 +39,15 @@ const SUBSTITUTION = /^(?:\$\(|`)\s*([\w.-]*)/;
 const PWD_CALL = /^(?:\$\(\s*pwd\s*\)|`\s*pwd\s*`)(?=\/|$)/;
 // A start point that is the folder the shell stands in, and nothing under it.
 const PWD_ROOT = /^(?:\$PWD|\$\{PWD\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`)$/;
-// A command that may give `$PWD` or `pwd` another meaning: the name written without its `$`, or assigned by an expansion, or
-// a function or an alias called `pwd`.
-const PWD_REDEFINED = /(?<![\w$]|\$\{)PWD\b|\$\{PWD:?=|\bfunction[ \t]+pwd\b|(?<![\w.-])pwd[ \t]*\([ \t]*\)|\balias\b[^;&|\n]{0,200}(?<![\w.-])pwd=/;
+// What may stand before such a `find` for `$PWD` to be surely the project root: these commands, with no word the shell
+// expands and no redirect, and a `cd` to the root itself. A closed list: whatever is not on it may move the shell or give
+// `$PWD` or `pwd` another meaning.
+const STAYS_PUT = /^(?:echo|ls|mkdir|pwd|true|set|:)(?![^ \t])[^;&|<>()$`'"{}\\#\n]*$/;
+// A quoted word the shell takes as written, set aside before the step is read.
+const LITERAL_QUOTED = /'[^'\n]*'|"[^"$`\\\n]*"/g;
+const CD_STEP = /^cd[ \t]+("[^"\n]*"|'[^'\n]*'|[^\s;&|<>()`'"{}\\#]+)$/;
+const PROJECT_VARIABLE = /^"?\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})"?$/;
+const STEP_END = /&&|;|\n/;
 // A function a script defines, and the head of an array it sets: `name=(` or `name+=(`.
 const FUNCTION = /(?:^|[\s;&|({}])(?:function[ \t]|[^\s;&|(){}<>$="'`]+[ \t]*\([ \t\r\n]*\))/;
 const ARRAY = /(?<!\w)([A-Za-z_]\w*)\+?=\(/g;
@@ -410,7 +416,7 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
       if (full(out, index)) return;
       // the root is never a match here, so the name beside each match is a name under the root
       const here = beside && PWD_ROOT.test(start);
-      // the folder the shell stands in lands a name beside it outside the project only where it is the root, so the root's name is the one tested
+      // `$PWD` is read as the root only where it surely is (readPwdRoots), so the root's name is the one tested
       const root = here ? process.env.CLAUDE_PROJECT_DIR ?? '' : start;
       let under = beside && (here ? !!root : isProjectRoot(start)) && skipsStart(owner, root);
       // A move of a protected thing still asks. Only a target outside the project asks, so it keeps the root's neighbour
@@ -418,10 +424,10 @@ export function findTargets(cmd: Cmd, c: Cand, out: WriteTarget[], first: number
       const held = under && run.name === 'mv' ? heldName(owner) : undefined;
       if (held !== undefined) under = false;
       // the guard's sentence goes on 'targets <the root's neighbour>, outside this session's project'
-      const what = held === undefined ? target.what : `a rename of the protected name '${held}' (the name is why this asks: the file itself stays under the start folder), judged as a write beside that folder, which`;
+      const what = held === undefined ? target.what : `a rename of the protected name '${held}' asks as a write beside the searched folder, which`;
       const written = target.raw.split(MATCH).join(start);
       const within = `${here ? '$PWD' : start}/${NAME}${target.raw.slice(MATCH.length)}`;
-      pushOnce(cmd, out, { ...target, what, ...(under && here ? { raw: written, beside: within } : { raw: under ? within : written }) });
+      pushOnce(cmd, out, { ...target, what, ...(under && here ? { raw: written, beside: within, from: (cmd.words[owner.at] as Tok).s } : { raw: under ? within : written }) });
     }
   }
 }
@@ -467,12 +473,24 @@ function feedsOf(cmds: Cmd[], command: string, targets: WriteTarget[]): Feed[] {
   }
   return feeds;
 }
-// A backup from `find $PWD` is read as under that folder only where the command leaves `$PWD` and `pwd` alone. A script a
-// command carries is not the `top` and keeps the word as written, since the command around it can redefine either.
-export function readPwdRoots(command: string, targets: WriteTarget[], top: boolean): void {
-  const own = top && !PWD_REDEFINED.test(command);
+// Whether everything before a `find` leaves the shell in the folder it started in, `$PWD` and `pwd` as they were.
+function staysPut(before: string): boolean {
+  const steps = before.split(STEP_END).map((step) => step.trim());
+  // the last piece is what stands between a separator and the `find`: a wrapper or an assignment in front of it
+  if (steps.pop() !== '') return false;
+  return steps.every((step) => {
+    const to = CD_STEP.exec(step)?.[1];
+    if (to === undefined) return step === '' || STAYS_PUT.test(step.replace(LITERAL_QUOTED, 'q'));
+    return PROJECT_VARIABLE.test(to) || isProjectRoot(to.replace(/^["']|["']$/g, ''));
+  });
+}
+// A backup from `find $PWD` is read as under that folder only where the shell surely stands in the project root there: the
+// call starts in it (`cwd`) and nothing before the `find` can have moved it. A script a command carries is given no `cwd`
+// and keeps the word as written, since the command around it is not seen from inside.
+export function readPwdRoots(command: string, targets: WriteTarget[], cwd: string | null): void {
+  const inRoot = !!cwd && isProjectRoot(cwd);
   for (const t of targets) {
-    if (own && t.beside !== undefined) t.raw = t.beside;
+    if (inRoot && t.beside !== undefined && staysPut(command.slice(0, t.from))) t.raw = t.beside;
     delete t.beside;
   }
 }

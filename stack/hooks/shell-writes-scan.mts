@@ -188,7 +188,7 @@ function scanShellIn(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   }
   if (cds !== P.cds) cds.sort((a, b) => a.index - b.index);
   withBodyWords(P, command, targets, run, opts.path || null);
-  if (opts.finds) { readPwdRoots(command, targets, !depth); followFeeds(P.cmds, command, targets, assigns); }
+  if (opts.finds) { readPwdRoots(command, targets, depth ? null : opts.cwd || null); followFeeds(P.cmds, command, targets, assigns); }
   targets.sort((a, b) => a.index - b.index);
   if (opts.finds) capTargets(targets, MAX_ALL_TARGETS, run.unread, opts.path || null);
   if (depth === 0 && cds.length && !run.budget.over()) {
