@@ -82,6 +82,8 @@ const gate = (dir: string, command: string, transcript: string, env: Env = {}) =
   (fresh(dir), runIn('guard-ungated-commit.js', { session_id: 's', cwd: dir, tool_name: 'Bash', tool_input: { command }, transcript_path: transcript }, {
     cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env },
   }));
+// A path as a person types it bare in a shell: Git Bash drops the backslashes of an unquoted Windows path.
+const barePath = (file: string): string => file.replaceAll('\\', '/');
 const passes = (dir: string, command: string, transcript: string, env: Env = {}): void => {
   const r = gate(dir, command, transcript, env);
   assert.strictEqual(r.status, 0, `${command}: ${r.stderr}`);
@@ -285,7 +287,8 @@ test('away: a cd a search path may send elsewhere stops the word', { skip: !GIT_
   const reads = reviewed(WORD);
   const env = { CDPATH: path.dirname(dir), ...NO_PUSH_GATE };
   blocked(dir, 'cd web && git commit -m x', reads, SHAPE, env);
-  for (const command of ['cd ./web && git commit -m x', `cd ${path.join(dir, 'web')} && git commit -m x`]) passes(dir, command, reads, env);
+  const web = path.join(dir, 'web');
+  for (const command of ['cd ./web && git commit -m x', `cd ${barePath(web)} && git commit -m x`, `cd '${web}' && git commit -m x`]) passes(dir, command, reads, env);
 });
 
 test('away: more words that take the commit back, and talk of commits that does not', { skip: !GIT_OK }, () => {
@@ -328,7 +331,7 @@ test('away: a commit in a linked worktree or in a repository inside the project 
   inside(inner);
   const transcript = reviewed(WORD);
   fresh(tree); fresh(inner);
-  passes(dir, `git -C ${tree} commit -m x`, transcript);
+  passes(dir, `git -C ${barePath(tree)} commit -m x`, transcript);
   passes(dir, 'git -C inner commit -m x', transcript);
   passes(dir, 'cd inner && git commit -m x', transcript);
 });
