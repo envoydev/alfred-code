@@ -25,6 +25,8 @@ name: test
 # Ubuntu splits too since 2026-12-20: its whole suite took 30.5 minutes on 2026-12-18 (run 50322318481) and passed the
 # 40-minute limit with tests still passing on 2026-12-20 (run 50552401010).
 # Four parts each since 2026-12-24: a Windows half took 31 of the 40 minutes (run 50612300759), and the suite has grown since.
+# Windows in six and macOS in five: their longest quarters took 29 and 28 of the 40 minutes on 2026-12-24 (run 51519117198),
+# and the suite has grown by more than a tenth since.
 
 on:
   push:
@@ -46,14 +48,17 @@ jobs:
           - { os: ubuntu-24.04, shard: 2/4 }
           - { os: ubuntu-24.04, shard: 3/4 }
           - { os: ubuntu-24.04, shard: 4/4 }
-          - { os: macos-26, shard: 1/4 }
-          - { os: macos-26, shard: 2/4 }
-          - { os: macos-26, shard: 3/4 }
-          - { os: macos-26, shard: 4/4 }
-          - { os: windows-2025, shard: 1/4 }
-          - { os: windows-2025, shard: 2/4 }
-          - { os: windows-2025, shard: 3/4 }
-          - { os: windows-2025, shard: 4/4 }
+          - { os: macos-26, shard: 1/5 }
+          - { os: macos-26, shard: 2/5 }
+          - { os: macos-26, shard: 3/5 }
+          - { os: macos-26, shard: 4/5 }
+          - { os: macos-26, shard: 5/5 }
+          - { os: windows-2025, shard: 1/6 }
+          - { os: windows-2025, shard: 2/6 }
+          - { os: windows-2025, shard: 3/6 }
+          - { os: windows-2025, shard: 4/6 }
+          - { os: windows-2025, shard: 5/6 }
+          - { os: windows-2025, shard: 6/6 }
     steps:
       # Full fetch + a local main ref: the installer tests exercise the fallback clone,
       # which is pinned to -b main (the release branch), against THIS checkout - so
