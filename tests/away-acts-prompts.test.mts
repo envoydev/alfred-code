@@ -140,7 +140,7 @@ test('a delete in the project passes for files git holds as they are, and for no
 test('a fetch of a plain address passes, and one that sends or writes anything stops', POSIX, () =>
 {
     table(['curl -s https://x.test/a', 'curl -sSL -o {S}/a/f https://x.test/a', 'curl -s https://x.test/a | head -5', 'curl http://127.0.0.1:3000/health', 'wget -qO- https://x.test',
-        '/usr/bin/curl -s https://x.test/a', 'curl -x http://127.0.0.1:8080 https://x.test', 'curl --max-time 5 --retry=2 -o /dev/null https://x.test/a', 'cd {S} && wget https://x.test/a',
+        '/usr/bin/curl -s https://x.test/a', 'curl -x http://127.0.0.1:8080 https://x.test', 'curl --max-time 5 --retry=2 -o /dev/null https://x.test/a', 'cd {S} && wget -O a/f https://x.test/a',
         'curl "http://[::1]:3000/"'], 'pass');
     table(['curl -x http://proxy.test:8080 https://x.test', 'curl -d a=1 https://x.test', 'curl -F a=@x https://x.test', 'curl -T f https://x.test', 'curl -X POST https://x.test',
         "curl -H 'a: b' https://x.test", 'curl -b c https://x.test', 'curl -u a:b https://x.test', 'curl -K f https://x.test', 'curl -o ~/.zshrc https://x.test', 'curl -O https://x.test/a',
@@ -204,41 +204,39 @@ test('a redirect and a command inside another one are judged with the command th
         'echo "$(docker compose down -v)"', 'sleep 1 > ~/.zshrc'], 'stop');
 });
 
-test('a compose up or stop of the project files passes, and beside a .env the command names them', POSIX, () =>
+test('a compose stop of the project files passes, and beside a .env the command names the file; an up stops', POSIX, () =>
 {
-    table(['docker compose up -d --wait web', 'docker compose stop', 'docker compose -f compose.yaml up -d web'], 'pass');
-    table(['docker compose -f compose.yaml up --remove-orphans web', 'docker compose -f compose.yaml up --remove-orphans=true', 'docker compose -f compose.yaml up --remove-orphans false',
-        'docker compose -p x up', 'docker compose --profile x up', 'docker compose --env-file f up', 'docker compose --context x up', 'docker compose up --build', 'docker compose down -v',
-        'docker compose -f other.yml up', 'docker compose -f sub/compose.yaml up', 'docker compose -f - up', 'docker compose --project-directory /x up', 'docker run x',
-        'COMPOSE_FILE=other.yml docker compose up -d', 'export DOCKER_HOST=x; docker compose up -d'], 'stop');
+    table(['docker compose stop', 'docker compose stop web', 'docker compose -f compose.yaml stop'], 'pass');
+    table(['docker compose up -d --wait web', 'docker compose -f compose.yaml up -d web', 'docker compose up -d --remove-orphans=false', 'docker compose -p x stop', 'docker compose --profile x stop',
+        'docker compose --env-file f stop', 'docker compose --context x stop', 'docker compose stop -t 0', 'docker compose down -v', 'docker compose -f other.yml stop',
+        'docker compose -f sub/compose.yaml stop', 'docker compose -f - stop', 'docker compose --project-directory /x stop', 'docker run x',
+        'COMPOSE_FILE=other.yml docker compose stop', 'export DOCKER_HOST=x; docker compose stop'], 'stop');
     for (const name of ['COMPOSE_FILE', 'COMPOSE_PROFILES', 'COMPOSE_ENV_FILES', 'COMPOSE_PROJECT_NAME', 'DOCKER_HOST'])
     {
         process.env[name] = 'x';
-        table(['docker compose up -d', 'docker compose -f compose.yaml up -d'], 'stop');
+        table(['docker compose stop', 'docker compose -f compose.yaml stop'], 'stop');
         delete process.env[name];
     }
 
     put(path.join(P, '.env'), 'A=1\n');
-    table(['docker compose -f compose.yaml up --remove-orphans=false -d --wait web', 'docker compose --file=./compose.yaml stop'], 'pass');
-    const bare = judge('docker compose up -d web');
-    assert.ok(bare.answer === 'way' && (bare.way ?? '').endsWith(': docker compose -f compose.yaml up --remove-orphans=false -d web') && bare.unless === 'compose:docker compose up -d web', JSON.stringify(bare));
-    const named = judge('docker compose -f compose.yaml up -d web');
-    assert.ok(named.answer === 'way' && (named.way ?? '').endsWith(': docker compose -f compose.yaml up --remove-orphans=false -d web'), JSON.stringify(named));
+    table(['docker compose --file=./compose.yaml stop'], 'pass');
+    const bare = judge('docker compose stop web');
+    assert.ok(bare.answer === 'way' && (bare.way ?? '').endsWith(': docker compose -f compose.yaml stop web') && bare.unless === 'compose:docker compose stop web', JSON.stringify(bare));
     put(path.join(P, 'compose.override.yml'), 'services:\n  web:\n    image: nginx\n');
-    table(['docker compose up -d web'], 'stop');
+    table(['docker compose stop'], 'stop');
     git(P, 'add', 'compose.override.yml');
     git(P, 'commit', '-qm', 'override');
-    const two = judge('docker compose up -d web');
-    assert.ok((two.way ?? '').endsWith('-f compose.yaml -f compose.override.yml up --remove-orphans=false -d web'), JSON.stringify(two));
-    table(['docker compose -f compose.yaml -f compose.override.yml up -d --remove-orphans=false'], 'pass');
+    const two = judge('docker compose stop');
+    assert.ok((two.way ?? '').endsWith('-f compose.yaml -f compose.override.yml stop'), JSON.stringify(two));
+    table(['docker compose -f compose.yaml -f compose.override.yml stop'], 'pass');
     put(path.join(P, 'compose.yaml'), 'services:\n  web:\n    image: other\n');
-    table(['docker compose up -d', 'docker compose -f compose.yaml up -d --remove-orphans=false'], 'stop');
+    table(['docker compose stop', 'docker compose -f compose.yaml stop'], 'stop');
     put(path.join(P, 'compose.yaml'), 'services:\n  web: {extends: {file: x}}\n');
     git(P, 'commit', '-qm', 'extends', '--', 'compose.yaml');
-    table(['docker compose up -d', 'docker compose -f compose.yaml up -d --remove-orphans=false'], 'stop');
+    table(['docker compose stop', 'docker compose -f compose.yaml stop'], 'stop');
     fs.rmSync(path.join(P, '.env'));
-    table(['docker compose up -d'], 'stop');
-    table(['docker compose up -d'], 'stop', path.join(P, 'src'));
+    table(['docker compose stop'], 'stop');
+    table(['docker compose stop'], 'stop', path.join(P, 'src'));
 });
 
 test('a command nobody can read, with a delete or a fetch in it, gets the shape that passes', POSIX, () =>
@@ -272,4 +270,64 @@ test('a way from a folder walk has a once-key too', POSIX, () =>
         const said = judge(command);
         assert.ok(said.answer === 'way' && said.unless === `walk:${fill(command)}` && said.note === said.unless, JSON.stringify(said));
     }
+});
+
+test('wget with no file named writes under a name the address gives, so it stops; a dangling link takes no write', POSIX, () =>
+{
+    table(['wget -qO- https://x.test/a/', 'wget -q -O {S}/a/q https://x.test/a', 'wget --spider https://x.test/a/'], 'pass');
+    table(['cd {S}/a && wget -q https://x.test/', 'wget https://x.test/a'], 'stop', path.join(S, 'a'));
+    link(path.join(home, '.newrc'), path.join(S, 'dang'));
+    table(['curl -s -o {S}/dang https://x.test/a', 'curl -s https://x.test/a > {S}/dang', 'wget -q -O {S}/dang https://x.test/a', 'echo x > {S}/dang', 'echo x >> {S}/dang',
+        'cp {O}/a.txt {S}/dang', 'touch {S}/dang', 'rm -rf {S}/x > {S}/dang'], 'stop');
+    fs.rmSync(path.join(S, 'dang'));
+});
+
+test('a file a guard or git reads is not deleted as any other', POSIX, () =>
+{
+    const names = ['.gitattributes', '.gitignore', '.gitmodules', '.claude-plugin/plugin.json', 'src/kept/.gitignore', 'plain.txt', 'src/kept/.claude-plugin/x.json', 'src/kept/y.ts'];
+    for (const name of names) put(path.join(P, name), '{}\n');
+    git(P, 'add', '-f', '--', ...names);
+    git(P, 'commit', '-qm', 'guard files', '--', ...names);
+    table(['rm plain.txt', 'git rm plain.txt', 'rm src/kept/y.ts'], 'pass');
+    table(['.gitattributes', '.gitignore', '.gitmodules', '.GitIgnore', '.claude-plugin/plugin.json'].flatMap((name) => [`rm ${name}`, `git rm ${name}`]), 'stop');
+    table(['rm -r .claude-plugin', 'git rm -r .claude-plugin', 'rm -r src/kept', 'git rm -r src/kept'], 'stop');
+    git(P, 'rm', '-qr', '--', ...names);
+    git(P, 'commit', '-qm', 'gone');
+});
+
+test('a long address stops, its host counted', POSIX, () =>
+{
+    const host = `${'ab.'.repeat(20)}test`;
+    const sized = (length: number): string => `curl -s "https://${host}/${'a/'.repeat(200)}"`.slice(0, 'curl -s "'.length + length) + '"';
+    table([sized(300)], 'pass');
+    table([sized(301)], 'stop');
+});
+
+test('only git\'s status 1 says an address names nothing of the project', POSIX, () =>
+{
+    const command = 'curl -s https://x.test/someLongerPiece';
+    const failing = (status: number): { answer: string } =>
+    {
+        const payload = { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command }, cwd: P, session_id: 'prompts', scratchpad_dir: S };
+        const tools = toolsUntil(performance.now() + 3000);
+        const git128 = (dir: string, args: string[]): string => { if (args.includes('grep')) throw Object.assign(new Error('git'), { status }); return tools.git(dir, args); };
+        return promptVerdict({ payload, command, cwd: P, facts: gatherFacts(payload, process.env, () => []) }, { left: tools.left, git: git128 });
+    };
+    assert.strictEqual(failing(1).answer, 'pass');
+    assert.strictEqual(failing(128).answer, 'stop');
+});
+
+test('a fetch piped into a command the build list takes stops', POSIX, () =>
+{
+    table(['curl -s https://x.test/a | head -5', 'npm test; curl -s https://x.test/a'], 'pass');
+    table(['curl -s https://x.test/a | npm test', 'curl -s https://x.test/a | head -5 | npm test', 'wget -qO- https://x.test/a | npm test'], 'refused');
+});
+
+test('an archive of the scratchpad is unpacked into a new or an empty folder of it alone', POSIX, () =>
+{
+    put(path.join(S, 'full', 'had.txt'));
+    put(path.join(O, 't.tgz'));
+    table(['tar xzf {S}/t.tgz -C {S}/out', 'mkdir -p {S}/new && tar xzf {S}/t.tgz -C {S}/new'], 'pass');
+    table(['tar xzf {S}/t.tgz -C {S}/full', 'tar xzf {O}/t.tgz -C {S}/out', 'tar xzf t.tgz -C {S}/out', 'cp {O}/a.txt {S}/out/c && tar xzf {S}/t.tgz -C {S}/out',
+        'echo x > {S}/out/c; tar xzf {S}/t.tgz -C {S}/out', 'tar xzf {S}/t.tgz -C {S}/out && tar xzf {S}/t.tgz -C {S}/out'], 'refused');
 });

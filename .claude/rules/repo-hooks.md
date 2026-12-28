@@ -2160,11 +2160,12 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     would deny (`HEADS_MAX` 300 files and `HEADS_MS` 2 s a call). LIMIT: personal data inside a `.json` or `.txt` that a git
     patch shows is not seen.
     A permission prompt the build list does not take is judged in its parts (`away-acts-prompts*.mts`, a `Bash` call with no ask
-    rule): a delete in the scratchpad or of files git holds as they are, a plain `curl` or `wget` GET, `docker compose up` or
-    `stop` of the tracked compose files. A command it cannot read, whole or in a part, that runs `rm`, `rmdir`, `curl` or
+    rule): a delete in the scratchpad or of files git holds as they are (never a file git or a guard reads by name), a plain
+    `curl` or `wget -O` GET, `docker compose stop` of the tracked compose files - an `up` never, since the run can write and
+    commit the file it would start. A command it cannot read, whole or in a part, that runs `rm`, `rmdir`, `curl` or
     `wget` is refused once with the shape that passes (the guards' own reader finds the command word); each way is given once
     a session, then the call parks. LIMITS: a fetch follows a redirect (`-L`) and a DNS name to an address nobody reads
-    here; a loopback GET can change a local service; `wget` reads `~/.netrc` by itself; a compose file's own `build:` runs;
+    here; a loopback GET can change a local service; `wget` reads `~/.netrc` by itself;
     a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
     size and time were put back reads as clean to git.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live

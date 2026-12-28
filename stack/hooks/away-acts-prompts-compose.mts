@@ -1,5 +1,6 @@
-// away-acts-prompts-compose.mts - `docker compose up` and `stop` in a permission prompt: the project's own compose files, tracked
-// and as committed. A `.env` beside them is only seen to be there, never opened.
+// away-acts-prompts-compose.mts - `docker compose stop` in a permission prompt: the project's own compose files, tracked and as
+// committed. An `up` never passes: the run can write and commit the file itself, so a clean file says nothing of whose it is.
+// A `.env` beside them is only seen to be there, never opened.
 // A flat hook module by contract (HOOK_MODULES).
 
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import { under } from './away-acts-lands.mts';
 import { noFilters } from './away-acts-git.mts';
 import { UNREAD } from './away-acts-part.mts';
 import {
-    CLEAN_SWITCHES, COMPOSE_BASE, COMPOSE_BYTES_MAX, COMPOSE_ENV_RE, COMPOSE_KEEPS, COMPOSE_NAMES, COMPOSE_OVERRIDE, COMPOSE_READS_RE, COMPOSE_SERVICE_RE, COMPOSE_UP,
+    CLEAN_SWITCHES, COMPOSE_BASE, COMPOSE_BYTES_MAX, COMPOSE_ENV_RE, COMPOSE_NAMES, COMPOSE_OVERRIDE, COMPOSE_READS_RE, COMPOSE_SERVICE_RE,
 } from './away-acts-prompts-constants.mts';
 import type { PromptKind, PromptPart } from './away-acts-prompts-types.mts';
 import { GIT_QUIET } from './away-acts-reads-constants.mts';
@@ -53,8 +54,7 @@ export function composeKind(at: PromptPart): PromptKind
     }
     const verb = argv[i] ?? '';
     const after = argv.slice(i + 1);
-    if (verb !== 'up' && verb !== 'stop') return NO;
-    if (!after.every((word) => COMPOSE_SERVICE_RE.test(word) || (verb === 'up' && COMPOSE_UP.includes(word)))) return NO;
+    if (verb !== 'stop' || !after.every((word) => COMPOSE_SERVICE_RE.test(word))) return NO;
     const cwd = fs.realpathSync.native(part.cwd);
     if (!at.ctx.root || !under(cwd, fs.realpathSync.native(at.ctx.root))) return NO;
     let files: string[];
@@ -69,14 +69,12 @@ export function composeKind(at: PromptPart): PromptKind
         if (!files.some((name) => COMPOSE_BASE.includes(name))) return NO;
     }
     if (!files.every((name) => ownFile(cwd, name, at))) return NO;
-    const keeps = verb === 'stop' || after.includes(COMPOSE_KEEPS);
-    if (!there(path.join(cwd, '.env')) || (named.length && keeps)) return { kind: 'fine' };
+    if (!there(path.join(cwd, '.env')) || named.length) return { kind: 'fine' };
     // `-f` drops the override Compose would take by itself, so both are named.
-    const added = named.length ? [] : [COMPOSE_BASE, COMPOSE_OVERRIDE].flatMap((list) =>
+    const added = [COMPOSE_BASE, COMPOSE_OVERRIDE].flatMap((list) =>
     {
         const first = list.find((name) => files.includes(name));
         return first ? ['-f', first] : [];
     });
-    const flag = verb === 'up' && !after.includes(COMPOSE_KEEPS) ? [COMPOSE_KEEPS] : [];
-    return { kind: 'env', command: [part.rawName, 'compose', ...added, ...argv.slice(0, i), verb, ...flag, ...after].join(' ') };
+    return { kind: 'env', command: [part.rawName, 'compose', ...added, ...argv.slice(0, i), verb, ...after].join(' ') };
 }

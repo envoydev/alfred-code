@@ -10,7 +10,7 @@ import { absOf, fillsOf, isDir, landsIn, under } from './away-acts-lands.mts';
 import { folderWalk, judgePart, outsideData, UNREAD } from './away-acts-part.mts';
 import { credentialPlace } from './away-acts-places.mts';
 import {
-    CLEAN_SWITCHES, GIT_RM_FLAGS, MKDIR_FLAGS, MOVE_FLAGS, NESTED_MAX, PATHSPEC_SIGN, RM_FLAGS, RM_RECURSES, SLEEP_MAX, TAR_BARE, TAR_CLUSTER, TRACKED_MAX,
+    CLEAN_SWITCHES, GIT_RM_FLAGS, GUARD_READS_RE, MKDIR_FLAGS, MOVE_FLAGS, NESTED_MAX, PATHSPEC_SIGN, RM_FLAGS, RM_RECURSES, SLEEP_MAX, TAR_BARE, TAR_CLUSTER, TRACKED_MAX,
 } from './away-acts-prompts-constants.mts';
 import type { PromptKind, PromptPart } from './away-acts-prompts-types.mts';
 import { COPY_RECURSES, GIT_QUIET } from './away-acts-reads-constants.mts';
@@ -22,6 +22,7 @@ const DELETE: PromptKind = { kind: 'delete' };
 const realOr = (file: string): string => { try { return fs.realpathSync.native(file); } catch { return ''; } };
 const lstatOf = (file: string): fs.Stats | null => fs.lstatSync(file, { throwIfNoEntry: false }) ?? null;
 const dotted = (abs: string): boolean => abs.split(/[\\/]/).includes('..');
+const guardReads = (file: string): boolean => GUARD_READS_RE.test(file.replace(/\\/g, '/'));
 
 // The words as flags and operands; null where a flag is not on the list.
 function words(argv: readonly string[], flag: RegExp): { flags: string[]; operands: string[] } | null
@@ -62,7 +63,7 @@ function inProject(word: string, at: PromptPart): string
     if (real === root || !under(real, root) || real.toLowerCase().split(/[\\/]/).includes('.git')) return '';
     // A link with a slash behind it names what it points to.
     if (/[\\/]$/.test(word) && lstatOf(real)?.isSymbolicLink()) return '';
-    return alwaysAsks(real) || startsSomething(real) ? '' : real;
+    return guardReads(path.relative(root, real)) || alwaysAsks(real) || startsSomething(real) ? '' : real;
 }
 
 // Whether a folder holds a repository of its own somewhere, which the outer git says nothing of.
@@ -97,7 +98,7 @@ function held(real: string, at: PromptPart): boolean
         // `H` alone: a lower-case mark or `S` is a file git was told not to look at, and 160000 is a repository of its own.
         if (!rows.length || rows.length > TRACKED_MAX || !rows.every((row) => row.startsWith('H ') && !row.startsWith('H 160000 '))) return false;
         const files = rows.map((row) => row.slice(row.indexOf('\t') + 1));
-        if (files.some((file) => alwaysAsks(path.join(folder, file)) || startsSomething(path.join(folder, file)))) return false;
+        if (files.some((file) => guardReads(file) || alwaysAsks(path.join(folder, file)) || startsSomething(path.join(folder, file)))) return false;
         const attributes = at.tools.git(folder, [...quiet, 'check-attr', '-z', 'filter', '--', ...files]).split('\0');
         if (files.some((_file, i) => attributes[i * 3 + 2] !== 'unspecified')) return false;
         if (at.tools.git(folder, [...quiet, 'status', '--porcelain=v1', '-z', '--ignored', '--untracked-files=all', '--', name]) !== '') return false;
@@ -223,14 +224,24 @@ function takenIn(abs: string, at: PromptPart): PromptKind
 // A name of the hook's own environment that hands the program more options, or another repository.
 const preset = (names: RegExp): boolean => Object.entries(process.env).some(([name, value]) => Boolean(value) && names.test(name) && PRESET_STOPS.test(name));
 
+// An archive of the scratchpad unpacked into a folder of it that holds nothing: a member may be a link, and a later member or
+// call writes through one that stands there.
+function unpacks(archive: string, dir: string, at: PromptPart): boolean
+{
+    if (!landsIn(archive, at.before, at.ctx) || !landsIn(dir, at.before, at.ctx) || credentialPlace(archive, at.ctx.shared)) return false;
+    const folder = path.resolve(dir);
+    if (fillsOf(at.before).some((fill) => under(fill.dest, folder))) return false;
+    try { return fs.readdirSync(folder).length === 0; }
+    catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
+}
+
 function tar(at: PromptPart): PromptKind
 {
     const read = preset(/^TAR_/i) ? null : tarWords(at.part.argv);
     if (!read) return NO;
     const dir = read.dir === null ? at.part.cwd : absOf(read.dir, at.part.cwd);
     const archive = absOf(read.archive, at.part.cwd);
-    if (read.mode === 'x')
-        return landsIn(dir, at.before, at.ctx) && !credentialPlace(archive, at.ctx.shared) ? FINE : NO;
+    if (read.mode === 'x') return unpacks(archive, dir, at) ? FINE : NO;
     if (!read.operands.length || !landsIn(archive, at.before, at.ctx)) return NO;
     const taken = read.operands.map((word) => takenIn(absOf(word, dir), at));
     return taken.find((one) => one.kind === 'way') ?? (taken.every((one) => one.kind === 'fine') ? FINE : NO);

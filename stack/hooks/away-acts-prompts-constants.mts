@@ -4,7 +4,7 @@
 
 export const WAY_PART = (parts: string): string => `Send this part alone: ${parts} - and the rest without it, as a call of its own. The rest is then judged by itself.`;
 export const WAY_ADDRESS = (parts: string): string => `Send the fetch alone with its address written out, no variable in it, and the rest as a call of its own: ${parts}`;
-export const WAY_COMPOSE = (command: string): string => `The .env here can name another compose file or have up remove containers, so the command must say both. Run in place of that part: ${command}`;
+export const WAY_COMPOSE = (command: string): string => `The .env here can name another compose file, so the command must name it. Run in place of that part: ${command}`;
 export const WAY_SHAPE = (scratch: string): string => `Send each delete or fetch as a call of its own, every path and address written out in full: no variable but the scratch folder's own, no brace, no glob, no \${...:?}. This shape passes: rm -rf ${scratch}/<name> ${scratch}/<name>. Send the rest as another call.`;
 export const REST_KEY = 'rest:';
 export const COMPOSE_KEY = 'compose:';
@@ -16,6 +16,8 @@ export const APART_NAMES: readonly string[] = ['rm', 'rmdir', 'curl', 'wget'];
 export const INNER_MAX = 2;
 
 export const SLEEP_MAX = 60;
+// Files git or a guard of this stack reads by name: taking one away changes what the next call is judged by.
+export const GUARD_READS_RE = /(?:^|\/)(?:\.git(?:attributes|ignore|modules)$|\.claude-plugin(?:\/|$))/i;
 export const RM_FLAGS = /^(?:-[rRfvd]+|--(?:recursive|force|verbose|dir))$/;
 export const RM_RECURSES = /^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$/;
 export const GIT_RM_FLAGS = /^(?:-r|-q|--quiet)$/;
@@ -48,7 +50,7 @@ export const METADATA_HOSTS: readonly string[] = ['[fd00:ec2::254]', 'metadata.g
 export const LINK_LOCAL_RE = /^(?:169\.254\.\d+\.\d+|\[(?:fe80:|::ffff:a9fe:)[\da-f:]*\])$/;   // over URL's hostname, which spells each number form out
 export const HOST_LABEL_MAX = 40;                                            // a longer label carries data in the name
 export const QUERY_MAX = 200;
-export const ADDRESS_MAX = 2000;
+export const ADDRESS_MAX = 300;                                              // the whole address, its host labels counted
 // The address as typed: a scheme, then a host of plain characters or one in brackets, and a port. curl and `new URL` read
 // each other character of that part in their own way.
 export const AUTHORITY_RE = /^https?:\/\/(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(?::\d{1,5})?(?=[/?#]|$)/i;
@@ -67,8 +69,6 @@ export const COMPOSE_NAMES: readonly string[] = ['compose.yaml', 'compose.yml', 
 // The file Compose takes where several stand in one folder, first to last (v5.7.1, by `config`): one of each list, in any pair.
 export const COMPOSE_BASE: readonly string[] = ['compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'];
 export const COMPOSE_OVERRIDE: readonly string[] = ['compose.override.yml', 'compose.override.yaml', 'docker-compose.override.yml', 'docker-compose.override.yaml'];
-export const COMPOSE_UP: readonly string[] = ['-d', '--detach', '--wait', '--remove-orphans=false'];
-export const COMPOSE_KEEPS = '--remove-orphans=false';
 export const COMPOSE_SERVICE_RE = /^[A-Za-z0-9][\w.-]*$/;
 export const COMPOSE_READS_RE = /(?:^|[\s{,])["']?(?:include|extends)["']?\s*:/m;     // in a compose file: it opens another file
 export const COMPOSE_BYTES_MAX = 200_000;

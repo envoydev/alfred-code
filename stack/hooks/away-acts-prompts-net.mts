@@ -3,7 +3,7 @@
 // A flat hook module by contract (HOOK_MODULES).
 
 import fs from 'node:fs';
-import { absOf, landsIn, under } from './away-acts-lands.mts';
+import { absOf, landsIn } from './away-acts-lands.mts';
 import { UNREAD } from './away-acts-part.mts';
 import { PRESET_STOPS } from './away-acts-constants.mts';
 import {
@@ -72,8 +72,8 @@ function ofProject(address: string, at: PromptPart): boolean
         const lines = at.tools.git(at.ctx.root, [...GIT_QUIET, 'grep', '--no-textconv', '-h', '-o', '-i', '-w', '-F', ...long.flatMap((piece) => ['-e', piece])]);
         return lines.split('\n').some((line) => CODE_NAME_RE.test(line));
     }
-    // 1: nothing found. 128: no repository, which the search above took the same way.
-    catch (error) { return ![1, 128].includes((error as { status?: number }).status as number); }
+    // 1 alone says nothing was found; every other end is a search that did not happen.
+    catch (error) { return (error as { status?: number }).status !== 1; }
 }
 
 // Whether one typed address is a plain GET of nothing the machine holds.
@@ -134,12 +134,8 @@ export function fetchKind(at: PromptPart): PromptKind
     if (!read || environmentStops(part.name)) return NO;
     if (curl ? !quiet && configured(CURL_CONFIGS) : !read.bare.includes('--no-config') && configured(WGET_CONFIGS)) return NO;
     if (!read.flags.every(([name, value]) => valueFits(name, value, at))) return NO;
-    // With no file named, wget writes into the folder it runs in.
-    if (!curl && !read.bare.some((flag) => flag === '-qO-' || flag === '--spider') && !read.flags.some(([name]) => WGET_OUT.includes(name)))
-    {
-        const folder = fs.realpathSync.native(part.cwd);
-        if (!at.ctx.scratch || !under(folder, fs.realpathSync.native(at.ctx.scratch))) return NO;
-    }
+    // With no file named, wget picks the name in the folder it runs in, and writes through a link that stands there.
+    if (!curl && !read.bare.some((flag) => flag === '-qO-' || flag === '--spider') && !read.flags.some(([name]) => WGET_OUT.includes(name))) return NO;
     const address = argv[read.addresses[0] as number] as string;
     // Only a variable with no value leaves the address for the way; a `$(...)` typed in it is another command's text.
     if (address.includes(UNREAD)) return part.inner.length ? NO : { kind: 'get-unread' };

@@ -64,7 +64,9 @@ function kindOf(at: PromptPart, facts: ParkFacts, listed: { ran: boolean; assign
     const said = judgePart(part, at.before, at.ctx, at.tools);
     if (said === 'plain') return { kind: 'fine' };
     if (said !== 'other') return { kind: 'way', way: said.way };
-    if (part.cwd !== at.cwd || listed.assigned || part.argv.some((word) => word.includes(UNREAD)) || !shellAllowed(part.text, facts)) return no;
+    // What a fetch is piped into a build or a test would take as its input.
+    const fed = at.before.some((one) => (one.name === 'curl' || one.name === 'wget') && one.next.includes(part));
+    if (fed || part.cwd !== at.cwd || listed.assigned || part.argv.some((word) => word.includes(UNREAD)) || !shellAllowed(part.text, facts)) return no;
     // A build or a test may write into the project.
     listed.ran = true;
     return { kind: 'fine' };
