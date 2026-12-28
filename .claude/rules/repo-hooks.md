@@ -130,7 +130,9 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   answered `older` or `again` while it does not hold, except against a later word of the user. A time more than a minute
   ahead counts as none; a lock dated ahead or a folder at its path holds nobody. A schedule's text counts only as a WHOLE
   value, both sides in one spelling. After a write the process reads what a new one would (mode file, then the other
-  layers). Parts: `mode-texts.mts`, `mode-queue-record.mts`, `mode-types.mts`. LIMITS: a prompt's hook cannot tell a
+  layers). On Windows a rename, a read or a lock create is refused for a moment while another process holds the file: each
+  save tries again for about half a second and starts from a fresh read each time (`hook-lock.mts whileHeld`), so a save that
+  lands meanwhile is kept. Parts: `mode-texts.mts`, `mode-queue-record.mts`, `mode-types.mts`. LIMITS: a prompt's hook cannot tell a
   schedule's text from a typed one where no `CronCreate`-like call or schedule file holds it, or where it stands inside a
   longer value; two closing words written without the lock at once can still write over each other; typed `medium` cannot
   override a `high` or a `low` that another layer gives.

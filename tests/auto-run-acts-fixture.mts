@@ -14,6 +14,8 @@ export const OUTSIDE = path.join(HOOKS, 'guard-cross-project-write.js');
 export const RM = path.join(HOOKS, 'guard-catastrophic-rm.js');
 const STRIPPED = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE'];
 const MINUTE_MS = 60 * 1000;
+// The longest a fixture's first prompt ages: past 10 minutes with no word of the user's the guards take them for away.
+const PROMPT_AGE_MS = 7 * MINUTE_MS;
 
 // More changed lines than the guard's own-lines route takes with no auto-run (40): only the run-made route passes these.
 export const MANY = Array.from({ length: 50 }, (_v, i) => `const v${i} = ${i};\n`).join('');
@@ -24,6 +26,7 @@ export interface Fixture
     home: string;
     proj: string;
     other: string;
+    began: number;
     at: (...parts: string[]) => string;
     put: (rel: string, text?: string) => string;
 }
@@ -57,7 +60,7 @@ export function fixture(): Fixture
     const proj = repo(at('work', 'proj'));
     const other = repo(at('other-repo'));
     fs.mkdirSync(at('tmp-area'), { recursive: true });
-    return { home, proj, other, at, put };
+    return { home, proj, other, began: Date.now(), at, put };
 }
 
 const stamped = (ms: number): string => new Date(ms).toISOString();
@@ -107,13 +110,16 @@ export function gitDid(from: string, args: string[]): Row[]
 
 export interface SessionOptions { auto?: boolean; prompt?: unknown; startAt?: number }
 let count = 0;
-// A transcript with auto-run typed on (or not) before the starting prompt, and its live stamp in the project.
-export function session(fx: Fixture, rows: Row[] = [], { auto = true, prompt = 'take every recommendation', startAt = Date.now() - 2 * MINUTE_MS }: SessionOptions = {}): Session
+// A transcript with auto-run typed on (or not) before the starting prompt, and its live stamp in the project. The prompt is
+// dated by the fixture's start, not by the clock: a case that ran past a minute found it newer than the run's own work.
+export function session(fx: Fixture, rows: Row[] = [], { auto = true, prompt = 'take every recommendation', startAt }: SessionOptions = {}): Session
 {
+    const promptAt = Math.max(fx.began - MINUTE_MS, Date.now() - PROMPT_AGE_MS);
+    const onAt = startAt ?? promptAt - MINUTE_MS;
     const sid = `s${++count}`;
     const file = path.join(fx.home, '..', `${sid}.jsonl`);
-    const on = typed('<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>', startAt);
-    const all = [...(auto ? [on] : []), typed(prompt), ...rows];
+    const on = typed('<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>', onAt);
+    const all = [...(auto ? [on] : []), typed(prompt, promptAt), ...rows];
     fs.writeFileSync(file, `${all.map((r) => JSON.stringify(r)).join('\n')}\n`);
     const approvals = path.join(fx.proj, '.alfred', 'state', 'approvals');
     fs.mkdirSync(approvals, { recursive: true });
@@ -122,7 +128,7 @@ export function session(fx: Fixture, rows: Row[] = [], { auto = true, prompt = '
     {
         const stamp = path.join(approvals, 'APPROVAL');
         fs.writeFileSync(stamp, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
-        fs.utimesSync(stamp, startAt / 1000, startAt / 1000);
+        fs.utimesSync(stamp, onAt / 1000, onAt / 1000);
     }
     return { sid, file };
 }
