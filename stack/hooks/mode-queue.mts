@@ -66,7 +66,7 @@ function waiting(host: ModeHost, chunk: { bytes: Buffer; start: number; behind: 
             const content = user?.message?.content;
             if (user?.type !== 'user' || user.isSidechain || (Array.isArray(content) && content.some((part: { type?: string } | null) => part?.type === 'tool_result'))) continue;
             const typed = saidPlain(user);
-            if (typed && !INTERRUPT_ROW_RE.test(typed)) held.length = 0;
+            if (typed && !INTERRUPT_ROW_RE.test(typed) && !typed.startsWith('<command-name>')) held.length = 0;
             // a turn nobody typed: what would open before it is left to the command's own prompt
             else for (const one of held) one.passed = true;
             continue;
@@ -207,7 +207,9 @@ function untold(payload: Payload, prelude: Prelude, root: string, session: strin
         if (locked && names.length) saveQueue(root, session, { ...record, said: { ...record.said, ...Object.fromEntries(names.map((name) => [name, record.typed[name]!])) } });
     }
     finally { if (locked) releaseRecord(); }
-    const { stateLine } = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
+    const { refreshSaid, stateLine } = require('./mode-apply.mts') as typeof import('./mode-apply.mts');
+    // another call may have written since this one first read its modes
+    refreshSaid(root);
     const host: ModeHost = { payload, root, prelude, ledgerRow: () => { /* a state line writes nothing */ }, sessionModelId: () => null, stamp: null, markerFile: null };
     const lines = names.map((name) =>
     {

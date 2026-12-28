@@ -138,8 +138,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   The two dispatchers read them before the first guard, the stop contract before an ask, and both prompt hooks before their
   own switch; each goes through `applySwitch`. An opening word is applied only for a command that waits in the running
   turn: any typed row after it ends it (so does an interrupt row), a row with another `sessionId` or no readable time is
-  none, any other user row but a tool result (a notice, hook feedback, an interrupt, a teammate) ends the opening words
-  before it, and a prompt hook applies no opener - the command's own prompt does. A removal with no delivery reason and
+  none, any other user row but a tool result (a notice, hook feedback, an interrupt, a teammate, a `<command-name>` row)
+  ends the opening words before it, and a prompt hook applies no opener - the command's own prompt does. A removal with no delivery reason and
   `popAll` take a row back, and with no place stored (offset 0) a delivered removal does too. One call reads at most 8 MB,
   from 256 KB back at first, and waits once on another's lock: behind it only a closing word is still written. A seat's call applies and says nothing; the main session is
   told at its next call, once among calls side by side. Off: `guard-stop-contract:mode-queue`. LIMITS: after Esc a command
@@ -151,7 +151,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   work - and one line follows the `[mode]` line. `again`, `older`, `busy`, `refused` and a seat get none. A flow that
   waits gets its run marker. A request is the user's own plain word, one typed mid-turn included: it leaves older todos
   and tasks behind; one typed mid-turn leaves the flow open, one that stops or takes back is never carried on, and a
-  question (a last `?`) changes no flow, request, todo or task. The approval wait is the reply's last line,
+  question (a last `?`) changes no request, todo or task and keeps the flow where typed mid-turn; typed after a turn's
+  close it ends the flow as any reply does, and a flow typed as a question opens. The approval wait is the reply's last line,
   outside a code fence. LIMITS: a flow counts as closed by a `Result:`, `Done:` or `Left for you:` line or by the
   flow-end rule; a task made and not yet updated counts as open.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
@@ -2226,7 +2227,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     An `Outside:` folder passes the key's refusal rule; no credential place, `.git` or file that runs by itself is opened
     in it, as named or where a link lands (`namesPlace`, by the call's words; a `read` line and a search also judge all a
     named folder holds, a recursive `cp` the top of its source). A `write` line opens deletes inside its folder, but no
-    git call, no `..`, and no `rm`, `mv` or `--delete` of a folder that holds such a place. An `Act:`
+    git call, no `..`, and no `rm`, `mv`, `--delete` (`--del`) or `--remove-source-files` of a folder that holds such a place. An `Act:`
     line is one use of one command, compared as text, and earlier transcript calls of that text count as uses; it may name
     only `rm`, `rmdir`, `mkdir`, `touch`, `sleep` with their listed flags, a named container's `start`, `stop`,
     `restart`, or `compose stop`, joined by `;` or `&&` - no glob, expansion, redirect, pipe, `--` or `..`. A copy or a move outside

@@ -140,7 +140,7 @@ export const SAID_CLOSED_RE = /\b(?:stays? closed|closed|parked|will not|won['â€
 export const FENCE_RE = /```|~~~/;
 // In a call's text under a write line: a git call, and a command that takes a folder away.
 export const GIT_CALL_RE = /\bgit[\s<>]/i;
-export const FOLDER_TAKEN_RE = /(?:^|[\s;&|(/])(?:rm|mv)[\s<>]|\s--?delete\b/i;
+export const FOLDER_TAKEN_RE = /(?:^|[\s;&|(/])(?:rm|mv)[\s<>]|\s--?(?:del(?:ete)?|remove-source-files)\b/i;
 // Words that close every line, beside what takenBack reads as a stop or a change.
 export const CLOSE_SAID_RE = /\b(?:no|nope|not|don['â€™]?t|never|stop|cancel|abort|wait|hold (?:off|on)|skip|forget|leave|reject|refuse|deny|decline|revise|close (?:them|it|these|those|(?:the |these )?lines?))\b/i;
 // The only other whole messages that leave an `Act:` line open: thanks, a go-ahead word, and a word that the user leaves or

@@ -136,7 +136,7 @@ test('a write line opens no git call, and no delete or move of a folder that hol
         fs.mkdirSync(path.join(w.W, 'r0', '.git'), { recursive: true });
         for (const command of [`cd ${w.O} && git reset --hard`, `git -C ${w.O} checkout -- .`, `rm -rf ${w.W}/r0`, `mv ${w.W}/r0 ${w.W}/r1`, `rm -rf ${w.W}/sub/../r0`, `touch ${w.O}/src/../x`,
             `/bin/rm -rf ${w.W}/r0`, `cd ${w.W} && /bin/rm -rf r0`, `/bin/mv ${w.W}/r0 ${w.W}/r1`, `RM -rf ${w.W}/r0`, `GIT -C ${w.O} reset --hard`, `git</dev/null -C ${w.O} checkout -- .`,
-            `find ${w.W}/r0 -delete`, `rsync -a --delete docs/ ${w.W}/r0/`])
+            `find ${w.W}/r0 -delete`, `rsync -a --delete docs/ ${w.W}/r0/`, `rsync -a --del docs/ ${w.W}/r0/`, `rsync -a --remove-source-files ${w.W}/r0/ ${w.O}/kept/`])
             assert.notStrictEqual(guards(w, { ...bash(command), tool_use_id: command }, next()), '', command);
         for (const command of [`cd ${w.O} && touch x`, `rm -rf ${w.O}/src`, `rm ${w.O}/sub/a`, `cp a ${w.O}/`, `/bin/rm -rf ${w.W}/old`, `rm ${w.W}/new.txt`])
             assert.strictEqual(guards(w, { ...bash(command), tool_use_id: command }, next()), '', command);

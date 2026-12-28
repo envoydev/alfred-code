@@ -578,3 +578,33 @@ test('a turn that no typed row opened applies no left-over opening word; a closi
     filler(running, 100);
     assert.match(shell(running), /auto-run is ON/, 'tool results alone between');
 });
+
+const shellAsync = (w: World): Promise<string> => new Promise((done) =>
+{
+    const child = spawn(process.execPath, [path.join(HOOKS, 'shell-guards.js')], { cwd: w.root, env: { ...process.env, CLAUDE_PROJECT_DIR: w.root } });
+    let out = '';
+    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString(); });
+    child.on('close', () => done(out));
+    child.stdin.end(JSON.stringify(payloadOf(w, { tool_input: { command: 'ls' } })));
+});
+
+test('of two calls side by side, the one that says the line says the state that was written', async () =>
+{
+    for (const [word, before, said, never] of [['on away', 'off', 'auto-run is ON', 'auto-run is OFF'], ['off', 'away', 'auto-run is OFF', 'auto-run is ON']] as [string, State, string, string][])
+        for (let round = 0; round < 25; round++)
+        {
+            const w = world(BASE, 'auto-run', before);
+            enqueue(w, CMD('auto-run', word));
+            const out = (await Promise.all([shellAsync(w), shellAsync(w)])).join('');
+            assert.ok(out.includes(said) && !out.includes(never), `${word}, round ${round}: ${out}`);
+        }
+});
+
+test('a command-name row clears no held closing word', () =>
+{
+    const w = world(BASE, 'auto-run', 'away');
+    enqueue(w, CMD('auto-run', 'off'));
+    userRow(w, '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>');
+    assert.match(shell(w), /auto-run is OFF/);
+    assert.strictEqual(w.state('auto-run'), 'off');
+});

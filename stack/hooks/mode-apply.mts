@@ -205,6 +205,9 @@ export function refreshModes(root: string, keys: readonly string[], before: Reco
     (require('./hook-prelude-presence.mts') as typeof import('./hook-prelude-presence.mts')).forgetPresence();
 }
 
+// Every mode a line may name, read anew.
+export const refreshSaid = (root: string): void => refreshModes(root, ['ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING']);
+
 // The state line of the bare command.
 export function stateLine(host: ModeHost, flags: ModeFlags): string
 {

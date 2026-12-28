@@ -143,13 +143,34 @@ test('a question changes no flow, request, todos or tasks', () =>
     const asked = 'how much time is left?';
     const flowLine = words.GO_FLOW('/alfred-code:task-solve add a flag');
     assert.strictEqual(lineOf([...FLOW, midTurn(asked), INTERRUPT], 'on'), flowLine);
-    assert.strictEqual(lineOf([...FLOW, user(asked), said('About an hour.')], 'on'), flowLine);
+    // typed after a turn's close, it ends the flow as any reply does
+    assert.strictEqual(lineOf([...FLOW, user(asked), said('About an hour.')], 'on'), '');
+    assert.strictEqual(lineOf([...FLOW, said('All merged.'), user(asked), said('About an hour.')], 'on'), '');
     for (const before of [TODOS, TASKS])
     {
         assert.strictEqual(lineOf([...before, user(asked), said('About an hour.')], 'on'), words.GO_WORK('rename the module'));
         assert.strictEqual(lineOf([...before, midTurn(asked), said('About an hour.')], 'on'), words.GO_WORK('rename the module'));
     }
     assert.strictEqual(lineOf([...WORK, user(asked), INTERRUPT], 'on'), words.GO_WORK('rename the module'));
+});
+
+test('a short message that only stops is never carried on, and work that names a stop is', () =>
+{
+    for (const word of ['please stop?', 'should we stop?', "why don't you stop?", 'can you wait?', 'can we leave it there?', 'will you drop it?', 'drop it', 'do not continue', "don't go on", 'leave it', 'forget it'])
+    {
+        assert.strictEqual(lineOf([user(word), INTERRUPT], 'on'), '', word);
+        assert.strictEqual(lineOf([...FLOW, midTurn(word), said('OK.')], 'on'), '', word);
+    }
+    for (const word of ['no, do not delete them, archive them', 'drop the old column', 'stop the server and start it again', 'leave it in the docs folder'])
+        assert.strictEqual(lineOf([user(word), INTERRUPT], 'on'), words.GO_WORK(word), word);
+});
+
+test('a flow typed as a question opens its flow', () =>
+{
+    const asked = command('alfred-code:task-solve', 'why does x fail?');
+    const line = words.GO_FLOW('/alfred-code:task-solve why does x fail?');
+    assert.strictEqual(lineOf([asked, said('Looking now.')], 'on'), line);
+    assert.strictEqual(lineOf([...FLOW, said('All merged.'), asked, said('Looking now.')], 'on'), line);
 });
 
 test('the wait for approval counts on the last line alone, outside a fence', () =>
