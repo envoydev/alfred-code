@@ -334,7 +334,7 @@ test('dev-log: the survey of a repository prints the author of each commit, and 
 // a user-only skill cannot be loaded with the Skill tool, so an option that starts a new cycle goes by this file
 test('task-solve: a new cycle started here is read from the file, never loaded as a skill', () =>
 {
-    assert.match(squash(read('stack/skills/task-solve/SKILL.md')), /'Start it here' goes back to step 1 of this file - never a Skill call, which refuses a skill only the user types/);
+    assert.match(squash(read('stack/skills/task-solve/SKILL.md')), /'Start it here \(Recommended\)' - a new cycle from step 1, no Skill call/);
 });
 
 test('mode-auto-run: what Claude Code refused stays refused, a found weakness is fixed, and no typed command is Recommended', () =>
