@@ -23,6 +23,19 @@ export const PROSE_VERBS = new Set(['echo', 'printf']);
 // The verbs that move the shell's folder (shell-writes-words-constants.mts CD_VERB). Their operand is judged at the verb's own index, so it
 // resolves from the folder before that move: `cd sub; cd ..` reads `..` from `sub`, once.
 export const CD_VERBS = new Set(['cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location']);
+// The commands that act on a link itself where it is the last part of the word, and so read nothing behind it: these, `ls`
+// with `-l` or `-d`, `find` and `du` unless a flag follows links, `test -L`, and git (a link is a link to git, save as its folder).
+export const LINK_VERBS = new Set(['rm', 'unlink', 'rmdir', 'mv', 'ln', 'readlink', 'realpath', 'stat', 'file', 'remove-item', 'ri', 'del', 'erase', 'move-item', 'mi', 'move']);
+export const LINK_UNLESS_FOLLOWED = new Set(['find', 'gfind', 'du']);
+export const FOLLOWS_LINKS = /^(?:-(?=[A-Za-z0-9]*$)[A-Za-z0-9]*[LH]|--dereference(?:-args|-command-line)?$|-follow$)/;
+export const LS_SHOWS_LINK = /^-(?=[A-Za-z0-9]*$)[A-Za-z0-9]*[ld]/;
+export const LINK_TEST_VERBS = new Set(['test', '[', '[[']);
+export const LINK_TEST_FLAG = /^-[Lh]$/;
+export const GIT_FOLDER_FLAGS = new Set(['-C', '--git-dir', '--work-tree']);
+export const TRAILING_SEPARATOR = /[\\/]\.?$/;
+// A task runner's word with no separator in it is a target's name, not a path (`make docs`, `npm run build`).
+export const TASK_RUNNERS = new Set(['make', 'gmake', 'npm', 'pnpm', 'yarn', 'bun', 'just', 'task', 'nx', 'turbo']);
+export const PATH_SEPARATOR = /[\\/]/;
 // A step back up from a folder the guard does not know (stepsBack): the whole word of a `cd` into a plain variable, the
 // variables that name a known place, what counts as giving a variable a value, and the commands that may follow the step.
 export const PLAIN_VAR = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/;

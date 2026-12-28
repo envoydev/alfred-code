@@ -5,9 +5,10 @@ interface ShellRedirect { op: string; target: ShellWord }
 interface ShellCandidateWord { name: string; at: number; chain: readonly string[] }
 export interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[]; end?: number | undefined }
 export interface ArgEntry { word: ShellWord; text: string; search: boolean }
-export interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean; moves?: boolean }
+export interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean; moves?: boolean; itself?: boolean }
 export interface FlagSpec { pattern: RegExp; file: RegExp | null; none: RegExp | null; values: Set<string>; attached?: boolean }
-export interface ReadHit { tool: string | undefined; path: string; search: boolean }
+// `lands`: where a link on the way leads, set where that is what put the path outside.
+export interface ReadHit { tool: string | undefined; path: string; search: boolean; lands?: string }
 export interface ScanUnit { cmds: readonly ShellCommand[]; expandVars: (text: string, at: number) => string; anchorAt: (at: number) => string | undefined; texts?: readonly { text: string; index: number }[] }
 export interface ReadEnv {
   dequote: (raw: string) => string;
@@ -19,8 +20,11 @@ export interface ReadEnv {
   resolve: (word: string, base: string) => string;
   exists: (path: string) => boolean;
   key: (path: string) => string;
-  inZone: (path: string) => boolean;
-  searchZone: (path: string) => boolean;
+  // `follow` false: the command acts on the link itself, so the path is judged as written
+  inZone: (path: string, follow: boolean) => boolean;
+  searchZone: (path: string, follow: boolean) => boolean;
+  isLink: (path: string) => boolean;
+  linkedOut: (path: string) => string | null;
 }
 export interface ReadTextOptions { boundary: string; homes: readonly (string | null | undefined)[]; seat?: boolean | undefined; platform: string }
 export interface CarryingUnit<Entry> { carried?: readonly Entry[] | undefined; key?: string | undefined }

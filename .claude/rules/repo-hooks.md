@@ -1973,7 +1973,15 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     linked worktree of the project, and the plugin's own root (`CLAUDE_PLUGIN_ROOT`, read-only open; the ruling of 2026-11-26: a
     `--plugin-dir` under HOME would otherwise ask on every secret-guard runner call, against 'never block broadly'; a root that holds
     HOME is not opened). A path is the project's when it or any folder on its way resolves inside the boundary, judged AS WRITTEN
-    first (a `node_modules/<dep>` link to a sibling). A Grep or Glob root that is HOME, a folder above it, or holds the account
+    first (a `node_modules/<dep>` link to a sibling). A LINK THAT LEADS OUT (2026-12-28, `linkedOut`): where only the written path is inside
+    and the path resolved through its links is not, the resolved place is judged as if it were typed - the same user's list, scratch,
+    plugin, account, worktree and memory answers - and the ask names both, `<link> (a link to <target>)`. It stays as written with a
+    `node_modules` part on either side, a dead link or a path nothing resolves. A command that acts on the link itself, with the link
+    the last part of its word, reads nothing behind it (`cross-read.mts actsOnLink`: `rm`, `mv`, `ln`, `readlink`, `stat`, `ls -l` /
+    `-d`, `find` and `du` with no follow flag, `test -L`, git but for its `-C` folder, a task runner's target name). Such a hit covers
+    no write ask on the same call (`readAsked`), so a program on a path behind a link keeps its block. KNOWN LIMITS: only the path a
+    call names is resolved - a search or a glob does not walk into links below its root (`*/*.md`), and a `..` after a link is folded
+    as text before the link is read. A Grep or Glob root that is HOME, a folder above it, or holds the account
     dir's `projects/` asks too (`searchRootInZone`); a Grep or Glob with no path judges the payload's `cwd`. `HOME=/` or no HOME:
     the half is off. THE ROUTES: the file tools (`readHitsOf`, a Glob pattern's fixed prefix counted) and the shell route
     (`shellReadHits` in `cross-read.mts`: the arguments of each command word past a wrapper, an input redirect's target, an
