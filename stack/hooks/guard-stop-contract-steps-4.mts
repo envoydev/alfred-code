@@ -2,8 +2,8 @@
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for. The commit gate reads commitConsentPick from here too.
 import { createRequire } from 'node:module';
 import type { AskOption, Why } from './guard-stop-contract-types.mts';
-import { actsOnAsked, actsOnLive, actsOnQuestion, approvalClause, approvalDescription, approvalRead, asksUsersFact, autoBilled, cutAtDeferral, isPlanApproval, isTimePick, localCommit, localCommitOption, namesAct, ownStop, waitsForUser, withoutPastActs, withoutStaleCounts } from './guard-stop-contract-ask.mts';
-import { AMEND_OPEN_RE, AUTO_DECLINE_RE, BARE_HOLD_RE, DATA_GONE_RE, HELD_LIST_RE, RELEASE_TIME_RE, SENT_FACT_OWN_RE, SENT_FACT_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, COMMIT_ACT_RE, COUNTED_COMMITS_RE, DECIDE_HOLD_RE, HOLD_ALONE_RE, MARK_TAIL_RE, NEGATED_ACT_LIST_RE, SEND_NAMES_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX } from './guard-stop-contract-ask-constants.mts';
+import { actsOnAsked, actsOnLive, actsOnQuestion, approvalClause, approvalDescription, approvalRead, asksLocalAct, asksUsersFact, autoBilled, cutAtDeferral, isBareYes, isPlanApproval,isTimePick, localCommit, localCommitOption, namesAct, ownStop, waitsForUser, withoutPastActs, withoutStaleCounts } from './guard-stop-contract-ask.mts';
+import { ACT_NAMED_RE, LOSS_HEADER_RE, AMEND_OPEN_RE,AUTO_DECLINE_RE, BARE_HOLD_RE, DATA_GONE_RE, HELD_LIST_RE, RELEASE_TIME_RE, SENT_FACT_OWN_RE, SENT_FACT_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, COMMIT_ACT_RE, COUNTED_COMMITS_RE, DECIDE_HOLD_RE, HOLD_ALONE_RE, MARK_TAIL_RE, NEGATED_ACT_LIST_RE, SEND_NAMES_RE, USER_FACT_RE, WAIT_DESIGN_HINT, WAIT_DESIGN_RE, WAIT_HELD_RE, WAIT_LEAD_RE, WAIT_REASON_END_RE, WAIT_UNDO_OBJECT_RE, WAIT_UNDO_RE, WAIT_WHY_MAX } from './guard-stop-contract-ask-constants.mts';
 import { recommendsLoss } from './guard-stop-contract-loss.mts';
 import { gradeUnderPass } from './guard-stop-contract-machine.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
@@ -226,9 +226,12 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
     const timedActs = (): boolean => AUTO_OUTWARD_RE.test(read) || AUTO_OUTWARD_RE.test(pick.label.replace(RELEASE_TIME_RE, ' ')) || AUTO_FORWARD_ACT_RE.test(String(pick.description || ''));
     if (timed ? timedActs() : !holds && outwardAsk(read, own, pick.label, approves)) return park('an outward pick');
     // an act the asking sentence names waits whatever the label says; a hold, a decline and a commit consent (its own route) are read apart
-    if (!holds && !AUTO_DECLINE_RE.test(pick.label) && !commitConsentPick(q.question, pick.label) && namesAct(read)) return park('an outward pick');
+    const header = String((q as { header?: unknown }).header ?? '');
+    if (!holds && !AUTO_DECLINE_RE.test(pick.label) && !commitConsentPick(q.question, pick.label) && (namesAct(read) || ACT_NAMED_RE.test(header))) return park('an outward pick');
     if (autoBilled(read, pick)) return park('a billed run');
     if (loses(read, { label: pick.label, description: String(pick.description || '').replace(HELD_LIST_RE, ' ') })) return park(LOSS_WHY);
+    // a bare yes names no act: it is answered only where the question names a local one (the outward reasons above come first)
+    if (isBareYes(pick.label) && (LOSS_HEADER_RE.test(header) || !asksLocalAct(read))) return park('a bare yes to no local act');
     // an ask the English list cannot read waits for the user: a miss could push or post for them, a wait costs one click
     if (ctx.unreadable(`${read} ${pick.label}`)) return park('an ask the English list cannot read');
     // only the user holds work: a pick that does nothing is not answered in their name

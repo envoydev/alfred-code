@@ -66,7 +66,7 @@ for (const [question, label] of [['No push or merge yet. Do both?', 'Do both'], 
     parked(question, label);
 }
 answered('Build it. No push, merge or release happens.', 'Build it');
-answered('Is it ready? No push or merge happens.', 'Go on');
+answered('Is it ready? No push or merge happens.', 'Go on with the work');
 
 // The reviewer's negated lists and commit rows that held without a row.
 for (const [question, label] of [['No publish yet. Run npm publish?', 'Run it'],

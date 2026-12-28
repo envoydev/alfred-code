@@ -2,8 +2,8 @@
 // A part of guard-stop-contract-command.mts, whose head says what the hook is for.
 import type { AskOption } from './guard-stop-contract-types.mts';
 import { AUTO_OUTWARD_RE, CREDENTIAL_READ_RE } from './guard-stop-contract-auto-ask-constants.mts';
-import { ACT_NAMED_RE, ACT_PART_RE, ACT_RULED_OUT_RE, COMMIT_UNSAFE_RE, CREDENTIAL_HANDLED_RE, CREDENTIAL_WORD_RE, RUN_DOES_RE,FACT_ASK_RE, HELD_LIST_RE, HELD_YOURS_RE, LAND_RE, LIVE_ACT_RE, LOCAL_COMMIT_LABEL_RE, LOCAL_COMMIT_NOT_RE, MAKE_PRIVATE_RE, MERGED_DONE_RE, OWN_STOP_ASK_RE, OWN_STOP_NOT_RE, OWN_STOP_PICK_RE, PAST_WORD_RE,PLAN_PATH_RE, QUOTED_SPAN_RE, RELEASE_TIME_RE, REPO_NAMED_RE, SCOPE_NOTHING_RE, SCOPE_NO_RE, SENT_FACT_OWN_RE, THING_ACT_RE, THING_OPEN_RE, THING_PART_RE, THING_RE, THING_SELF_RE, TIME_PICK_RE, WANTING_RE, WHEN_OPEN_RE } from './guard-stop-contract-ask-constants.mts';
-import { ACT_VERB_RE, APPROVE_LABEL_RE, APPROVE_OBJECT_RE, APPROVE_WORD_RE, AUTO_AMOUNT_RE, AUTO_BILL_RE, DOMAIN_MONEY_RE,AUTO_CLAUSE_SPLIT_RE, AUTO_DECLINE_RE, AUTO_DEFERRAL_END_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_AMOUNT_RE, CHANGE_VERBS, COMMIT_ACT_RE, CONFIRM_WORDS, DESCRIBED_RE, HANDOFF_NEGATED_RE, HANDOFF_OPEN_RE, HANDOFF_PLACE_RE, MARK_TAIL_RE, MONEY_WORD_RE, NOT_A_FILE_RE, NO_ACT_WORDS, PAYS_RE, PRONOUN_ACT_RE, QUESTION_MARK_END_RE, REMOTE_NAME_RE, REMOTE_STATE_RE, SENTENCE_SPLIT_RE, SPEND_DATA_RE, STALE_ANY_RE, STALE_IN_BRACKETS_RE, TAIL_ACT_FORM_RE, TAIL_ACT_WORD_RE, TAIL_CLAUSE_SPLIT_RE, TAIL_OTHER_CHAR_RE, TAIL_PERSON_RE, TAIL_SUBJECT_OPEN_RE, USER_STATE_RE, USER_STEP_I_RE, USER_STEP_REASON, USER_STEP_VERBS, USER_STEP_YOU_RE, WAIT_PREFIX_RE, WORD_RE } from './guard-stop-contract-ask-constants.mts';
+import { ACT_NAMED_RE, ACT_PART_RE, ACT_RULED_OUT_RE, COMMIT_UNSAFE_RE, CONFIRM_MORE_WORDS, LOCAL_ACTS, LOCAL_LEAD_RE, LOCAL_NOT_RE, LOCAL_PRONOUN_RE,CREDENTIAL_HANDLED_RE, CREDENTIAL_WORD_RE, RUN_DOES_RE,FACT_ASK_RE, HELD_LIST_RE, HELD_YOURS_RE, LAND_RE, LIVE_ACT_RE, LOCAL_COMMIT_LABEL_RE, LOCAL_COMMIT_NOT_RE, MAKE_PRIVATE_RE, MERGED_DONE_RE, OWN_STOP_ASK_RE, OWN_STOP_NOT_RE, OWN_STOP_PICK_RE, PAST_WORD_RE,PLAN_PATH_RE, QUOTED_SPAN_RE, RELEASE_TIME_RE, REPO_NAMED_RE, SCOPE_NOTHING_RE, SCOPE_NO_RE, SENT_FACT_OWN_RE, THING_ACT_RE, THING_OPEN_RE, THING_PART_RE, THING_RE, THING_SELF_RE, TIME_PICK_RE, WANTING_RE, WHEN_OPEN_RE } from './guard-stop-contract-ask-constants.mts';
+import { ACT_VERB_RE, APPROVE_LABEL_RE, APPROVE_OBJECT_RE, APPROVE_WORD_RE, AUTO_AMOUNT_RE, AUTO_BILL_RE, DOMAIN_MONEY_RE,AUTO_CLAUSE_SPLIT_RE, AUTO_DECLINE_OPEN_RE, AUTO_DEFERRAL_END_RE,AUTO_DEFERRAL_RE, AUTO_FORWARD_AMOUNT_RE, CHANGE_VERBS, COMMIT_ACT_RE, CONFIRM_WORDS, DESCRIBED_RE, HANDOFF_NEGATED_RE, HANDOFF_OPEN_RE, HANDOFF_PLACE_RE, MARK_TAIL_RE, MONEY_WORD_RE, NOT_A_FILE_RE, NO_ACT_WORDS, PAYS_RE, PRONOUN_ACT_RE, QUESTION_MARK_END_RE, REMOTE_NAME_RE, REMOTE_STATE_RE, SENTENCE_SPLIT_RE, SPEND_DATA_RE, STALE_ANY_RE, STALE_IN_BRACKETS_RE, TAIL_ACT_FORM_RE, TAIL_ACT_WORD_RE, TAIL_CLAUSE_SPLIT_RE, TAIL_OTHER_CHAR_RE, TAIL_PERSON_RE, TAIL_SUBJECT_OPEN_RE, USER_STATE_RE, USER_STEP_I_RE, USER_STEP_REASON, USER_STEP_VERBS, USER_STEP_YOU_RE, WAIT_PREFIX_RE, WORD_RE } from './guard-stop-contract-ask-constants.mts';
 
 // Whether a text speaks of the state of a remote.
 export const namesRemoteState = (text: string) => REMOTE_STATE_RE.test(text) || REMOTE_NAME_RE.test(text);
@@ -47,7 +47,7 @@ export function autoBilled(question: string, pick: { label: string, description?
   const whole = `${question} ${pick.label} ${pick.description || ''}`;
   const data = !MONEY_WORD_RE.test(whole) && !/\d/.test(whole) && addsNoAct(question, false) && addsNoAct(pick.label.replace(MARK_TAIL_RE, ''), false) && addsNoAct(String(pick.description || ''), true);
   const bills = (text: string): boolean => (!data && AUTO_BILL_RE.test(text.replace(DOMAIN_MONEY_RE, ' '))) || PAYS_RE.test(text);
-  if (AUTO_DECLINE_RE.test(pick.label)) return bills(pick.label) || AUTO_AMOUNT_RE.test(pick.label);
+  if (AUTO_DECLINE_OPEN_RE.test(pick.label)) return bills(pick.label) || AUTO_AMOUNT_RE.test(pick.label);
   const own = `${pick.label} ${pick.description || ''}`;
   return bills(own) || AUTO_AMOUNT_RE.test(own) || bills(question) || AUTO_FORWARD_AMOUNT_RE.test(question);
 }
@@ -100,6 +100,32 @@ export function namesAct(question: string): boolean
 
 // Whether the sentence that asks wants a fact only the user knows ('Did you restart it?').
 export const asksUsersFact = (question: string): boolean => askingSentences(question).some((s) => FACT_ASK_RE.test(s));
+
+// Whether a label is a yes and nothing else. A placeholder of a template ('<now>') is a choice.
+export function isBareYes(label: string): boolean
+{
+    const words = label.includes('<') ? [] : label.replace(MARK_TAIL_RE, '').toLowerCase().match(WORD_RE) || [];
+    return words.length > 0 && words.every((word) => CONFIRM_WORDS.has(word) || CONFIRM_MORE_WORDS.has(word));
+}
+// Whether every sentence that asks names a local act and its object. A second act ('and', 'then') and an outward object end it.
+export function asksLocalAct(question: string): boolean
+{
+    const asking = askingSentences(question);
+    return asking.length > 0 && asking.every((sentence) =>
+    {
+        const read = sentence.replace(PLAN_PATH_RE, ' plan ');
+        if (LOCAL_NOT_RE.test(read)) return false;
+        const clause = (read.split(/[:;]\s+|\s[-\u2013\u2014]\s/).at(-1) ?? '').replace(LOCAL_LEAD_RE, '');
+        return LOCAL_ACTS.some(([verb, object]) =>
+        {
+            const found = verb.exec(clause);
+            if (!found) return false;
+            const rest = clause.slice(found[0].length);
+            if (object === null) return /[\w<]/.test(rest);
+            return object.test(rest) || (LOCAL_PRONOUN_RE.test(rest) && object.test(question));
+        });
+    });
+}
 
 // Whether a pick only stops the local test service the question opens on, with nothing removed.
 export function ownStop(question: string, pick: { label: string, description?: unknown }): boolean

@@ -1020,7 +1020,7 @@ test('auto-mode asks: a pick in the model\'s voice, or a step word in an unmarke
     pass('Youtube embed first (Recommended)');
     // the phrases are tied to the user: a question that only shares the words, or a 'You' label with no user step, passes
     pass('Run it locally (Recommended)', 'Where are you running the tests - local or CI?');
-    pass('Yes (Recommended)', 'Should the watcher stay paused during the migration?');
+    pass('Yes, it stays paused (Recommended)', 'Should the watcher stay paused during the migration?');
     pass('Keep them (Recommended)', 'Should we keep paused jobs in the queue?');
     pass('You can pick either (Recommended)');
     pass('You get the short form (Recommended)');
@@ -1923,7 +1923,7 @@ test('scoring asks: a bare designer-plan grade under the default level waits, on
     const over = 'The designer-plan 95/100. How should it go on?';
     assert.deepStrictEqual(answered(ask(p, 'd2', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
     const count = 'The review covers 25/100 services. How should it go on?';
-    assert.deepStrictEqual(answered(ask(p, 'd2', [q(count, ['Go on (Recommended)', 'Stop'])])), { [count]: 'Go on (Recommended)' }, 'control: a count is no grade');
+    assert.deepStrictEqual(answered(ask(p, 'd2', [q(count, ['Go on with the review (Recommended)', 'Stop'])])), { [count]: 'Go on with the review (Recommended)' }, 'control: a count is no grade');
 });
 
 // Triage 1b: a multi-select ask is no one-pick ask, so auto-run does not collapse it to its Recommended option.
@@ -2914,7 +2914,7 @@ test('the standing auto-run: the mode file\'s 1 answers asks for every session, 
     fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
     for (const sid of ['sess-a', 'sess-b'])
-        assert.deepStrictEqual(answered(ask(p, sid, [q('Go on?', ['Yes (Recommended)', 'No'])])), { 'Go on?': 'Yes (Recommended)' }, sid);
+        assert.deepStrictEqual(answered(ask(p, sid, [q('Continue with the task?', ['Yes (Recommended)', 'No'])])), { 'Continue with the task?': 'Yes (Recommended)' }, sid);
     assert.ok(!fs.existsSync(p.gate), 'no stamp file');
     const t = transcript();
     fs.writeFileSync(path.join(path.dirname(t), 'sess-a.jsonl'), '');

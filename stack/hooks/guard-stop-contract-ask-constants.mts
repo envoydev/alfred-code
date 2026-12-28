@@ -196,6 +196,8 @@ export const DESCRIBED_RE = /(?<![\w-])[\w-]{2,}\.[a-z]\w{0,4}\b/i;
 export const NOT_A_FILE_RE = /\b(?:branch|copy|tree)\b/i;
 export const AUTO_AMOUNT_RE = /(?<![\w`'"$])\$\s?\d|\b\d[\d,.]*\s?(?:USD|dollars?)\b|\bUSD\s?\d/i;
 export const AUTO_FORWARD_AMOUNT_RE = /(?:\babout|\baround|~|\bup\s+to|\bat\s+most|\bcap(?:ped)?(?:\s+at)?|\bbudget(?:ed)?(?:\s+of)?|\bestimated?(?:\s+at)?|\bexpected|\bworst\s+case(?:\s+of)?|\bspend)\s*(?:of\s+)?(?<![\w`'"$])\$\s?\d|\$\s?\d[\d,.]*(?:\s?-\s?\$?\d[\d,.]*)?\s+(?:expected|estimated|cap|budget|worst\s+case|max(?:imum)?)\b/i;
+// A label that opens as a decline is read alone for a bill: 'Skip it, mark NOT RUN' spends nothing, whatever the question says.
+export const AUTO_DECLINE_OPEN_RE = /^\s*(?:skip|defer|no\b|not\b|don'?t|do\s+not|leave|hold|keep\b|wait|stop|later|none|park|cancel|decline|postpone|off\b|close\b)/i;
 // The whole label of a decline: a word that only opens one ('Keep it short', 'No review, just go') declines nothing.
 export const AUTO_DECLINE_RE = /^\s*(?:(?:skip|defer|leave|hold|keep|wait|stop|park|cancel|decline|postpone|close)(?:\s+(?:it|them|this|that))?(?:\s+(?:for\s+now|off|here))?|no(?:\s+[\w'-]+)?|not(?:\s+(?:now|yet|today))?|(?:don'?t|do\s+not)\s+[\w'-]+(?:\s+(?:it|them|this|that))?|later|none|off)(?:,?\s+thanks)?[.!]?(?:\s*\(recommended\))?\s*$/i;
 // The text a pick is judged on, its ticket keys (PROJ-12, case-sensitive) read as the word 'ticket'.
@@ -329,6 +331,25 @@ const CREDENTIAL_NOUN = String.raw`(?:(?:password|secret|keychain|credential)s?\
 export const CREDENTIAL_HANDLED_RE = new RegExp(String.raw`\b(?:paste|copy|copied|print|rotat(?:e|ed|ing)|revoke|dump|export)\b[^?]{0,40}?(?:${CREDENTIAL_NOUN}|(?<=revoke\s(?:the|our)\s)key\b)|${CREDENTIAL_NOUN}\s+be\s+(?:pasted|copied|printed|rotated|revoked|dumped|exported)\b|(?:show)\b[^?]{0,20}?\baccess\s+token\b`, 'i');
 export const CREDENTIAL_WORD_RE = new RegExp(CREDENTIAL_NOUN, 'i');
 export const RUN_DOES_RE = /\b(?:I|me|now|go ahead|ready to|time to|before|then)\b/i;
+// ---- a bare yes: answered only for a local act ------------------------------------------------------------------------------
+// The outward reading lists what must wait, and English does not converge by adding words. A label that names no act of its own
+// turns it round: the asking sentence names a local act from these closed sets, or the question waits.
+/** the words a bare yes is made of, beside CONFIRM_WORDS */
+export const CONFIRM_MORE_WORDS = new Set(['on', 'carry', 'please', 'start', 'yep', 'yeah', 'fine', 'agreed', 'sounds', 'good', 'both', 'all', 'them', 'that', 'this', 'done']);
+export const LOCAL_LEAD_RE = /^\s*(?:(?:and|so|now|then|ok|okay)\b[\s,]*)*(?:(?:shall|should|may|can|do|does)\s+(?:i|we)\s+|(?:do\s+you\s+)?want\s+me\s+to\s+|would\s+you\s+like\s+me\s+to\s+|(?:is\s+it\s+)?(?:ok|okay|ready|time)\s+to\s+)?(?:now\s+)?/i;
+/** each set of verbs with what it may act on; `null` is a thing in the project, whatever its name */
+export const LOCAL_ACTS: ReadonlyArray<readonly [verb: RegExp, object: RegExp | null]> = [
+  [/^(?:approve|start|continue|begin|proceed\s+with|proceed|go\s+on\s+with|go\s+on|build)\b/i, /\b(?:plan|spec|specification|design|task|step|review|round|phase|wave|batch|stage|draft|work|implementation|refactor)s?\b/i],
+  [/^(?:run|rerun|re-run)\b/i, /\b(?:tests?|suite|lint|build|type-?check|capture|checks?|formatter)\b/i],
+  [/^apply\b/i, /\b(?:reconcile|rows?|fix(?:es)?|changes?|edits?|plan|findings?|issues|update)\b/i],
+  [/^(?:add|write|create|change|update|rename|move|split|refactor|fix|keep|use|take|skip|commit)\b/i, null],
+];
+/** an object that stands for one the question names elsewhere ('Approve it?') */
+export const LOCAL_PRONOUN_RE = /^\s*(?:(?:it|this|that|these|them)\b|[?.!]*\s*$)/i;
+/** what is no local object */
+export const LOCAL_NOT_RE = /\b(?:and|then|live|prod|production|stores?|customers?|clients?|public|server|account|invoice|bill|payment|card|domain|DNS|website|site|keychain|password|secret|token|keys?|credentials?|e?-?mail|message|channel|ticket|remote|origin|main|master|develop|trunk|database)\b/i;
+export const LOSS_HEADER_RE = /\b(?:delete|remove|drop|wipe|reset|discard)\b/i;
+
 /** an act word that only names a part of the code ('the push notification', 'Deploy folder:'), cut before the act is read */
 export const ACT_PART_RE = /\b(?:the|a|an|this|that|our|your)\s+(?:push|deploy|release|publish|merge)[\s-]+(?:notification|folder|script|config|button|icon|notes?|queue|field|format|settings?)s?\b|^\s*(?:push|deploy|release|publish|merge)\s+(?:folder|script|config|notes?)\s*:/gi;
 /** an act the sentence rules out: '(no push)', 'without a merge' */

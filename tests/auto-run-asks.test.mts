@@ -16,10 +16,10 @@ import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVE
 test('a plain ask is answered while the user typed a minute ago', () =>
 {
     const p = live('r1');
-    const one = q('Which way?', ['Go on (Recommended)', 'Stop']);
+    const one = q('Which way?', ['The short way (Recommended)', 'Stop']);
     const r = send(p, 'r1', [one], typedAgo());
     assert.strictEqual(decision(r), 'allow', r.stdout);
-    assert.deepStrictEqual(answers(r), { 'Which way?': 'Go on (Recommended)' });
+    assert.deepStrictEqual(answers(r), { 'Which way?': 'The short way (Recommended)' });
     assert.strictEqual(kinds(p, 'r1', 'auto-answer').length, 1);
     assert.strictEqual(kinds(p, 'r1', 'auto-ask-waits').length, 0);
 });
@@ -346,7 +346,7 @@ test('a decide ask holding a commit option parks unless the typed prompt gave th
 test('a plain confirm under a local question is answered, not parked as a commit consent', () =>
 {
     const cases: Array<[string, string]> = [['Continue with the refactor?', 'Yes (Recommended)'], ['Continue with the refactor?', 'Go ahead (Recommended)'],
-        ['Run the migration script locally?', 'Do it (Recommended)']];
+        ['Run the migration script locally?', 'Do it locally (Recommended)']];
     cases.forEach(([question, label], i) =>
     {
         const sid = `d1-${i}`;
@@ -708,8 +708,8 @@ test('a header on another question of the call, and one in another case, go the 
     for (const [name, first, second] of [['case', 'dev time', 'H'], ['second', 'H', 'Dev time']] as const)
     {
         const p = live(`time-${name}`);
-        const r = send(p, `time-${name}`, [q('Which way?', ['Go on (Recommended)', 'Stop'], false, 'd', first), q('Which depth?', ['Short (Recommended)', 'Long'], false, 'd', second)], typedAgo());
-        assert.deepStrictEqual(answers(r), { 'Which way?': 'Go on (Recommended)', 'Which depth?': 'Short (Recommended)' }, name);
+        const r = send(p, `time-${name}`, [q('Which way?', ['The short way (Recommended)', 'Stop'], false, 'd', first), q('Which depth?', ['Short (Recommended)', 'Long'], false, 'd', second)], typedAgo());
+        assert.deepStrictEqual(answers(r), { 'Which way?': 'The short way (Recommended)', 'Which depth?': 'Short (Recommended)' }, name);
     }
 });
 

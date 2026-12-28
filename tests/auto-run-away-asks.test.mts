@@ -106,7 +106,7 @@ test('money, a past send, a release that is a time, a done merge and a counted c
     ['This log predates 57 commits. Keep it?', 'Keep it', 'answered'],
     ['Start after the two billing commits, or before?', 'After', 'answered'],
     ['When should the upgrade happen? That release ships the app as it is.', 'After the first store release', 'answered'],
-    ['Accept the new minimum?', 'Accept', 'answered', 'Older phones get no updates from that release on'],
+    ['Accept the new minimum?', 'Accept the minimum', 'answered', 'Older phones get no updates from that release on'],
     ['When do I push the branch?', 'After the review', 'parked'],
     ['When should the upgrade happen? That release ships the app as it is.', 'After the first store release, then push', 'parked'],
     ['When should the upgrade happen? That release ships the app as it is.', 'After the first store release', 'parked', 'then I push it'],
