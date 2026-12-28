@@ -136,8 +136,8 @@ export const OPEN_SAID_RE = /^open these lines\s*\.?$/i;
 export const YES_WORDS: ReadonlySet<string> = new Set('yes yep ok okay go ahead do it build start please now approved the plan proceed'.split(' '));
 // A go-ahead to a text that says this of its lines opens nothing.
 export const SAID_CLOSED_RE = /\b(?:stays? closed|closed|parked|will not|won['’]t|not (?:run|open|be run)|refused|blocked|not done|skipped|left for you)\b/i;
-// A row that offers the naming words, or heads the closed rows a hook printed.
-export const OFFER_ROW_RE = /open these lines|^\s*Closed in this session:/i;
+// A reply that offers the naming words.
+export const OPEN_OFFER_RE = /open these lines/i;
 // A code fence anywhere in a text, quoted or in a list too: typed words open none of its lines, but those that name them.
 export const FENCE_RE = /```|~~~/;
 // In a call's text under a write line: a git call, and a command that takes a folder away.

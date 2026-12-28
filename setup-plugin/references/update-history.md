@@ -1917,7 +1917,7 @@ What you do after the update: nothing. Pick the skill in the update's ask, or la
 
 **`/alfred-code:mode:auto-run on present` shows you each question about the project and each guard ask, and parks nothing. `on away`
 finishes without you.** A plain `on` still answers the project's questions, and reads whether you are there from your last 10 minutes: in the
-first 10 minutes a routine act is parked and asked when you write again, and a critical one is asked.
+first 10 minutes a routine guard act is parked and asked when you write again, and a critical one is asked.
 
 - With auto-run on and you away, the stack now does a harmless act by itself, such as a plain read in another project, and lists it
   at the close. Before, each such act was parked. A credential place, a settings file, a push, a merge and a publish still wait.
@@ -1927,7 +1927,7 @@ first 10 minutes a routine act is parked and asked when you write again, and a c
   messages of yours close it. `Outside: write` lifts the stack's guard alone: while you are away, a permission prompt still parks
   the write.
 - The four mode commands act at the next tool call while Claude works. From another device a command can wait for the turn's end.
-  Typed as a plain message, such as `auto-run off`, a mode acts at once. After a switch, the run goes on with what waited.
+  Typed as a plain message, such as `auto-run off`, a mode acts at once. After auto-run is switched on, the run goes on with what waited.
 
 What you do after the update: nothing. To keep harmless acts parked, add `permission-park:away-acts` to `ALFRED_CODE_HOOKS_OFF`.
 

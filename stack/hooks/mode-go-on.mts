@@ -15,7 +15,9 @@ const WAITING_RE = /^Waiting for your approval:[ \t]*(\S.*)$/;
 const FENCE_LINE_RE = /^\s*(?:```|~~~)/;
 // A close's own labels: the flow they end is done.
 // A whole message that only stops or drops the work, however politely it asks.
-const ONLY_STOPS_RE = /^(?:(?:(?:please|just|why|can|could|will|should|we|you|don['’]t)[\s,]+)*(?:stop|wait|cancel|drop|forget|leave|(?:do not|don['’]t)\s+(?:continue|go on))(?:[\s,]+(?:it|that|this|there|now|please))*|leave it as it is|forget about it|no more|(?:do not|don['’]t) do (?:it|that|this|anything)|undo it)\s*[.!?]*$/i;
+const ONLY_STOPS_RE = /^(?:(?:(?:please|just|why|can|could|will|should|we|you|don['’]t)[\s,]+)*(?:stop|wait|cancel|drop|forget|leave|(?:do not|don['’]t)\s+(?:continue|go on))(?:[\s,]+(?:it|that|this|there|now|please))*)\s*[.!?]*$/i;
+// These leave the last piece alone: typed during a turn they drop what was asked, never the flow under it.
+const LEAVES_PIECE_RE = /^(?:leave it as it is|forget about it|no more|(?:do not|don['’]t) do (?:it|that|this|anything))\s*[.!?]*$/i;
 const CLOSE_RE = /^(?:\*\*)?(?:Result|Done|Left for you):/m;
 
 interface Ask { question: string; plan: boolean; timedOut: boolean }
@@ -81,7 +83,7 @@ function takesBack(text: string): boolean
 {
     const { heard } = require('./run-words.mts') as typeof import('./run-words.mts');
     const { stopsRun } = require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts');
-    return ONLY_STOPS_RE.test(text.trim()) || heard(text).stop || TAKEN_BACK_RE.test(text) || CHANGED_MIND_RE.test(text) || stopsRun(text);
+    return ONLY_STOPS_RE.test(text.trim()) || LEAVES_PIECE_RE.test(text.trim()) || heard(text).stop || TAKEN_BACK_RE.test(text) || CHANGED_MIND_RE.test(text) || stopsRun(text);
 }
 // A question asks for no work and takes none back: the run stands as it was.
 const onlyAsks = (text: string): boolean => text.trim().endsWith('?') && !takesBack(text);
@@ -134,7 +136,7 @@ function read(file: string): Seen
         if (onlyAsks(typed) && !prelude.runMarkerSkill(flags)) continue;
         const stopped = takesBack(typed);
         if (prelude.runMarkerSkill(flags)) seen.flow = typed;
-        else if (stopped) seen.flow = '';
+        else if (stopped && !(midTurn && LEAVES_PIECE_RE.test(typed.trim()))) seen.flow = '';
         seen.request = stopped ? '' : typed;
         seen.todos = false;
         seen.tasks.clear();

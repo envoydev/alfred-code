@@ -13,7 +13,7 @@ import { folded, under } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { realAhead } from './away-acts-places.mts';
 import { atHome, everyPart, neverOpened } from './away-acts-plan-never.mts';
-import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, FENCE_RE, FOLDER_TAKEN_RE, GIT_CALL_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, RECURSIVE_COPY_RE, REJECTED_CALL_RE, OFFER_ROW_RE,
+import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, FENCE_RE, FOLDER_TAKEN_RE, GIT_CALL_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, RECURSIVE_COPY_RE, REJECTED_CALL_RE, OPEN_OFFER_RE,
     REPO_DEPTH, REPO_LOOK_MAX, ROOTED_RE, SAID_CLOSED_RE, STAY_PHRASE_RE, STAY_REST_RE, STAY_WORDS, YES_WORDS } from './away-acts-reads-constants.mts';
 import { readCtx } from './away-acts-reads.mts';
 import type { Env, Payload, PlanLine } from './away-acts-types.mts';
@@ -152,16 +152,15 @@ function rewound(row: Row, seen: Seen): void
     if (seen.textPos > from) { seen.text = ''; seen.shown = ''; }
 }
 
-// Whether a text says of its own lines that they stay closed or were parked. A row that offers the naming words, and the
-// hook's own heading over the closed rows, say it of nothing.
-const saysClosed = (text: string): boolean => SAID_CLOSED_RE.test(text.split('\n').filter((row) => !planLinesIn(row).length && !OFFER_ROW_RE.test(row)).join('\n'));
+// Whether a text says of its own lines that they stay closed or were parked.
+const saysClosed = (text: string): boolean => SAID_CLOSED_RE.test(text.split('\n').filter((row) => !planLinesIn(row).length).join('\n'));
 
-// The words that name the lines open those of the last text that showed any, whatever was said since; true where `said` is
-// those words.
+// The words that name the lines open those of the text just before them; typed during the run, or past a text that shows
+// none, those of the last text that offered the words. True where `said` is those words.
 function openShown(seen: Seen, said: string, row: Row): boolean
 {
     if (!OPEN_SAID_RE.test(said.trim())) return false;
-    if (!saysClosed(seen.shown)) addLines(seen, planLinesIn(seen.shown), tsOfRow(row));
+    addLines(seen, planLinesIn(!queuedText(row) && planLinesIn(seen.text).length ? seen.text : seen.shown), tsOfRow(row));
     return true;
 }
 
@@ -175,7 +174,7 @@ function readRow(row: Row, seen: Seen): void
     {
         const blocks = blocksOf(row);
         const text = blocks.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n');
-        if (text.trim()) { seen.text = text; seen.textPos = seen.pos; if (planLinesIn(text).length) seen.shown = text; }
+        if (text.trim()) { seen.text = text; seen.textPos = seen.pos; if (planLinesIn(text).length && OPEN_OFFER_RE.test(text)) seen.shown = text; }
         for (const b of blocks)
         {
             if (b.type === 'tool_use' && b.name === 'Bash') seen.ran.set(String(b.id), { command: String(b.input?.command ?? '').trim(), pos: seen.pos, done: false });

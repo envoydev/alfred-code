@@ -150,7 +150,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   transcript's last 8 MB say what waits - in this order an approval, a question, an open flow command, stopped or listed
   work - and one line follows the `[mode]` line. `again`, `older`, `busy`, `refused` and a seat get none. A flow that
   waits gets its run marker. A request is the user's own plain word, one typed mid-turn included: it leaves older todos
-  and tasks behind; one typed mid-turn leaves the flow open, one that stops or takes back is never carried on, and a
+  and tasks behind; one typed mid-turn leaves the flow open, one that stops or takes back is never carried on ('leave it as it is', 'forget
+  about it', 'no more', 'don't do it' typed mid-turn keep the flow), and a
   question (a last `?`) changes no request, todo or task and keeps the flow where typed mid-turn; typed after a turn's
   close it ends the flow as any reply does, and a flow typed as a question opens. The approval wait is the reply's last line,
   outside a code fence. LIMITS: a flow counts as closed by a `Result:`, `Done:` or `Left for you:` line or by the
@@ -2218,8 +2219,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     size and time were put back reads as clean to git.
     The `Outside:` and `Act:` lines of an approved plan (`away-acts-plan*.mts`): the session's transcript alone opens a
     line, and everything outside a closed set closes it: a whole approving label of the shipped flows (`ACT_APPROVE_LABEL_RE`) picked by the
-    person; or `open these lines`, typed or queued mid-turn at any point after the last text that showed lines, unless that
-    text says they stay closed; or a go-ahead (`liftsHold`) in the words of `YES_WORDS` alone, under the text just before it,
+    person; or `open these lines`: typed, it opens the lines of the text just before it, else (and queued mid-turn always)
+    those of the last text that showed lines and offered those words, whatever that text says of them; or a go-ahead (`liftsHold`) in the words of `YES_WORDS` alone, under the text just before it,
     which has no code fence anywhere and does not say they stay closed. A message that is no go-ahead, thanks or switch on, a
     refusing or typed answer, a rejection and a rewind leave the naming words nothing until lines are shown again. A refusal word or `auto-run off` closes all, and so
     does a rejection with words; an ask that holds a line and is answered otherwise, or rejected, closes that line; any

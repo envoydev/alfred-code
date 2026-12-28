@@ -157,13 +157,25 @@ test('a question changes no flow, request, todos or tasks', () =>
 test('a short message that only stops is never carried on, and work that names a stop is', () =>
 {
     for (const word of ['please stop?', 'should we stop?', "why don't you stop?", 'can you wait?', 'can we leave it there?', 'will you drop it?', 'drop it', 'do not continue', "don't go on", 'leave it', 'forget it',
-        'stop this', 'cancel this', 'leave it as it is', 'forget about it', 'no more', "don't do it", "don't do that", 'do not do this', "don't do anything", 'undo it'])
+        'stop this', 'cancel this', 'please stop'])
     {
         assert.strictEqual(lineOf([user(word), INTERRUPT], 'on'), '', word);
         assert.strictEqual(lineOf([...FLOW, midTurn(word), said('OK.')], 'on'), '', word);
     }
     for (const word of ['no, do not delete them, archive them', 'drop the old column', 'stop the server and start it again', 'leave it in the docs folder', "don't do the second part", 'undo it in the second file only'])
         assert.strictEqual(lineOf([user(word), INTERRUPT], 'on'), words.GO_WORK(word), word);
+});
+
+test('a word that only leaves the last piece keeps the flow where it is typed mid-turn', () =>
+{
+    const flowLine = words.GO_FLOW('/alfred-code:task-solve add a flag');
+    for (const word of ['leave it as it is', 'forget about it', 'no more', "don't do it", "don't do that", 'do not do this', "don't do anything"])
+    {
+        assert.strictEqual(lineOf([...FLOW, midTurn(word), said('OK.')], 'on'), flowLine, word);
+        assert.strictEqual(lineOf([...TODOS, midTurn(word), said('OK.')], 'on'), '', word);
+        assert.strictEqual(lineOf([...FLOW, user(word), said('OK.')], 'on'), '', word);
+        assert.strictEqual(lineOf([user(word), INTERRUPT], 'on'), '', word);
+    }
 });
 
 test('a flow typed as a question opens its flow', () =>

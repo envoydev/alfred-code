@@ -6,7 +6,7 @@ import type { Presence } from './hook-prelude-presence.mts';
 export const AUTO_COLUMNS = Object.freeze({
     present: { typed: 'auto-run on present', questions: 'shown to you', acts: 'shown to you', parked: 'none' },
     away: { typed: 'auto-run on away', questions: 'the (Recommended) option is taken and logged', acts: 'judged by harm: done, done another way, or left', parked: 'only what is never done alone' },
-    clock: { typed: 'auto-run on', questions: 'the (Recommended) option is taken and logged', acts: 'in the first 10 minutes after your last message, a routine act is parked and asked when you write again and a critical one is asked; after that as away', parked: 'as that column' },
+    clock: { typed: 'auto-run on', questions: 'the (Recommended) option is taken and logged', acts: 'in the first 10 minutes after your last message, a routine guard act is parked and asked when you write again and a critical one is asked; after that as away', parked: 'as that column' },
     off: { typed: 'auto-run off', questions: 'shown to you', acts: 'shown to you', parked: 'none' },
 });
 export const AUTO_ON_PRESENT = '[mode] auto-run is ON with you present until /alfred-code:mode:auto-run off, new sessions included: each question about the project and each guard prompt comes to you, and nothing is parked. auto-compact is ON with it';
