@@ -19,8 +19,9 @@ export interface AwayTools
     /** One git answer inside the budget. It throws where git fails or times out; an empty output is its answer. */
     git(cwd: string, argv: string[]): string;
 }
-// `act` is `actOf(payload)`, as a parked row holds it, so that a done row and a parked row of one act hold one text.
-export interface AwayCall { payload: Payload; guard: string; kind: AwayKind; act: string; judge(tools: AwayTools): AwayVerdict }
+// A done row takes its text from `actOf(payload)`, as a parked row does, only once the judge has passed the act: no caller
+// reads it for a call that is not judged.
+export interface AwayCall { payload: Payload; guard: string; kind: AwayKind; judge(tools: AwayTools): AwayVerdict }
 // What a walk of a folder leaves out: glob patterns on the entry's name, as `--include`, `--exclude` and `--exclude-dir` take them.
 export interface WalkFilter
 {

@@ -105,6 +105,9 @@ const REDACTED = '<redacted>';
 export const redactShapes = (text: unknown): string => String(text == null ? '' : text)
     .replace(PEM_BLOCK_RE, REDACTED).replace(SECRET_SHAPE_GLOBAL, REDACTED)
     .replace(URL_USERINFO_RE, `$1${REDACTED}@`).replace(SECRET_QUERY_RE, `$1${REDACTED}`).replace(SECRET_NAMED_RE, `$1${REDACTED}`);
+// Line breaks and the blanks around them as one space. Each run of blanks is read once: a pattern that asks for a break inside
+// the run starts again at every blank where there is none, and takes the square of a long one.
+export const joinLines = (text: string): string => text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? ' ' : run));
 const MASK_MAX = 20_000;
 // The head of a text that may be of any length, cut before it is masked. It is cut back to a blank, so no value is left in two,
 // where the first half of it has no shape that is known.

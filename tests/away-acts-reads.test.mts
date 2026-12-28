@@ -10,7 +10,7 @@ import { realLong } from '../scripts/test-paths.mts';
 import { outsideRead, programOutside, readCtx } from '../stack/hooks/away-acts-reads.mts';
 import { saidNo, toolsUntil } from '../stack/hooks/away-acts-tools.mts';
 import type { AwayVerdict } from '../stack/hooks/away-acts-types.mts';
-import { redactedHead } from '../stack/hooks/hook-prelude-host.mts';
+import { joinLines, redactedHead } from '../stack/hooks/hook-prelude-host.mts';
 import { actOf, redactShapes } from '../stack/hooks/hook-prelude.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -363,6 +363,22 @@ test('a search pattern of any length and a long text to mask take little time', 
     const act = actOf({ tool_name: 'Bash', tool_input: { command: `echo ${'x'.repeat(19_990)} ghp_${'A1b2'.repeat(10)}` } });
     assert.ok(!act.includes('ghp_A'), act);
     assert.ok(!redactedHead(`echo ${'x '.repeat(9_990)}ghp_${'A1b2'.repeat(10)} y`).includes('ghp_A'));
+});
+
+test('lines are joined as before, in one pass over a long run of blanks', () =>
+{
+    const bits = ['a', 'bb', ' ', '  ', '\t', '\n', '\r\n', '\r', '\n\n', '\u00a0', '\u2028', 'x y', ''];
+    // A fixed sequence of made-up texts, so a failure can be run again.
+    let seed = 7;
+    const next = (below: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % below; };
+    for (let i = 0; i < 200; i += 1)
+    {
+        const made = Array.from({ length: next(30) }, () => bits[next(bits.length)] as string).join('');
+        assert.strictEqual(joinLines(made), made.replace(/\s*[\r\n]+\s*/g, ' '), JSON.stringify(made));
+    }
+    const from = performance.now();
+    joinLines(`a${' '.repeat(80_000)}z${' '.repeat(80_000)}`);
+    assert.ok(performance.now() - from < 200, 'a long run of blanks');
 });
 
 test('a password named in quotes is masked as the bare one is', () =>

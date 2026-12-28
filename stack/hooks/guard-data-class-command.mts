@@ -153,7 +153,7 @@ function clearedAway(ctx: Ctx, tokens: string[]): boolean {
   try {
     settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway;
     const judge = require('./away-acts-files.mts') as typeof import('./away-acts-files.mts');
-    call = { payload: ctx.payload, guard: HOOK_NAME, kind: 'query', act: ctx.prelude.actOf(ctx.payload), judge: () => judge.queryWay(tokens) };
+    call = { payload: ctx.payload, guard: HOOK_NAME, kind: 'query', judge: () => judge.queryWay(tokens) };
   }
   catch { return false; }
   return settle(call);

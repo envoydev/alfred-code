@@ -25,7 +25,7 @@ export const INTERPRETER_PATH_WHAT = 'call on a path';
 function awayCall(kind: 'read' | 'program', hits: readonly string[]): import('./away-acts-types.mts').AwayCall {
   const state = guardCrossProjectWriteState;
   return {
-    payload: state.payload, guard: 'guard-cross-project-write', kind, act: (require('./hook-prelude.mts') as Prelude).actOf(state.payload),
+    payload: state.payload, guard: 'guard-cross-project-write', kind,
     judge: (tools) => {
       const judge = require('./away-acts-reads.mts') as typeof import('./away-acts-reads.mts');
       const ctx = judge.readCtx(state.payload, state.ROOT, state.HOME_REAL, hits);

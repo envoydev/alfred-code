@@ -8,7 +8,7 @@ import { HELD_MARKER_SUFFIX, PARKED_FILE_PREFIX, PARKED_FILE_SUFFIX, PARK_ACT_MA
     hookGlobal, isPlainObject, safeSession } from './hook-prelude-constants.mts';
 import type { Env, Payload, ToolInput } from './hook-prelude-types.mts';
 import { layout } from './hook-prelude-layout.mts';
-import { classOf, nestedGuard, redactedHead, redactShapes, rootOfCall } from './hook-prelude-host.mts';
+import { classOf, joinLines, nestedGuard, redactedHead,redactShapes, rootOfCall } from './hook-prelude-host.mts';
 import { runMarkerFile } from './hook-prelude-flow.mts';
 
 // The act a block stands for, as the user can run or approve it: the command of a shell tool, else '<tool> <its path, or a
@@ -22,7 +22,7 @@ export function actOf(input?: Payload | null): string
         const given: ToolInput = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
         const target = [given.file_path, given.notebook_path, given.path, given.pattern].find((value) => typeof value === 'string' && value) || '';
         const act = PARK_SHELL_TOOLS.has(tool) && typeof given.command === 'string' ? given.command : `${tool} ${target}`.trim();
-        return redactedHead(act).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, PARK_ACT_MAX);
+        return joinLines(redactedHead(act)).slice(0, PARK_ACT_MAX);
     }
     catch { return ''; }
 }

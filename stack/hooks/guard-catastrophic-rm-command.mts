@@ -226,7 +226,7 @@ function awayDiscard(payload: Payload, read: GitRead, losses: Loss[], whole: boo
         settle = (require('./away-acts.mts') as typeof import('./away-acts.mts')).settleAway;
         const judge = require('./away-acts-files.mts') as typeof import('./away-acts-files.mts');
         call = {
-            payload, guard: 'guard-catastrophic-rm', kind: 'discard', act: (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).actOf(payload),
+            payload, guard: 'guard-catastrophic-rm', kind: 'discard',
             judge: (tools) =>
             {
                 const calls = read.calls.filter((c) => c.sub && judge.countedVerb(c.sub));

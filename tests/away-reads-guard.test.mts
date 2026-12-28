@@ -94,10 +94,13 @@ test('a long command, a thousand stars and a long script are judged in under a s
         const { done } = call(w, bash(command), mode);
         return { took: performance.now() - from, done };
     };
+    // Each side takes the best of three tries, so one stall of a busy machine does not decide.
+    const best = (command: string, mode: Record<string, string>): { took: number; done: number } =>
+        [timed(command, mode), timed(command, mode), timed(command, mode)].reduce((one, other) => ({ took: Math.min(one.took, other.took), done: one.done + other.done }));
     for (const [name, command] of Object.entries(rows))
     {
-        const off = timed(command, { ALFRED_CODE_AUTO_RUN: '0' });
-        const away = timed(command, AWAY);
+        const off = best(command, { ALFRED_CODE_AUTO_RUN: '0' });
+        const away = best(command, AWAY);
         t.diagnostic(`${name}: ${Math.round(away.took)} ms away, ${Math.round(off.took)} ms off`);
         assert.strictEqual(away.done, 0, name);
         // A stuck matcher takes minutes, so twice the time and half a second is room enough.

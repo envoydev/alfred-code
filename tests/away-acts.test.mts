@@ -39,7 +39,7 @@ const callInput = (root: string, file: string, more: Input = {}): Input => ({
     session_id: `s${++seq}`, cwd: root, transcript_path: file, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `ls ../other-app/${seq}` }, tool_use_id: `u${seq}`, ...more,
 });
 const callOf = (input: Input, judge: (tools: AwayTools) => AwayVerdict = PASS, more: Partial<AwayCall> = {}): AwayCall =>
-    ({ payload: input, guard: GUARD, kind: 'read', act: P.actOf(input), judge, ...more });
+    ({ payload: input, guard: GUARD, kind: 'read', judge, ...more });
 const judged = (call: AwayCall): AwayVerdict => { P.forgetPresence(); return judgeAway(call); };
 const sessionFile = (input: Input, prefix: string): string => layout.statePath(String(input.cwd), 'sessions', `${prefix}${String(input.session_id)}.jsonl`);
 const doneFile = (input: Input): string => sessionFile(input, 'AWAY-DONE-');
@@ -253,7 +253,7 @@ for (const [name, judge] of BAD)
 test('judgeAway never throws, on a payload of no use', () =>
 {
     for (const payload of [null, undefined, 7, 'x', {}, { session_id: {}, cwd: 4 }])
-        assert.strictEqual(judgeAway({ payload: payload as never, guard: GUARD, kind: 'read', act: '', judge: PASS }).answer, 'stop', JSON.stringify(payload));
+        assert.strictEqual(judgeAway({ payload: payload as never, guard: GUARD, kind: 'read', judge: PASS }).answer, 'stop', JSON.stringify(payload));
 });
 
 test('tools.git answers for a repository and throws for a folder that is none, so the act stops', () =>
@@ -352,7 +352,7 @@ test('parallel calls keep whole lines', async () =>
     fs.writeFileSync(script, `const [module, raw] = process.argv.slice(2);
 const { noteDone } = await import(module);
 const input = JSON.parse(raw);
-for (let i = 0; i < 40; i += 1) if (!noteDone({ payload: input, guard: 'g', kind: 'read', act: '', judge: () => ({ answer: 'pass' }) }, process.env)) process.exit(1);
+for (let i = 0; i < 40; i += 1) if (!noteDone({ payload: input, guard: 'g', kind: 'read', judge: () => ({ answer: 'pass' }) }, process.env)) process.exit(1);
 `);
     const module = pathToFileURL(path.join(HOOKS, 'away-acts-log.mts')).href;
     const raw = JSON.stringify({ ...input, tool_input: { command: 'y'.repeat(5000) } });
@@ -410,7 +410,7 @@ function settled(input: Input, said: AwayVerdict): { status: number | null; stdo
     const script = path.join(W.tmp, `settle-${++seq}.mts`);
     fs.writeFileSync(script, `const { settleAway } = await import(${JSON.stringify(pathToFileURL(path.join(HOOKS, 'away-acts.mts')).href)});
 const input = ${JSON.stringify(input)};
-const passed = settleAway({ payload: input, guard: ${JSON.stringify(GUARD)}, kind: 'read', act: 'x', judge: () => (${JSON.stringify(said)}) });
+const passed = settleAway({ payload: input, guard: ${JSON.stringify(GUARD)}, kind: 'read', judge: () => (${JSON.stringify(said)}) });
 process.stdout.write(passed ? '' : 'BLOCKS AS TODAY');
 `);
     const run = spawnSync(process.execPath, [script], { encoding: 'utf8', cwd: W.tmp, env: { ...process.env } });
