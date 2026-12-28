@@ -95,13 +95,12 @@ for (const [name, question, words, acts] of UNRELATED) {
 }
 
 const RELATED: Array<[string, Asked, string, Act[]]> = [
-  ['yes but only the tests, to a commit ask', ask('Commit the change?', 'yes but only the tests'), 'yes but only the tests', ['small', 'large']],
+  ['the closed words, to a commit ask', ask('Commit the change?', 'yes, go ahead and commit it now'), 'yes, go ahead and commit it now', ['small', 'large']],
   ['a picked option', ask('Tests pass. What next?', 'Commit locally', ['Commit locally', 'Hold']), 'Commit locally', ['small']],
   ['a picked push', ask('Tests pass. What next?', 'Commit and push', ['Commit and push', 'Hold']), 'answered: Commit and push', ['push']],
   ['a picked commit, as an answered line', ask('Tests pass. What next?', 'Commit locally', ['Commit locally', 'Hold']), 'answered: Commit locally', ['large']],
   ['a yes to a commit ask', ask('Should I commit this?', 'yes'), 'yes', ['small', 'large']],
   ['a yes to a push ask', ask('Do you want me to push?', 'yes'), 'yes', ['push']],
-  ['free words to a push header', ask('Next step for the branch?', 'go on, push', ['Hold', 'Wait'], 'Push'), 'go on, push', ['push']],
   ['free words where an option offers the act', ask('Tests pass. What next?', 'yes, commit it', ['Commit locally', 'Hold']), 'yes, commit it', ['small', 'large']],
   ['a whole request to another question', ask('Which theme fits?', 'commit it'), 'commit it', ['small', 'large']],
   ['a whole push request to another question', ask('Which theme fits?', 'yes, push it now'), 'yes, push it now', ['small', 'large', 'push']],
@@ -182,10 +181,12 @@ for (const text of ['Commit messages in English?', 'Should I add a commit button
   'Should we document commit and push rules?', 'Should the script commit and push?', 'Do you want to push it yourself?']) {
   shut(text, ask(text, 'yes'), ['small', 'large', 'push']);
 }
-// 2: a header beside a question of choice names nothing
+// 2: a header never makes a question
 shut('a header over a question of choice', ask('Which style fits?', 'yes', ['Short', 'Long'], 'Commit'), ['small', 'large']);
-open('a header over a plain question', ask('All good?', 'yes', ['Short', 'Long'], 'Commit'), ['small', 'large']);
-open('a header where the answer names the act', ask('Which way now?', 'yes, commit', ['Short', 'Long'], 'Commit'), ['small']);
+shut('a header over a plain question', ask('All good?', 'yes', ['Short', 'Long'], 'Commit'), ['small', 'large']);
+shut('a header where the answer names the act', ask('Which way now?', 'yes, commit', ['Short', 'Long'], 'Commit'), ['small']);
+shut('a commit header over a question about a message', ask('Do you need a commit message for this work?', 'yes', ['Short', 'Long'], 'Commit'), ['small', 'large']);
+shut('a push header over a question about CI', ask('Is the CI green?', 'yes', ['Short', 'Long'], 'Push'), ['small', 'push']);
 // 3: an option offers the act only beside holds
 shut('an act beside another choice', ask('What next?', 'yes, run the audit', ['Commit now', 'Run the audit']), ['small', 'large'], 'yes');
 open('an act beside a hold', ask('Next?', 'yes', ['Commit the 3 files', 'Hold']), ['small', 'large']);
@@ -196,7 +197,8 @@ shut('a push yes, for a deletion', ask('Push to origin?', 'yes'), ['push'], 'yes
 open('the same push question, for a push', ask('Push to origin?', 'yes'), ['push']);
 shut('a deletion that names no branch', ask('Delete the remote branch?', 'yes'), ['push'], 'yes', DROP);
 shut('a deletion that names another branch', ask('Delete the remote branch feature/new?', 'yes'), ['push'], 'yes', DROP);
-open('a deletion whose answer names the branch', ask('Delete the remote branch?', 'yes, delete feature/old'), ['push'], 'yes, delete feature/old', DROP);
+shut('a deletion whose branch only the answer names', ask('Delete the remote branch?', 'yes, delete feature/old'), ['push'], 'yes, delete feature/old', DROP);
+open('a deletion whose question names the branch', ask('Delete the remote branch feature/old?', 'yes, delete it'), ['push'], 'yes, delete it', DROP);
 for (const both of [`${DROP}; git push origin develop`, 'git push origin develop :feature/old']) {
   shut(`a push yes alone for ${both}`, ask('Push to origin?', 'yes'), ['push'], 'yes', both);
   shut(`a deletion yes alone for ${both}`, ask('Delete the remote branch feature/old?', 'yes'), ['push'], 'yes', both);
@@ -221,7 +223,8 @@ for (const text of ['Do you allow this commit?', 'Is it fine to commit now?', 'I
   open(text, ask(text, 'yes'), ['small', 'large']);
 }
 for (const text of ['Do I have your OK for the push?', 'Release 3.29.0?', 'Want me to commit and push?']) open(text, ask(text, 'yes'), ['push']);
-for (const words of ['just commit it', 'commit all changes', 'commit the fix', 'looks good, commit and push', 'no, commit and push']) {
+for (const words of ['looks good, commit and push', 'no, commit and push', 'ok, commit and push']) shut(`no word to a question of choice: ${words}`, ask('Which theme fits?', words), ['small', 'large']);
+for (const words of ['just commit it', 'commit all changes', 'commit the fix', 'ok, commit it and push']) {
   open(`typed to another question: ${words}`, ask('Which theme fits?', words), ['small', 'large']);
 }
 test('a typed skip waives the review again', () => {
@@ -251,7 +254,63 @@ for (const text of ['Push main?', 'Push notifications?', 'Push messages to users
 }
 shut('a whole answer that names no branch of this repository', ask('Which theme fits?', 'push harder'), ['push']);
 shut('two branches, one asked', ask('Push develop to origin?', 'yes'), ['push'], 'yes', 'git push origin develop develop:other');
-open('a merge that names both branches', ask('Merge develop into main?', 'yes'), ['push'], 'yes', 'gh pr merge 5 --merge');
+shut('a merge of branches, against a numbered pull request', ask('Merge develop into main?', 'yes'), ['push'], 'yes', 'gh pr merge 5 --merge');
+
+// ---- round 3: the answer is a closed set, a clause before the question makes it none, and the word opens what is named ----
+
+// 1: every word of a typed answer
+for (const words of ['yes, tomorrow', 'yes, as soon as CI is green', 'yes, provided the tests pass', 'yes, but let me look first', 'yes, wait for Anna', 'yes, in English', 'yes but only the tests']) {
+  shut(`a word outside the set: ${words}`, ask('Commit this?', words), ['small', 'large'], 'yes');
+  shut(`a word outside the set: ${words}, push`, ask('Push it?', words), ['push'], 'yes');
+}
+for (const words of ['yes', 'go ahead', 'yes, commit it', 'sure, do it now']) open(`inside the set: ${words}`, ask('Commit this?', words), ['small'], words);
+shut('a picked yes with a word outside the set', ask('Commit this?', 'Yes, after lunch', ['Yes, after lunch', 'No']), ['small'], 'Yes, after lunch');
+// 3: the clause before the question
+for (const text of ['What does the hook do here: commit and push?', 'Button label: publish?', 'When the tests pass - push?', 'If CI is green. Push?', 'Wait until Monday. Push?']) {
+  shut(text, ask(text, 'yes'), ['small', 'push']);
+}
+open('a full sentence before the question', ask('The build is green. Push?', 'yes'), ['push']);
+// 4: where an act goes
+for (const text of ['Commit to memory?', 'Push notifications to users?', 'Push it to staging?', 'Publish on Friday?', 'Ship on Monday?', 'Publish to the team?']) {
+  shut(text, ask(text, 'yes'), ['small', 'push']);
+}
+open('Commit to develop?', ask('Commit to develop?', 'yes'), ['small', 'large']);
+for (const text of ['Publish 2 commits to origin/develop?', 'Publish to origin?', 'Ship it to origin/develop?', 'Push it to develop?', 'Push them to origin/develop?', 'Commit and push to origin?']) {
+  open(text, ask(text, 'yes'), ['push']);
+}
+// 5: the word opens what the question names
+const NAMED_PUSH = 'Push develop to origin?';
+for (const command of ['git push upstream develop', 'git push https://example.com/x.git develop', 'git push --repo=upstream', 'git push origin develop && git push upstream develop',
+  'git push --force origin develop', 'git push --force-with-lease origin develop', 'git push origin +develop', 'git push --mirror origin', 'git push --prune origin develop',
+  'git push --all origin', 'git push origin develop --tags', 'git push --follow-tags origin develop', 'git switch feature/old && git push', 'git checkout feature/old && git push origin develop',
+  'git reset --hard HEAD~1 && git push origin develop', 'git rebase feature/old && git push origin develop']) {
+  shut(`beyond what is named: ${command}`, ask(NAMED_PUSH, 'yes'), ['push'], 'yes', command);
+}
+open('the named remote and branch', ask(NAMED_PUSH, 'yes'), ['push'], 'yes', 'git push origin develop');
+open('force, asked', ask('Force push develop to origin?', 'yes'), ['push'], 'yes', 'git push --force-with-lease origin develop');
+open('force, said', ask(NAMED_PUSH, 'yes, force push it'), ['push'], 'yes, force push it', 'git push --force origin develop');
+open('all, asked', ask('Push all to origin?', 'yes'), ['push'], 'yes', 'git push --all origin');
+open('tags, asked', ask('Push develop and the tags to origin?', 'yes'), ['push'], 'yes', 'git push --follow-tags origin develop');
+// 6: a picked label that names its act is held to the named branch and remote
+for (const [command, opens] of [['git push origin develop', true], ['git push upstream develop', false], ['git push origin develop:main', false]] as const) {
+  test(`picked Push under '${NAMED_PUSH}', ${command}`, () => {
+    const got = passes('push', [ask(NAMED_PUSH, 'Push', ['Push', 'Hold'])], 'answered: Push', command);
+    assert.equal(got.passed, opens, got.said);
+  });
+}
+test('picked Push under a question that names neither opens as before', () => {
+  const got = passes('push', [ask('What next?', 'Push', ['Push', 'Hold'])], 'answered: Push', 'git push upstream develop');
+  assert.equal(got.passed, true, got.said);
+});
+// 7: a numbered pull request
+const MERGE = 'gh pr merge 5 --merge';
+for (const text of ['Merge pull request 5?', 'Merge PR 5?', 'Merge PR #5 into main?', 'Merge #5 into main?']) open(text, ask(text, 'yes'), ['push'], 'yes', MERGE);
+shut('another pull request', ask('Merge pull request 4?', 'yes'), ['push'], 'yes', MERGE);
+shut('a number typed only in another answer', ask('Merge pull request 4?', 'yes, merge 5'), ['push'], 'yes, merge 5', MERGE);
+open('a merge that names no branch and no number', ask('Merge the pull request?', 'yes'), ['push'], 'yes', MERGE);
+test('the refusal of a numbered merge says to ask with the number', () => {
+  assert.match(passes('push', [ask('Merge develop into main?', 'yes')], 'yes', MERGE).said, /pull request number/);
+});
 
 // ---- a picked label that names no act counts only where the question asks permission ----
 

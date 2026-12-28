@@ -156,7 +156,7 @@ function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string
     return `the authorized: quote is character-identical to an option label THIS run wrote - that is the model's sentence, not the user's. Consent given by picking an option is spelled \`answered: <the chosen label>\` instead${answerHint(ctx)}`;
   }
   if (!userTyped(ctx, receipt, quote)) {
-    if (typedElsewhere(ctx, transcriptScan(ctx).answers, gate, (text) => quoteTyped(ctx, quote, { typedRaw: [{ text, ts: 0 }], answers: [] }, gate))) return `the authorized: quote (${shownQuote(quote)}) is the user's answer to a question that did not ask about this act - ask with AskUserQuestion whether to ${forPush ? 'push' : 'commit'}, then write \`answered: <the chosen label>\``;
+    if (typedElsewhere(ctx, transcriptScan(ctx).answers, gate, (text) => quoteTyped(ctx, quote, { typedRaw: [{ text, ts: 0 }], answers: [] }, gate))) return `the authorized: quote (${shownQuote(quote)}) is the user's answer to a question that did not ask about this act - ask with AskUserQuestion whether to ${forPush ? 'push' : 'commit'} (a merge of a numbered pull request is asked with its pull request number: 'Merge pull request <n>?'), then write \`answered: <the chosen label>\``;
     if (cutApproval(transcriptScan(ctx), quote, gate)) return `the authorized: quote (${shownQuote(quote)}) is cut from a longer message - words like these approve the act only as the whole message, and this one does not: ask the user with AskUserQuestion, then write \`answered: <the chosen label>\``;
     const only = typedStart(transcriptScan(ctx), quote);
     // the advice names a quote only where that quote would pass here

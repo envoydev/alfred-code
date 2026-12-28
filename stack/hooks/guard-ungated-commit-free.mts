@@ -1,22 +1,31 @@
-// guard-ungated-commit-free.mts - which of an ask's answers may be the user's word for an act. A picked option is judged by the
-// pick readers where its label names an act. A label that names none ('Yes') and text the user typed count only for the acts
-// their question asks permission for, or the whole answer requests; everything else opens nothing. It narrows consent only: a reader of a refusal reads every answer.
+// guard-ungated-commit-free.mts - which of an ask's answers may be the user's word for an act. A picked label that names its
+// act is judged by the pick readers. A label that names none ('Yes') and text the user typed count only for the acts their
+// question asks permission for, or the whole answer requests, and only where every word is in a closed set. What the word
+// opens is what the question names. It narrows consent only: a reader of a refusal reads every answer.
 // What the hook is for: see guard-ungated-commit-command.mts.
 import {
-  ANY_VERB, BARE_REQUEST, CONDITION, FIRST_VERB, HEADER_ACT, LONE_VERBS, MERGE_PART, NAMES_ACT, NEXT_STEP, PERMISSION_QUESTIONS, PHRASE_SPLIT, PUSH_PART,
-  TO_TARGET, WH_QUESTION,
+  ANSWER_WORDS, BARE_REQUEST, DELETING_FLAG, EVERY_BRANCH_FLAG, FIRST_VERB, FORCE_FLAG, HANGING, LONE_VERBS, MERGE_PART, NAMES_ACT, NAMES_PUBLISH,
+  NEXT_STEP, PERMISSION_QUESTIONS, PHRASE_SPLIT, PULL_NUMBER, PUSH_PART, TAGS_FLAG, TAGS_TOO, TARGET, VALUE_FLAG, WH_QUESTION,
 } from './guard-ungated-commit-free-constants.mts';
 import { NO_PICK } from './guard-ungated-commit-consent-constants.mts';
 import { bareLabel, consentIn, straightText } from './guard-ungated-commit-consent.mts';
 import { DELETE_FLAG, PUSH_GATE } from './guard-ungated-commit-gate-constants.mts';
 import { readGitText } from './guard-ungated-commit-git.mts';
+import { movesHead } from './guard-ungated-commit-wip.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import type { Act } from './guard-ungated-commit-reading-types.mts';
 import type { Answer, AskedQuestion, Call } from './guard-ungated-commit-types.mts';
 
 type Wanted = Act | 'delete';
-type Command = { acts: Wanted[], deleted: string[], push: string[], merge: string[] };
-type Grant = { acts: Wanted[], branches: string[] | null };
+/** What the command does: its acts, and what each of them takes. */
+type Command = {
+  acts: Wanted[], deleted: string[], push: string[], remotes: string[], merge: string[],
+  force: boolean, all: boolean, tags: boolean, moves: boolean,
+};
+/** What a question names for a push and a merge. */
+type Named = { push: Set<string>, remotes: Set<string>, merge: Set<string> };
+type Grant = { acts: Wanted[], named: Named, elsewhere: boolean };
+type Here = { current: string, branches: Set<string>, remotes: Set<string> };
 
 // What a word for one act also opens: a publish takes the commit under it, never another kind of act.
 const OPENS: Readonly<Record<string, readonly Wanted[]>> = {
@@ -25,150 +34,223 @@ const OPENS: Readonly<Record<string, readonly Wanted[]>> = {
 };
 // the verbs a whole typed answer asks for on its own, with no question behind it
 const OWN_WORD = /^(?:commit|push|publish|ship|release|land|pr)$/;
-const nameOf = (verb: string): string => (/\b(?:pr|pull request)$/.test(verb) ? 'pr' : verb);
-const verbsOf = (phrase: string): string[] => phrase.split(PHRASE_SPLIT).flatMap((part) => {
-  const verb = FIRST_VERB.exec(part)?.[0];
-  return verb ? [nameOf(verb.toLowerCase())] : [];
-});
+const SENDS = /^(?:push|publish|ship)$/;
+const nameOf = (verb: string): string => (/\b(?:pr|pull request)$/.test(verb) ? 'pr' : verb.replace(/^force[- ]/, ''));
+const verbOf = (part: string): string => nameOf((FIRST_VERB.exec(part)?.[0] || '').toLowerCase());
+const partsOf = (phrase: string): string[] => phrase.toLowerCase().replace(TAGS_TOO, '').split(PHRASE_SPLIT);
+const verbsOf = (phrase: string): string[] => partsOf(phrase).map(verbOf).filter(Boolean);
 const opened = (verbs: readonly string[]): Wanted[] => verbs.flatMap((verb) => OPENS[verb] || []);
 const flat = (text: string): string => straightText(text).replace(/\s+/g, ' ').trim();
+const noNames = (): Named => ({ push: new Set(), remotes: new Set(), merge: new Set() });
 
 // The request a whole answer or an option label makes, or '' where it is more than a request.
 const requestOf = (text: string): string => BARE_REQUEST.exec(flat(bareLabel(text)))?.groups?.['phrase'] || '';
-const requested = (text: string): string[] => verbsOf(requestOf(text));
 
-// What git says stands here: the current branch, and every branch of this repository and its remotes, in lower case.
-// Where git cannot say, nothing stands, so a branch no question can prove opens nothing.
-function branchesHere(ctx: UngatedCommitContext): { current: string, all: Set<string> } {
-  const read = (args: string[]) => {
-    try { return readGitText(ctx, args, { cwd: ctx.gitCwd }).trim(); } catch (e) {
-      if (ctx.gitTimedOut(e)) throw e;
-      return '';
-    }
+// What git says, or '' where it cannot say; its timeout is the hook's.
+function gitSays(ctx: UngatedCommitContext, args: string[]): string {
+  try { return readGitText(ctx, args, { cwd: ctx.gitCwd }).trim().toLowerCase(); } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    return '';
+  }
+}
+
+// What stands here, in lower case: the current branch, every branch of this repository and its remotes, and the remotes.
+// Where git cannot say, nothing stands, so a name no question can prove opens nothing.
+function standing(ctx: UngatedCommitContext): Here {
+  const current = gitSays(ctx, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const refs = gitSays(ctx, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes']).split('\n');
+  return {
+    current,
+    branches: new Set([current, ...refs.map((ref) => ref.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, ''))].filter(Boolean)),
+    remotes: new Set(gitSays(ctx, ['remote']).split('\n').filter(Boolean)),
   };
-  const current = read(['rev-parse', '--abbrev-ref', 'HEAD']).toLowerCase();
-  const refs = read(['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes']).toLowerCase().split('\n');
-  return { current, all: new Set([current, ...refs.map((ref) => ref.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, ''))].filter(Boolean)) };
 }
 
-// The branches the phrases name for a push or a merge: null where they name none, false where a word stands where a branch
-// would and no branch of that name exists ('push harder'). A name followed by 'to <remote>' needs no branch of its own here.
-function namedBranches(phrases: readonly string[], here: () => Set<string>): string[] | null | false {
-  const out: string[] = [];
-  for (const part of phrases.flatMap((phrase) => phrase.toLowerCase().split(PHRASE_SPLIT))) {
+// Where one part of a phrase sends its act, added to `out`; false where the word is nowhere that act can go. A publish goes
+// 'to <remote>' or 'to <remote>/<branch>' alone, a push to a remote or a branch, every other act to a branch that stands.
+function addTarget(out: Named, verb: string, prep: string, to: string, here: () => Here): boolean {
+  if (prep === 'on' && to === 'this machine') return true;
+  const at = to.indexOf('/');
+  const remote = here().remotes.has(to) ? to : at > 0 && here().remotes.has(to.slice(0, at)) ? to.slice(0, at) : '';
+  const branch = remote ? to.slice(remote.length + 1) : to;
+  const stands = !!branch && here().branches.has(branch);
+  if (verb === 'publish' || verb === 'ship') {
+    if (prep !== 'to' || !remote || (branch && !stands)) return false;
+  } else if (verb === 'push') {
+    if (branch ? !stands : prep !== 'to') return false;
+  } else if (verb === 'delete' || verb === 'remove') {
+    return !!remote || stands;
+  } else if (!stands || remote) return false;
+  if (remote) out.remotes.add(remote);
+  if (branch && SENDS.test(verb)) out.push.add(branch);
+  if (branch && verb === 'merge') out.merge.add(branch);
+  return true;
+}
+
+// The branches, remotes and pull request numbers the phrases and the words name, or false where a phrase holds a word
+// where a branch or a remote would stand and it is neither.
+function namesIn(phrases: readonly string[], said: string, here: () => Here): Named | false {
+  const out = noNames();
+  for (const part of phrases.flatMap(partsOf)) {
+    const verb = verbOf(part);
     const pushed = PUSH_PART.exec(part)?.groups?.['name'];
-    if (pushed && !/ to /.test(part) && !here().has(pushed)) return false;
-    if (pushed) out.push(pushed);
-    const merged = MERGE_PART.exec(part)?.groups;
-    if (merged?.['name'] && !merged['into'] && !here().has(merged['name'])) return false;
-    out.push(...[merged?.['name'], merged?.['into']].filter((name): name is string => !!name));
-    if (part.startsWith('push')) out.push(...[...part.matchAll(TO_TARGET)].map((m) => (m[1] as string).replace(/^origin\//, '')).filter((name) => here().has(name)));
-  }
-  return out.length ? out : null;
-}
-
-// The branches a push sends to: each refspec's destination, the current branch where it names none, '*' where it sends more
-// than it names.
-function pushTargets(argv: readonly string[], specs: readonly string[], current: string): string[] {
-  if (argv.some((a) => /^--(?:all|mirror|tags|branches)$/.test(a))) return ['*'];
-  const sent = specs.length ? specs : ['HEAD'];
-  return sent.map((spec) => (spec.replace(/^\+/, '').split(':').at(-1) as string).replace(/^refs\/heads\//, '').toLowerCase()).map((to) => (to === 'head' ? current : to));
-}
-
-// The acts this command does, each of which needs a word of its own, the branches it deletes, and the branches its push
-// and its merge take (none where a merge names a pull request, whose branches are not read here).
-function commandOf(ctx: UngatedCommitContext, gate: string | undefined, current: () => string): Command {
-  const concepts = [ctx.publishMatch?.forge?.concept, ...ctx.chainedPublish.map((a) => a.concept), ...ctx.calls.map((c) => c.sub)];
-  const merges = concepts.some((concept) => String(concept).includes('merge'));
-  if (gate !== PUSH_GATE) {
-    const commits = !merges || ctx.calls.some((c) => c.sub === 'commit');
-    return { acts: [...(commits ? ['commit' as const] : []), ...(merges ? ['merge' as const] : [])], deleted: [], push: [], merge: mergeTargets(ctx, current) };
-  }
-  const acts = new Set<Wanted>();
-  const deleted: string[] = [];
-  const pushed: string[] = [];
-  for (const push of ctx.calls.filter((c: Call) => c.sub === 'push')) {
-    const argv = (push.argv || []).map(String);
-    const flagged = argv.some((a) => DELETE_FLAG.test(a));
-    const specs = argv.filter((a) => !a.startsWith('-')).slice(1);
-    const gone = specs.filter((spec) => flagged || spec.startsWith(':'));
-    if (gone.length) acts.add('delete');
-    if (gone.length < specs.length || !specs.length) {
-      acts.add('push');
-      pushed.push(...pushTargets(argv, specs.filter((spec) => !gone.includes(spec)), current()));
+    if (pushed) {
+      if (!here().branches.has(pushed)) return false;
+      out.push.add(pushed);
     }
-    deleted.push(...gone.map((spec) => spec.replace(/^:/, '').replace(/^refs\/(?:heads|tags)\//, '')));
+    const merged = MERGE_PART.exec(part)?.groups;
+    if (merged?.['name']) {
+      if (!merged['into'] && !here().branches.has(merged['name'])) return false;
+      for (const name of [merged['name'], merged['into']]) if (name) out.merge.add(name);
+    }
+    for (const { groups } of part.matchAll(TARGET)) {
+      const { prep = '', to = '' } = groups || {};
+      // a merge's 'into' is read just above
+      if (!(verb === 'merge' && prep === 'into') && !addTarget(out, verb, prep, to.replace(/\.+$/, ''), here)) return false;
+    }
   }
-  if (merges) acts.add('merge');
-  if (ctx.createsPr) acts.add('pr');
-  if (ctx.createsRelease) acts.add('release');
-  return { acts: [...acts], deleted, push: pushed, merge: mergeTargets(ctx, current) };
+  for (const m of said.matchAll(PULL_NUMBER)) out.merge.add(`#${m[1]}`);
+  return out;
 }
 
-// what each `git merge` takes and where it goes: its sources and the current branch
-function mergeTargets(ctx: UngatedCommitContext, current: () => string): string[] {
-  return ctx.calls.filter((c) => c.sub === 'merge').flatMap((c) => [...(c.argv || []).map(String).filter((a) => !a.startsWith('-')).map((a) => a.toLowerCase().replace(/^origin\//, '')), current()]);
+// Is every word of the answer in the closed set, or a branch, a remote or a pull request number the question names?
+function closedWords(answer: string, question: string, here: () => Here): boolean {
+  const asked = flat(question).toLowerCase();
+  const numbers = new Set([...asked.matchAll(PULL_NUMBER)].map((m) => m[1] as string));
+  const inQuestion = new Set(asked.split(/[^\w./#-]+/).map((word) => word.replace(/\.+$/, '')).filter(Boolean));
+  const named = (word: string) => {
+    if (numbers.size && (word === 'pr' || word === 'pull' || word === 'request' || numbers.has(word.replace(/^#/, '')))) return true;
+    if (!inQuestion.has(word)) return false;
+    const [first = '', ...rest] = word.split('/');
+    return here().remotes.has(word) || here().branches.has(word) || (here().remotes.has(first) && here().branches.has(rest.join('/')));
+  };
+  const words = flat(bareLabel(answer)).toLowerCase().split(/[\s,;:!?"'()]+/).map((word) => word.replace(/^[.-]+|[.-]+$/g, '')).filter(Boolean);
+  return words.length > 0 && words.every((word) => ANSWER_WORDS.has(word) || named(word));
 }
 
-const askedSentence = (question: string): string => {
+// The remote a push with none written sends to, as git picks it.
+const ownRemote = (ctx: UngatedCommitContext, current: string): string =>
+  gitSays(ctx, ['config', '--get', `branch.${current}.pushremote`]) || gitSays(ctx, ['config', '--get', 'remote.pushdefault'])
+  || gitSays(ctx, ['config', '--get', `branch.${current}.remote`]) || 'origin';
+
+// One `git push` added to what the command does.
+function addPush(ctx: UngatedCommitContext, command: Command, argv: readonly string[], here: () => Here): void {
+  const words: string[] = [];
+  const repos: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg.startsWith('--repo=')) repos.push(arg.slice('--repo='.length));
+    else if (arg === '--repo') repos.push(argv[++i] || '');
+    else if (VALUE_FLAG.test(arg)) i++;
+    else if (!arg.startsWith('-')) words.push(arg);
+  }
+  const [remote, ...specs] = words;
+  const remotes = remote ? [...repos, remote] : repos;
+  command.remotes.push(...(remotes.length ? remotes : [ownRemote(ctx, here().current)]).map((r) => r.toLowerCase()));
+  const flagged = argv.some((a) => DELETE_FLAG.test(a));
+  const gone = specs.filter((spec) => flagged || spec.startsWith(':'));
+  const sent = specs.filter((spec) => !gone.includes(spec));
+  command.deleted.push(...gone.map((spec) => spec.replace(/^:/, '').replace(/^refs\/(?:heads|tags)\//, '')));
+  // a mirror or a prune deletes what it finds missing, and names none of it
+  if (argv.some((a) => DELETING_FLAG.test(a))) command.deleted.push('*');
+  command.force ||= argv.some((a) => FORCE_FLAG.test(a)) || sent.some((spec) => spec.startsWith('+'));
+  command.all ||= argv.some((a) => EVERY_BRANCH_FLAG.test(a));
+  command.tags ||= argv.some((a) => TAGS_FLAG.test(a));
+  if (gone.length || argv.some((a) => DELETING_FLAG.test(a))) command.acts.push('delete');
+  if (gone.length && gone.length === specs.length) return;
+  command.acts.push('push');
+  // the branch each refspec lands on; none written is the current one, unless the call sends tags or every branch
+  if (argv.some((a) => EVERY_BRANCH_FLAG.test(a))) { command.push.push('*'); return; }
+  const to = sent.length ? sent : argv.includes('--tags') ? [] : ['HEAD'];
+  command.push.push(...to.map((spec) => (spec.replace(/^\+/, '').split(':').at(-1) as string).replace(/^refs\/heads\//, '').toLowerCase())
+    .map((branch) => (branch === 'head' ? here().current : branch)));
+}
+
+// The merges of a pull request the call makes: its number ('#5'), else its branch ('@' is the current one), else '?', which
+// no question names.
+function forgeMerges(ctx: UngatedCommitContext, here: () => Here): string[] {
+  return [ctx.publishMatch?.forge, ...ctx.chainedPublish].filter((act) => String(act?.concept).includes('merge'))
+    .map((act) => (act?.change ? `#${act.change}` : act?.branch === '@' ? here().current : act?.branch?.toLowerCase() || '?'));
+}
+
+// The acts this command does, each of which needs a word of its own, and what each of them takes. A `git merge` takes its
+// sources and the current branch.
+function commandOf(ctx: UngatedCommitContext, gate: string | undefined, here: () => Here): Command {
+  const gitMerge = ctx.calls.filter((c) => c.sub === 'merge').flatMap((c) => [...(c.argv || []).map(String).filter((a) => !a.startsWith('-')).map((a) => a.toLowerCase().replace(/^origin\//, '')), here().current]);
+  const command: Command = { acts: [], deleted: [], push: [], remotes: [], merge: gitMerge, force: false, all: false, tags: false, moves: false };
+  if (gate !== PUSH_GATE) {
+    if (!gitMerge.length || ctx.calls.some((c) => c.sub === 'commit')) command.acts.push('commit');
+    if (gitMerge.length) command.acts.push('merge');
+    return command;
+  }
+  for (const call of ctx.calls.filter((c: Call) => c.sub === 'push')) addPush(ctx, command, (call.argv || []).map(String), here);
+  const forge = forgeMerges(ctx, here);
+  command.merge.push(...forge);
+  if (command.merge.length) command.acts.push('merge');
+  if (ctx.createsPr) command.acts.push('pr');
+  if (ctx.createsRelease) command.acts.push('release');
+  command.moves = ctx.calls.some((c) => /^(?:reset|merge|rebase|pull)$/.test(String(c.sub)) || movesHead(c.sub, (c.argv || []).map(String)));
+  command.acts = [...new Set(command.acts)];
+  return command;
+}
+
+// The asked sentence, the last one that ends in '?', and whether the sentences before it leave it a permission question.
+function askedSentence(question: string): { asked: string, plain: boolean } {
   const sentences = flat(question).split(/(?<=[.!?]) /);
-  return sentences.findLast((s) => /\?["')\]]*$/.test(s)) || sentences.at(-1) || '';
-};
+  const at = sentences.findLastIndex((s) => /\?["')\]]*$/.test(s));
+  return { asked: sentences[at] || '', plain: sentences.slice(0, Math.max(at, 0)).every((s) => s.endsWith('.') && !HANGING.test(s)) };
+}
 
-// The verbs the question asks permission for (its asked sentence in a closed shape, its header, or the one option beside
-// holds) and the phrases they stand in, which may name a branch.
-function questionWords(q: AskedQuestion): { verbs: string[], phrases: string[] } {
-  const asked = askedSentence(q.question);
-  const out: string[] = [];
-  const phrases: string[] = [];
-  for (const shape of PERMISSION_QUESTIONS) {
-    const phrase = shape.exec(asked)?.groups?.['phrase'];
-    if (phrase) phrases.push(phrase);
-  }
-  out.push(...phrases.flatMap((phrase) => verbsOf(phrase.toLowerCase())));
-  // a header counts beside a plain question, or where the answer itself names its act
-  const header = HEADER_ACT.exec(q.header.trim())?.[1]?.toLowerCase();
-  if (header && (!WH_QUESTION.test(asked) || Array.from(flat(q.answer).toLowerCase().match(ANY_VERB) || [], String).includes(header))) out.push(header);
+// The phrases the question asks permission with: its asked sentence in a closed shape, or the one option beside holds. A
+// header names nothing.
+function questionPhrases(q: AskedQuestion): string[] {
+  const { asked, plain } = askedSentence(q.question);
+  const out = plain ? PERMISSION_QUESTIONS.map((shape) => shape.exec(asked)?.groups?.['phrase'] || '') : [];
   const offers = q.options.filter((label) => !NO_PICK.test(flat(bareLabel(label))));
-  if (offers.length === 1 && q.options.length > 1) {
-    const offered = requestOf(offers[0] as string);
-    phrases.push(offered);
-    out.push(...verbsOf(offered));
-  }
-  return { verbs: out, phrases };
+  if (offers.length === 1 && q.options.length > 1) out.push(requestOf(offers[0] as string));
+  return out.filter(Boolean);
+}
+
+// Does the command's push or merge take another branch or remote than the one named, or move HEAD under a named push?
+function goesElsewhere(named: Named, command: Command): boolean {
+  const misses = (names: Set<string>, targets: readonly string[]) => names.size > 0 && targets.length > 0 && !targets.some((target) => names.has(target));
+  return misses(named.push, command.push) || misses(named.merge, command.merge)
+    || (named.remotes.size > 0 && !command.remotes.every((remote) => named.remotes.has(remote)))
+    || (command.moves && (named.push.size > 0 || named.remotes.size > 0));
 }
 
 // The acts the answer to one question is a word for. A whole request names its own: a commit, a push and a pull request
 // stand by themselves, a merge and a deletion only where the question asks too. A deletion names each branch it deletes.
-function answerGrant(q: AskedQuestion, gate: string | undefined, command: Command, here: () => Set<string>): Grant {
-  const none: Grant = { acts: [], branches: null };
+function answerGrant(q: AskedQuestion, gate: string | undefined, command: Command, here: () => Here): Grant {
+  // a picked label that names its act is judged by the pick readers; every other answer by the closed words
+  const own = q.picked.includes(q.answer) && NAMES_ACT.test(q.answer);
   const answer = flat(q.answer);
-  const request = requested(answer);
-  if (CONDITION.test(answer) || (NO_PICK.test(answer) && !request.length)) return none;
-  const sentence = askedSentence(q.question);
-  // a lone verb answers 'what next?', and no other question of choice
-  const lone = LONE_VERBS.test(answer) && WH_QUESTION.test(sentence) && !NEXT_STEP.test(sentence);
-  if (lone) return none;
-  const words = questionWords(q);
-  const asked = opened(words.verbs);
-  const named = request.length && consentIn(q.answer, gate) ? request : [];
-  const branches = namedBranches([...words.phrases, ...(named.length ? [requestOf(answer)] : [])], here);
-  if (branches === false) return none;
-  const acts = named.length
-    ? [...opened(named.filter((verb) => OWN_WORD.test(verb))), ...asked.filter((act) => named.some((verb) => OPENS[verb]?.includes(act)))]
-    : asked;
+  const request = verbsOf(requestOf(answer));
+  const phrases = questionPhrases(q);
   const said = `${q.question} ${q.answer}`;
+  const named = namesIn([...phrases, ...(own || request.length ? [requestOf(answer)] : [])], said, here);
+  const elsewhere = !named || goesElsewhere(named, command);
+  const none: Grant = { acts: [], named: noNames(), elsewhere };
+  if (!named || (!own && !closedWords(q.answer, q.question, here))) return none;
+  const { asked: sentence } = askedSentence(q.question);
+  // a lone verb answers 'what next?', and no other question of choice
+  if (LONE_VERBS.test(answer) && WH_QUESTION.test(sentence) && !NEXT_STEP.test(sentence)) return none;
+  const asked = opened(phrases.flatMap(verbsOf));
+  const wants = request.length && consentIn(q.answer, gate) ? request : [];
+  const acts = wants.length
+    ? [...opened(wants.filter((verb) => OWN_WORD.test(verb))), ...asked.filter((act) => wants.some((verb) => OPENS[verb]?.includes(act)))]
+    : asked;
   const names = (branch: string) => new RegExp(`(?<![\\w./-])(?:origin/)?${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|[./]\\w)`).test(said);
-  // a push or a merge the question names a branch for is no word for one that takes other branches
-  const elsewhere = (targets: readonly string[]) => !!branches && targets.length > 0 && !targets.some((target) => branches.includes(target));
-  const kept = acts.filter((act) => !(act === 'delete' && !command.deleted.every(names)) && !(act === 'push' && elsewhere(command.push)) && !(act === 'merge' && elsewhere(command.merge)));
-  return { acts: kept, branches };
+  const lacks = (need: boolean, word: RegExp) => need && !word.test(said);
+  const unsaid = lacks(command.force, /\bforce/i) || lacks(command.all, /\ball\b/i) || lacks(command.tags, /\btags?\b/i);
+  const kept = acts.filter((act) => !(act === 'delete' && !command.deleted.every(names)) && !(act === 'push' && (elsewhere || unsaid)) && !(act === 'merge' && elsewhere));
+  return { acts: kept, named, elsewhere };
 }
 
 // Is every branch the command's push or merge takes one the questions granting it named (or did one of them name none)?
 function takes(grants: readonly Grant[], act: 'push' | 'merge', targets: readonly string[]): boolean {
   const own = grants.filter((grant) => grant.acts.includes(act));
-  return own.some((grant) => !grant.branches) || targets.every((target) => own.some((grant) => grant.branches?.includes(target)));
+  return own.some((grant) => !grant.named[act].size) || targets.every((target) => own.some((grant) => grant.named[act].has(target)));
 }
 
 // Would the quote stand on words a person typed into a question that does not open this act? For the denial, which names
@@ -177,13 +259,13 @@ export function typedElsewhere(ctx: UngatedCommitContext, answers: readonly Answ
   return answers.some((a) => a.user && (a.asked || []).some((q) => !openAnswer(ctx, a, gate).texts.includes(q.answer) && holds(q.answer)));
 }
 
-// The answer as a consent reader may take it: the picks, and the typed words where the answers of the call are between
+// The answer as a consent reader may take it: the picks, and the other words where the answers of the call are between
 // them a word for every act of the command. `texts` holds one entry per question, so no quote spans two answers.
 export function openAnswer(ctx: UngatedCommitContext, a: Answer, gate: string | undefined): Answer & { texts: string[] } {
-  let branches: ReturnType<typeof branchesHere> | undefined;
-  const here = () => (branches ??= branchesHere(ctx));
-  const command = commandOf(ctx, gate, () => here().current);
-  const read = (a.asked || []).map((q) => ({ q, ...answerGrant(q, gate, command, () => here().all) }));
+  let found: Here | undefined;
+  const here = () => (found ??= standing(ctx));
+  const command = commandOf(ctx, gate, here);
+  const read = (a.asked || []).map((q) => ({ q, ...answerGrant(q, gate, command, here) }));
   const granted = new Set(read.flatMap((one) => one.acts));
   const covered = command.acts.every((act) => granted.has(act)) && (!command.acts.includes('push') || takes(read, 'push', command.push))
     && (!command.acts.includes('merge') || takes(read, 'merge', command.merge));
@@ -191,9 +273,11 @@ export function openAnswer(ctx: UngatedCommitContext, a: Answer, gate: string | 
   const wanted: readonly Wanted[] = command.acts.length ? command.acts : ['push', 'merge'];
   const picks: Array<[string, string]> = [];
   const texts: string[] = [];
-  for (const { q, acts } of read) {
+  for (const { q, acts, elsewhere } of read) {
     const own = (a.picks || []).filter(([question]) => question === q.question);
-    const kept = covered && acts.some((act) => wanted.includes(act)) ? own : own.filter(([, one]) => q.picked.includes(one) && NAMES_ACT.test(one));
+    // a picked label that names its act stands by itself, but not for a push or a merge that goes elsewhere than named
+    const kept = covered && acts.some((act) => wanted.includes(act)) ? own
+      : own.filter(([, one]) => q.picked.includes(one) && NAMES_ACT.test(one) && !(elsewhere && NAMES_PUBLISH.test(one)));
     picks.push(...kept);
     if (kept.length) texts.push(kept.length === own.length ? q.answer : kept.map(([, one]) => one).join(', '));
   }
