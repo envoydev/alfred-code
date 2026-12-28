@@ -238,6 +238,41 @@ test('a typed skip waives the review again', () => {
   assert.equal(out.status, 0, String(out.stderr));
 });
 
+// ---- a push or a merge question may name its branch, and the act then counts for that branch ----
+
+for (const text of ['Push develop to origin?', 'Push branch develop to origin?', 'Push the develop branch?', 'Push develop?', 'Commit and push develop to origin?']) {
+  open(text, ask(text, 'yes'), ['push']);
+  shut(`${text} against another branch`, ask(text, 'yes'), ['push'], 'yes', 'git push origin develop:main');
+}
+open('a named branch, a push that names none', ask('Push develop to origin?', 'yes'), ['push'], 'yes', 'git push');
+shut('every branch against one named', ask('Push develop to origin?', 'yes'), ['push'], 'yes', 'git push --all origin');
+for (const text of ['Push main?', 'Push notifications?', 'Push messages to users?', 'Push back to origin?', 'Push rules to the team?', 'Push 3 harder?']) {
+  shut(text, ask(text, 'yes'), ['push']);
+}
+shut('a whole answer that names no branch of this repository', ask('Which theme fits?', 'push harder'), ['push']);
+shut('two branches, one asked', ask('Push develop to origin?', 'yes'), ['push'], 'yes', 'git push origin develop develop:other');
+open('a merge that names both branches', ask('Merge develop into main?', 'yes'), ['push'], 'yes', 'gh pr merge 5 --merge');
+
+// ---- a picked label that names no act counts only where the question asks permission ----
+
+const picks = (question: string, label: string, options: string[], acts: Act[], opens: boolean) => {
+  for (const act of acts) {
+    test(`picked ${label}, ${opens ? 'open' : 'closed'}: ${question}, ${act}`, () => {
+      const got = passes(act, [ask(question, label, options)], `answered: ${label.replace(' (Recommended)', '')}`);
+      assert.equal(got.passed, opens, got.said);
+    });
+  }
+};
+for (const question of ['Commit messages in English?', 'Should I add a commit button?', 'Which commits should the review read?']) {
+  picks(question, 'Yes', ['Yes', 'No'], ['small', 'large'], false);
+}
+for (const label of ['Yes', 'OK', 'Go on', 'Do it (Recommended)']) picks('Should I push back on this review?', label, [label, 'No'], ['small', 'push'], false);
+// which confirm words a pick takes is the pick reader's own rule, unchanged: 'Go on' is none, and 'OK' none for a small commit
+for (const label of ['Yes', 'Do it (Recommended)']) picks('Commit the change?', label, [label, 'Hold'], ['small', 'large'], true);
+picks('Commit the change?', 'OK', ['OK', 'Hold'], ['large'], true);
+picks('Push develop to origin?', 'Yes', ['Yes', 'No'], ['push'], true);
+picks('What next?', 'Commit locally', ['Commit locally', 'Run the audit'], ['small', 'large'], true);
+
 // every commit, push and merge ask of the stack's own templates, read from the skill and command files
 const ROOT = path.join(import.meta.dirname, '..');
 const markdown = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
