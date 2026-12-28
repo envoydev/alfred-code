@@ -418,7 +418,7 @@ test('a relative CLAUDE_CONFIG_DIR parks, it is never read against the hook fold
 // Fix round 1, add-on: the copy route writes the stack's own guards into settings.local.json as PreToolUse rows; they are no
 // other hook's ask, so they do not park the window.
 const { writeSettings: installSettings } = await import('../scripts/install/settings-write.mts');
-const { STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
+const { DISPATCHED_GUARDS, STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
 const shellGuards = await import('../stack/hooks/shell-guards-command.mts');
 const fileGuards = await import('../stack/hooks/file-guards-command.mts');
 interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean; statusMessage?: string }[] }
@@ -447,6 +447,7 @@ test('the stack command constant is what the installer writes for PreToolUse, st
     const written = copyRoute(project());
     const commands = new Set(written.flatMap((r) => r.hooks.map((h) => h.command)));
     assert.deepStrictEqual([...STACK_PRETOOL_COMMANDS].sort(), [...commands].sort(), 'a new hook or a changed argument fails here');
+    assert.deepStrictEqual(Object.values(DISPATCHED_GUARDS), [shellGuards.GUARDS, fileGuards.NAMES], 'the dispatchers\' own guard lists');
     for (const row of written)
     {
         assert.deepStrictEqual(Object.keys(row).sort(), ['hooks', 'matcher'], 'the entry keys the installer writes');
@@ -493,6 +494,41 @@ test('the copy route\'s own PreToolUse rows do not park; any other row does', ()
     copyRoute(bare);
     addHooks(bare, [{ matcher: 'Bash', hooks: [] }]);
     assert.ok(denied(bare), 'an entry with no hooks');
+});
+
+// A copy install that leaves a guard out names the guards its dispatcher runs.
+test('a dispatcher row that names a subset of the stack\'s guards does not park; any other word on it does', () =>
+{
+    const left = ['guard-read-whole-file', 'guard-data-class'];
+    const route = project();
+    const file = path.join(route.root, '.claude', 'settings.local.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const specs = manifest.hooks.filter((row) => !left.includes(row.file.replace(/\.js$/, ''))).map((row) => `${row.file}::${row.matcher}::${row.event}`);
+    const catalog = (JSON.parse(read('meta/environment.json')) as { env: Record<string, unknown> }).env;
+    installSettings({ file, catalog, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs } as never);
+    const rows = (JSON.parse(fs.readFileSync(file, 'utf8')) as { hooks: { PreToolUse: HookRow[] } }).hooks.PreToolUse;
+    const written = rows.flatMap((r) => r.hooks.map((h) => h.command ?? ''));
+    assert.strictEqual(written.filter((c) => /(?:shell|file)-guards\.js" \S+ \S+/.test(c)).length, 2, written.join('\n'));
+    assert.ok(!denied(route), 'the rows the installer writes for a subset');
+
+    const at = '"$CLAUDE_PROJECT_DIR/.claude/hooks/';
+    for (const command of [`${at}shell-guards.js" ${shellGuards.GUARDS.join(' ')}`, `${at}file-guards.js" ${fileGuards.NAMES.join(' ')}`, `${at}file-guards.js" guard-secret-value`])
+    {
+        const p = project();
+        copyRoute(p);
+        addHooks(p, [cmd(command)]);
+        assert.ok(!denied(p), command);
+    }
+    for (const command of [`${at}shell-guards.js" guard-secret-value my-guard`, `${at}shell-guards.js" guard-secret-value; node my-hook.js`, `${at}shell-guards.js" guard-secret-value ; x`,
+        `${at}shell-guards.js" guard-secret-value && x`, `${at}shell-guards.js" guard-secret-value\nx`, `${at}shell-guards.js"  guard-secret-value`, `${at}shell-guards.js" `,
+        `${at}shell-guards.js" guard-data-class`, `${at}guard-secret-value.js" guard-catastrophic-rm`, '"/tmp/x/shell-guards.js" guard-secret-value',
+        '"$CLAUDE_PROJECT_DIR/src/shell-guards.js" guard-secret-value', '$CLAUDE_PROJECT_DIR/.claude/hooks/shell-guards.js guard-secret-value'])
+    {
+        const p = project();
+        copyRoute(p);
+        addHooks(p, [cmd(command)]);
+        assert.ok(denied(p), JSON.stringify(command));
+    }
 });
 
 test('a hook object other than the installer\'s shape parks, even with an exact stack command', () =>

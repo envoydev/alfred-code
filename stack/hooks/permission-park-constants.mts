@@ -163,17 +163,29 @@ export const ALLOW_LINE = JSON.stringify({ hookSpecificOutput: { hookEventName: 
 export const parkMessage = (act: string): string => `alfred-code permission-park: parked for the user - ${act}. Do the work that does not need it, and list it under Left for you.`;
 
 // The PreToolUse commands the stack's copy route writes into a project's settings, string for string: the hook file in the project's
-// hooks folder through the `$CLAUDE_PROJECT_DIR` placeholder, quoted, with no argument (scripts/install/settings-hooks.mts
-// hookCommand; every PreToolUse row of the full selection is this bare). A hand-kept list - the hook never reads the manifest at run
-// time - held equal to what the installer's own writer writes by tests/permission-park-wiring.test.mts, so a new hook or a changed
-// argument fails there. A row with another argument (a dispatcher naming a subset of guards), the older bare spelling or the
-// `${CLAUDE_PROJECT_DIR}` form is not in it.
+// hooks folder through the `$CLAUDE_PROJECT_DIR` placeholder, quoted (scripts/install/settings-hooks.mts hookCommand; every
+// PreToolUse row of the full selection has no argument). A hand-kept list - the hook never reads the manifest at run time -
+// held equal to what the installer's own writer writes by tests/permission-park-wiring.test.mts, so a new hook or a changed
+// argument fails there. A dispatcher that runs a subset names its guards after the command (DISPATCHED_GUARDS). The older
+// bare spelling and the `${CLAUDE_PROJECT_DIR}` form are not in it.
 const STACK_PRETOOL_FILES: readonly string[] = [
     'shell-guards.js', 'file-guards.js', 'guard-secret-value.js', 'guard-data-class.js', 'guard-web-command.js', 'guard-unapproved-dispatch.js',
     'guard-ungated-commit.js', 'guard-stop-contract.js', 'guard-fresh-session-start.js', 'guard-config-protection.js', 'guard-cross-project-write.js',
     'docs-session.js', 'preferences-session.js', 'instrument-tool-usage.js',
 ];
 export const STACK_PRETOOL_COMMANDS: readonly string[] = STACK_PRETOOL_FILES.map((file) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"`);
+// The guards each dispatcher may name, by its command: GUARDS of shell-guards-constants.mts and NAMES of
+// file-guards-command.mts, held equal by the same test.
+export const DISPATCHED_GUARDS: Readonly<Record<string, readonly string[]>> = {
+    '"$CLAUDE_PROJECT_DIR/.claude/hooks/shell-guards.js"': [
+        'guard-protected-force-push', 'guard-catastrophic-rm', 'guard-read-whole-file', 'guard-secret-value', 'guard-web-command', 'guard-ungated-commit',
+        'guard-fresh-session-start', 'guard-config-protection', 'guard-cross-project-write', 'docs-session', 'preferences-session',
+    ],
+    '"$CLAUDE_PROJECT_DIR/.claude/hooks/file-guards.js"': [
+        'guard-read-whole-file', 'guard-secret-value', 'guard-data-class', 'guard-fresh-session-start', 'guard-config-protection', 'guard-layout-edit',
+        'guard-cross-project-write', 'docs-session', 'preferences-session', 'rules-session',
+    ],
+};
 // The keys of a hook object the installer writes (hookEntry), and the keys of an entry around it. `type` and `command` are required, and
 // `type` must be 'command'; no `args`, `shell` or other key is on either list.
 export const STACK_HOOK_KEYS: readonly string[] = ['type', 'command', 'timeout', 'async', 'onFailure', 'statusMessage'];
