@@ -62,7 +62,10 @@ export const approvalDescription = (description: unknown): string =>
 // A plan approval's question without plan paths, its statements of what stays undone and its nouns.
 export function approvalRead(question: string): string
 {
-    const scoped = question.replace(PLAN_PATH_RE, 'the plan').replace(SCOPE_NO_RE, ' ').replace(SCOPE_NOTHING_RE, ' ');
+    // an earlier 'Plan:' line stays: of two, only the last is the plan the question asks to approve
+    const last = question.lastIndexOf('Plan:');
+    const paths = question.replace(PLAN_PATH_RE, (path: string, at: number) => (at < last && /\bPlan:\s*$/.test(question.slice(Math.max(0, at - 12), at)) ? path : 'the plan'));
+    const scoped = paths.replace(SCOPE_NO_RE, ' ').replace(SCOPE_NOTHING_RE, ' ');
     return scoped.split(/(?<=[.!?])(\s+)/).map((s) => (THING_OPEN_RE.test(s) && !/\?\s*$/.test(s) ? withoutThings(s) : s)).join('');
 }
 

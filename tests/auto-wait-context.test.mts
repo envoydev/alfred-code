@@ -71,7 +71,7 @@ test('an auto-answered ask carries no waits-for-the-user line', () =>
 {
     const p = project();
     autoStamp(p, 'w2');
-    const r = ask(p, 'w2', [q('Build it?', ['Go (Recommended)', 'Stop'])]);
+    const r = ask(p, 'w2', [q('Build it?', ['Go and build it (Recommended)', 'Stop'])]);
     assert.strictEqual(out(r).permissionDecision, 'allow');
     assert.ok(!out(r).additionalContext.includes(LINE));
 });
