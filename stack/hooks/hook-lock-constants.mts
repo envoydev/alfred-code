@@ -4,3 +4,4 @@
 export const LOCK_WAIT_MS = 3000;
 export const LOCK_STALE_MS = 10000;
 export const LOCK_POLL_MS = 15;
+export const LOCK_SKEW_MS = 1000;

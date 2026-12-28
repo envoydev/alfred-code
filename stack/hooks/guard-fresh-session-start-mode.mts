@@ -4,14 +4,14 @@ import { createRequire } from 'node:module';
 import nodePath from 'node:path';
 import { layout, docsRootEnv, projectRoot } from './guard-fresh-session-start-base.mts';
 import { addContext, ledgerRow } from './guard-fresh-session-start-block.mts';
-import { MODE_TYPO_RE,PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
+import { MODE_TYPO_RE, PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
 import { readTail } from './guard-fresh-session-start-files.mts';
 import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_SAID_LINE, AUTO_SAID_RE } from './mode-words-constants.mts';
 import type { ModeHost } from './mode-apply.mts';
 import type { Presence } from './hook-prelude-presence.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planStatusEngine } from './guard-fresh-session-start-ticks.mts';
-import type { ApprovalStamp, Prelude, ModeFlags }from './guard-fresh-session-start-types.mts';
+import type { ApprovalStamp, Prelude, ModeFlags } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
 // THE MODE PROMPT (the mode-commands spec of 2026-11-12, section 3): a mode is switched by its command alone -
 // `/alfred-code:mode:<auto-run|auto-compact|scoring> on|off`, typed on its own line (scoring is communication-reminder.js's to

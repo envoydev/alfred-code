@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LOCK_POLL_MS, LOCK_STALE_MS, LOCK_WAIT_MS } from './hook-lock-constants.mts';
+import { LOCK_POLL_MS, LOCK_SKEW_MS, LOCK_STALE_MS, LOCK_WAIT_MS } from './hook-lock-constants.mts';
 
 // One message's parallel Reads run their PreToolUse hooks at once, so two calls could each load the record before either
 // saved it and hand a judge the same docs twice (or drop each other's read marks). A PreToolUse call's load - decide - save
@@ -22,8 +22,11 @@ export function lockRecord(files: string[]): boolean {
         if (codeOf(err) !== 'EEXIST') break;   // this place takes no lock: the next one
         // The entry itself is read, never what it links to: a link to nothing is held to the create above and gone to a stat.
         let age = 0;
-        try { age = Date.now() - fs.lstatSync(lock).mtimeMs; } catch { /* released meanwhile: tried again until the deadline */ }
-        if (age > LOCK_STALE_MS) { try { fs.unlinkSync(lock); } catch (gone) { if (codeOf(gone) !== 'ENOENT') break; } continue; }   // one that cannot go: the next place
+        let folder = false;
+        try { const at = fs.lstatSync(lock); age = Date.now() - at.mtimeMs; folder = at.isDirectory(); } catch { /* released meanwhile: tried again until the deadline */ }
+        if (folder) break;   // nobody's lock, and none can be made: the next place
+        // A lock dated ahead of the clock is stale too; a file time may run a little ahead of it.
+        if (age > LOCK_STALE_MS || age < -LOCK_SKEW_MS) { try { fs.unlinkSync(lock); } catch (gone) { if (codeOf(gone) !== 'ENOENT') break; } continue; }   // one that cannot go: the next place
         if (Date.now() > deadline) return false;
         pause(LOCK_POLL_MS);
       }

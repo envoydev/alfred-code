@@ -37,8 +37,9 @@ export const SINGLES: Single[] = [
     { mode: 'auto-run', route: 'scheduled', word: 'off', end: to('off'), outcome: written },
     { mode: 'scoring', route: 'scheduled', word: 'on', end: to('on'), outcome: written },
     { mode: 'scoring', route: 'scheduled', word: 'off', end: to('off'), outcome: written },
-    { mode: 'guard-level', route: 'scheduled', word: 'low', end: same, outcome: refused },
-    { mode: 'guard-level', route: 'scheduled', word: 'medium', end: same, outcome: refused },
+    // only a level that goes down opens: the scheduled word for the level that stands, or for a higher one, is written
+    { mode: 'guard-level', route: 'scheduled', word: 'low', end: same, outcome: (before) => (before === 'low' ? 'written' : 'refused') },
+    { mode: 'guard-level', route: 'scheduled', word: 'medium', end: (before) => (before === 'high' ? 'high' : 'medium'), outcome: (before) => (before === 'high' ? 'refused' : 'written') },
     { mode: 'guard-level', route: 'scheduled', word: 'high', end: to('high'), outcome: written },
 ];
 

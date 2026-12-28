@@ -1,22 +1,25 @@
 // mode-apply.mts - what a typed mode switch writes and says: auto-run and auto-compact for the start hook
 // (guard-fresh-session-start-mode.mts), the scoring and the guard level for communication-reminder-switches.mts. Every
-// typed switch goes through applySwitch: one lock a session, the typed time of each mode kept in MODE-QUEUED-<session>.json,
-// so a switch is applied once and an older word never wins over a newer one.
+// typed switch goes through applySwitch: one lock a session, the typed time of each mode kept in MODE-QUEUED-<session>.json
+// (mode-queue-record.mts), so a switch is applied once and an older word never wins over a newer one. A word that turns
+// something off or a guard up always wins: it needs no lock, and whoever writes beside it puts it back.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import path from 'node:path';
 import { layout } from './guard-fresh-session-start-base.mts';
 import { lockRecord, releaseRecord } from './hook-lock.mts';
-import { BUSY_LINE, COMMAND_FORM_RE, SCHEDULE_TOOLS, SCHEDULED_FILE, SCHEDULED_LINE, STANDING_TAIL_BYTES } from './mode-queue-constants.mts';
+import { BUSY_LINE, CLOSED_BESIDE_MS, COMMAND_FORM_RE, LEVEL_RANK, SCHEDULED_LINE, SCORING_KEYS } from './mode-queue-constants.mts';
+import { emptyRecord, paths, queueFile, readQueue, sane, saveQueue } from './mode-queue-record.mts';
+import { scheduled, sized, standing, wordsOf } from './mode-texts.mts';
 import { AUTO_ON } from './guard-fresh-session-start-constants.mts';
 import { AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT, closedText } from './mode-words-constants.mts';
-import type { ApprovalStamp, ModeFlags, Prelude, WriteResult } from './guard-fresh-session-start-types.mts';
+import type { ModeFlags, WriteResult } from './guard-fresh-session-start-types.mts';
 import type { ModeSettings } from './communication-reminder-types.mts';
+import type { Applied, ModeHost, ModeName, Payload, QueueRecord, Queued, Route, ScoringWrite } from './mode-types.mts';
 const require = createRequire(import.meta.url);
-type Payload = Record<string, unknown>;
-// What the hook that applies a switch hands in: the payload, the checkout, the prelude it loaded and its own ledger, the run's
-// stamp and marker file (null in the reminder, which switches no run) and the session's model.
-export interface ModeHost { payload: Payload; root: string; prelude: Prelude; ledgerRow(fields: Record<string, unknown>): void; sessionModelId(): string | null; stamp: ApprovalStamp | null; markerFile: string | null }
+
+export { readQueue } from './mode-queue-record.mts';
+export { scheduled, standing } from './mode-texts.mts';
+export type { Applied, ModeHost } from './mode-types.mts';
 
 // The newest open plan's lines that this session holds no approval of, on their own line; '' where there are none.
 export function closedHere(root: string, payload: Payload): string
@@ -102,7 +105,6 @@ export function commandLine(host: ModeHost, flags: ModeFlags): string
 }
 
 // The typed scoring word saved to the mode file, with the sizes typed beside it. `why` means nothing was written.
-export interface ScoringWrite { flag: string; level: number | null; rounds: number | null; end: string | null; stall: number | null; floor: boolean }
 export function writeScoring(host: Pick<ModeHost, 'root' | 'ledgerRow'>, { flag, level, rounds, end, stall, floor }: ScoringWrite): { why: string; said: string }
 {
     const modeSettings = require('./mode-settings.mts') as ModeSettings;
@@ -123,40 +125,18 @@ export function writeGuard(host: Pick<ModeHost, 'root' | 'ledgerRow'>, word: str
     return { why: '', said: settings.said(saved) };
 }
 
-export type ModeName = 'auto-run' | 'auto-compact' | 'scoring' | 'guard-level';
-export interface QueueRecord { offset: number; typed: Partial<Record<ModeName, number>>; words: Partial<Record<ModeName, string>>; said: Partial<Record<ModeName, number>> }
-export interface Applied { line: string; outcome: 'written' | 'said' | 'again' | 'older' | 'busy' | 'refused'; saved?: string }   // saved: what a write adds to the scoring line
-export interface Queued { offset: number; rowAt: number; text: string }      // offset: the byte after the row; rowAt: its first byte
-export interface Standing { own: Waiting | null; blank: number | null }      // blank: the time of a held row with no text
-export interface Waiting { at: number; time: number }                        // at: the first byte of the enqueue row
-type Route = 'prompt' | 'queue';
-
-const SCORING_KEYS = ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS', 'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR'];
 const settings = (): typeof import('./mode-settings.mts') => require('./mode-settings.mts') as typeof import('./mode-settings.mts');
-// The path helper, required on use as the settings are: it throws where it cannot load, and the caller's prompt goes on without the switch.
-const paths = (): typeof import('./layout.mts') => require('./layout.mts') as typeof import('./layout.mts');
-const sized = (value: string | null): number | null => (value ? Number(value) : null);
 
-// The words of the mode itself as the grammar reads them, so both spellings are one; '' for a command that switches nothing.
-function wordsOf(flags: ModeFlags): string
-{
-    if (flags.extra) return '';
-    const word = flags.mode === 'auto-run' ? flags.autoRun : flags.mode === 'auto-compact' ? flags.compact : flags.mode === 'scoring' ? flags.scoring : flags.mode === 'guard-level' ? flags.guardLevel : null;
-    if (!word) return '';
-    const more = flags.mode === 'auto-run' ? [flags.presence] : flags.mode === 'auto-compact' ? [flags.window]
-        : flags.mode === 'scoring' ? [sized(flags.level), sized(flags.rounds), flags.end, sized(flags.stall), flags.floor && word === 'on' ? 'floor' : ''] : [];
-    return [word, ...more].filter((part) => part !== null && part !== undefined && part !== '').join(' ');
-}
-
-// Whether a switch takes a stop away, and whether it puts one back.
-export function opens(flags: ModeFlags, autoOn: boolean): boolean
+// Whether a switch takes a stop away, and whether it puts one back; `level` is the guard level that stands. `high` closes
+// whatever stands: a `low` may be on its way into the file.
+export function opens(flags: ModeFlags, autoOn: boolean, level = 'medium'): boolean
 {
     if (flags.mode === 'auto-run') return flags.autoRun === 'on' && !(flags.presence === 'present' && autoOn);
-    return flags.mode === 'guard-level' && (flags.guardLevel === 'low' || flags.guardLevel === 'medium');
+    return flags.mode === 'guard-level' && LEVEL_RANK[String(flags.guardLevel)]! < LEVEL_RANK[level]!;
 }
-export function closes(flags: ModeFlags, autoOn: boolean): boolean
+export function closes(flags: ModeFlags, autoOn: boolean, level = 'medium'): boolean
 {
-    if (flags.mode === 'guard-level') return flags.guardLevel === 'high';
+    if (flags.mode === 'guard-level') return flags.guardLevel === 'high' || LEVEL_RANK[String(flags.guardLevel)]! > LEVEL_RANK[level]!;
     if (flags.mode === 'auto-run') return flags.autoRun === 'off' || (flags.presence === 'present' && autoOn);
     return (flags.mode === 'auto-compact' ? flags.compact : flags.mode === 'scoring' ? flags.scoring : null) === 'off';
 }
@@ -171,38 +151,54 @@ function fileEnv(root: string): Record<string, unknown>
     }
     catch { return {}; }
 }
+// What a process started now would read: the mode file's value, else the one the other layers give. `before` is what the
+// file held before a write of this process: a launch value equal to it came from that file, and goes with it.
+function resolved(root: string, key: string, before?: unknown): string | undefined
+{
+    const own = fileEnv(root)[key];
+    if (typeof own === 'string') return own;
+    try
+    {
+        const env = paths().launchEnv(process.env);
+        if (before !== undefined && env[key] === before) delete env[key];
+        paths().applyVariables(root, env);
+        return env[key];
+    }
+    catch { return process.env[key]; }
+}
+const levelNow = (host: ModeHost): string => host.prelude.guardLevel({ ALFRED_CODE_GUARD_LEVEL: resolved(host.root, 'ALFRED_CODE_GUARD_LEVEL') });
 const autoOnNow = (root: string): boolean => settings().autoRunHeld(root) === 'own' || (settings().autoRunInherited(root, process.env) || {}).held === 'own';
 // The state a mode stands in, as a line names it.
-function standsNow(root: string, name: ModeName): string
+function standsNow(host: ModeHost, name: ModeName): string
 {
-    const env = fileEnv(root);
-    if (name === 'guard-level') return String(env.ALFRED_CODE_GUARD_LEVEL ?? 'medium').toUpperCase();
-    if (name === 'scoring') return env.ALFRED_CODE_SCORING === '1' ? 'ON' : 'OFF';
-    if (name === 'auto-compact') return env.ALFRED_CODE_AUTO_COMPACT === '1' ? 'ON' : 'OFF';
+    const root = host.root;
+    if (name === 'guard-level') return levelNow(host).toUpperCase();
+    if (name === 'scoring') return resolved(root, 'ALFRED_CODE_SCORING') === '1' ? 'ON' : 'OFF';
+    if (name === 'auto-compact') return resolved(root, 'ALFRED_CODE_AUTO_COMPACT') === '1' ? 'ON' : 'OFF';
     if (!autoOnNow(root)) return 'OFF';
     const word = settings().presenceHeld(root, process.env);
     return word ? `ON (${word})` : 'ON';
 }
-// Whether the mode file already holds what a switch types.
-function holds(root: string, flags: ModeFlags): boolean
+// Whether what a switch types is what holds.
+function holds(host: ModeHost, flags: ModeFlags): boolean
 {
-    const env = fileEnv(root);
+    const root = host.root;
     if (flags.mode === 'auto-run') return flags.autoRun === 'on' ? autoOnNow(root) && settings().presenceHeld(root, process.env) === (flags.presence ?? '') : !autoOnNow(root);
-    if (flags.mode === 'auto-compact') return env.ALFRED_CODE_AUTO_COMPACT === (flags.compact === 'on' ? '1' : '0');
-    if (flags.mode === 'scoring') return env.ALFRED_CODE_SCORING === (flags.scoring === 'on' ? '1' : '0');
-    return (env.ALFRED_CODE_GUARD_LEVEL ?? 'medium') === flags.guardLevel;
+    if (flags.mode === 'auto-compact') return fileEnv(root).ALFRED_CODE_AUTO_COMPACT === (flags.compact === 'on' ? '1' : '0');
+    if (flags.mode === 'scoring') return fileEnv(root).ALFRED_CODE_SCORING === (flags.scoring === 'on' ? '1' : '0');
+    return levelNow(host) === flags.guardLevel;
 }
 
 // What this process was told at its start gives way to what was just written; auto-run and its presence are read from
 // their files by whoever asks, so only the kept readings of them are dropped. The guards of a dispatcher share these modules.
-export function refreshModes(root: string, keys: readonly string[]): void
+export function refreshModes(root: string, keys: readonly string[], before: Record<string, unknown> = {}): void
 {
-    const env = fileEnv(root);
     for (const key of keys)
     {
         if (key === 'ALFRED_CODE_AUTO_RUN' || key === paths().AUTO_RUN_PRESENCE_KEY) continue;
-        if (typeof env[key] === 'string') process.env[key] = env[key] as string;
-        else delete process.env[key];
+        const value = resolved(root, key, before[key]);
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
     }
     (require('./hook-prelude-approval.mts') as typeof import('./hook-prelude-approval.mts')).forgetStanding();
     settings().forgetInherited();
@@ -214,18 +210,19 @@ function stateLine(host: ModeHost, flags: ModeFlags): string
 {
     const name = flags.mode as ModeName;
     if (name === 'auto-run' || name === 'auto-compact') return commandLine(host, { ...flags, autoRun: null, compact: null, presence: null, window: null });
-    return `[mode] ${name === 'guard-level' ? 'guard level' : name} is ${standsNow(host.root, name)}`;
+    return `[mode] ${name === 'guard-level' ? 'guard level' : name} is ${standsNow(host, name)}`;
 }
 
-// The write of one switch, its line, and whether the file now holds it.
+// The write of one switch, its line, and whether it now holds.
 function write(host: ModeHost, flags: ModeFlags): { ok: boolean; line: string; saved?: string }
 {
+    const before = fileEnv(host.root);
     if (flags.mode === 'scoring')
     {
         const flag = flags.scoring as string;
         const done = writeScoring(host, { flag, level: sized(flags.level), rounds: sized(flags.rounds), end: flags.end === 'level' || flags.end === 'rounds' ? flags.end : null, stall: sized(flags.stall), floor: flag === 'on' && flags.floor === true });
         if (done.why) return { ok: false, line: `[mode] scoring could not be saved: ${done.why} - nothing changed` };
-        refreshModes(host.root, SCORING_KEYS);
+        refreshModes(host.root, SCORING_KEYS, before);
         return { ok: true, line: `[mode] scoring is ${flag.toUpperCase()}${done.said}`, saved: done.said };
     }
     if (flags.mode === 'guard-level')
@@ -233,193 +230,101 @@ function write(host: ModeHost, flags: ModeFlags): { ok: boolean; line: string; s
         const word = flags.guardLevel as string;
         const done = writeGuard(host, word);
         if (done.why) return { ok: false, line: `[mode] guard level could not be saved: ${done.why} - nothing changed` };
-        refreshModes(host.root, ['ALFRED_CODE_GUARD_LEVEL']);
+        refreshModes(host.root, ['ALFRED_CODE_GUARD_LEVEL'], before);
         return { ok: true, line: `[mode] guard level is ${word.toUpperCase()}${done.said}` };
     }
     const line = commandLine(host, flags);
-    refreshModes(host.root, ['ALFRED_CODE_AUTO_COMPACT']);
-    return { ok: holds(host.root, flags), line };
+    refreshModes(host.root, ['ALFRED_CODE_AUTO_COMPACT'], before);
+    return { ok: holds(host, flags), line };
+}
+
+// A closing word written beside this write, by a process that had no lock, is written again where it no longer holds: one
+// of this mode typed at or after this word, or the newest word of another mode typed around this write. True where this
+// word is the one that gave way.
+function keepClosed(host: ModeHost, session: string, own: { name: ModeName; words: string; at: number; shut: boolean }, started: number): boolean
+{
+    const record = readQueue(host.root, session);
+    let gaveWay = false;
+    for (const [name, at] of Object.entries(record.shut ?? {}) as [ModeName, number][])
+    {
+        const mine = name === own.name;
+        const stands = mine ? (own.shut ? at > own.at : at >= own.at) && record.words[name] !== own.words : at === record.typed[name] && at >= started - CLOSED_BESIDE_MS;
+        if (!stands) continue;
+        const back = host.prelude.modeFlags(`/alfred-code:mode:${name} ${record.words[name]}`);
+        if (!holds(host, back)) write(host, back);
+        gaveWay ||= mine;
+    }
+    return gaveWay;
 }
 
 const sessionOf = (host: ModeHost): string => String(host.payload.session_id ?? '').replace(/[^\w.-]/g, '_');
-const queueFile = (root: string, session: string): string => paths().statePath(root, 'sessions',`MODE-QUEUED-${session.replace(/[^\w.-]/g, '_')}.json`);
-const emptyRecord = (): QueueRecord => ({ offset: 0, typed: {}, words: {}, said: {} });
-const tableOf = (value: unknown, type: 'number' | 'string'): boolean =>
-    Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.values(value as object).every((one) => typeof one === type);
-// All zero where the file is absent or malformed.
-export function readQueue(root: string, session: string): QueueRecord
+// A lock file of another writer; a folder at its path is none.
+const lockHeld = (file: string): boolean =>
 {
-    try
-    {
-        const data = JSON.parse(fs.readFileSync(queueFile(root, session), 'utf8')) as QueueRecord;
-        const whole = Number.isFinite(data.offset) && tableOf(data.typed, 'number') && tableOf(data.words, 'string') && tableOf(data.said, 'number');
-        return whole ? { offset: data.offset, typed: data.typed, words: data.words, said: data.said } : emptyRecord();
-    }
-    catch { return emptyRecord(); }
-}
-function saveQueue(root: string, session: string, record: QueueRecord): void
-{
-    const file = queueFile(root, session);
-    const tmp = `${file}.${process.pid}.tmp`;
-    try { fs.writeFileSync(tmp, JSON.stringify(record)); fs.renameSync(tmp, file); }
-    catch { try { fs.unlinkSync(tmp); } catch { /* none made */ } }
-}
+    try { return !fs.lstatSync(`${file}.lock`).isDirectory(); }
+    catch { return false; }
+};
+const olderLine = (host: ModeHost, name: ModeName): string => `[mode] ${name} stays ${standsNow(host, name)}: you typed it after this command`;
 
-// Every string of a call's input, at any depth.
-const holdsText = (value: unknown, wanted: string): boolean => (typeof value === 'string' ? value.includes(wanted)
-    : Boolean(value) && typeof value === 'object' && Object.values(value as object).some((one) => holdsText(one, wanted)));
-// Whether a text reaches the session by itself: it stands in a call that schedules or sends it, or in the schedule file; or,
-// for a queue row (`rowAt`, its first byte), the schedule's own row before it fired it. Such a row answers for the first
-// enqueue of the text after it alone. A queue row whose transcript cannot be read counts as scheduled.
-export function scheduled(host: ModeHost, text: string, rowAt?: number): boolean
-{
-    const wanted = text.trim();
-    if (!wanted) return false;
-    try
-    {
-        const kept = fs.readFileSync(path.join(host.root, ...SCHEDULED_FILE), 'utf8');
-        let data: unknown = kept;
-        try { data = JSON.parse(kept); } catch { /* read as text */ }
-        if (holdsText(data, wanted)) return true;
-    }
-    catch { /* no schedule file */ }
-    const file = String(host.payload.transcript_path ?? '');
-    try { fs.accessSync(file, fs.constants.R_OK); if (!fs.statSync(file).isFile()) return rowAt !== undefined; }
-    catch { return rowAt !== undefined; }
-    const { linesWith, rowOf } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
-    const escaped = JSON.stringify(wanted).slice(1, -1);
-    let called = false;
-    let fired = 0;
-    linesWith(file, [...SCHEDULE_TOOLS, 'scheduled_task_fire', '"enqueue"'], (line, offset) =>
-    {
-        const row = rowOf(line) as { type?: unknown; subtype?: unknown; operation?: unknown; prompt?: unknown; content?: unknown; message?: { content?: unknown } } | null;
-        if (!row)   // a row too long to parse is read as text
-        {
-            const raw = line.toString('utf8');
-            if (raw.includes(escaped) && [...SCHEDULE_TOOLS].some((name) => raw.includes(`"${name}"`))) called = true;
-            return;
-        }
-        const blocks = row.type === 'assistant' && Array.isArray(row.message?.content) ? row.message.content as { type?: unknown; name?: unknown; input?: unknown }[] : [];
-        if (blocks.some((b) => b?.type === 'tool_use' && SCHEDULE_TOOLS.has(String(b.name)) && holdsText(b.input, wanted))) called = true;
-        if (rowAt === undefined || offset >= rowAt) return;
-        if (row.type === 'system' && row.subtype === 'scheduled_task_fire' && String(row.prompt ?? '').trim() === wanted) fired++;
-        else if (fired && row.type === 'queue-operation' && row.operation === 'enqueue' && String(row.content ?? '').trim() === wanted) fired--;
-    });
-    return called || fired > 0;
-}
-
-// The words a text types of one mode, so a waiting row is matched by what it switches and not by its spelling.
-function keyOf(host: ModeHost, text: string): string
-{
-    const flags = host.prelude.modeFlags(text);
-    const words = flags.mode ? wordsOf(flags) : '';
-    return words ? `${flags.mode} ${words}` : '';
-}
-// The tail of the transcript, each line with the byte it starts at.
-function tailLines(file: string): { line: string; at: number }[]
-{
-    let fd: number | undefined;
-    try
-    {
-        fd = fs.openSync(file, 'r');
-        const size = fs.fstatSync(fd).size;
-        const start = Math.max(0, size - STANDING_TAIL_BYTES);
-        const bytes = Buffer.alloc(size - start);
-        const read = fs.readSync(fd, bytes, 0, bytes.length, start);
-        const out: { line: string; at: number }[] = [];
-        let from = 0;
-        while (from < read)
-        {
-            const nl = bytes.indexOf(10, from);
-            const end = nl === -1 || nl > read ? read : nl;
-            if (start === 0 || from > 0) out.push({ line: bytes.toString('utf8', from, end), at: start + from });   // a cut first line is no row
-            from = end + 1;
-        }
-        return out;
-    }
-    catch { return []; }
-    finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ } }
-}
-// The waiting queue rows that type what this prompt types. A later remove of the same text takes one, a later typed row with
-// the same words takes one, popAll takes all; a dequeue names no text and takes nothing.
-export function standing(host: ModeHost, prompt: string): Standing
-{
-    const { typedRowText } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
-    const wanted = keyOf(host, prompt);
-    const waiting: (Waiting & { text: string })[] = [];
-    let blank: number | null = null;
-    let held: number | null = null;   // a textless row, until the next line says it was no dequeue
-    for (const { line, at } of tailLines(String(host.payload.transcript_path ?? '')))
-    {
-        if (held !== null && !(line.includes('"queue-operation"') && line.includes('"dequeue"'))) blank = held;
-        held = null;
-        if (!line.includes('"queue-operation"') && !line.includes('"user"')) continue;
-        let row: { type?: string; operation?: unknown; content?: unknown; timestamp?: unknown };
-        try { row = JSON.parse(line); } catch { continue; }
-        if (row?.type === 'queue-operation')
-        {
-            const text = typeof row.content === 'string' ? row.content.trim() : '';
-            const time = Date.parse(String(row.timestamp)) || 0;
-            if (row.operation === 'enqueue' && !text) held = time;
-            else if (row.operation === 'enqueue' && wanted && keyOf(host, text) === wanted) waiting.push({ at, time, text });
-            else if (row.operation === 'remove') { const i = waiting.findIndex((one) => one.text === text); if (i !== -1) waiting.splice(i, 1); }
-            else if (row.operation === 'popAll') waiting.length = 0;
-            continue;
-        }
-        const typed = typedRowText(row as Parameters<typeof typedRowText>[0]);
-        if (!typed) continue;
-        blank = null;
-        if (wanted && keyOf(host, typed) === wanted) waiting.shift();
-    }
-    if (held !== null) blank = held;
-    const own = waiting[0];
-    return { own: own ? { at: own.at, time: own.time } : null, blank };
-}
-
-export function applySwitch(host: ModeHost, flags: ModeFlags, typedAt: number, route: Route, queued?: Queued): Applied
+export function applySwitch(host: ModeHost, flags: ModeFlags, typed: number, route: Route, queued?: Queued): Applied
 {
     const name = flags.mode as ModeName;
     const words = wordsOf(flags);
     if (!words) return { line: stateLine(host, flags), outcome: 'again' };
+    const typedAt = sane(typed) ? typed : Date.now();
     const auto = autoOnNow(host.root);
-    const shut = closes(flags, auto);
-    if (opens(flags, auto) && scheduled(host, queued?.text ?? String(host.payload.prompt ?? ''), route === 'queue' ? queued?.rowAt : undefined))
+    const level = name === 'guard-level' ? levelNow(host) : undefined;
+    const shut = closes(flags, auto, level);
+    const open = opens(flags, auto, level);
+    if (open && scheduled(host, queued?.text ?? String(host.payload.prompt ?? ''), route === 'queue' ? queued?.rowAt : undefined))
         return { line: `[mode] ${name} ${SCHEDULED_LINE}`, outcome: 'refused' };
     const session = sessionOf(host);
     const file = session === '' ? '' : queueFile(host.root, session);
+    const started = Date.now();
     const locked = file !== '' && lockRecord([file]);
     try
     {
-        // While another switch holds the lock a closing word is written all the same, with no record, and any other waits to be
-        // typed again. A data root that takes no lock file holds nobody: the switch is written, with no record.
-        if (file && !locked && !shut && fs.existsSync(`${file}.lock`)) return { line: `[mode] ${name} ${BUSY_LINE}`, outcome: 'busy' };
-        const record = locked ? readQueue(host.root, session) : emptyRecord();
+        // While another switch holds the lock a closing word is written all the same, and any other waits to be typed again.
+        // A data root that takes no lock file holds nobody.
+        if (file && !locked && !shut && lockHeld(file)) return { line: `[mode] ${name} ${BUSY_LINE}`, outcome: 'busy' };
+        const record = file ? readQueue(host.root, session) : emptyRecord();
         record.offset = Math.max(record.offset, queued?.offset ?? 0);
-        const kept = (applied: Applied): Applied => { if (locked && queued) saveQueue(host.root, session, record); return applied; };
+        const save = (): void => { if (file && (locked || shut)) saveQueue(host.root, session, record); };
+        const kept = (applied: Applied): Applied => { if (queued) save(); return applied; };
         const prior = record.typed[name] ?? 0;
-        if (typedAt < prior) return kept({ line: `[mode] ${name} stays ${standsNow(host.root, name)}: you typed it after this command`, outcome: 'older' });
+        if (typedAt < prior) return kept({ line: olderLine(host, name), outcome: 'older' });
         const same = record.words[name] === words;
-        if (locked && typedAt === prior && (same || !shut)) return kept({ line: stateLine(host, flags), outcome: 'again' });
+        if (locked && typedAt === prior && (same || !shut) && !(shut && !holds(host, flags))) return kept({ line: stateLine(host, flags), outcome: 'again' });
+        const mark = (): void =>
+        {
+            record.typed[name] = typedAt;
+            record.words[name] = words;
+            if (shut) record.shut = { ...record.shut, [name]: typedAt };
+            if (route === 'prompt') record.said[name] = typedAt;
+        };
         // A plain message fires its hook and leaves its row a moment apart: the same words again move the time alone.
-        if (route === 'queue' && same && typedAt > prior && holds(host.root, flags))
+        if (route === 'queue' && same && typedAt > prior && holds(host, flags))
         {
             record.typed[name] = typedAt;
             if (record.said[name] === prior) record.said[name] = typedAt;
             return kept({ line: '', outcome: 'again' });
         }
+        // A closing word leaves its time before it writes, so the writer that holds the lock finds it.
+        if (shut && !locked) { mark(); save(); }
+        const beside = open && file ? readQueue(host.root, session) : null;
+        if (beside && (beside.shut?.[name] ?? -1) >= typedAt && beside.words[name] !== words) return kept({ line: olderLine(host, name), outcome: 'older' });
         const done = write(host, flags);
+        if (file && keepClosed(host, session, { name, words, at: typedAt, shut }, started)) return kept({ line: olderLine(host, name), outcome: 'older' });
         if (!done.ok) return kept({ line: done.line, outcome: 'refused' });
-        record.typed[name] = typedAt;
-        record.words[name] = words;
-        if (route === 'prompt') record.said[name] = typedAt;
-        if (locked) saveQueue(host.root, session, record);
+        mark();
+        save();
         return { line: done.line, outcome: 'written', ...(done.saved === undefined ? {} : { saved: done.saved }) };
     }
     finally { if (locked) releaseRecord(); }
 }
 
 // The prompt route: the time the words were typed, then applySwitch. A closing word is typed now unless the queue reader has
-// read its very row, so it is never refused for its age.
+// read its very row and it holds, so it is never refused for its age.
 export function applyPrompt(host: ModeHost, flags: ModeFlags, now: number): Applied
 {
     const name = flags.mode as ModeName;
@@ -427,16 +332,19 @@ export function applyPrompt(host: ModeHost, flags: ModeFlags, now: number): Appl
     if (!words) return applySwitch(host, flags, now, 'prompt');
     const prompt = String(host.payload.prompt ?? '');
     const auto = autoOnNow(host.root);
-    const shut = closes(flags, auto);
+    const level = name === 'guard-level' ? levelNow(host) : undefined;
+    const shut = closes(flags, auto, level);
     const session = sessionOf(host);
     const found = standing(host, prompt);
-    const record = session ? readQueue(host.root, session) : emptyRecord();
+    const own = found.own && sane(found.own.time) ? found.own : null;
+    const record: QueueRecord = session ? readQueue(host.root, session) : emptyRecord();
     const prior = record.typed[name] ?? 0;
     const command = COMMAND_FORM_RE.test(prompt);
-    if (found.own && record.offset > found.own.at && (command || !shut))
+    const later = Boolean(own) && prior > own!.time && record.words[name] !== words;
+    if (own && record.offset > own.at && (command || !shut) && !(shut && !later && !holds(host, flags)))
     {
-        if (opens(flags, auto) && scheduled(host, prompt)) return { line: `[mode] ${name} ${SCHEDULED_LINE}`, outcome: 'refused' };
-        if (prior === found.own.time && record.said[name] !== prior)
+        if (opens(flags, auto, level) && scheduled(host, prompt)) return { line: `[mode] ${name} ${SCHEDULED_LINE}`, outcome: 'refused' };
+        if (prior === own.time && record.said[name] !== prior)
         {
             if (lockRecord([queueFile(host.root, session)]))
             {
@@ -445,9 +353,10 @@ export function applyPrompt(host: ModeHost, flags: ModeFlags, now: number): Appl
             }
             return { line: stateLine(host, flags), outcome: 'said' };
         }
-        if (prior > found.own.time && record.words[name] !== words) return { line: `[mode] ${name} stays ${standsNow(host.root, name)}: you typed it after this command`, outcome: 'older' };
+        if (later) return { line: olderLine(host, name), outcome: 'older' };
         return { line: stateLine(host, flags), outcome: 'again' };
     }
-    const time = shut ? Math.max(now, prior + 1) : found.own ? found.own.time : command && found.blank !== null ? found.blank : now;
+    const blank = found.blank !== null && sane(found.blank) ? found.blank : null;
+    const time = shut ? Math.max(now, prior + 1) : own ? own.time : command && blank !== null ? blank : now;
     return applySwitch(host, flags, time, 'prompt');
 }

@@ -65,7 +65,7 @@ function stays(said: string): boolean
     return STAY_REST_RE.test(rest.replace(/\p{L}+/gu, ' '));
 }
 
-type Block ={ type?: string; id?: string; name?: string; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown;
+type Block = {type?: string; id?: string; name?: string; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown;
     input?: { command?: unknown; questions?: Array<{ question?: unknown; options?: Array<{ label?: unknown }> }> } };
 const blocksOf = (row: Row): Block[] => (Array.isArray(row.message?.content) ? row.message.content as Block[] : []);
 interface Asked { question: string; labels: string[] }

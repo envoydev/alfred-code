@@ -125,8 +125,15 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   ONE WRITER FOR A TYPED SWITCH (`mode-apply.mts applySwitch`): both prompt hooks hand it every switch. It takes the
   session's lock (`hook-lock.mts`), keeps each mode's typed time in `MODE-QUEUED-<session>.json`, applies a switch once, lets
   an older word change nothing, and refuses one that takes a stop away while its text stands in a scheduled task or an
-  agent's message. A closing word is written even while the lock is held. LIMIT: a prompt's hook cannot tell a schedule's
-  text from a typed one where no `CronCreate`-like call or schedule file holds it.
+  agent's message. A CLOSING word (off, `present` while on, a guard level that goes up, `high` always) wins: written even
+  while the lock is held, its time kept before the write (`shut`), and put back by whoever writes beside it; it is never
+  answered `older` or `again` while it does not hold, except against a later word of the user. A time more than a minute
+  ahead counts as none; a lock dated ahead or a folder at its path holds nobody. A schedule's text counts only as a WHOLE
+  value, both sides in one spelling. After a write the process reads what a new one would (mode file, then the other
+  layers). Parts: `mode-texts.mts`, `mode-queue-record.mts`, `mode-types.mts`. LIMITS: a prompt's hook cannot tell a
+  schedule's text from a typed one where no `CronCreate`-like call or schedule file holds it, or where it stands inside a
+  longer value; two closing words written without the lock at once can still write over each other; typed `medium` cannot
+  override a `high` or a `low` that another layer gives.
   `mode-settings.mts` and `json-file.mts` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own
   row's `permissionDecision.source` opens `user` (`hook-prelude-answers.mts byUser`, D25), so under the standing variable no

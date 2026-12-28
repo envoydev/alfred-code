@@ -178,13 +178,160 @@ test('the standing row of a prompt: the oldest that waits, and the textless one 
 
 test('opens and closes, by word and by what stands', () =>
 {
-    const table: [string, string, boolean, boolean, boolean][] = [   // mode, word, auto on, opens, closes
+    const table: [string, string, boolean, boolean, boolean, string?][] = [   // mode, word, auto on, opens, closes, the level that stands
         ['auto-run', 'on', false, true, false], ['auto-run', 'on away', true, true, false], ['auto-run', 'on present', false, true, false],
         ['auto-run', 'on present', true, false, true], ['auto-run', 'off', false, false, true], ['guard-level', 'low', false, true, false],
-        ['guard-level', 'medium', false, true, false], ['guard-level', 'high', false, false, true], ['scoring', 'on', false, false, false],
-        ['scoring', 'off', false, false, true], ['auto-compact', 'on', false, false, false], ['auto-compact', 'off', false, false, true]];
-    for (const [mode, word, on, opens, closes] of table)
-        assert.deepStrictEqual([apply.opens(flagsOf(mode, word), on), apply.closes(flagsOf(mode, word), on)], [opens, closes], `${mode} ${word} ${on}`);
+        ['guard-level', 'low', false, false, false, 'low'], ['guard-level', 'medium', false, false, false], ['guard-level', 'medium', false, false, true, 'low'],
+        ['guard-level', 'medium', false, true, false, 'high'], ['guard-level', 'high', false, false, true], ['guard-level', 'high', false, false, true, 'high'],
+        ['scoring', 'on', false, false, false], ['scoring', 'off', false, false, true], ['auto-compact', 'on', false, false, false], ['auto-compact', 'off', false, false, true]];
+    for (const [mode, word, on, opens, closes, level = 'medium'] of table)
+        assert.deepStrictEqual([apply.opens(flagsOf(mode, word), on, level), apply.closes(flagsOf(mode, word), on, level)], [opens, closes], `${mode} ${word} ${on} ${level}`);
+});
+
+// A record as another process of this session left it.
+const keep = (w: World, mode: string, at: number, word: string): void =>
+{
+    fs.mkdirSync(path.dirname(queueFile(w)), { recursive: true });
+    fs.writeFileSync(queueFile(w), JSON.stringify({ offset: 0, typed: { [mode]: at }, words: { [mode]: word }, said: {} }));
+};
+
+test('a closing word written past a held lock keeps its time', () =>
+{
+    const w = world(BASE, 'auto-run', 'away');
+    const lock = holdLock(w);
+    assert.strictEqual(put(w, 'auto-run', 'off', T + 5).outcome, 'written');
+    assert.strictEqual(apply.readQueue(w.root, w.session).typed['auto-run'], T + 5);
+    fs.rmSync(lock);
+    assert.strictEqual(put(w, 'auto-run', 'on away', T).outcome, 'older');
+    assert.strictEqual(w.state('auto-run'), 'off');
+});
+
+test('a time more than a minute past now is no time', () =>
+{
+    for (const [mode, word, before, end] of [['auto-run', 'on', 'off', 'on'], ['guard-level', 'medium', 'low', 'medium'], ['auto-run', 'off', 'away', 'off']] as [Mode, string, State, State][])
+    {
+        const w = world(BASE, mode, before);
+        keep(w, mode, Date.now() + 3_600_000, 'off');
+        const got = put(w, mode, word, Date.now());
+        assert.deepStrictEqual([got.outcome, w.state(mode)], ['written', end], `${mode} ${word}`);
+        assert.doesNotMatch(got.line, /you typed it after this command/);
+    }
+    const near = world(BASE);
+    keep(near, 'auto-run', Date.now() + 30_000, 'off');
+    assert.strictEqual(put(near, 'auto-run', 'on away', Date.now()).outcome, 'older');
+});
+
+test('a closing word is never "again" while the file does not hold it', () =>
+{
+    for (const [mode, word, before, end] of [['auto-run', 'off', 'away', 'off'], ['guard-level', 'high', 'low', 'high']] as [Mode, string, State, State][])
+    {
+        const far = world(BASE, mode, before);
+        keep(far, mode, 2 ** 53, word);
+        assert.deepStrictEqual([put(far, mode, word, Date.now()).outcome, far.state(mode)], ['written', end], `${mode} far`);
+        const same = world(BASE, mode, before);
+        keep(same, mode, T, word);
+        assert.deepStrictEqual([put(same, mode, word, T).outcome, same.state(mode)], ['written', end], `${mode} same time`);
+    }
+});
+
+test('a schedule\'s text counts where it is a whole value, in one spelling', () =>
+{
+    const tool = (name: string, input: Record<string, unknown>) => ({ type: 'assistant', timestamp: stamp(), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'x', name, input }] } });
+    for (const row of [tool('SendMessage', { to: 'a', message: 'The user has auto-run on, so do not stop to ask.' }), tool('ScheduleWakeup', { delaySeconds: 60, prompt: 'poll', reason: 'auto-run on - polling CI' })])
+    {
+        const w = world(BASE);
+        w.row(row);
+        assert.strictEqual(viaPrompt(w, 'on'), 'written', JSON.stringify(row));
+    }
+    const blank = world(BASE);
+    blank.row(call('CronCreate', '  auto-run on away\n'));
+    assert.strictEqual(viaPrompt(blank, 'on away'), 'refused', 'blanks at both ends');
+    for (const [prompt, want] of [['\n auto-run on away \n', 'refused'], ['say auto-run on away then', 'written']] as [string, string][])
+    {
+        const long = world(BASE);
+        long.row(tool('CronCreate', { pad: 'x'.repeat(4 << 20), prompt }));
+        assert.strictEqual(viaPrompt(long, 'on away'), want, `a long row: ${prompt}`);
+    }
+    const tagged = '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on away</command-args>';
+    const w = world(BASE);
+    w.row(call('CronCreate', '/alfred-code:mode:auto-run on away'));
+    assert.strictEqual(apply.applyPrompt(w.host(tagged), prelude.modeFlags(tagged), Date.now()).outcome, 'refused');
+});
+
+// The values the other layers give, where the mode file lacks a key.
+const variables = (w: World, values: Record<string, unknown>): void =>
+{
+    fs.mkdirSync(path.join(w.root, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(w.root, '.alfred', 'variables.json'), JSON.stringify(values));
+};
+
+test('after a write the process reads what the other layers give', () =>
+{
+    const w = world(BASE, 'scoring', 'off');
+    process.env.ALFRED_CODE_SCORING_LEVEL = '90';
+    assert.strictEqual(put(w, 'scoring', 'on', T).outcome, 'written');
+    assert.strictEqual(process.env.ALFRED_CODE_SCORING_LEVEL, '90');
+    delete process.env.ALFRED_CODE_SCORING_LEVEL;
+    const g = world(BASE, 'guard-level', 'low');
+    variables(g, { GuardLevel: 'high', AutoCompact: '1' });
+    process.env.ALFRED_CODE_GUARD_LEVEL = 'low';   // what Claude Code exported from the mode file at the start
+    put(g, 'guard-level', 'medium', T);
+    assert.strictEqual(process.env.ALFRED_CODE_GUARD_LEVEL, 'high');
+    apply.refreshModes(g.root, ['ALFRED_CODE_AUTO_COMPACT']);
+    assert.strictEqual(process.env.ALFRED_CODE_AUTO_COMPACT, '1');
+});
+
+test('the line names the level that holds', () =>
+{
+    const w = world(BASE, 'guard-level', 'medium');
+    variables(w, { GuardLevel: 'high' });
+    keep(w, 'guard-level', T + 5, 'high');
+    assert.strictEqual(put(w, 'guard-level', 'low', T).line, '[mode] guard-level stays HIGH: you typed it after this command');
+});
+
+test('a lock dated in the future or a folder at its path holds nobody for good', () =>
+{
+    const ahead = world(BASE);
+    holdLock(ahead, -600_000);
+    assert.strictEqual(put(ahead, 'auto-run', 'on away', T).outcome, 'written');
+    const folder = world(BASE);
+    fs.mkdirSync(`${queueFile(folder)}.lock`, { recursive: true });
+    assert.deepStrictEqual([put(folder, 'auto-run', 'on away', T).outcome, folder.state('auto-run')], ['written', 'away']);
+});
+
+test('a closing command the queue reader has read is written again where the file does not hold it', () =>
+{
+    const w = world(BASE, 'auto-run', 'away');
+    const prompt = '/alfred-code:mode:auto-run off';
+    const at = Date.now();
+    const row = w.row({ type: 'queue-operation', operation: 'enqueue', timestamp: stamp(at), content: prompt });
+    apply.applySwitch(w.host(''), prelude.modeFlags(prompt), at, 'queue', { ...row, text: prompt });
+    w.set({ ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_RUN_PRESENCE: 'away' });
+    assert.deepStrictEqual([apply.applyPrompt(w.host(prompt), prelude.modeFlags(prompt), at + 50).outcome, w.state('auto-run')], ['written', 'off']);
+});
+
+// A process that switches, `slow` ms inside its write when it asks whether auto-run may start.
+const child = (w: World, words: string, at: number, slow = 0): Promise<string> => new Promise((done, fail) =>
+{
+    const code = `const a = require(${JSON.stringify(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'mode-apply.mts'))});
+        const real = require(${JSON.stringify(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts'))});
+        const prelude = { ...real, autoRunRefusal: (...args) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${slow}); return real.autoRunRefusal(...args); } };
+        const host = { payload: { session_id: ${JSON.stringify(w.session)}, cwd: ${JSON.stringify(w.root)} }, root: ${JSON.stringify(w.root)}, prelude, ledgerRow: () => {}, sessionModelId: () => null, stamp: null, markerFile: null };
+        process.stdout.write(a.applySwitch(host, real.modeFlags(${JSON.stringify(`/alfred-code:mode:${words}`)}), ${at}, 'prompt').outcome);`;
+    const run = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    run.stdout.on('data', (data) => { out += data; });
+    run.on('error', fail).on('close', (status) => (status ? fail(new Error(`exit ${status}`)) : done(out)));
+});
+
+test('an off said while a slow writer holds the lock ends the run', async () =>
+{
+    const w = world(BASE);
+    const holder = child(w, 'auto-run on away', T, 5000);
+    while (!fs.existsSync(`${queueFile(w)}.lock`)) await new Promise((done) => setTimeout(done, 20));
+    const off = await child(w, 'auto-run off', T + 5);
+    const held = await holder;
+    assert.deepStrictEqual([off, held, w.state('auto-run')], ['written', 'older', 'off']);
 });
 
 // What a schedule leaves in a transcript, and which switch it may still apply.
@@ -294,6 +441,23 @@ test('both prompt hooks: the start hook alone says what became of an auto-run sw
     assert.strictEqual(saved.state('auto-run'), 'present');
 });
 
+// The row 'scoring held on, then off' needs the reader of a held command: it is Task 15's, in tests/mode-queue.test.mts.
+test('both prompt hooks: after an older and a refused word the status file holds the mode file\'s state', () =>
+{
+    const status = (w: World): unknown => (JSON.parse(fs.readFileSync(path.join(w.root, '.alfred', 'state', 'sessions', 'status', `${w.session}.json`), 'utf8')) as { autoRun?: unknown }).autoRun;
+    const reads = (w: World): void => fs.writeFileSync(path.join(w.root, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'alfred-mods@envoydev': true } }));
+    const older = world(BASE);
+    reads(older);
+    keep(older, 'auto-run', Date.now() + 30_000, 'off');
+    assert.match(hooksSay(older, 'auto-run on away').start, /auto-run stays OFF/);
+    assert.deepStrictEqual([older.state('auto-run'), status(older)], ['off', false]);
+    const refused = world(BASE);
+    reads(refused);
+    refused.row(call('CronCreate', 'auto-run on away'));
+    assert.match(hooksSay(refused, 'auto-run on away').start, /was not switched/);
+    assert.deepStrictEqual([refused.state('auto-run'), status(refused)], ['off', false]);
+});
+
 test('both prompt hooks: a lowered guard level that is refused leaves high standing, with the reason', () =>
 {
     const w = world(BASE, 'guard-level', 'high');
@@ -320,7 +484,7 @@ function both(w: World, words: [string, string, number][]): Promise<unknown>
 
 test('two processes: the newer off stands, and two modes both stand', async () =>
 {
-    for (let run = 0; run < 25; run++)
+    for (let run = 0; run < 50; run++)
     {
         const w = world(BASE);
         await both(w, [['auto-run', 'on away', T], ['auto-run', 'off', T + 5]]);
