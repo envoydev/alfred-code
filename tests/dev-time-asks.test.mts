@@ -122,7 +122,9 @@ test('the author question shows at once, with the mode off and under auto-run', 
 test('an id that is a word of an act goes in by its number', () =>
 {
     const of = (label: string) => reason(sent([ask('Which tickets?', [[label, '1 commit here'], ['ABC-102', '1 commit here']], true)]));
-    for (const id of ['BILL-8', 'DELETE-7']) assert.ok(of(`${id} (Recommended)`).startsWith(PARK_LEAD), id);
+    assert.ok(of('DELETE-7 (Recommended)').startsWith(PARK_LEAD), 'DELETE-7');
+    // 'bill' alone moves no money, so this id is decided as any other; 'Ticket 1' stays the safe form for both
+    assert.strictEqual(of('BILL-8 (Recommended)'), DECIDE);
     assert.strictEqual(of('Ticket 1 (Recommended)'), DECIDE);
     assert.match(SKILL, /An id whose letters are a word, such as `BILL-8` or `DELETE-7`, goes in as 'Ticket 1'/);
 });

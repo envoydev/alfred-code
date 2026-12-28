@@ -36,6 +36,7 @@ export const AUTO_OUTWARD_RE = new RegExp([
   String.raw`\b(?:databases?|db|tables?|schemas?)\b[^\n]{0,80}\bdrop(?:s|ped|ping)?\b`,
   String.raw`\bforce[- ]?push|--force\b|\brotat(?:e|es|ed|ing|ion)\b(?=[\s\S]*${AUTO_SECRET_WORD})|${AUTO_SECRET_WORD}[\s\S]*\brotat(?:e|es|ed|ing|ion)\b|\brevok(?:e|es|ed|ing)\b|(?<![/\w.-])(?:pay(?!\s+for\s+(?:itself|themselves|(?:the\s+|its\s+|their\s+)?(?:agent\s+)?seats?)\b)|purchas(?:e|es|ed|ing)|buy|charg(?:e|ed|ing))\b`,
 ].join('|'), 'i');
+export const CREDENTIAL_READ_RE = new RegExp(OUTWARD_CREDENTIAL.join('|'), 'i');
 export const AUTO_HELD_CLAUSE_RE = new RegExp([
   String.raw`${AUTO_ACT_SERIES}${AUTO_HELD_TAIL}`,
   String.raw`\bfor\s+you\s+to\s+${AUTO_ACT_WORD}`,
@@ -69,6 +70,9 @@ export const PARK_TEXT = (why: string): string => `Not asked - auto-run is on an
 export const DECIDE_TEXT = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
 export const REPEAT_TEXT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
 export const COVERED_TEXT = 'Not asked - the user already gave the OK for it: do it without an ask.';
+export const HOLD_TEXT = "Not answered - only the user can hold work. Take the working option where their request covers it; else leave the step out and list it under 'Left for you:'. Write 'Deferred by you' only for a pick a person made.";
+export const AWAY_COMMIT_TEXT = 'Not asked - the user typed auto-run on away, which covers local commits: finish the review, write the receipt with --authorized "auto-run on away", and commit on the current branch. Never amend a pushed commit, push, merge or tag on it.';
+export const AWAY_COMMIT_REST = ' Send the other questions of this ask again without the commit one: they are answered there.';
 
 /** an option that names a fresh session: by its label, or by a description that opens with the act */
 export const FRESH_OPT_RE = /\b(?:fresh session|new session|fresh chat)\b/i;

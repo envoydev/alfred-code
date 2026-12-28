@@ -72,7 +72,7 @@ test('auto-wave: a held outward act in the picked option\'s description is answe
     for (const description of ['draft the request for you to send', 'the commit and the publish still wait for your word', 'publish and push stay held',
         'the publish waits for your word', 'the publish stays your word', 'the push gate asks you later', 'the push asks you first', 'merge waits for you',
         'pushes nothing', 'publishes nothing', 'sends nothing', 'Serial build here; the 17:05 tasks park until their start, the publish waits for your word'])
-        assert.deepStrictEqual(answered(ask(p, 'h1', [pick(question, 'Go on (Recommended)', description)])), { [question]: 'Go on (Recommended)' }, description);
+        assert.deepStrictEqual(answered(ask(p, 'h1', [pick(question, 'Go on with that row (Recommended)', description)])), { [question]: 'Go on with that row (Recommended)' }, description);
 });
 
 test('auto-wave: an outward act in a description that is not held still waits', () =>
