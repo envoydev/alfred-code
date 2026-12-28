@@ -49,7 +49,7 @@ import { ENTRY_FILE, docsRootEnv, COMPACT_STATE, carryOf, permissionModeLine, pr
 import { addContext, blockCall, ledgerRow } from './guard-fresh-session-start-block.mts';
 import { AUTO_SELF_RE, AUTO_SKILL_RE, BUILTIN_REVIEW, FRONTMATTER_BYTES, HOLD_TOOL_RE, SEAT_TOOL_RE, UNATTENDED_SKIP } from './guard-fresh-session-start-constants.mts';
 import { compactStart, idleVerdict, recordCompaction, writeCompactState } from './guard-fresh-session-start-entry.mts';
-import { skillHeads, autoModeStart, gatedStepHold } from './guard-fresh-session-start-flow.mts';
+import { skillHeads, autoModeStart, gatedStepHold, typedAfterFiles } from './guard-fresh-session-start-flow.mts';
 import { compactHoldFile, armAskGap, compactHold, armTick, idleGapOffer } from './guard-fresh-session-start-hold.mts';
 import { modePrompt, standingHere, standingFile, lasts, whoIsThere } from './guard-fresh-session-start-mode.mts';
 import { OTHER_WAY_ASK, OTHER_WAY_ITEM,OWN_LIMIT_LINE, PRESENT_ASKS, PRESENT_OUTWARD } from './mode-words-constants.mts';
@@ -294,6 +294,7 @@ if (IS_SKILL_CALL && guardFreshSessionStartState.skill) {
   try {
     // the flag lives in the frontmatter - read the head, never the body
     let head = '';
+    let body = '';
     for (const file of skillHeads(projectRoot(), guardFreshSessionStartState.skill)) {
       let fd;
       try { fd = fs.openSync(file, 'r'); } catch { continue; }
@@ -301,15 +302,24 @@ if (IS_SKILL_CALL && guardFreshSessionStartState.skill) {
       let n: number;
       try { n = fs.readSync(fd, buf, 0, FRONTMATTER_BYTES, 0); } finally { fs.closeSync(fd); }
       head = (buf.toString('utf8', 0, n).split(/^---\s*$/m)[1] || '');
+      body = file;
       break;
     }
     if (/^disable-model-invocation:\s*true\s*$/m.test(head)) {
+      const name = guardFreshSessionStartState.skill;
+      // typed after attached files: the call is refused all the same, and the words are the user's, so the file is read
+      const typed = typedAfterFiles(name);
       blockCall(guardFreshSessionStartState.payload, 'route',
-        `Blocked: ${guardFreshSessionStartState.skill} is marked disable-model-invocation - it is the USER's to type, never yours\n` +
-        `to call. Do not retry it under another spelling and do not spend the turn explaining that you\n` +
-        `cannot: name the command, say in ONE line what it does, and hand the turn back so the user\n` +
-        `can run /${guardFreshSessionStartState.skill} themselves.`,
-        `name /${guardFreshSessionStartState.skill}, say in one line what it does, and hand the turn back so the user can run it`,
+        `Blocked: ${name} is marked disable-model-invocation - it is the USER's to type, never yours\n` +
+        (typed
+          ? `to call. Their newest message does name /${name}, after attached files, so Claude Code ran no command.\n` +
+            `Read ${body} and follow it from step 1 with that message as the request, and say in one line that you do.`
+          : `to call. Do not retry it under another spelling and do not spend the turn explaining that you\n` +
+            `cannot: name the command, say in ONE line what it does, and hand the turn back so the user\n` +
+            `can run /${name} themselves.`),
+        typed
+          ? `Read ${body} and follow it from step 1 - the user typed /${name} after attached files`
+          : `name /${name}, say in one line what it does, and hand the turn back so the user can run it`,
         true,
       );
     }

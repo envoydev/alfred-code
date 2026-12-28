@@ -15,12 +15,13 @@ export const wordsOnly = (quote: string, gate: string | undefined): boolean => a
 // apart by consentIn. A part's place in the turn is read too (C17): an act verb of the gate's own class inside the place,
 // refused by the turn's own clause around it ('don't push it yet'), makes it no place - a quote cut out of a refusal is not
 // the user's yes. The turn has no cap and no foreign-letter check: those stay on the quote.
-export function quoteTyped(ctx: UngatedCommitContext, quote: string, scan: Pick<Scan, 'typedRaw' | 'answers'>, gate: string | undefined): boolean {
+// `waiver`: the quote skips a check and is no consent for an act, so every answer a person gave is read.
+export function quoteTyped(ctx: UngatedCommitContext, quote: string, scan: Pick<Scan, 'typedRaw' | 'answers'>, gate: string | undefined, waiver = false): boolean {
   const parts = straightText(quote).split(ELLIPSIS_GAP).map(matchKey).filter(Boolean);
   if (!parts.length) return false;
   const places = parts.map(partPlace);
   // words typed into an ask count only where openAnswer takes them, each question's answer a turn of its own
-  const turns = [...scan.typedRaw.map((t) => t.text), ...scan.answers.filter((a) => a.user).flatMap((a) => openAnswer(ctx, a, gate).texts)];
+  const turns = [...scan.typedRaw.map((t) => t.text), ...scan.answers.filter((a) => a.user).flatMap((a) => (waiver ? [a.text] : openAnswer(ctx, a, gate).texts))];
   // an approval in words stands or falls by the whole message, never by the words cut out of it
   const own = wordsOnly(quote, gate);
   return turns.some((text) => (!own || allowsAct(text, gate)) && turnHolds(ctx, turnView(text, gate), places));

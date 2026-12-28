@@ -13,14 +13,14 @@ import { isLink, madeBy, realOf, replayed, within } from './run-made-rows.mts';
 import type { GitIn, GuardPayload, Lost, Made, Run, Span, TreeLoss } from './run-made-types.mts';
 import { runOf } from './run-messages.mts';
 
-function alwaysAsks(file: string): boolean
+export function alwaysAsks(file: string): boolean
 {
     const posix = file.replace(/\\/g, '/');
     const name = posix.slice(posix.lastIndexOf('/') + 1);
     return ALWAYS_ASK_RE.test(posix) || CREDENTIAL_NAME_RE.test(name) || isSecretName(posix);
 }
 
-const startsSomething = (file: string): boolean =>
+export const startsSomething = (file: string): boolean =>
 {
     const posix = file.replace(/\\/g, '/');
     return TREE_ALWAYS_ASK_RE.test(posix) || HOME_STARTS_RE.test(posix);
@@ -166,6 +166,24 @@ export function runMadeWrite(payload: GuardPayload, abs: string): boolean
         if (real === null || alwaysAsks(abs) || alwaysAsks(real) || !fileToolCall(payload)) return false;
         const run = runOf(payload, 'guard-cross-project-write', RUN_MADE_OFF, 'run-made');
         return run !== null && runsWrite(run, abs, real, payload.tool_use_id, gitUntil(Date.now() + DEADLINE_MS));
+    }
+    catch { return false; }
+}
+
+// Whether a delete of this file loses the run's own work alone: its Write created the file after the user's newest message,
+// and the file holds what the run's calls left, to the character. Never a folder, never a seat's. Never throws.
+export function runMadeDelete(payload: GuardPayload, abs: string): boolean
+{
+    try
+    {
+        const real = isLink(abs) ? null : realOf(abs);
+        if (real === null || !fs.lstatSync(real).isFile() || [abs, real].some((file) => alwaysAsks(file) || startsSomething(file))) return false;
+        const run = runOf(payload, 'guard-cross-project-write', RUN_MADE_OFF, 'run-made');
+        if (!run || run.held) return false;
+        const made = madeBy(run.rows([path.basename(real)]), payload.tool_use_id);
+        const wrote = made.wrote.get(real);
+        if (!made.created.has(real) || !wrote || !newer(wrote, run.seenAt, run.seenPlace) || !inSpan(real, wrote)) return false;
+        return onlyTheRuns(real, made, null, gitUntil(Date.now() + DEADLINE_MS), () => true, run.seenAt, run.seenPlace);
     }
     catch { return false; }
 }

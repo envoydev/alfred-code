@@ -204,7 +204,8 @@ export function gitWrites(command: string, cwd: string, at?: { dir?: string | nu
   // release - `gh pr merge` and `glab mr create` alike. An unknown forge call is held too: it may be one of them.
   try {
     for (const r of forge.classifyCommand(read.command, cwd, { parsed: read.parsed }))
-      if (forge.PREF_HOLD.has(r.concept)) return true;
+      // a config the command itself has still to write is most often a download's; the commit gate judges that call
+      if (forge.PREF_HOLD.has(r.concept) && !r.isUnmade) return true;
   } catch { /* no classifier: the git calls above decide */ }
   return false;
 }

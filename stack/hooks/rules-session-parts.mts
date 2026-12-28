@@ -64,7 +64,8 @@ function cut(r: Rule, lead: number): { rel: string; text: string }[]
     return chunks;
 }
 
-const unsentLine = (unsent: Set<string>, limit: number) => `Not sent - past part ${limit}: ${[...unsent].sort().join(', ')}`;
+// The one part of a Claude start drops whole rules, so its line says to read them; Cursor's five-part line stays as it was.
+const unsentLine = (unsent: Set<string>, limit: number) => `Not sent - past part ${limit}: ${[...unsent].sort().join(', ')}${limit === 1 ? ' - read each of these files now, their rules bind too' : ''}`;
 const cutLine = (rels: Set<string>, limit: number) => `Cut off at part ${limit}: ${[...rels].sort().join(', ')} - read the rest in the file`;
 
 // The first `limit` parts, every rule left out of them whole (`unsent`) and every rule of which they hold only a part (`cut`).

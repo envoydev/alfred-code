@@ -1744,7 +1744,7 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   const dir = scratchRepo();
   // the edits came before the 09:10 review these rows date, so the review saw them (the freshness check, 2026-10-22)
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Commit the fix now?', options: [{ label: 'Commit (Recommended)' }, { label: 'Hold' }] }], answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
   const review = (ts: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
   const early = writeTranscript(dir, 'ask-first', [answer('2026-10-10T09:17:02Z'), review('2026-10-10T09:25:41Z'), resultRow('2026-10-10T09:28:00Z')]);
   const late = writeTranscript(dir, 'review-first', [review('2026-10-10T09:10:00Z'), resultRow('2026-10-10T09:12:00Z'), answer('2026-10-10T09:17:02Z')]);
@@ -1811,7 +1811,7 @@ test('H3: a commit-and-push whose PUSH-GATE answered: pick came before the first
   fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
   for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
   const head = headOf(dir);
-  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Push the fix now?', options: [{ label: 'Push now (Recommended)' }, { label: 'Hold' }] }], answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
   const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
   // the transcript first: a receipt written before the session began is absent
   const tp = writeTranscript(dir, 'pick-before-review', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
@@ -1835,7 +1835,7 @@ function pushAlonePick(pickAfterReview: boolean, commitAfterPick = false) {
   spawnSync('git', ['-C', dir, 'commit', '-qm', 'second'], { encoding: 'utf8', env: { ...process.env, ...(commitAfterPick ? {} : { GIT_COMMITTER_DATE: '2026-10-09T00:00:00Z' }) } });
   for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
   const head = headOf(dir);
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Push the fix now?', options: [{ label: 'Push now (Recommended)' }, { label: 'Hold' }] }], answers: { 'Push the fix now?': 'Push now (Recommended)' } } });
   const review = (ts: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
   const rows = pickAfterReview
     ? [review('2026-10-10T09:17:02Z'), resultRow('2026-10-10T09:18:00Z'), answer('2026-10-10T09:25:41Z')]
@@ -1869,14 +1869,15 @@ test('P2: a commit-and-push still asks for a file changed after the pick, though
 });
 
 // P2 round 1: a push sends its own sources, not HEAD. `main` (HEAD) holds one unpushed commit made BEFORE the pick; `feat` holds one made AFTER it.
-function branchPick() {
+// The question says what a push that does more than send one branch needs said ('push all', 'tags'): without it the pick is no word.
+function branchPick(question = 'Push the fix now?') {
   const { dir, git } = pushRepo();
   const at = (date: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: date } });
   fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); at('2026-10-09T00:00:00Z', 'commit', '-qm', 'old');
   git('switch', '-qc', 'feat');
   fs.writeFileSync(path.join(dir, 'f.txt'), 'fix\n'); git('add', '-A'); git('commit', '-qm', 'review fix after the pick');
   git('switch', '-q', 'main');
-  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question, options: [{ label: 'Push now (Recommended)' }, { label: 'Hold' }] }], answers: { [question]: 'Push now (Recommended)' } } };
   const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
   const tp = writeTranscript(dir, 'branch-pick', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
   writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
@@ -1891,7 +1892,7 @@ test('P2 round 1: a push of a named branch other than HEAD asks for that branch\
 });
 
 test('P2 round 1: git push --all asks for the post-pick commit of a branch that is not HEAD', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push all to origin?');
   const r = gateWith(dir, 'git push --all origin', { transcript_path: tp });
   assert.equal(r.status, 2, `the fix on feat ships with the push: ${r.stderr.slice(0, 300)}`);
   assert.match(r.stderr, /and f\.txt changed after it/);
@@ -1916,7 +1917,7 @@ test('P2 round 2: a pushed branch named like a top-level file is read as a revis
 });
 
 test('P2 round 2: a push of a tag whose commit was made after the pick asks, by name, by refs/tags/ and by --tags', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push the fix and the tags now?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push origin v1', 'git push origin refs/tags/v1', 'git push --tags', 'git push --tags origin']) {
     const r = gateWith(dir, command, { transcript_path: tp });
@@ -1927,24 +1928,26 @@ test('P2 round 2: a push of a tag whose commit was made after the pick asks, by 
 });
 
 test('P2 round 3: a push whose destination is a tag measures its source', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push the fix now, and delete x?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push origin v1:refs/tags/v1', 'git push origin feat:refs/tags/x', 'git push origin +feat:refs/tags/x']) {
     const r = gateWith(dir, command, { transcript_path: tp });
     assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
-    assert.match(r.stderr, /and f\.txt changed after it/, command);
+    // a pick opens no refspec with two different sides, so it is held before the measure
+    assert.match(r.stderr, /was not a yes to this push/, command);
   }
   assert.equal(gateWith(dir, 'git push origin :refs/tags/x', { transcript_path: tp }).status, 0, 'a colon with no source deletes: it sends no commit');
 });
 
 // Final fix wave I1: a push option's value read as the delete flag skipped the tag's measure.
 test('final fix wave I1: a push option whose value holds a d is no delete, so the tag is still measured', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Push the fix and the tags now, and delete v1?');
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
   for (const command of ['git push -o -d origin refs/tags/v1', 'git push -odraft origin v1:refs/tags/v1', 'git push --push-option=ci -o ci.skip origin refs/tags/v1']) {
     const r = gateWith(dir, command, { transcript_path: tp });
     assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
-    assert.match(r.stderr, /and f\.txt changed after it/, command);
+    // the two-sided refspec is held for the pick before the measure
+    assert.match(r.stderr, command.includes(':') ? /was not a yes to this push/ : /and f\.txt changed after it/, command);
   }
   for (const command of ['git push origin feat', 'git push -o -d origin feat', 'git push -odraft origin feat', 'git push -o ci.skip origin feat']) {
     const r = gateWith(dir, command, { transcript_path: tp });
@@ -1955,7 +1958,7 @@ test('final fix wave I1: a push option whose value holds a d is no delete, so th
 });
 
 test('P2 round 3: deleting a tag sends no commit, whether the tag is local or not', () => {
-  const { dir, tp } = branchPick();
+  const { dir, tp } = branchPick('Delete the tag v1 and push the fix now?');
   const gone = gateWith(dir, 'git push origin --delete refs/tags/v1', { transcript_path: tp });
   assert.equal(gone.status, 0, `no local tag: nothing to read, nothing sent: ${gone.stderr.slice(0, 300)}`);
   spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
@@ -1982,8 +1985,10 @@ test('P1: a push alone whose pick came after the review keeps its verdict', () =
 // HEAD and outside a repo. That throw ended the hook with exit 1, which does not block, so the publish ran ungated. The receipt is refused now.
 function unmeasuredPick(kind: 'orphan' | 'norepo') {
   const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), `p1-${kind}-`)));
+  // a merge in a repository written on the call needs it said
+  const question = kind === 'norepo' ? 'It lives in o/r. Publish now?' : 'Publish now?';
   if (kind === 'orphan') { spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' }); fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n'); }
-  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Publish now?': 'Publish now (Recommended)' } } };
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question, options: [{ label: 'Publish now (Recommended)' }, { label: 'Hold' }] }], answers: { [question]: 'Publish now (Recommended)' } } };
   const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
   const tp = writeTranscript(dir, 'unmeasured', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
   writeStateReceipt(dir, 'PUSH-GATE', pushReceipt('a'.repeat(40), { auth: 'answered: Publish now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
@@ -2068,7 +2073,7 @@ test('round 1 O-1: a first commit that names its paths is scanned for what it ad
 
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {
   const dir = scratchRepo();
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Commit the fix now?', options: [{ label: 'Commit (Recommended)' }, { label: 'Hold' }] }], answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
   const skill = (ts: string, name: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: name } }] } });
   const ours = ['review-code', 'review-security'].map((name) => [name, writeTranscript(dir, `ask-first-${name}`, [answer('2026-10-22T09:17:02Z'), skill('2026-10-22T09:25:41Z', name), resultRow('2026-10-22T09:28:00Z')])]);
   const builtin = writeTranscript(dir, 'ask-first-builtin', [answer('2026-10-22T09:17:02Z'), skill('2026-10-22T09:25:41Z', 'security-review')]);
@@ -2552,7 +2557,7 @@ test('a loop-quality unit covers what its own type reviewed, as of its own verdi
   // the ask that opens the run is answered before every verdict: it is judged against the call's start, the files against the verdict
   const ask = (minute: number) => [
     { type: 'assistant', timestamp: at(minute), message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Commit?', options: [{ label: 'Commit each unit', description: 'd' }, { label: 'Leave it to me', description: 'd' }] }] } }] } },
-    { type: 'user', timestamp: at(minute + 0.5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'User has answered your questions: "Commit?"="Commit each unit"' }] }, toolUseResult: { questions: [], answers: { 'Commit?': 'Commit each unit' } } }];
+    { type: 'user', timestamp: at(minute + 0.5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'User has answered your questions: "Commit?"="Commit each unit"' }] }, toolUseResult: { questions: [{ question: 'Commit?', options: [{ label: 'Commit each unit', description: 'd' }, { label: 'Leave it to me', description: 'd' }] }], answers: { 'Commit?': 'Commit each unit' } } }];
   const answered = { auth: 'answered: Commit each unit' };
   dir = world({ 'src/a.ts': 30 });
   tookRun(dir, 'q1', [[dir, 'c:done', at(60)]]);
@@ -3074,7 +3079,7 @@ test('audit 2026-10-10 C17: a refused consent quote names the option the user pi
   const { dir, git } = pushRepo();
   fs.writeFileSync(path.join(dir, 'b.txt'), forty()); git('add', '-A'); git('commit', '-qm', 'b');
   // the transcript first: a PUSH-GATE written before the session began is absent
-  const tp = writeTranscript(dir, 'picked', [{ type: 'user', timestamp: '2026-10-10T14:52:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Publish now?': 'Publish (Recommended)' } } }]);
+  const tp = writeTranscript(dir, 'picked', [{ type: 'user', timestamp: '2026-10-10T14:52:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Publish now?', options: [{ label: 'Publish (Recommended)' }, { label: 'Hold' }] }], answers: { 'Publish now?': 'Publish (Recommended)' } } }]);
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'authorized: "commit and oush to develop"' }));
   const r = gateWith(dir, 'git push', { transcript_path: tp });
   assert.equal(r.status, 2, 'a typo carries no publish verb (5e550064)');
@@ -3688,7 +3693,7 @@ test('review proof 3.12: the consent order keeps the start of a review a receipt
   const dir = scratchRepo();
   // edited after the 09:17 answer and before the 09:25 review: a pick with no edit after it stands (feedback 2026-12-07)
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T09:20:00Z'), new Date('2026-10-10T09:20:00Z'));
-  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { questions: [{ question: 'Commit the fix now?', options: [{ label: 'Commit (Recommended)' }, { label: 'Hold' }] }], answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
   const sk = (id: string, name: string, ts: string) => ({ ...cpSkill(id, name), timestamp: ts });
   const tail = [answer('2026-10-10T09:17:02Z'), sk('a', 'review-code', '2026-10-10T09:25:41Z'), cpBash('r', rpCmd()), cpResult('r', RP_WROTE)];
   const cases: Array<[string, Array<string | Row>, boolean]> = [

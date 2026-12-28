@@ -1,19 +1,182 @@
-// away-acts-files.mts - the data-file, query and scratch-discard rows of the away judge. A stub: every answer is a stop.
+// away-acts-files.mts - the query and scratch-discard rows of the away judge: a query gets the words to take out, and a discard
+// goes on where its whole repository is in the scratchpad. A data file has no row: it waits, as it does with a user there.
 // A flat hook module by contract (HOOK_MODULES).
 
-import type { AwayTools, AwayVerdict, Payload } from './away-acts-types.mts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PRESET_STOPS } from './away-acts-constants.mts';
+import {
+    DISCARD_BESIDE, DISCARD_BESIDE_GIT, DISCARD_COUNTED, DISCARD_FLAGS, DISCARD_GIT_WRITES, DISCARD_GLOBALS_OK, DISCARD_VERBS, wayQuery,
+} from './away-acts-files-constants.mts';
+import { absOf } from './away-acts-lands.mts';
+import { partsOf } from './away-acts-parts.mts';
+import { inScratch } from './away-acts-places.mts';
+import { STREAMS, SYSTEM_DIRS } from './away-acts-reads-constants.mts';
+import { saidNo } from './away-acts-tools.mts';
+import type { AwayTools, AwayVerdict, Part, Payload } from './away-acts-types.mts';
 
-const notJudged = (): AwayVerdict => ({ answer: 'stop', why: 'not judged' });
+const PASS: AwayVerdict = { answer: 'pass' };
+const stop = (why: string): AwayVerdict => ({ answer: 'stop', why });
 
-export function dataFile(_file: string, _asked: { offset?: number; limit?: number }, _tools: AwayTools): AwayVerdict
+export function queryWay(tokens: string[]): AwayVerdict
 {
-    return notJudged();
+    return { answer: 'way', way: wayQuery(tokens) };
 }
-export function queryWay(_tokens: string[]): AwayVerdict
+
+interface Git { verb: string; args: string[]; globals: string[]; dir: string }
+// A `git` part cut at its verb; `dir` is where `-C` takes it.
+function gitOf(part: Part): Git | null
 {
-    return notJudged();
+    if (part.name !== 'git' || (part.rawName !== 'git' && !SYSTEM_DIRS.some((folder) => part.rawName === `${folder}/git`))) return null;
+    const globals: string[] = [];
+    let dir = part.cwd;
+    let at = 0;
+    for (; at < part.argv.length && (part.argv[at] as string).startsWith('-'); at += 1)
+    {
+        const word = part.argv[at] as string;
+        globals.push(word);
+        if (!['-C', '-c', '--git-dir', '--work-tree', '--exec-path', '--namespace'].includes(word)) continue;
+        at += 1;
+        // Where the system takes the path, through each link in front of a `..`; a path that cannot be read throws.
+        if (word === '-C') dir = fs.realpathSync.native(absOf(part.argv[at] ?? '', dir));
+    }
+    return { verb: part.argv[at] ?? '', args: part.argv.slice(at + 1), globals, dir };
 }
-export function scratchDiscard(_d: { cwds: string[]; calls: string[][]; whole: boolean; payload: Payload }, _tools: AwayTools): AwayVerdict
+
+const flat = (parts: readonly Part[]): Part[] => parts.flatMap((part) => [...flat(part.inner), part]);
+
+// Whether a part changes no file.
+const changesNothing = (part: Part): boolean =>
 {
-    return notJudged();
+    const git = gitOf(part);
+    if (git) return DISCARD_BESIDE_GIT.includes(git.verb) && git.globals.every((word) => DISCARD_GLOBALS_OK.includes(word)) && !git.args.some((word) => DISCARD_GIT_WRITES.test(word));
+    return DISCARD_BESIDE.includes(part.name) && (part.rawName === part.name || SYSTEM_DIRS.some((folder) => part.rawName === `${folder}/${part.name}`));
+};
+
+export const countedVerb = (verb: string): boolean => DISCARD_COUNTED.includes(verb);
+
+// The discards of a command read in full, each with its folder; null where one is looped or unread, where another reader
+// counted a different number of them, or where another command of the text is not one that is known to change no file.
+export function discardsRead(command: string, cwd: string, counted: number): { dirs: string[]; calls: string[][] } | null
+{
+    try
+    {
+        const read = partsOf(command, cwd);
+        if (!read) return null;
+        const parts = flat(read);
+        // A command a variable names is not known by the text.
+        if (parts.some((part) => part.variable)) return null;
+        const found = parts.flatMap((part) =>
+        {
+            const git = gitOf(part);
+            return git && DISCARD_COUNTED.includes(git.verb) ? [{ part, git }] : [];
+        });
+        if (!found.length || found.length !== counted) return null;
+        for (const { part, git } of found)
+        {
+            if (part.looped || !DISCARD_VERBS.includes(git.verb) || !git.globals.every((word) => DISCARD_GLOBALS_OK.includes(word))) return null;
+            if (part.argv.some((word) => word.includes('\0'))) return null;
+        }
+        const discards = new Set(found.map(({ part }) => part));
+        if (parts.some((part) => part.redirects.some((r) => !r.reads && !STREAMS.includes(r.target)) || (!discards.has(part) && !changesNothing(part)))) return null;
+        return { dirs: found.map(({ git }) => git.dir), calls: found.map(({ git }) => [git.verb, ...git.args]) };
+    }
+    catch { return null; }
+}
+
+// One call by its verb's flags and what each verb may name.
+function callStops(argv: readonly string[], cwds: readonly string[], tools: AwayTools): string | null
+{
+    const [verb = '', ...rest] = argv;
+    const flags = DISCARD_FLAGS[verb];
+    if (!DISCARD_VERBS.includes(verb) || !flags) return `git ${verb} is no discard`;
+    const at = rest.indexOf('--');
+    const head = at < 0 ? rest : rest.slice(0, at);
+    const options = head.filter((word) => word.startsWith('-'));
+    const words = head.filter((word) => !word.startsWith('-'));
+    const off = options.find((word) => !flags.test(word));
+    if (off) return `${off} is not on the list`;
+    // `-ff` is off the list already; two words of one `f` each are the same thing.
+    if (verb === 'clean' && options.filter((word) => word === '--force' || /^-[a-zA-Z]*f/.test(word)).length > 1) return 'f twice';
+    if (verb === 'reset' && words.some((word) => word !== 'HEAD')) return 'a reset to another commit';
+    if (verb !== 'checkout') return null;
+    if (options.includes('--detach')) return at >= 0 || words.length > 1 ? 'a detach with paths' : null;
+    if (at < 0 && !words.length) return 'a checkout that names nothing';
+    // Without `--`, a word is a path only where it is a file git does not read as a commit.
+    for (const word of words)
+    {
+        for (const cwd of cwds)
+        {
+            if (!fs.statSync(absOf(word, cwd)).isFile()) return `${word} is no file`;
+            let rev = true;
+            try { tools.git(cwd, ['rev-parse', '--verify', '--quiet', `${word}^{commit}`]); }
+            catch (error) { rev = !saidNo(error); }
+            if (rev) return `${word} is a commit`;
+        }
+    }
+    return null;
+}
+
+// A linked worktree's own folder, which names this tree's `.git` back.
+const ownWorktree = (gitDir: string, top: string): boolean =>
+{
+    try
+    {
+        const named = fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').replace(/\r?\n$/, '');
+        return path.basename(named) === '.git' && !named.includes('\n') && fs.realpathSync.native(path.dirname(named)) === fs.realpathSync.native(top);
+    }
+    catch { return false; }
+};
+
+// Why a discard in this folder reaches past the scratchpad, else null.
+function placeStops(cwd: string, overwrites: boolean, payload: Payload, tools: AwayTools): string | null
+{
+    const top = tools.git(cwd, ['rev-parse', '--show-toplevel']).trim();
+    if (!inScratch(payload, top)) return 'a tree outside the scratchpad';
+    const gitDir = tools.git(cwd, ['rev-parse', '--absolute-git-dir']).trim();
+    if (!inScratch(payload, gitDir) && !ownWorktree(gitDir, top)) return 'a repository outside the scratchpad';
+    // git follows a link as it writes its index.
+    for (const name of ['index', 'HEAD'])
+    {
+        try { if (fs.lstatSync(path.join(gitDir, name)).isSymbolicLink()) return `${name} is a link`; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    }
+    // With a submodule a discard reaches its work tree and repository too, which nothing here has looked at.
+    if (tools.git(top, ['ls-files', '-s', '-z']).split('\0').some((row) => row.startsWith('160000 '))) return 'a submodule';
+    let recurses = '';
+    try { recurses = tools.git(cwd, ['config', '--type=bool', '--get-all', 'submodule.recurse']); }
+    catch (error) { saidNo(error); }
+    if (recurses.split('\n').some((value) => value && value !== 'false')) return 'submodule.recurse is set';
+    if (!overwrites) return null;
+    // A file with a second name may be a file of the project.
+    for (const name of tools.git(top, ['ls-files', '-z']).split('\0').filter(Boolean))
+    {
+        if (tools.left() <= 0) return 'no time left to look';
+        try { const stat = fs.lstatSync(path.join(top, name)); if (stat.isFile() && stat.nlink > 1) return `${name} has a second name`; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    }
+    return null;
+}
+
+export function scratchDiscard(d: { cwds: string[]; calls: string[][]; whole: boolean; payload: Payload }, tools: AwayTools): AwayVerdict
+{
+    try
+    {
+        if (!d.whole || !d.calls.length || !d.cwds.length) return stop('a command not read in full');
+        if (Object.keys(process.env).some((name) => /^GIT_/i.test(name) && PRESET_STOPS.test(name))) return stop('the environment names another repository');
+        const cwds = [...new Set(d.cwds)];
+        for (const call of d.calls)
+        {
+            const why = callStops(call, cwds, tools);
+            if (why) return stop(why);
+        }
+        const overwrites = d.calls.some((call) => call[0] !== 'clean');
+        for (const cwd of cwds)
+        {
+            const why = placeStops(cwd, overwrites, d.payload, tools);
+            if (why) return stop(why);
+        }
+        return PASS;
+    }
+    catch (error) { return stop(error instanceof Error ? error.message : 'a throw'); }
 }

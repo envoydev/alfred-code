@@ -87,8 +87,9 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/shell-guards.js"
             ],
-            "timeout": 110,
-            "onFailure": "block"
+            "timeout": 220,
+            "onFailure": "block",
+            "statusMessage": "Checking the command"
           }
         ]
       },
@@ -101,8 +102,9 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/file-guards.js"
             ],
-            "timeout": 100,
-            "onFailure": "block"
+            "timeout": 200,
+            "onFailure": "block",
+            "statusMessage": "Checking the file call"
           }
         ]
       },

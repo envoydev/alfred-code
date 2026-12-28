@@ -15,6 +15,7 @@ export type Prelude = typeof import('./hook-prelude.mts');
 export type Ctx = { prelude: Prelude, payload: Payload, root: string };
 // What the judges read of the prelude: the part switch and the mode a block gets. The ledger and the verdict take the whole Ctx.
 export type JudgeCtx = Omit<Ctx, 'prelude'> & { prelude: Pick<Prelude, 'partOff' | 'guardMode'> };
-export type Outcome = { mode: 'ask' | 'deny', text: string, branch: string, base: string, counts: Record<string, number> }
+// `tokens` is what a query holds of this project: it opens the judge of a harmless act.
+export type Outcome = { mode: 'ask' | 'deny', text: string, branch: string, base: string, counts: Record<string, number>, tokens?: string[] | undefined }
   | { mode: 'unjudged', branch: string, base: string, counts: Record<string, number> };
 export type DumpFacts = { base?: unknown, ext?: unknown, bytes: number, tracked: boolean, head?: unknown };

@@ -53,6 +53,59 @@ test('carriedScripts: an everyday call on a list read in part is not left unread
   }
 });
 
+// `pnpm -r` runs the script in every package pnpm reads, so a flow list and a `**` of any depth are read for it too:
+// a member's destructive `clean` passed unjudged. Nothing new is left unread, so `-r build` and `-r test` pass as before.
+test('carriedScripts: pnpm -r reads each member of a flow list and of a deep **', () => {
+  const member = JSON.stringify({ name: 'web', scripts: { clean: 'echo member' } });
+  for (const [name, text] of Object.entries({ flow: "packages: ['packages/*']\n", deeper: "packages:\n  - '**'\n" })) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-every-'));
+    const files = { 'package.json': JSON.stringify({ name: 'root' }), 'pnpm-workspace.yaml': text, 'packages/web/package.json': member, 'packages/web/src/lib/deep/x.js': 'x', 'node_modules/dep/package.json': member.replace('member', 'dep') };
+    for (const [rel, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), body); }
+    const run = shell.newRun();
+    assert.deepStrictEqual(shell.carriedScripts('pnpm -r run clean', { cwd: dir, files: true, run }).map((s) => s.text), ['echo member'], name);
+    for (const command of ['pnpm -r build', 'pnpm -r test']) shell.carriedScripts(command, { cwd: dir, files: true, run });
+    assert.deepStrictEqual(run.unread, [], name);
+  }
+});
+
+test('carriedScripts: pnpm -r reads a list with comments, and judges what exec runs', () => {
+  const member = JSON.stringify({ name: 'web', scripts: { clean: 'echo member' } });
+  const lists = ["packages:\n  # the apps\n  - 'packages/*'\n", "packages:\n\n  - 'packages/*'\n", "packages:\n  - 'packages/*' # the apps\n", "packages:\n  - 'tools'\n  # more\n  - 'packages/*'\n"];
+  for (const text of lists) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'pkg-noted-'));
+    for (const [rel, body] of Object.entries({ 'package.json': JSON.stringify({ name: 'root' }), 'pnpm-workspace.yaml': text, 'packages/web/package.json': member })) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), body);
+    }
+    const texts = (command: string) => shell.carriedScripts(command, { cwd: dir, files: true, run: shell.newRun() }).map((s) => s.text);
+    assert.deepStrictEqual(texts('pnpm -r run clean'), ['echo member'], text);
+    assert.deepStrictEqual(texts('pnpm -r exec git reset --hard'), ["'git' 'reset' '--hard'"]);
+    assert.deepStrictEqual(texts('pnpm --recursive exec --parallel -- eslint .'), ["'eslint' '.'"]);
+    assert.deepStrictEqual(texts("pnpm -r exec -c 'git reset --hard'"), ['git reset --hard']);
+    assert.deepStrictEqual(texts('pnpm -r exec'), []);
+    assert.deepStrictEqual(texts('pnpm exec -r git reset --hard'), ["'git' 'reset' '--hard'"]);
+    assert.deepStrictEqual(texts('pnpm --filter web exec git reset --hard'), ["'git' 'reset' '--hard'"]);
+  }
+});
+
+// The `**` walk listed every file to learn it was no folder: 1,500 folders of 12 files took 5.5 s.
+test('carriedScripts: the ** walk reads each folder once, and no file', (t) => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'pkg-walk-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'root' }));
+  fs.writeFileSync(path.join(dir, 'pnpm-workspace.yaml'), "packages:\n  - '**'\n  - 'packages/**'\n");
+  for (let i = 0; i < 20; i++) {
+    const folder = path.join(dir, 'packages', `p${i}`);
+    fs.mkdirSync(folder, { recursive: true });
+    for (let f = 0; f < 10; f++) fs.writeFileSync(path.join(folder, `f${f}.js`), 'x');
+  }
+  fs.writeFileSync(path.join(dir, 'packages', 'p7', 'package.json'), JSON.stringify({ name: 'p7', scripts: { clean: 'echo member' } }));
+  fs.symlinkSync(path.join(dir, 'packages', 'p7'), path.join(dir, 'linked'), 'junction');
+  const read = t.mock.method(fs, 'readdirSync');
+  const texts = shell.carriedScripts('pnpm -r run clean', { cwd: dir, files: true, run: shell.newRun() }).map((s) => s.text);
+  assert.deepStrictEqual(texts, ['echo member', 'echo member'], 'the member and the link to it');
+  assert.ok(read.mock.callCount() <= 30, `${read.mock.callCount()} reads`);
+});
+
 // Audit 2026-12-25 B6-6: the packages a pnpm pattern can name are read, and so is a call from inside one of them.
 test('carriedScripts: a workspace pattern reads the script of each package there is', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'pkg-pattern-'));

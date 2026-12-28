@@ -43,7 +43,8 @@ export interface WriteTarget { raw: string; index: number; what: string; verb: s
 export interface WritesOpts { landing?: boolean | undefined; finds?: boolean | undefined; nest?: number | undefined }
 export interface PsRow { out: string[]; values: string[]; at: number; before: string[]; what: string; extracts?: boolean }
 export interface GitCall { at: number; cmd: Cmd; cand: Cand; end: number | undefined; stop: number; sub: string | null; subAt: number; subRaw: string; subEnd: number; opaque: boolean; argv: string[]; args: Tok[]; dirs: string[]; config: string[]; configEnv: string[]; gitDir: string | null; workTree: string | null; via: string | null; xargs: boolean }
-export interface FlagValue { value: string | undefined; skip: number }
+// `name` is the full long option a word was read as; absent for a short flag.
+export interface FlagValue { value: string | undefined; skip: number; name?: string }
 export interface TarPlan { mode: string; archive: string | null; dirs: string[]; strip: number; renamed: boolean; absolute: boolean }
 export interface UnzipPlan { archive: string | null; dir: string | null; junk: boolean; extracts: boolean }
 export interface CopyPlan { sources: string[]; dest: string | null | undefined; intoDir: boolean; fileDest: boolean; recursive: boolean; parents: boolean; symbolic: boolean }
@@ -61,6 +62,7 @@ export interface PrintRead { text: string; odd: boolean }
 export interface PackageRead { dir: string; file: string; scripts: Record<string, unknown>; name?: unknown; workspaces?: string[] | { packages?: string[] }; unread?: undefined; why?: undefined }
 interface PackageUnread { dir: string; file: string; unread: true; why: string; scripts?: undefined; name?: undefined; workspaces?: undefined }
 export type PackageInfo = PackageRead | PackageUnread;
+export interface WorkspaceFolder { dir: string; isLink: boolean }
 export interface MakeRule { prereqs: string[]; recipe: string[] }
 interface MakefileRead { rules: Map<string, MakeRule>; vars: Map<string, string>; first: string | null; includesUnread: boolean; dir: string; path: string; unread?: undefined; why?: undefined }
 interface MakefileUnread { unread: true; path: string; why: string }

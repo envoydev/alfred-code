@@ -3,15 +3,17 @@
 import type { Call, Receipt, ReceiptWord, Scan } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { CONSENT_QUOTE_CAP, DELETE_ASK, FOREIGN_HINT, KEEP_PICK, KEPT_BRANCH, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS } from './guard-ungated-commit-consent-constants.mts';
+import { awayRefusal } from './guard-ungated-commit-away.mts';
+import { AWAY_WORDS } from './guard-ungated-commit-away-constants.mts';
 import { allowsAct, consentIn, foreignQuote, matchKey } from './guard-ungated-commit-consent.mts';
 import { ANSWERED_WORDS, DELETE_FLAG, DELETE_PUSH_FLAG, ENGLISH_ACT, HEAD, MADE_PR, OPTION_NUMBER, ORIGIN_REFS, PENDING, PICK_ROUTE_FILE, PLAIN_REF, PUSH_GATE, QUOTE_MARKS, SHOWN_QUOTE } from './guard-ungated-commit-gate-constants.mts';
-import { typedElsewhere } from './guard-ungated-commit-free.mts';
+import { heldAnswer } from './guard-ungated-commit-free.mts';
 import { deletionAlone } from './guard-ungated-commit-shape.mts';
 import { readGitText } from './guard-ungated-commit-git.mts';
 import { changedSince } from './guard-ungated-commit-late.mts';
 import { cutFromConsent, quoteTakenBack } from './guard-ungated-commit-newest-word.mts';
 import { pickRouteLoads } from './guard-ungated-commit-pick-route.mts';
-import { answerHint, answeredWaiver, isOwnOptionLabel, noAskProblem, pickedAt } from './guard-ungated-commit-picks.mts';
+import { answerHint, answeredWaiver, isOwnOptionLabel, labelKey, noAskProblem, pickedAt } from './guard-ungated-commit-picks.mts';
 import { quoteTyped, wordsOnly } from './guard-ungated-commit-quote.mts';
 import { receiptRoute } from './guard-ungated-commit-receipts.mts';
 import { transcriptScan } from './guard-ungated-commit-scan.mts';
@@ -24,12 +26,12 @@ function quotedOf(line: string | null): string | null {
 }
 
 const shownQuote = (words: string): string => JSON.stringify(words).slice(0, SHOWN_QUOTE);
-const userTyped = (ctx: UngatedCommitContext, receipt: Receipt, quote: string): boolean => quoteTyped(ctx, quote, transcriptScan(ctx), receipt.gate);
+const userTyped = (ctx: UngatedCommitContext, receipt: Receipt, quote: string, waiver = false): boolean => quoteTyped(ctx, quote, transcriptScan(ctx), receipt.gate, waiver);
 
 // The user's waiver of what one line records, one test for the format and the findings: their own quoted English waiver, or the label they picked.
 export function lineWaived(ctx: UngatedCommitContext, receipt: Receipt, line: string | null): boolean {
   const quote = quotedOf(line);
-  if (quote) return WAIVER_WORDS.test(quote) && !foreignQuote(quote) && !isOwnOptionLabel(ctx, quote) && userTyped(ctx, receipt, quote);
+  if (quote) return WAIVER_WORDS.test(quote) && !foreignQuote(quote) && !isOwnOptionLabel(ctx, quote) && userTyped(ctx, receipt, quote, true);
   const picked = answeredWaiver(ctx, line);
   return picked !== null && !picked.problem;
 }
@@ -50,7 +52,7 @@ export function judgeWaiver(ctx: UngatedCommitContext, receipt: Receipt): Receip
   // (habits-commit-checkpoint), and an option label this run wrote is the model's sentence, not the user's.
   else if (!WAIVER_WORDS.test(quote)) problem = `the WAIVED quote (${shownQuote(quote)}) waives nothing - a waiver is the user's own words skipping the review ('skip the review', 'just push', 'commit it without the check'); an instruction to commit is no waiver`;
   else if (isOwnOptionLabel(ctx, quote)) problem = 'the WAIVED quote is character-identical to an option label THIS run wrote - that is the model\'s sentence, not the user\'s waiver';
-  else if (!userTyped(ctx, receipt, quote)) problem = `the WAIVED quote was not found in the user's messages (${shownQuote(quote)}) - quote the user's own words as typed, or ask and write \`WAIVED - answered: <the label they picked>\``;
+  else if (!userTyped(ctx, receipt, quote, true)) problem = `the WAIVED quote was not found in the user's messages (${shownQuote(quote)}) - quote the user's own words as typed, or ask and write \`WAIVED - answered: <the label they picked>\``;
   // O9 (burn-down 2026-11-04): a session whose reviews ran unseen went round the waiver words alone; name the route.
   const unseen = problem && receipt.forCommit ? transcriptScan(ctx).unprovenFindings : [];
   if (problem && unseen.length) problem += `. ${unseen.join(', ')} ran in this session but no result line reached the transcript - print ${unseen.length > 1 ? 'each report' : 'its report'} as text, or ${receiptRoute(unseen.length)}`;
@@ -138,6 +140,7 @@ function deletionAsked(ctx: UngatedCommitContext, quote: string): 'yes' | 'name'
 // Why the authorized: quote is no consent to this act, or null where it is.
 function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string): string | null {
   const { gate, forPush } = receipt;
+  if (!forPush && AWAY_WORDS.test(quote)) return awayRefusal(ctx, shownQuote(quote));
   const deletion = forPush ? deletionAsked(ctx, quote) : 'no';
   if (deletion === 'yes') return null;
   if (deletion === 'name') return `the authorized: quote (${shownQuote(quote)}) does not say which branch - origin holds more than one it could mean, so ask the user to name the branch`;
@@ -156,7 +159,9 @@ function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string
     return `the authorized: quote is character-identical to an option label THIS run wrote - that is the model's sentence, not the user's. Consent given by picking an option is spelled \`answered: <the chosen label>\` instead${answerHint(ctx)}`;
   }
   if (!userTyped(ctx, receipt, quote)) {
-    if (typedElsewhere(ctx, transcriptScan(ctx).answers, gate, (text) => quoteTyped(ctx, quote, { typedRaw: [{ text, ts: 0 }], answers: [] }, gate))) return `the authorized: quote (${shownQuote(quote)}) is the user's answer to a question that did not ask about this act - ask with AskUserQuestion whether to ${forPush ? 'push' : 'commit'}, then write \`answered: <the chosen label>\``;
+    const held = heldAnswer(ctx, transcriptScan(ctx).answers, gate, (q, open) => !open.texts.includes(q.answer)
+      && quoteTyped(ctx, quote, { typedRaw: [{ text: q.answer, ts: 0 }], answers: [] }, gate));
+    if (held !== null) return `the authorized: quote (${shownQuote(quote)}) is the user's answer to a question that did not ask about this act - ${held || `ask with AskUserQuestion whether to ${forPush ? 'push' : 'commit'}, then write \`answered: <the chosen label>\``}${held ? ' Then write `answered: <the chosen label>`.' : ''}`;
     if (cutApproval(transcriptScan(ctx), quote, gate)) return `the authorized: quote (${shownQuote(quote)}) is cut from a longer message - words like these approve the act only as the whole message, and this one does not: ask the user with AskUserQuestion, then write \`answered: <the chosen label>\``;
     const only = typedStart(transcriptScan(ctx), quote);
     // the advice names a quote only where that quote would pass here
@@ -205,7 +210,12 @@ function pickRefusal(ctx: UngatedCommitContext, receipt: Receipt, label: string)
     // A label in another language names no act the reader knows ('Jetzt committen'): the cause and the way out are said.
     const english = ENGLISH_ACT.test(label) && !foreignQuote(label) ? ''
       : ` - the gate reads English only, so put an English act word in the label, in Latin letters alone, as in '${act === 'push' ? 'Push now - Jetzt pushen' : 'Commit now - Jetzt committen'}'`;
-    return takenBack ? `${picked} was taken back by a newer answer or message of the user - ask again before the ${act}`
+    if (takenBack) return `${picked} was taken back by a newer answer or message of the user - ask again before the ${act}`;
+    const want = labelKey(label);
+    // a pick that is no yes ('Hold') is held for that alone: nothing to ask again
+    const held = !consentIn(label, receipt.gate) ? null
+      : heldAnswer(ctx, transcriptScan(ctx).answers, receipt.gate, (q, open) => q.picked.includes(q.answer) && labelKey(q.answer) === want && !open.labels.includes(want));
+    return held ? `${picked} was not a yes to this ${act} - ${held}`
       : `${picked} was not a yes to this ${act} - ask again with an option that names the ${act}, or quote the user's typed words${english}`;
   }
   return changedBehindPick(ctx, receipt, label, at);

@@ -198,8 +198,10 @@ export const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;
 // Cursor spells the event `postToolUse` (ruling 15)
 export const eventIs = (p: Payload, name: string) => { const e = String(p.hook_event_name || ''); return e.charAt(0).toUpperCase() + e.slice(1) === name; };
-// Observation of names, never a parse: script strings are included, and the 201st fragment is not read.
-export const pathFragments = (command: unknown) => String(command).split(/[\s"'`=:;|&<>(),]+/).filter((f) => /[/.~]/.test(f)).slice(0, 200);
+export const WITHHELD_UNSEEN = 'The command ran. Check the files it changed before you run it again. output withheld: a cd leads to a folder the guard cannot tell, and the project is too large to search for the file. Do not repeat the command for its output: print what you need alone, with the folder written out.';
+// Observation of names, never a parse: script strings are included. Each different word once, with no limit by count.
+export const commandNames = (command: unknown) => [...new Set(String(command).split(/[\s"'`=:;|&<>(),]+/))].filter(Boolean);
+export const pathFragments = (command: unknown) => commandNames(command).filter((f) => /[/.~]/.test(f));
 // What a print of one file would carry: [{ key, value }]. `every`: the command named the file.
 export function valuesOf(file: string, { every = false }: { every?: boolean } = {}): PrintedValue[] {
   const out: PrintedValue[] = [];

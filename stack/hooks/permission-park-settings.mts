@@ -1,7 +1,7 @@
 // What one settings scope holds that lets another answer a call: an ask rule, or a PreToolUse hook that is not the stack's own. Pure: the
 // effects file hands in each scope as it read it. A scope that is there and cannot be read or placed counts as holding one, so the
 // call is parked and never allowed past it.
-import { STACK_ENTRY_KEYS, STACK_HOOK_KEYS, STACK_PRETOOL_COMMANDS } from './permission-park-constants.mts';
+import { DISPATCHED_GUARDS, STACK_ENTRY_KEYS, STACK_HOOK_KEYS, STACK_PRETOOL_COMMANDS } from './permission-park-constants.mts';
 import type { SettingsSource } from './permission-park-types.mts';
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -85,14 +85,25 @@ function anyScope(sources: Array<SettingsSource | Record<string, unknown> | null
     catch { return true; }
 }
 
+// A command string the installer writes: a stack file's own, or a dispatcher's with one space before each of the stack's
+// guard names it runs. No other word, so nothing can follow or chain.
+function stackCommand(command: string): boolean
+{
+    if (STACK_PRETOOL_COMMANDS.includes(command)) return true;
+    const space = command.indexOf(' ');
+    const own = space < 0 ? undefined : DISPATCHED_GUARDS[command.slice(0, space)];
+    return !!own && command.slice(space + 1).split(' ').every((name) => own.includes(name));
+}
+
 // A hook object is the stack's own when its type is 'command', its keys are among the ones the installer writes (no `args`, no
-// `shell`, no other), its `command` equals a string the installer writes (whole command, arguments included), and its `timeout`,
-// `async` and `onFailure` hold the values' own types.
+// `shell`, no other), its `command` is one the installer writes (above), and its `timeout`, `async`, `onFailure` and
+// `statusMessage` hold the values' own types.
 function stackHook(h: unknown): boolean
 {
-    if (!isObject(h) || h.type !== 'command' || typeof h.command !== 'string' || !STACK_PRETOOL_COMMANDS.includes(h.command)) return false;
+    if (!isObject(h) || h.type !== 'command' || typeof h.command !== 'string' || !stackCommand(h.command)) return false;
     if (!Object.keys(h).every((k) => STACK_HOOK_KEYS.includes(k))) return false;
-    return (h.timeout === undefined || typeof h.timeout === 'number') && (h.async === undefined || h.async === true) && (h.onFailure === undefined || h.onFailure === 'block');
+    return (h.timeout === undefined || typeof h.timeout === 'number') && (h.async === undefined || h.async === true) && (h.onFailure === undefined || h.onFailure === 'block')
+        && (h.statusMessage === undefined || typeof h.statusMessage === 'string');
 }
 
 // An entry is the stack's own when it has only the keys the installer writes, lists at least one hook and every one is the stack's own

@@ -174,6 +174,18 @@ test('a long note, or many quoted texts, keep the time linear', () =>
         assert.ok(large < 4 * small + 2000, `${build.name}: ${small} ms for 100,000 characters, ${large} ms for 300,000`);
     }
 });
+// One git call with many quoted texts: a message test that reads the call again for each one takes the square of its length.
+test('a commit with very many quoted texts is judged in seconds', () =>
+{
+    for (const [head, unit] of [['git commit ', '-m "a;b" '], ['git commit ', '"a;b" '], ['git commit -m x ', '"a;b"']] as const)
+    {
+        const command = `${head}${unit.repeat(Math.floor(300_000 / unit.length))}`;
+        const from = Date.now();
+        assert.equal(judge(command), PASS, command.slice(0, 40));
+        const spent = Date.now() - from;
+        assert.ok(spent < 3000, `${head}${unit}: ${spent} ms for 300,000 characters`);
+    }
+});
 rows('a heredoc file with another ending, a start-up file behind a pipe or a step outside the set is read', 'deny', [
     doc('cat > docs/a.yaml'),
     doc('cat > package.json'),

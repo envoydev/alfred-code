@@ -148,8 +148,8 @@ export function leftoverHoldText(ctx: StopContractContext): string {
       } catch { return false; }
     });
     if (!untold.length) return '';
-    const { redactShapes } = loadPrelude();
-    return untold.map((s) => `This seat started a shell that still runs: ${s.id} - ${redactShapes(s.command).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, TOLD_COMMAND_CHARS)}.\n`).join('')
+    const { joinLines, redactShapes } = loadPrelude();
+    return untold.map((s) => `This seat started a shell that still runs: ${s.id} - ${joinLines(redactShapes(s.command)).slice(0, TOLD_COMMAND_CHARS)}.\n`).join('')
       + 'Stop it (TaskStop, or end its process), or name it in your report if it must stay up. Then hand back again.\n';
   } catch { return ''; }
 }

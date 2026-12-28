@@ -113,6 +113,27 @@ test('a member under a stamped root that lists it is told to update at that root
     assert.match(out.systemMessage, /library copies are from 1\.3\.0, the stack is 1\.4\.0 - run \/alfred-code:update in \.\. - it updates its members\./);
 });
 
+test('a member under a listing root is told that root on the seats-gone and moved lines too', () =>
+{
+    const listed = JSON.stringify({ role: 'root', children: ['proj'] });
+    const gone = fx({ stampText: `${stampOf('3.17.0')}seats-route: plugin\n`, stackVersion: '3.23.1' });
+    stampRootOf(gone, listed);
+    const goneLine = JSON.parse(runHook(gone)).systemMessage;
+    assert.match(goneLine, /no stack seat dispatches here until you run \/alfred-code:update in \.\. - it updates its members\./);
+    assert.strictEqual((goneLine.match(/\/alfred-code:update/g) || []).length, 1, goneLine);
+    const moved = fx({ stampVersion: '2.0.0', stackVersion: '2.1.0' });
+    stampRootOf(moved, listed);
+    assert.match(JSON.parse(runHook(moved)).systemMessage, /until \/alfred-code:update runs here the house skills .*: run \/alfred-code:update in \.\. now - it updates its members\./);
+});
+
+test('a root keeps the seats-gone and moved lines as they read', () =>
+{
+    const gone = JSON.parse(runHook(fx({ stampText: `${stampOf('3.17.0')}seats-route: plugin\n`, stackVersion: '3.23.1' }))).systemMessage;
+    assert.match(gone, /no stack seat dispatches here until you run \/alfred-code:update\./);
+    const moved = JSON.parse(runHook(fx({ stampVersion: '2.0.0', stackVersion: '2.1.0' }))).systemMessage;
+    assert.match(moved, /until \/alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run \/alfred-code:update now\./);
+});
+
 test('a member the workspace ignores is not sent to the root', () =>
 {
     const f = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });

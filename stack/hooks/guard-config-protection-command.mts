@@ -6,15 +6,16 @@
 // CONFIG-EDIT-ALLOW receipt that opened one - left in complexity stage 1 (B11): 0 fires in 442 sessions.
 // So `guard-config-protection` in the hooks off-list, and the old ALFRED_CODE_CONFIG_PROTECT=0, switch nothing off.
 import fs, { existsSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { docsRootEnv, reader, shell } from './guard-config-protection-base.mts';
-import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACTS, FS_WRITE_TOOL, HOOKS_OFF_KEY, LAYS_NOTHING, PRESENCE_DENY, PS_EXPANDS, SCRIPT_DEPTH, STORE_RE } from './guard-config-protection-constants.mts';
+import { AUTO_RUN_DENY, CLAUDE_DIR, COPY_FAMILY, CORE_PLUGIN, DOWNLOADS, EXTRACTS, FS_WRITE_TOOL, HOOKS_OFF_KEY, LAYS_NOTHING, PRESENCE_DENY, PS_EXPANDS, SCRIPT_DEPTH, STORE_RE, WATCHED_NAMES } from './guard-config-protection-constants.mts';
 import { expandArchiveAsUnzip, foldCase, real, sedApplied, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, ScanTarget, State } from './guard-config-protection-types.mts';
-import { copyLanded, extractLanded, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore } from './guard-config-protection-landed.mts';
+import { copyLanded, extractLanded, findOverGuards, guardOffFs, judgeLanded, landedAt, pluginCliOff, removedCore, robocopyMirror } from './guard-config-protection-landed.mts';
 import { AUTO_RUN_KEY, PRESENCE_KEY, allowAskLine, carriedState, fsPath, guardOffFile, isDirAt, judgeSwitch, merged, NOTHING_OFF, readOr, resolveIn, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, wholeState } from './guard-config-protection-switches.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
@@ -173,6 +174,23 @@ function onlyLaysNothing(command: string, cwd: string, depth = 0): boolean {
   if (scripts.unread?.length || (scripts.length && depth >= SCRIPT_DEPTH)) return false;
   return scripts.every((script) => onlyLaysNothing(script.text, script.cwd || cwd, depth + 1));
 }
+// A pathspec with magic or a glob, paths on stdin and `read-tree` reach the mode file in words this hook does not resolve. Where git tracks it, git says
+// whether the words name it, and what cannot be asked counts as named.
+function unnamedModeHit(sub: string, flags: string[], words: string[], folder: string): Hit | null {
+  const whole = sub === 'read-tree' || flags.some((a) => a === '--stdin' || a.startsWith('--pathspec-from-file'));
+  if (!whole && !words.some((w) => /^:|[*?[]/.test(w))) return null;
+  const file = settingsAt(path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.local));
+  if (!file || listTrust(file.abs) === 'untracked') return null;
+  if (!whole) {
+    try {
+      const named = execFileSync('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--full-name', '--', ...words], { cwd: folder, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      if (!/(?:^|[\n/])\.claude\/settings\.local\.json(?:\n|$)/.test(named)) return null;
+    } catch { /* git cannot say: the words count as naming it */ }
+  }
+  const held = stateOf(readOr(file.abs));
+  const hit = switchedOff(file, NOTHING_OFF, { ...NOTHING_OFF, autoRun: held.autoRun, presence: held.presence });
+  return hit && { ...hit, untracks: true };
+}
 // `exempt` answers for the top command, and the scripts it carries are judged with that one answer.
 function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProtectionState.CWD, depth = 0, exempt: () => boolean = () => onlyLaysNothing(command, cwd)): Hit | null {
   for (const call of reader().gitCalls(command)) {
@@ -182,7 +200,7 @@ function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProte
     const words = [...flags.filter((a) => !a.startsWith('-')), ...(cut < 0 ? [] : call.argv.slice(cut + 1))];
     // the verbs that take a path out of the index and leave the file: `rm --cached`, `restore --staged` (a short cluster may hold the S), `reset` with paths, `update-index`'s removals
     const leavesFile = (sub === 'rm' && flags.includes('--cached')) || (sub === 'restore' && flags.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a))) || sub === 'reset'
-      || (sub === 'update-index' && flags.some((a) => a === '--force-remove' || a === '--remove'));
+      || (sub === 'update-index' && flags.some((a) => a === '--force-remove' || a === '--remove')) || sub === 'read-tree';
     if (call.opaque || (sub !== 'mv' && !leavesFile)) continue;
     let dry = false; // the last of `-n` / `--dry-run` and `--no-dry-run` wins
     for (const flag of flags) { if (flag === '--no-dry-run') dry = false; else if (flag === '--dry-run' || /^-[A-Za-z]*n[A-Za-z]*$/.test(flag)) dry = true; }
@@ -195,11 +213,16 @@ function gitIndexHit(scan: Scan, command: string, cwd: string = guardConfigProte
       for (const l of copyLanded('mv', reader().copyPlan('mv', call.argv), resolveWord)) { const hit = judgeLanded(l, { how: 'a git mv' }); if (hit) return hit; }
       continue;
     }
+    const unnamed = unnamedModeHit(sub, flags, words, folder || cwd);
+    if (unnamed) return unnamed;
     for (const word of words) {
       for (const abs of sourcesOf(word, resolveWord) || []) {
         for (const l of landedAt(abs, abs)) {
           const file = settingsAt(l.at);
-          const hit = file && file.kind === 'variables' ? switchedOff(file, NOTHING_OFF, stateOf(readOr(file.abs))) : null;
+          const held = file ? stateOf(readOr(file.abs)) : NOTHING_OFF;
+          // the mode file's auto-run words count only while git does not track it, so untracking it lays them down
+          const laid = file?.kind === 'variables' ? held : file && path.basename(file.abs) === 'settings.local.json' ? { ...NOTHING_OFF, autoRun: held.autoRun, presence: held.presence } : null;
+          const hit = file && laid ? switchedOff(file, NOTHING_OFF, laid) : null;
           if (hit && (!exempt() || listTrust((file as { abs: string }).abs) !== 'untracked')) return { ...hit, untracks: true };
         }
       }
@@ -223,6 +246,8 @@ function guardOffShell(): Hit | null {
   try { carriedTexts = reader().carriedScripts(command, { cwd: guardConfigProtectionState.CWD }).map((sc) => sc.text); } catch { carriedTexts = []; }
   const cliOff = pluginCliOff([command, ...carriedTexts]);
   if (cliOff) return cliOff;
+  const mirrored = robocopyMirror(command, guardConfigProtectionState.CWD) || findOverGuards(command, guardConfigProtectionState.CWD);
+  if (mirrored) return mirrored;
   const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
   let carried: State | null = null;
   const carriedNow = () => (carried || (carried = carriedState(command, scan)));
@@ -245,6 +270,21 @@ function guardOffShell(): Hit | null {
     const a = foldCase(real(abs));
     return written.some((w) => w.index < step.index && (!step.argv || w.argv !== step.argv) && (w.at === a || under(w.at, a) !== null || under(a, w.at) !== null)) ? carriedNow() : null;
   };
+  // one shape makes the mode file's new text from its old one alone: a `jq` or `sed` filter with no option that reads only it, then a move back onto it
+  const made = /^\s*(?:jq|sed) (?:'([^'$]*)'|[\w.|]+) (\S*settings\.local\.json) > (\S+)(?: &&|;) (?:mv|cp) \3 \2\s*$/.exec(command);
+  const ownInput = !!made && !/ALFRED|AUTO_|\binputs?\b|(?<![.\w])env\b/.test(made[1] || '');
+  // The download program of the command each plain redirect stands on, read once for all of them.
+  let downloads: Map<number, string | undefined> | null = null;
+  const downloadAt = (at: number): string | undefined => {
+    if (!downloads) {
+      downloads = new Map();
+      for (const cmd of scan.cmds ?? []) {
+        const name = cmd.cands.map((cand) => cand.name.toLowerCase()).find((n) => DOWNLOADS.has(n));
+        for (const redir of cmd.redirs) if (!redir.op.includes('>>') && !downloads.has(redir.at)) downloads.set(redir.at, name);
+      }
+    }
+    return downloads.get(at);
+  };
   const done: Set<unknown> = new Set();
   for (const t of scan.targets) {
     const resolveWord = (word: string | undefined) => wordAt(scan, t, word);
@@ -256,7 +296,7 @@ function guardOffShell(): Hit | null {
       if (hit) return hit;
       continue;
     }
-    const ctx = { carried: writtenBefore(t), how: `a ${verb}` };
+    const ctx = { carried: writtenBefore(t), how: `a ${verb}`, ownInput };
     if (Array.isArray(t.argv) && (COPY_FAMILY.has(verb) || reader().PS_COPY.has(verb) || EXTRACTS.has(verb) || PS_EXPANDS.has(verb))) {
       if (done.has(t.argv)) continue; // one call names several targets: its plan is read once
       done.add(t.argv);
@@ -275,7 +315,7 @@ function guardOffShell(): Hit | null {
     if (!abs) continue;
     // `curl URL > f` is the same download as `curl -o f URL`: the program whose own output this redirect takes
     const fetched = verb !== '>' ? [verb].find((name) => DOWNLOADS.has(name))
-      : scan.cmds?.find((cmd) => cmd.redirs.some((redir) => redir.at === t.index && !redir.op.includes('>>')))?.cands.map((cand) => cand.name.toLowerCase()).find((name) => DOWNLOADS.has(name));
+      : downloadAt(t.index);
     if (fetched) {
       // what a download writes does not exist when the hook fires
       const landed = isDirAt(abs) || /[\\/]$/.test(String(t.raw)) ? landedAt(abs, null, { any: true }) : landedAt(abs, null);
