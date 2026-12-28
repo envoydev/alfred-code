@@ -13,7 +13,7 @@ import { folded, under } from './away-acts-lands.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { realAhead } from './away-acts-places.mts';
 import { atHome, everyPart, neverOpened } from './away-acts-plan-never.mts';
-import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, FENCE_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, RECURSIVE_COPY_RE, REJECTED_CALL_RE,
+import { ACT_APPROVE_LABEL_RE, ACT_LINE_RE, ACT_PROMPT_MS, ACT_REMOVES, ACT_USE_PREFIX, CANDIDATE_LINES, CLOSE_SAID_RE, FENCE_RE, FOLDER_TAKEN_RE, GIT_CALL_RE, OPEN_FOR_MS, OPEN_SAID_RE, OUTSIDE_LINE_RE, RECURSIVE_COPY_RE, REJECTED_CALL_RE,
     REPO_DEPTH, REPO_LOOK_MAX, ROOTED_RE, SAID_CLOSED_RE, STAY_PHRASE_RE, STAY_REST_RE, STAY_WORDS, YES_WORDS } from './away-acts-reads-constants.mts';
 import { readCtx } from './away-acts-reads.mts';
 import type { Env, Payload, PlanLine } from './away-acts-types.mts';
@@ -139,13 +139,6 @@ function answered(row: Row, seen: Seen): void
     }
 }
 
-// The text's rows outside every code fence; a fence left open takes the rest.
-function unfenced(text: string): string
-{
-    let fenced = false;
-    return text.split('\n').filter((row) => { if (FENCE_RE.test(row)) { fenced = !fenced; return false; } return !fenced; }).join('\n');
-}
-
 // A message of the person's hangs from a parent row: one with none, or older than an approval or the last text, was typed
 // after a rewind to before them.
 function rewound(row: Row, seen: Seen): void
@@ -187,8 +180,9 @@ function readRow(row: Row, seen: Seen): void
     if (!said) return;
     if (saysYes(said))
     {
-        const lines = planLinesIn(unfenced(seen.text));
-        if (lines.length && (OPEN_SAID_RE.test(said.trim()) || !saysClosed(seen.text))) addLines(seen, lines, tsOfRow(row));
+        // A text that shows its lines in a fence, or says they stay closed, opens them by the words that name them alone.
+        const lines = planLinesIn(seen.text);
+        if (lines.length && (OPEN_SAID_RE.test(said.trim()) || !(FENCE_RE.test(seen.text) || saysClosed(seen.text)))) addLines(seen, lines, tsOfRow(row));
     }
     else heard(seen, said);
     seen.text = '';
@@ -240,8 +234,9 @@ function plansNow(root: string, env: Env): { open: { lines: PlanLine[]; changed:
                 const done = (JSON.parse(fs.readFileSync(path.join(plan.dir, 'status.json'), 'utf8')) as { completedAt?: unknown }).completedAt;
                 if (done) { completed = Math.max(completed, Date.parse(String(done)) || Date.now()); continue; }
             }
-            // no status yet: the plan is open. One that is there and does not parse may say anything, so all is closed
-            catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') completed = Infinity; }
+            // no status yet: the plan is open. One that is there and does not parse may say anything, so it closes all that was
+            // approved before it last changed
+            catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') completed = Math.max(completed, fs.statSync(path.join(plan.dir, 'status.json')).mtimeMs); }
         }
         open ??= { lines: planLinesIn(fs.readFileSync(plan.md, 'utf8')), changed: fs.statSync(plan.md).mtimeMs };
     }
@@ -353,13 +348,17 @@ export function namesPlace(payload: Payload, folder: string, forbidden: (abs: st
         const home = process.env.HOME ?? '';
         const command = typeof input.command === 'string' ? input.command.replace(/["'\\]/g, '') : '';
         if (/[$`]/.test(command)) return true;
+        // A write line opens no git call: its verbs change a tree without naming its files.
+        if (!whole && GIT_CALL_RE.test(command)) return true;
         const words = [input.file_path, input.notebook_path, input.path].filter((one): one is string => typeof one === 'string')
             .concat(command.split(/[\s;&|<>()=]+/).filter(Boolean));
+        // After a link, `..` leaves another folder than the text reads.
+        if (words.some((word) => word.split(/[\\/]/).includes('..'))) return true;
         const inside = (file: string): boolean => under(folded(realAhead(file)), folded(folder));
         // A folder the call names is a base too: the command may move there first.
         const named = words.map((word) => path.resolve(cwd, atHome(word, home))).filter((dir) => inside(dir) && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
-        // A folder the call reads whole is refused where such a place lies in it.
-        if ((whole || input.pattern !== undefined) && named.some((dir) => holds(dir, (at, entries) => entries.some((entry) => forbidden(path.join(at, entry.name)))))) return true;
+        // A folder the call reads whole, or may take away, is refused where such a place lies in it.
+        if ((whole || input.pattern !== undefined || FOLDER_TAKEN_RE.test(command)) && named.some((dir) => holds(dir, (at, entries) => entries.some((entry) => forbidden(path.join(at, entry.name)))))) return true;
         if (RECURSIVE_COPY_RE.test(command) && words.map((word) => path.resolve(cwd, atHome(word, home))).some((dir) => !inside(dir)
             && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() && fs.readdirSync(dir).some((name) => forbidden(path.join(dir, name))))) return true;
         return words.some((word) => [cwd, folder, ...named].some((base) =>
@@ -405,7 +404,7 @@ function inRepo(file: string): boolean
 }
 
 // Whether every path the command names lies clear of the project and of the home folder: outside both, holding neither, no
-// folder at the top of a disk and no repository. `only` narrows the look to the commands of these names. For the delete
+// folder at the top of a disk or of the home folder, and no repository. `only` narrows the look to the commands of these names. For the delete
 // guard, which opens no whole delete of anything else, and for every `rm`, `rmdir` and `mv` a line opens.
 export function removesOutside(payload: Payload, command: string, env: Env = process.env, only?: ReadonlySet<string>): boolean
 {
@@ -423,7 +422,8 @@ export function removesOutside(payload: Payload, command: string, env: Env = pro
             const lands = realAhead(path.resolve(part.cwd, atHome(word, home)));
             const names = lands.split(path.sep).filter(Boolean);
             // macOS mounts a disk under /Volumes, so a folder right under one is at its top.
-            return names.length > (names[0]?.toLowerCase() === 'volumes' ? 3 : 2) && !under(folded(lands), folded(project))
+            return names.length > (names[0]?.toLowerCase() === 'volumes' ? 3 : 2) && folded(path.dirname(lands)) !== folded(held[1] as string)
+                && !under(folded(lands), folded(project))
                 && !held.some((one) => under(folded(one), folded(lands))) && !inRepo(lands) && !holdsRepo(lands);
         }));
     }

@@ -324,7 +324,9 @@ test('the acts no line opens', POSIX, () =>
         'rm -rf x || touch y', 'rm *.log', 'rm a?', 'rm {a,b}', 'rm $X', 'rm x\ntouch y', 'rm --rec x', 'rm --recursi x', 'rm -i x', 'mkdir -m 777 x', 'mkdir --parents x', 'touch -r a b', 'sleep -h',
         'rmdir --ignore-fail-on-non-empty d', 'docker stop --signal=KILL c', 'docker stop -s KILL c', 'docker stop a/b', 'docker stop', 'docker start -a c', 'docker compose -f x stop', 'docker compose stop web -v', 'docker compose start'])
         assert.strictEqual(never(command), true, command);
-    for (const command of [`rm -rf ${W}/old`, 'rm -rf old', 'rm -r -f -v -d -- -x', 'rm --recursive --force --verbose --dir x', 'rmdir d', 'rmdir -p a/b', 'mkdir -p -v out', 'touch out/x', 'sleep 5',
+    for (const command of ['rm -r -f -v -d -- -x', 'rm -rf -- -x/../src', 'rm x --', `rm -rf ${W}/ls/../gone`, 'rm -rf ..', 'mkdir -p a/..b'])
+        assert.strictEqual(never(command), true, command);
+    for (const command of [`rm -rf ${W}/old`, 'rm -rf old', 'rm --recursive --force --verbose --dir x', 'rmdir d', 'rmdir -p a/b', 'mkdir -p -v out', 'touch out/x', 'sleep 5',
         'rm -rf a && mkdir -p b; touch c', 'podman start c', 'docker stop web', 'docker stop -t 5 web db_1', 'docker restart --time 2 web.x', 'docker compose stop', 'podman compose stop'])
         assert.strictEqual(never(command), false, command);
 });
@@ -339,9 +341,13 @@ test('a typed yes opens by a closed set of words, and none inside a code fence',
         assert.deepStrictEqual(open([text(`${note}\n${PLAN}Fine?`), user('yes, build it')]), [], note);
     for (const fence of ['```', '~~~'])
     {
-        assert.deepStrictEqual(open([text(`The line looks like this:\n${fence}\n${PLAN}${fence}\nBuild it?`), user('yes, build it')]), [], fence);
-        assert.deepStrictEqual(open([text(`Open fence:\n${fence}\n${PLAN}`), user('open these lines')]), [], `${fence} unclosed`);
-        assert.deepStrictEqual(open([text(`${fence}\nx\n${fence}\n${PLAN}`), user('open these lines')]), BOTH, `${fence} closed before`);
+        // a text with a fence anywhere opens by the words that name the lines, and by no other
+        for (const shown of [`The line looks like this:\n${fence}\n${PLAN}${fence}\nBuild it?`, `Open fence:\n${fence}\n${PLAN}`, `${fence}\nx\n${fence}\n${PLAN}`,
+            `> ${fence}\n> x\n> ${fence}\n${PLAN}`, `- ${fence}sh\n  x\n  ${fence}\n${PLAN}`])
+        {
+            assert.deepStrictEqual(open([text(shown), user('yes, build it')]), [], shown);
+            assert.deepStrictEqual(open([text(shown), user('open these lines')]), BOTH, shown);
+        }
     }
 });
 
@@ -379,8 +385,17 @@ test('a torn error row and a status file that does not parse close all', () =>
     const dir = path.join(root, '.alfred', 'docs', 'work', 'plans', '2026-01-01-bad');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, '2026-01-01-bad.md'), '# Bad\n');
+    const before = ask(q);
     fs.writeFileSync(path.join(dir, 'status.json'), '{"completedAt": ');
-    try { assert.deepStrictEqual(open(ask(q)), []); }
+    const broken = Date.now() / 1000 + 1;
+    fs.utimesSync(path.join(dir, 'status.json'), broken, broken);
+    try
+    {
+        assert.deepStrictEqual(open(before), []);
+        // it closes until its own time, not for good
+        for (const name of ['status.json', '2026-01-01-bad.md']) fs.utimesSync(path.join(dir, name), broken - 3600, broken - 3600);
+        assert.deepStrictEqual(open(ask(q)), BOTH);
+    }
     finally { fs.rmSync(path.join(root, '.alfred', 'docs', 'work', 'plans'), { recursive: true, force: true }); }
 });
 
@@ -403,4 +418,7 @@ test('a delete reaches nothing in or of a repository, the account folder or a li
         `rm -rf ${process.env.HOME}/.claude/projects`, `rm ${W}/aside/link/id`, `touch ${W}/aside/link/id`])
         assert.strictEqual(take(command), false, command);
     for (const command of [`rm -rf ${W}/old`, `rmdir ${W}/a`, `mkdir -p ${W}/b`]) assert.strictEqual(take(command), true, command);
+    // what lies at the top of the home folder
+    for (const command of [`rm -rf ${process.env.HOME}/Library`, 'rm -rf ~/Documents', 'rm -rf ~/.config', 'rmdir ~/notes'])
+        assert.strictEqual(take(command), false, command);
 });

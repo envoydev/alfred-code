@@ -132,8 +132,11 @@ export const OPEN_SAID_RE = /^open these lines\s*\.?$/i;
 export const YES_WORDS: ReadonlySet<string> = new Set('yes yep ok okay go ahead do it build start please now approved the plan proceed'.split(' '));
 // A go-ahead to a text that says this of its lines opens nothing.
 export const SAID_CLOSED_RE = /\b(?:stays? closed|closed|parked|will not|won['’]t|not (?:run|open|be run)|refused|blocked|not done|skipped|left for you)\b/i;
-// A code fence's opening or closing row: typed words open no line inside one.
-export const FENCE_RE = /^\s*(?:```|~~~)/;
+// A code fence anywhere in a text, quoted or in a list too: typed words open none of its lines, but those that name them.
+export const FENCE_RE = /```|~~~/;
+// In a call's text under a write line: a git call, and a command that takes a folder away.
+export const GIT_CALL_RE = /\bgit\s/;
+export const FOLDER_TAKEN_RE = /(?:^|[\s;&|(])(?:rm|mv)\s/;
 // Words that close every line, beside what takenBack reads as a stop or a change.
 export const CLOSE_SAID_RE = /\b(?:no|nope|not|don['’]?t|never|stop|cancel|abort|wait|hold (?:off|on)|skip|forget|leave|reject|refuse|deny|decline|revise|close (?:them|it|these|those|(?:the |these )?lines?))\b/i;
 // The only other whole messages that leave an `Act:` line open: thanks, a go-ahead word, and a word that the user leaves or
@@ -150,9 +153,10 @@ export const REJECTED_CALL_RE = /\btool use was rejected\b/i;
 export const ACT_FLAGS: ReadonlyMap<string, RegExp> = new Map([['rm', /^(?:-[rRfvd]+|--(?:recursive|force|verbose|dir))$/], ['rmdir', /^-p$/], ['mkdir', /^-[pv]$/], ['touch', /(?!)/], ['sleep', /(?!)/]]);
 export const ACT_DOCKER_VERBS: ReadonlySet<string> = new Set(['start', 'stop', 'restart']);
 export const CONTAINER_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
-// Text no `Act:` line holds: a glob, a brace, an expansion, a redirect, a pipe, a background `&`, a subshell or a second
-// row. `;` and `&&` stay. An escape is one too, except where it separates a path's folders.
-export const ACT_BARRED_RE = /[*?[\]{}$`<>|()\r\n]|(?<!&)&(?!&)/;
+// Text no `Act:` line holds: a glob, a brace, an expansion, a redirect, a pipe, a background `&`, a subshell, a second
+// row, the `--` that ends flags, or `..`, which a link turns elsewhere. `;` and `&&` stay. An escape is one too, except
+// where it separates a path's folders.
+export const ACT_BARRED_RE = /[*?[\]{}$`<>|()\r\n]|(?<!&)&(?!&)|\s--(?:\s|$)|\.\./;
 export const ACT_ESCAPE_RE = /\\/;
 // The programs whose targets must lie clear, and how far a target is searched for a repository.
 export const ACT_REMOVES: ReadonlySet<string> = new Set(['rm', 'rmdir']);

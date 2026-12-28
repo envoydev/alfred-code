@@ -48,11 +48,7 @@ function listed(part: Part): boolean
 {
     const name = part.rawName;
     const flags = ACT_FLAGS.get(name);
-    if (flags)
-    {
-        const end = name === 'rm' && part.argv.includes('--') ? part.argv.indexOf('--') : part.argv.length;
-        return part.argv.slice(0, end).every((word) => !word.startsWith('-') || flags.test(word));
-    }
+    if (flags) return part.argv.every((word) => !word.startsWith('-') || flags.test(word));
     if (name !== 'docker' && name !== 'podman') return false;
     const [verb = '', ...words] = part.argv;
     if (verb === 'compose') return words.length === 1 && words[0] === 'stop';
