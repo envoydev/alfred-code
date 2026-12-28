@@ -2,7 +2,10 @@
 // What the hook is for: see guard-ungated-commit-command.mts.
 import type { LateFile, Receipt, Refusal } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { PROOF, REVIEW, TYPE_LOOP } from './guard-ungated-commit-gate-constants.mts';
+import { HELD_TREE_DEPTH, MESSAGE_FLAG, MESSAGE_JOINED, PROOF, REVERT_SUBJECT, REVIEW, TYPE_LOOP } from './guard-ungated-commit-gate-constants.mts';
+import { readGitText } from './guard-ungated-commit-git.mts';
+import { commitStandsAlone } from './guard-ungated-commit-shape.mts';
+import { commitScope } from './guard-ungated-commit-take-in.mts';
 import { editedAfterReview } from './guard-ungated-commit-late.mts';
 import { receiptRoute } from './guard-ungated-commit-receipts.mts';
 import { claimedParts, reviewsNamed, typeWords } from './guard-ungated-commit-review-names.mts';
@@ -45,6 +48,39 @@ function loopHints(ctx: UngatedCommitContext, notRun: readonly string[]): string
   return unit + record + ran + whole;
 }
 
+// The commit's subject: the first line of its first -m or --message, '' where the message comes any other way.
+function subjectOf(argv: string[]): string {
+  for (const [i, word] of argv.entries()) {
+    const joined = MESSAGE_JOINED.exec(word);
+    if (joined) return joined[1]?.split('\n')[0] ?? '';
+    if (MESSAGE_FLAG.test(word)) return (argv[i + 1] ?? '').split('\n')[0] ?? '';
+  }
+  return '';
+}
+
+// A revert or a restore of a tree a commit of this branch already held needs no second review, and the note to the user
+// says which tree comes back; '' where the review is due. Only for a bare `git commit` of the index whose subject says so:
+// no flag or path that takes more in, no add, and nothing before it that could move the index. A git read that fails or
+// times out answers ''.
+export function treeAlreadyHeld(ctx: UngatedCommitContext): string {
+  const match = ctx.commitMatch;
+  const call = ctx.commitCall;
+  if (!call || !match || match.opaque || ctx.addCalls.length || ctx.calls.filter((c) => c.sub === 'commit').length !== 1 || !commitStandsAlone(ctx, call)) return '';
+  const scope = commitScope(ctx);
+  if (scope.unknown || scope.amend || scope.tracked || scope.paths.length || scope.commitPaths.length || !REVERT_SUBJECT.test(subjectOf(call.argv.map(String)))) return '';
+  try {
+    const tree = readGitText(ctx, ['write-tree']).trim();
+    const held = readGitText(ctx, ['log', '--format=%H%x09%T%x09%h%x09%s', '-n', String(HELD_TREE_DEPTH), 'HEAD'])
+      .split('\n').map((line) => line.split('\t')).find((fields) => fields[1] === tree);
+    if (!held) return '';
+    const undone = Number(readGitText(ctx, ['rev-list', '--count', `${held[0]}..HEAD`]).trim());
+    if (!(undone > 0)) return '';
+    return `No second review: this commit brings back the tree of ${held[2]} '${held.slice(3).join(' ')}', and so undoes ${undone} commit${undone === 1 ? '' : 's'}.`;
+  } catch { return ''; }
+}
+
+const skippedForHeldTree = (ctx: UngatedCommitContext): boolean => (ctx.heldNote = treeAlreadyHeld(ctx)) !== '';
+
 // A commit line that names NO review still needs one (2026-10-22, a side agent's note; the user's ruling 'Need any
 // review run'): free wording skipped the check above, so `VERIFIED the checkpoint` passed with no review in the session.
 // A line naming only the plan review names no review of the code. A whitespace-only diff is no exemption (the user's
@@ -52,7 +88,7 @@ function loopHints(ctx: UngatedCommitContext, notRun: readonly string[]): string
 // line moved out of its `if` as no change.
 export function noReviewRefusal(ctx: UngatedCommitContext, receipt: Receipt): Refusal | null {
   if (!receipt.forCommit || receipt.field('carried')) return null;
-  if (reviewsNamed(ctx, receipt.first).some((kind) => kind !== REVIEW.verifyPlan) || codeReviewRan(ctx)) return null;
+  if (reviewsNamed(ctx, receipt.first).some((kind) => kind !== REVIEW.verifyPlan) || codeReviewRan(ctx) || skippedForHeldTree(ctx)) return null;
   return { problem: 'the VERIFIED line names no review and no review ran in this session - run review-code (task-verify-code for a planned build) and name it on the line; a review from an earlier cycle says `carried: <cycle id>, reviewed <date>`, and only the user can waive one' };
 }
 
@@ -67,7 +103,7 @@ export function staleReviewRefusal(ctx: UngatedCommitContext, receipt: Receipt):
     if (ctx.gitTimedOut(e)) throw e;
     return { problem: 'the files changed since the last review could not be read here (no commit to measure from, or git failed) - run review-code again, then write a new receipt with scripts/receipt.js commit', branch: 'review-unread' };
   }
-  if (!late.length) return null;
+  if (!late.length || skippedForHeldTree(ctx)) return null;
   const one = late.length === 1;
   const shown = late.slice(0, 5).map((file) => file.rel).join(', ') + (late.length > 5 ? `, and ${late.length - 5} more` : '');
   const at = late.reduce((newest, file) => Math.max(newest, file.at), 0);

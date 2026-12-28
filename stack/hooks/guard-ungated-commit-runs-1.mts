@@ -180,8 +180,8 @@ export function loadReviewWords(ctx: UngatedCommitContext): void {
 export function decideGated(ctx: UngatedCommitContext, publish: PublishMatch, act: PublishVerb): void {
   // a dry run publishes nothing (the push's own argv), and neither does a push with nothing ahead of its upstream - each
   // only as the command's one act (pushAlone)
-  const alone = publish.git && pushAlone(ctx, publish.call);
   const dryRun = publish.git && !publish.hidden && pushDry((publish.call as Call).argv);
+  const alone = publish.git && pushAlone(ctx, publish.call, dryRun);
   let ahead = true;
   if (publish.git) {
     try { ahead = git(ctx, 'log @{u}..HEAD --oneline').length > 0; } catch { ahead = true; } // no upstream = a new branch, which publishes
@@ -290,7 +290,11 @@ export function measureBar(ctx: UngatedCommitContext): boolean {
 
 // A receipt that holds passes; else the first line of the refusal.
 export function settleReceipt(ctx: UngatedCommitContext): void {
-  if ((ctx.receipt.waived || ctx.receipt.verified) && !ctx.receipt.problem) process.exit(0);
+  if ((ctx.receipt.waived || ctx.receipt.verified) && !ctx.receipt.problem) {
+    // a review skipped for a held tree is said to the user
+    if (ctx.heldNote) process.stdout.write(JSON.stringify({ systemMessage: ctx.heldNote }));
+    process.exit(0);
+  }
   // the review-proof refusals name their branch on the block row, so the after-release read can count each (Optional 2)
   if (ctx.receipt.problem && ctx.receipt.branch) global.BLOCK_DETAIL = { branch: ctx.receipt.branch };
   ctx.head = ctx.receipt.stale

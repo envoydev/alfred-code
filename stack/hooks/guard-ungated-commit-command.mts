@@ -38,9 +38,11 @@ import {
   sameBlockSeen,
   sessionStartMs,
 } from './guard-ungated-commit-places.mts';
-import { takenExcluded } from './guard-ungated-commit-take-in.mts';
+import { commitScope, takenExcluded } from './guard-ungated-commit-take-in.mts';
+import { AMEND_ONLY_HINT, COMMIT_GATE } from './guard-ungated-commit-gate-constants.mts';
 import { recordTrivial } from './guard-ungated-commit-bar.mts';
 import { stagedFindings } from './guard-ungated-commit-content.mts';
+import { openAnswer } from './guard-ungated-commit-free.mts';
 import { newestTurnBars, receiptMayOpen, trivialConsent } from './guard-ungated-commit-turns.mts';
 import type { CommitMatch, GitSafe, Prelude, PublishMatch, Verdict, WriteFn } from './guard-ungated-commit-types.mts';
 import { refuseWipPush } from './guard-ungated-commit-wip-push.mts';
@@ -179,7 +181,7 @@ const gitVerb = (w: string[]): { verb: string | undefined, rest: string[] } | nu
 // `refusals` reading, newestTurnBars). '' where neither bars it.
 function newestBar(ctx: UngatedCommitContext, refusals: boolean): string {
   let left = '';
-  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals) && !(refusals && commitHeld(ctx))) return '';
+  if (!newestTurnBars(transcriptScan(ctx), (excluded) => (left = takenExcluded(ctx, excluded)) !== '', refusals, (a) => openAnswer(ctx, a, COMMIT_GATE)) && !(refusals && commitHeld(ctx))) return '';
   return left ? leftOutText(left) : 'Blocked: git commit - the user\'s latest message refuses this commit, so the gate receipt does not open it. Ask with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'.\n';
 }
 const leftOutText = (left: string) => `Blocked: git commit - a message of the user leaves a path out of the commit, and this commit takes in ${left === '(unlisted)'
@@ -325,13 +327,13 @@ function judgeSmallCommit(ctx: UngatedCommitContext, carried: Verdict | null): v
     if (ctx.files <= 2 && ctx.lines <= 15) {
       let left = '';   // a file this commit takes in that the latest message leaves out
       const takesExcluded = (excluded: string[]) => (left = takenExcluded(ctx, excluded)) !== '';
-      if (!trivialConsent(transcriptScan(ctx), takesExcluded) || commitHeld(ctx)) {
+      if (!trivialConsent(transcriptScan(ctx), takesExcluded, (a) => openAnswer(ctx, a, COMMIT_GATE)) || commitHeld(ctx)) {
         const problem = smallReceiptProblem(ctx, carried, takesExcluded);
         blockCall(ctx.payload, 'route',
           (left ? leftOutText(left) : '') +
           'Blocked: git commit - no word from the user asks for this commit since the user\'s latest message. A small change skips the gate receipt, not the user\'s consent.\n' +
             'Ask the user with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\' - or, where an earlier message of the user asked for these commits, write the COMMIT-GATE receipt quoting it. A typed \'commit it\' or a picked \'Commit now\' lets it through; an answered commit ask counts only when it comes after the latest message. ' +
-            'The gate reads English only: a word in another language gives no consent, so ask with English labels.\n' + problem,
+            'The gate reads English only: a word in another language gives no consent, so ask with English labels.\n' + problem + amendHint(ctx),
           'ask the user with AskUserQuestion, the recommended option first: Commit now (Recommended), then commit once they pick it - or, where an earlier message of the user asked for these commits, write the COMMIT-GATE receipt quoting it');
       }
       if (!carried) recordTrivial(ctx, ctx.set); // a receipt the command writes covers the commit
@@ -356,6 +358,9 @@ function judgeSmallCommit(ctx: UngatedCommitContext, carried: Verdict | null): v
   }
 }
 
+// an amend refused for what is staged has a way through for the message alone
+const amendHint = (ctx: UngatedCommitContext): string => (commitScope(ctx).amend ? AMEND_ONLY_HINT : '');
+
 // The refusal of a commit past the bar with no receipt that holds.
 function refuseUnreceipted(ctx: UngatedCommitContext): void {
   // Card item 6 (a field session: 11 blocks in 18 minutes, the commit retried instead of the review): from this session's second
@@ -364,7 +369,7 @@ function refuseUnreceipted(ctx: UngatedCommitContext): void {
     const next = ctx.receipt.next || (ctx.receipt.stale ? 'run the checkpoint again and write a fresh receipt with scripts/receipt.js commit - the old one is ignored'
       : ctx.receipt.problem ? 'fix what the receipt line above names, then write it again with scripts/receipt.js commit'
         : 'run the checkpoint (habits-commit-checkpoint) and write the receipt with scripts/receipt.js commit');
-    blockCall(ctx.payload, 'route', `${ctx.head}\nThis is the same refusal as before - running the commit again changes nothing. The one next step: ${next}.`, next);
+    blockCall(ctx.payload, 'route', `${ctx.head}\nThis is the same refusal as before - running the commit again changes nothing. The one next step: ${next}.${amendHint(ctx)}`, next);
   }
   blockCall(ctx.payload, 'route',
     `${ctx.head}\n` +
@@ -379,7 +384,7 @@ function refuseUnreceipted(ctx: UngatedCommitContext): void {
       `The quote carries a commit verb and is never an option label this run wrote. A waiver is WAIVED - "<their words>"\n` +
       `or WAIVED - answered: <the label they picked>; 'commit it' is no waiver. Never fabricate either, never split a change\n` +
       `to slip under the trivial bar, and clear the file after the batch's last commit (one receipt covers commits taking in\n` +
-      `only the files its spec: names).`,
+      `only the files its spec: names).${amendHint(ctx)}`,
     `run the checkpoint (habits-commit-checkpoint), write ${ctx.receipt.write} with its scripts/receipt.js (commit), then commit again`,
   );
 }

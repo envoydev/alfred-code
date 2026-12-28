@@ -3,6 +3,7 @@
 import type { Scan } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { namesPr, readTurn } from './guard-ungated-commit-consent.mts';
+import { openAnswer } from './guard-ungated-commit-free.mts';
 import { PUSH_GATE, YES_SEARCH_MAX } from './guard-ungated-commit-gate-constants.mts';
 import { pickConsents } from './guard-ungated-commit-pick-route.mts';
 import { goesTo } from './guard-ungated-commit-push.mts';
@@ -61,7 +62,9 @@ function lastWordIsNo(ctx: UngatedCommitContext, since: number, act: Act, goes?:
   for (const a of scan.answers) {
     const ts = a.ts || Infinity;
     if (!(ts > since) || a.hook) continue;
-    const said = picksSay(a.picks || [], act, !!a.user, (question, one, gate) => pickConsents(question, one, gate), goes);
+    // a no is read from every answer; a yes only from a picked option or words openAnswer takes
+    const said = picksSay(a.picks || [], act, !!a.user, (question, one, gate) => pickConsents(question, one, gate)
+      && openAnswer(ctx, a, gate).picks?.some(([q, label]) => q === question && label === one) === true, goes);
     if (said === true) { candidate(ts); picked = true; }
     words.push({ ts, say: () => said });
   }
@@ -91,6 +94,9 @@ export function cutFromConsent(ctx: UngatedCommitContext, quote: string, gate: s
   const holds = (part: Partial<Pick<Scan, 'typedRaw' | 'answers'>>) => quoteTyped(ctx, quote, { typedRaw: [], answers: [], ...part }, gate);
   return scan.typedRaw.some((t) => holds({ typedRaw: [t] }) && (readTurn(t.text, gate, quote).asks
     || (gate === PUSH_GATE && asksDespite(t.text, (said) => said.toLowerCase().includes(quote.toLowerCase()) && readTurn(said, gate, quote).asks, goesTo(ctx)))))
-    || scan.answers.some((a) => a.user && holds({ answers: [a] })
-      && (readTurn(a.text, gate, quote).asks || (a.picks || []).some(([question, one]) => pickConsents(question, one, gate))));
+    || scan.answers.some((a) => {
+      if (!a.user || !holds({ answers: [a] })) return false;
+      const open = openAnswer(ctx, a, gate);
+      return readTurn(open.text, gate, quote).asks || (open.picks || []).some(([question, one]) => pickConsents(question, one, gate));
+    });
 }

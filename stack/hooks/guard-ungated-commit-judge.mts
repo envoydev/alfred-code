@@ -7,6 +7,7 @@ import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { consentIn } from './guard-ungated-commit-consent.mts';
 import { MAX_RECEIPT_AGE_MS } from './guard-ungated-commit-constants.mts';
 import { COMMIT_GATE, PUSH_GATE, VERDICT_LINE } from './guard-ungated-commit-gate-constants.mts';
+import { openAnswer } from './guard-ungated-commit-free.mts';
 import { judgeConsent, judgeWaiver } from './guard-ungated-commit-judge-consent.mts';
 import { noReviewRefusal, reviewNotRunRefusal, staleReviewRefusal } from './guard-ungated-commit-judge-review.mts';
 import {
@@ -67,14 +68,14 @@ export function unprovenWord(ctx: UngatedCommitContext, c: Verdict): string {
     return consentIn(c.quote, COMMIT_GATE) ? '' : 'its quote asks for no commit';
   }
   const label = String(c.answered || '');
-  return answeredAt(ctx, label, true) > 0 && consentIn(label, COMMIT_GATE) ? '' : 'no answer a person gave holds its answered: label as a commit word';
+  return answeredAt(ctx, label, true, COMMIT_GATE) > 0 && consentIn(label, COMMIT_GATE) ? '' : 'no answer a person gave holds its answered: label as a commit word';
 }
 
 // Which typed turn or person's answer holds that word (receiptMayOpen reads from it onward).
 export function holdsWord(ctx: UngatedCommitContext, c: Verdict): (text: string, answer: Answer | null) => boolean {
   return (text, answer) => {
     if (c.quote) return quoteTyped(ctx, c.quote, { typedRaw: answer ? [] : [{ text, ts: 0 }], answers: answer ? [answer] : [] }, COMMIT_GATE);
-    return !!answer && answer.labels.includes(labelKey(c.answered));
+    return !!answer && openAnswer(ctx, answer, COMMIT_GATE).labels.includes(labelKey(c.answered));
   };
 }
 

@@ -20,6 +20,7 @@ export type UngatedCommitContext = {
   parsed: Parsed | null;
   calls: Call[];
   bareText: string | null;
+  heldNote?: string | undefined;
   commitCall: Call | undefined;
   commitMatch: CommitMatch | null;
   publishMatch: PublishMatch | null;
