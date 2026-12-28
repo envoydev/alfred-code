@@ -145,7 +145,8 @@ test('present turned to away between two guards of one call: both ask, and the n
 const answer = (fx: Fixture, s: Session): string =>
 {
     const out = spawnSync(process.execPath, [path.join(HOOKS, 'permission-park.js')], { cwd: fx.proj, encoding: 'utf8', env: envOf(fx),
-        input: JSON.stringify(says(fx, s, { hook_event_name: 'PermissionRequest', tool_input: { command: 'curl https://example.com/a' } })) });
+        // A call that sends data: the away judge passes a plain fetch, so this one is what still waits.
+        input: JSON.stringify(says(fx, s, { hook_event_name: 'PermissionRequest', tool_input: { command: 'curl -d a=1 https://example.com/a' } })) });
     assert.strictEqual(out.status, 0, out.stderr);
     if (!out.stdout.trim()) return '';
     return (JSON.parse(out.stdout) as { hookSpecificOutput: { decision: { behavior: string } } }).hookSpecificOutput.decision.behavior;

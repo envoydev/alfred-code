@@ -3,6 +3,8 @@
 import type { Call, Receipt, ReceiptWord, Scan } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { CONSENT_QUOTE_CAP, DELETE_ASK, FOREIGN_HINT, KEEP_PICK, KEPT_BRANCH, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS } from './guard-ungated-commit-consent-constants.mts';
+import { awayRefusal } from './guard-ungated-commit-away.mts';
+import { AWAY_WORDS } from './guard-ungated-commit-away-constants.mts';
 import { allowsAct, consentIn, foreignQuote, matchKey } from './guard-ungated-commit-consent.mts';
 import { ANSWERED_WORDS, DELETE_FLAG, DELETE_PUSH_FLAG, ENGLISH_ACT, HEAD, MADE_PR, OPTION_NUMBER, ORIGIN_REFS, PENDING, PICK_ROUTE_FILE, PLAIN_REF, PUSH_GATE, QUOTE_MARKS, SHOWN_QUOTE } from './guard-ungated-commit-gate-constants.mts';
 import { heldAnswer } from './guard-ungated-commit-free.mts';
@@ -138,6 +140,7 @@ function deletionAsked(ctx: UngatedCommitContext, quote: string): 'yes' | 'name'
 // Why the authorized: quote is no consent to this act, or null where it is.
 function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string): string | null {
   const { gate, forPush } = receipt;
+  if (!forPush && AWAY_WORDS.test(quote)) return awayRefusal(ctx, shownQuote(quote));
   const deletion = forPush ? deletionAsked(ctx, quote) : 'no';
   if (deletion === 'yes') return null;
   if (deletion === 'name') return `the authorized: quote (${shownQuote(quote)}) does not say which branch - origin holds more than one it could mean, so ask the user to name the branch`;

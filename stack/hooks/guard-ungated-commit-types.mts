@@ -86,6 +86,7 @@ export type Prelude = {
   blockExitCode: (payload: Payload, decision: unknown) => number,
   gitSafe: GitSafe,
   byUser: (row: unknown) => boolean,
+  typedPresence?: ((payload: Payload) => string) | undefined,
   answerSource: (row: unknown) => string,
   bareSkill?: ((s: unknown) => string) | undefined,
   reviewKind?: ((s: unknown) => string) | undefined,

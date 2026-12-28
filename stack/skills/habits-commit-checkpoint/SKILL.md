@@ -128,7 +128,8 @@ the index, plus what `-a`, a chained `git add` or the paths it names add. The qu
 commit verb left standing in its clause ('push it, don't commit' consents to no commit), hold the user's
 words alone with no note inside the quotes, and must not be
 an option label this run wrote: consent given by picking an option is `answered: <the chosen label>`
-instead. A review carried from an earlier cycle says so: `carried: <cycle id>, reviewed <date>`.
+instead. Under a typed `auto-run on away` a local commit takes `--authorized "auto-run on away"`; a push, a merge, a tag and an
+amend of a pushed commit never do. A review carried from an earlier cycle says so: `carried: <cycle id>, reviewed <date>`.
 A project with no formatter at all writes `format: none configured - clean over <N> staged files,
 nothing to check`; a format line without the word `clean` is refused.
 

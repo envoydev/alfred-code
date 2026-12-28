@@ -21,7 +21,9 @@ export const LISTERS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item',
 // A commit message is data: git never runs it. The text before a quoted span ends in a `git commit`-like call's message flag (`-m`, `-am`, `--message=`),
 // so the span is that message. A span of any other command is shell for this guard - a script a wrapper runs (`ssh host "cd /; rm -rf /"`, `docker exec c sh -c
 // "..."`, `su -c`, `powershell -Command`) keeps being split at its separators, as it always was.
-export const MESSAGE_SPAN_PREFIX = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?git\s+(?:-C\s+\S+\s+)*(?:commit|tag|merge|revert|cherry-pick|notes\s+(?:add|append))\b[\s\S]*?\s(?:-[A-Za-z]*m\s*|--message(?:=|\s+))$/;
+export const MESSAGE_HEAD_RE = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?git\s+(?:-C\s+\S+\s+)*(?:commit|tag|merge|revert|cherry-pick|notes\s+(?:add|append))\b/;
+export const MESSAGE_FLAG_RE = /^\s(?:-[A-Za-z]*m\s*|--message(?:=|\s+))$/;
+export const MESSAGE_SPAN_PREFIX = new RegExp(`${MESSAGE_HEAD_RE.source}[\\s\\S]*?${MESSAGE_FLAG_RE.source.slice(1)}`);
 // How much of the command's own opening the prompt names.
 export const TARGET_NAME_MAX = 80;
 // The end of a sentence with more text after it. A `.` ends one only after a character that is no space and no dot: a `.` or
@@ -89,8 +91,29 @@ export const GIT_TIMEOUT_ROUTE = 'run the same command again';
 // The only text before a git call that surely moves it: `cd <plain folder> &&`, once or more, from the start of the
 // command; and any word that may move the shell at all.
 export const CD_CHAIN = /^\s*(?:cd[ \t]+(?:"[^"$`\\\n]*"|'[^'\n]*'|(?!-)[^\s;&|()<>"'$`\\{}]+)[ \t]*&&\s*)+$/;
-// The last `cd` of the text joined to what follows by `&&`.
-export const CD_JOINED = /(?<![\w-])cd[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]+)[ \t]*&&(?![\s\S]*(?<![\w-])cd[ \t])/;
+// The last `cd` of the text and its folder, and what tells whether it holds for the text after it: a leading
+// `set -e` over a `cd` that is a plain statement, an `&&` right behind it, the quoted words, joined lines and whole
+// groups that end no chain, and the separators that do. A folder `mkdir` or `git init` makes there is filled in for `%`.
+// Every `cd` with its folder, read in one pass: one pattern that also looks for a later one reads the rest once per `cd`.
+export const CD_WORD_FOLDER = /(?<![\w-])cd(?=([ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;&|]+))/g;
+export const CD_AGAIN = /(?<![\w-])cd[ \t]/;
+export const ERREXIT = /^\s*set[ \t]+(?:-[A-Za-df-z]*e[A-Za-z]*|-o[ \t]+errexit)\b/; // `-E` is another option
+export const ERREXIT_OFF = /(?<![\w-])set[ \t]+(?:\+[A-Za-df-z]*e|\+o[ \t]+errexit)/;
+export const STATEMENT_START = /[;\n][ \t]*$/;
+export const CONDITION_OPEN = /(?<![\w-])(?:if|elif|while|until|!)[ \t\n;]*$/;
+export const STATEMENT_END = /^(?:[^;\n&|]|>&|&>)*[;\n]/;
+export const CHAINED = /^[ \t]*&&/;
+// A quote nobody closed is matched to the end too, so the next one is not read again from there; it is left as it is.
+export const QUOTED_WORD = /"(?:\\[\s\S]|[^"\\])*("|\\?$)|'[^']*('|$)/g;
+export const NEST_ROUNDS = 16; // groups nested deeper than this are not read: the chain counts as broken
+export const JOINED_LINE = /\\\n|(?<=&&|\|)[ \t]*\n/g;
+export const WHOLE_GROUP = /\([^()]*\)|\{[^{}]*\}/g;
+export const OPEN_GROUP = /[({][\s\S]*$/;
+// A loop, an `if` or a `case` where a command starts is one command of the chain: whole, or still open at the end.
+export const WHOLE_COMPOUND = /(?<![\w$./-])(?:for|while|until|if|case|select)(?![\w./=-])(?:(?!(?<![\w$./-])(?:for|while|until|if|case|select|done|fi|esac)(?![\w./=-]))[\s\S])*(?<![\w$./-])(?:done|fi|esac)(?![\w./=-])/g;
+export const OPEN_COMPOUND = /(?<=(?:^|&&|[;|({\n])[ \t]*)(?:for|while|until|if|case|select)(?![\w./=-])[\s\S]*$/;
+export const CHAIN_BREAK =/;|\n|\|\||(?<![&<>])&(?![&>])/;
+export const MADE_FOLDER = '(?:^|[;\\n])[ \\t]*(?:mkdir|git[ \\t]+init)(?:[ \\t]+[^\\s;&|]+)*?[ \\t]+(?:"%"|\'%\'|%(?!["\']))(?![\\w./-])';
 export const MOVES_RE =/(?:^|[\s;&|({`"'])(?:cd|pushd|popd)(?![\w-])/;
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
 export const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);

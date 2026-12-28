@@ -4,9 +4,9 @@
 import path from 'node:path';
 import { blankHeredocs, commandWords, heredocsOf, type CommandWord } from './shell-writes.mts';
 import {
-    COMMAND_MAX, COMMAND_SPLIT, DELETE_PART, DIFF_FLAGS, ENDS_AS_FOLDER, EXIT_STATUS, FIND_BAD_FLAGS, FOLD_DEFAULT, GIT_READS, GLOB_CHARS, GREP_FLAGS, HELPERS, LINE_JOIN,
-    NAME_PREFIX_OK, NODE_TEST_FLAG, NODE_TEST_NAME_FLAG, NODE_TEST_REPORTER_FLAG, NULL_REDIRECT, OPERAND, namesOutward, PATHS_FLAG, PATH_MARK, PLAN_FLAG, PREFIX_ASSIGN, QUOTED_SPAN,
-    QUOTE_MARK, READ_VERBS, RECEIPT_TAIL, RG_FLAGS, SCRIPT_NAMES, SCRIPT_PREFIXES, SHELL_BAD_CHARS, SKILLS_UNDER_ROOT, TEE_WORD, TEST_GLOB_BAD_CHARS, UNREADABLE_PATH,
+    COMMAND_MAX, DIFF_FLAGS, ENDS_AS_FOLDER, EXIT_STATUS, FIND_BAD_FLAGS, FOLD_DEFAULT, GIT_READS, GLOB_CHARS, GREP_FLAGS, HELPERS, LINE_JOIN,
+    NAME_PREFIX_OK, NODE_TEST_FLAG, NODE_TEST_NAME_FLAG, NODE_TEST_REPORTER_FLAG, NULL_REDIRECT, namesOutward, PATHS_FLAG, PATH_MARK, PLAN_FLAG, PREFIX_ASSIGN, QUOTED_SPAN,
+    QUOTE_MARK, READ_VERBS, RECEIPT_TAIL, RG_FLAGS, SCRIPT_NAMES, SCRIPT_PREFIXES, SHELL_BAD_CHARS, SKILLS_UNDER_ROOT, TEE_WORD, TEST_GLOB_BAD_CHARS,
 } from './permission-park-constants.mts';
 import { badGitFlag, wipName } from './permission-park-git.mts';
 import { below, partsOf, readTargetOk, within } from './permission-park-paths.mts';
@@ -316,26 +316,6 @@ function judge(command: string, f: ParkFacts, fold: boolean): boolean
         if (!ok) return false;
     }
     return true;
-}
-
-// True for a call of several parts where each part off the list deletes a folder of the session's own scratchpad and the rest
-// is on the list. It words the park message alone: the call is parked either way, so a doubt is just no hint.
-export function onlyScratchDelete(command: string, f: ParkFacts, sid: string, scratchpad: string, fold: boolean = FOLD_DEFAULT): boolean
-{
-    const folder = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '');
-    const own = (operand: string): boolean =>
-    {
-        const p = folder(operand.replace(/^["']|["']$/g, ''));
-        return !UNREADABLE_PATH.test(p) && ((scratchpad !== '' && p.startsWith(`${folder(scratchpad)}/`)) || (sid !== '' && p.includes(`/${sid}/scratchpad/`)));
-    };
-    const rest: string[] = [];
-    let deletes = 0;
-    for (const part of command.split(COMMAND_SPLIT).filter(Boolean))
-    {
-        if (DELETE_PART.exec(part)?.[1]?.match(OPERAND)?.every(own)) deletes += 1;
-        else rest.push(part);
-    }
-    return deletes > 0 && rest.length > 0 && shellAllowed(rest.join(' && '), f, fold);
 }
 
 // Whether every command of a shell call is on the list.

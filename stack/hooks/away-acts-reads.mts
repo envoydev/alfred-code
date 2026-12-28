@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { absOf, fillsOf, globbed, under } from './away-acts-lands.mts';
+import { absOf, fillsOf, folded, globbed, under } from './away-acts-lands.mts';
 import { folderWalk, includes, judgePart, outsideData, UNREAD, type Judged } from './away-acts-part.mts';
 import { partsOf } from './away-acts-parts.mts';
 import { credentialPlace, realAhead, scratchRoot } from './away-acts-places.mts';
@@ -113,7 +113,7 @@ function touches(part: Part, call: Call): boolean
     const { ctx } = call;
     if (part.argv.some((word) => word.includes(UNREAD)) || part.redirects.some((r) => r.target === UNREAD)) return true;
     const paths = [...pathsOf(part, ctx), ...program(part), ...part.redirects.map((r) => absOf(r.target, part.cwd))];
-    if (paths.some((file) => call.filled.some((dest) => path.resolve(file) === dest || path.resolve(file).startsWith(`${dest}${path.sep}`)))) return true;
+    if (paths.some((file) => call.filled.some((dest) => under(folded(path.resolve(file)), folded(dest))))) return true;
     return ctx.outside(part.cwd) || paths.some((file) => ctx.outside(file));
 }
 

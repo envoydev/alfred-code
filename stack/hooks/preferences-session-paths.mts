@@ -9,7 +9,7 @@ import { posix } from './preferences-session-text.mts';
 export const isShell = (name: string | undefined): boolean => (shellReader && typeof shellReader.isShellTool === 'function' ? shellReader.isShellTool(name) : SHELL_TOOLS.test(String(name)));
 export const fold = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
 // A path as it sits on disk, resolved through the deepest folder that exists (macOS /var is /private/var).
-export function real(p: string): string {
+function climbed(p: string): string {
   let cur = path.resolve(p);
   const rest = [];
   for (;;) {
@@ -19,6 +19,15 @@ export function real(p: string): string {
     rest.unshift(path.basename(cur));
     cur = up;
   }
+}
+// Each path is asked of the disk once: a hook process judges one call, nothing moves under it, and one long command can
+// name the same path in every word.
+const resolved = new Map<string, string>();
+export function real(p: string): string {
+  const abs = path.resolve(p);
+  let out = resolved.get(abs);
+  if (out === undefined) resolved.set(abs, (out = climbed(abs)));
+  return out;
 }
 export const inside = (dir: string, p: string): boolean => {
   const r = path.relative(fold(dir), fold(p));

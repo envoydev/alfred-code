@@ -131,17 +131,15 @@ test('a live away window answers', () =>
     assert.strictEqual(answerOf(shell.stdout).hookSpecificOutput.decision.behavior, 'deny', 'a PowerShell call always parks');
 });
 
-test('a parked command whose one parked part deletes a scratch folder says to send the rest without it', () =>
+test('a delete in the session\'s scratchpad beside a read is allowed, and one outside it parks', { skip: process.platform === 'win32' && 'POSIX paths' }, () =>
 {
     const p = project();
-    const scratch = `/private/tmp/claude-501/s/${p.sid}/scratchpad`;
-    const said = (command: string, extra: Payload = {}): string => answerOf(run(p, payloadOf(p, 'Bash', { command }, extra)).stdout).hookSpecificOutput.decision.message ?? '';
-    const HINT = 'send the rest of this command without the delete';
-    assert.ok(said(`rm -r ${scratch}/run1 && ls src`).includes(HINT));
-    assert.ok(said('ls src; rm -rf "/custom/pad/a b"', { scratchpad_dir: '/custom/pad' }).includes(HINT));
-    for (const command of ['rm -r /private/tmp/other && ls src', `rm -r ${scratch} && ls src`, `rm -r ${scratch}/../x && ls src`, `rm -r ${scratch}/run1 /etc/hosts && ls src`,
-        `rm -r ${scratch}/run1 && curl https://example.com/a`, `rm -r ${scratch}/run1`])
-        assert.ok(!said(command).includes(HINT), command);
+    const scratch = fs.mkdtempSync(path.join(TMP, 'pad-'));
+    const said = (command: string): string => run(p, payloadOf(p, 'Bash', { command }, { scratchpad_dir: scratch })).stdout;
+    for (const command of [`rm -r ${scratch}/run1 && ls src`, `ls src; rm -rf "${scratch}/a b"`, `rm -r ${scratch}/run1`])
+        assert.strictEqual(said(command), ALLOW, command);
+    for (const command of ['rm -r /private/tmp/other && ls src', `rm -r ${scratch} && ls src`, `rm -r ${scratch}/../x && ls src`, `rm -r ${scratch}/run1 /etc/hosts && ls src`])
+        assert.strictEqual(answerOf(said(command)).hookSpecificOutput.decision.behavior, 'deny', command);
 });
 
 test('the user present', () =>
@@ -420,10 +418,10 @@ test('a relative CLAUDE_CONFIG_DIR parks, it is never read against the hook fold
 // Fix round 1, add-on: the copy route writes the stack's own guards into settings.local.json as PreToolUse rows; they are no
 // other hook's ask, so they do not park the window.
 const { writeSettings: installSettings } = await import('../scripts/install/settings-write.mts');
-const { STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
+const { DISPATCHED_GUARDS, STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
 const shellGuards = await import('../stack/hooks/shell-guards-command.mts');
 const fileGuards = await import('../stack/hooks/file-guards-command.mts');
-interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean }[] }
+interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean; statusMessage?: string }[] }
 
 // The copy route's own rows for the whole manifest, written by the installer's settings writer into <root>/.claude/settings.local.json.
 function copyRoute(p: Project): HookRow[]
@@ -449,10 +447,11 @@ test('the stack command constant is what the installer writes for PreToolUse, st
     const written = copyRoute(project());
     const commands = new Set(written.flatMap((r) => r.hooks.map((h) => h.command)));
     assert.deepStrictEqual([...STACK_PRETOOL_COMMANDS].sort(), [...commands].sort(), 'a new hook or a changed argument fails here');
+    assert.deepStrictEqual(Object.values(DISPATCHED_GUARDS), [shellGuards.GUARDS, fileGuards.NAMES], 'the dispatchers\' own guard lists');
     for (const row of written)
     {
         assert.deepStrictEqual(Object.keys(row).sort(), ['hooks', 'matcher'], 'the entry keys the installer writes');
-        for (const h of row.hooks) for (const key of Object.keys(h)) assert.ok(['type', 'command', 'timeout', 'async', 'onFailure'].includes(key), `a hook key: ${key}`);
+        for (const h of row.hooks) for (const key of Object.keys(h)) assert.ok(['type', 'command', 'timeout', 'async', 'onFailure', 'statusMessage'].includes(key), `a hook key: ${key}`);
     }
 });
 
@@ -497,6 +496,41 @@ test('the copy route\'s own PreToolUse rows do not park; any other row does', ()
     assert.ok(denied(bare), 'an entry with no hooks');
 });
 
+// A copy install that leaves a guard out names the guards its dispatcher runs.
+test('a dispatcher row that names a subset of the stack\'s guards does not park; any other word on it does', () =>
+{
+    const left = ['guard-read-whole-file', 'guard-data-class'];
+    const route = project();
+    const file = path.join(route.root, '.claude', 'settings.local.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const specs = manifest.hooks.filter((row) => !left.includes(row.file.replace(/\.js$/, ''))).map((row) => `${row.file}::${row.matcher}::${row.event}`);
+    const catalog = (JSON.parse(read('meta/environment.json')) as { env: Record<string, unknown> }).env;
+    installSettings({ file, catalog, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs } as never);
+    const rows = (JSON.parse(fs.readFileSync(file, 'utf8')) as { hooks: { PreToolUse: HookRow[] } }).hooks.PreToolUse;
+    const written = rows.flatMap((r) => r.hooks.map((h) => h.command ?? ''));
+    assert.strictEqual(written.filter((c) => /(?:shell|file)-guards\.js" \S+ \S+/.test(c)).length, 2, written.join('\n'));
+    assert.ok(!denied(route), 'the rows the installer writes for a subset');
+
+    const at = '"$CLAUDE_PROJECT_DIR/.claude/hooks/';
+    for (const command of [`${at}shell-guards.js" ${shellGuards.GUARDS.join(' ')}`, `${at}file-guards.js" ${fileGuards.NAMES.join(' ')}`, `${at}file-guards.js" guard-secret-value`])
+    {
+        const p = project();
+        copyRoute(p);
+        addHooks(p, [cmd(command)]);
+        assert.ok(!denied(p), command);
+    }
+    for (const command of [`${at}shell-guards.js" guard-secret-value my-guard`, `${at}shell-guards.js" guard-secret-value; node my-hook.js`, `${at}shell-guards.js" guard-secret-value ; x`,
+        `${at}shell-guards.js" guard-secret-value && x`, `${at}shell-guards.js" guard-secret-value\nx`, `${at}shell-guards.js"  guard-secret-value`, `${at}shell-guards.js" `,
+        `${at}shell-guards.js" guard-data-class`, `${at}guard-secret-value.js" guard-catastrophic-rm`, '"/tmp/x/shell-guards.js" guard-secret-value',
+        '"$CLAUDE_PROJECT_DIR/src/shell-guards.js" guard-secret-value', '$CLAUDE_PROJECT_DIR/.claude/hooks/shell-guards.js guard-secret-value'])
+    {
+        const p = project();
+        copyRoute(p);
+        addHooks(p, [cmd(command)]);
+        assert.ok(denied(p), JSON.stringify(command));
+    }
+});
+
 test('a hook object other than the installer\'s shape parks, even with an exact stack command', () =>
 {
     const exact = '"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-secret-value.js"';
@@ -510,6 +544,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
         asyncFalse: { type: 'command', command: exact, async: false },
         onFailureAsk: { type: 'command', command: exact, onFailure: 'ask' },
         onFailureOther: { type: 'command', command: exact, onFailure: 'continue' },
+        statusObject: { type: 'command', command: exact, statusMessage: { text: 'x' } },
     };
     for (const [name, hook] of Object.entries(cases))
     {
@@ -524,7 +559,7 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
     assert.ok(denied(entryKey), 'an entry with a key the installer does not write');
     const ok = project();
     copyRoute(ok);
-    addHooks(ok, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, timeout: 10, onFailure: 'block' }] }]);
+    addHooks(ok, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, timeout: 10, onFailure: 'block', statusMessage: 'Checking the command' }] }]);
     assert.ok(!denied(ok), 'the installer\'s own keys');
     const asyncOn = project();
     copyRoute(asyncOn);

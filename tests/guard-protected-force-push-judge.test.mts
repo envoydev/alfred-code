@@ -50,6 +50,29 @@ test('the branch HEAD names is the one the command switched to', () =>
     assert.strictEqual(repoOn('main').route('git checkout notes.txt && git push --force'), 'bare', 'a path moves nothing');
 });
 
+test('a rename or a symbolic-ref that moves HEAD onto a protected branch is one the push names', () =>
+{
+    for (const command of [
+        'git symbolic-ref HEAD refs/heads/main && git push -f',
+        'git symbolic-ref -q HEAD refs/heads/main && git push -f origin HEAD',
+        'git symbolic-ref -m why HEAD refs/heads/develop; git push --force',
+        'git branch -M main && git push -f',
+        'git branch -m main && git push --force-with-lease',
+        'git branch --move --force feature main && git push -f',
+    ]) assert.strictEqual(repoOn('feature').route(command) !== null, true, command);
+    for (const command of [
+        'git symbolic-ref HEAD && git push -f',
+        'git symbolic-ref HEAD refs/heads/feature && git push -f',
+        'git branch -M other main && git push -f',
+        'git branch -M spare && git push -f',
+        'git branch -c main && git push -f',
+        'git branch main && git push -f',
+        'git push -f && git branch -M main',
+    ]) assert.strictEqual(repoOn('feature').route(command), null, command);
+    // a move away from a protected branch is left as it was read before
+    assert.strictEqual(repoOn('main').route('git branch -m main old && git push -f'), 'bare');
+});
+
 test('a branch held in a variable is read as its value', () =>
 {
     assert.strictEqual(repoOn('feature').route('b=main; git push -f origin "$b"'), 'refspec');

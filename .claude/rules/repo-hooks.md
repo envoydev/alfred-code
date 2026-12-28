@@ -24,7 +24,7 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   rulings`); `plan-status.js` (PF1, 3.12) is copied the same way, since the plan skills write a plan folder's
   `status.json` through `node .claude/hooks/plan-status.js`, and `plan-time.js` (with its `plan-time-*.mts` siblings) beside it keeps the `## Time` section and the `.alfred-mods/plans/<slug>.json` plan file of a superpowers plan in a project with no claude-kit, through the pure module `plan-status-time.mts`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
   own two per event (`mergeHooks`, lint check 48); every hook carries `"timeout": 10` (a hook with none
-  gets Claude Code's 600s) except the `SessionStart`, `SubagentStart`, `UserPromptSubmit` and `Stop` rows, which take 30 (`EVENT_TIMEOUTS`: three compactions lost 11-12 of 12 start hooks at 10 s on a loaded machine, and 30 s still ends a real hang; a fail-closed row keeps its own bound, and the plugin entry leaves out the Cursor-only `rules-session.js --part 2` to `--part 5` rows, which the copy route keeps), and except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-stop-contract.js`'s 20 on its `PreToolUse` wiring (a would-be blind-approval denial waits up to 4 s, `ASK_ROW_WAIT_MS`, inside the row), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 110 and `file-guards.js`'s 100 (10 for each guard a dispatcher runs), from the
+  gets Claude Code's 600s) except the `SessionStart`, `SubagentStart`, `UserPromptSubmit` and `Stop` rows, which take 30 (`EVENT_TIMEOUTS`: three compactions lost 11-12 of 12 start hooks at 10 s on a loaded machine, and 30 s still ends a real hang; a fail-closed row keeps its own bound, and the plugin entry leaves out the Cursor-only `rules-session.js --part 2` to `--part 5` rows, which the copy route keeps), and except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-stop-contract.js`'s 20 on its `PreToolUse` wiring (a would-be blind-approval denial waits up to 4 s, `ASK_ROW_WAIT_MS`, inside the row), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at 110, `shell-guards.js`'s 220 and `file-guards.js`'s 200 (20 for each guard a dispatcher runs; at 10 a starved machine had 32 calls refused by the row running out; each dispatcher row carries a `statusMessage`), from the
   `HOOK_TIMEOUTS` table (per file, per event) the seed writes, and launches in exec form - `"command": "node"`, `"args":
   ["${CLAUDE_PLUGIN_ROOT}/<file>", ...]` (`build-marketplace/hooks-block.mts` `launch`, Claude Code 2.1.139+) - so no shell starts it: on
   Windows a shell-form hook ran Git Bash's launcher, bash and then node, three processes a hook, and the user reported bash
@@ -479,9 +479,11 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   (`--include=` / `--exclude=` / `--exclude-dir=`, `-name` / `-path` and their `i` forms, a brace list expanded one
   word per alternative) and a bare word opening with `=` (`=====`, a `==` outside `[[ ]]` / `(( ))`) are single-quoted
   and every guard judges the fixed command (`updatedInput`, a guard's own rewrite of it wins; zsh aborts the whole
-  command on either - 44 aborted scans in one session; in `auto` permission mode no input is changed: the call is denied
-  at every guard level and the command given back quoted); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
-  `tail -f` / `-F` / `--follow` - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
+  command on either - 44 aborted scans in one session; in `auto` permission mode a call with
+  `dangerouslyDisableSandbox` cannot be changed: the session's first is denied at every guard level and the command
+  given back quoted, later ones run as written - the refusal comes a single time per `session_id`); a FOREGROUND `until` / `while` loop that sleeps on Bash, or a
+  `tail -f` / `-F` / `--follow`, unless the command puts that group, loop, `nohup`, shell or tail behind a `&` with no
+  later `wait` or `fg` (`backgroundJobs`) - and on the PowerShell tool a `while` / `do` loop that runs `Start-Sleep` or a
   `Get-Content -Wait`, read with its strings and comments blanked, a sleep counted between the loop's own brackets alone, and no bound (hooks audit 2026-11-29 B13-RG1) - is
   blocked, naming `run_in_background` and the Monitor tool (a `while read` loop, a
   background run and `timeout`s that SUM to 120s or less pass - one `timeout 60` per poll in an unbounded loop summed to
@@ -613,7 +615,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     literal `find <target> -delete` / `-exec rm` with no filter test before the action in its `-o` branch, or a piped `Get-ChildItem <target> | Remove-Item`
     with `-Recurse` on either side - 2.1.5 M1; read past any wrapper of shell-writes.mts's list, an `if` / `do` body, a subshell
     or group (`(cd d && rm -rf x)`, `{ ...; }`, `! rm`, whose parens `groupsAsCuts` reads as cuts), `bash -c`,
-    a heredoc into a shell and `eval`; `xargs rm` fed a listing and `find -exec sh -c` stay out of model; a folder on the user's outside list and a workspace
+    a heredoc into a shell and `eval`; a member's script under `pnpm -r` too, whose `**` walk stops at 2,000 folders
+    without a word; `xargs rm` fed a listing and `find -exec sh -c` stay out of model; a folder on the user's outside list and a workspace
     member are such a target as the project is, whole or `/*` only, never a delete inside one or a folder that only holds one. Both
     are read lazily, for a target the home, project and cwd anchors did not settle (`isOutsideFolder`), and on macOS and Linux a link
     named by itself is no match - it goes as a link, while `link/`, `link/*`, `link/.`, `link/x/..`, a piped listing of the link
@@ -1091,6 +1094,20 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     continuation only. A lock not taken passes with one `agent-cap-unjudged` row, a started file that expired with no
     stop writes `agent-cap-expired`. Revisit (14 days of rows): continue rows past 1 in 10 denials, expired rows past 1
     in 10 transcripts, any unjudged row, or a reported stall.
+  - The receipt word `authorized: "auto-run on away"` (`guard-ungated-commit-away.mts`) opens local commits under the typed
+    `away`, in one closed shape of call (`git add`, `git commit`, `cd`, a few reads) in the project's repository. Its limits:
+    the mode file alone cannot prove that the user typed it (a script, `writeModes` run from node or the mode hook run by
+    hand writes the same file); a typed 'do not commit' holds in its own session's transcript only; a commit pushed only to
+    a URL no remote names, or only as a tag, reads as unpushed; a post-commit hook of the project that pushes is not seen; a zsh
+    `cdpath` set and not exported is not seen; 'stop committing dist files' still takes the word back, since the verb reader
+    reads it as a refusal; `guard-config-protection` does not read `git update-index --index-info` or `--cacheinfo` for the
+    mode file, so `--index-info` and `git reset HEAD~1` can untrack it; an alias written into `.git/config` in the same call is not
+    seen; 'I will do the commits' does not hold the word. Where no word is saved, `jq|sed '<filter>' <mode file> > X && mv|cp X <mode
+    file>` passes; `cat n.json > <mode file>`, `sed -i.bak -f s.sed <mode file>`, a `sed` filter that reads a file and a script can
+    turn the mode to `away`.
+  - The commit gate reads a `-c alias.*` call it cannot expand as one nobody can read, a call folder that is not on disk as the shell's own,
+    and a `-C` path with `..` on disk. A commit whose `git rev-parse --show-toplevel` fails for any reason but 'no repository'
+    or 'no work tree' is refused.
   - `guard-ungated-commit.js` (PreToolUse, the shell route) and the same gate on every MCP server (`^mcp__.*` - the stack's own
     exemption went with its servers, 2026-10-24) - blocks a non-trivial `git commit` without the
     `<data root>/state/approvals/COMMIT-GATE` receipt (a git server's `git_commit` naming its repo by `repo_path`, `repoPath` or
@@ -1985,7 +2002,14 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     cp's `/.` laying down contents, a last-name glob expanded, `ln -s` read from the link's folder), a recursive copy or
     move by the file at the same place under its source, an extract by the archive's own entry (tar plain or gzipped and
     zip, read in the hook - `--strip-components`, `-P`, unzip's `-j`; `tarPlan` / `unzipPlan`, and `scanShell`'s `landing`
-    option reports an extract with no destination as one into the working folder), `dd` by its `if=`. Content this hook
+    option reports an extract with no destination as one into the working folder), `dd` by its `if=`. A `robocopy` with
+    `/MIR` or `/PURGE` (not `/L`) takes every watched path under its destination, whatever its source holds, `cmd /c`
+    and `powershell -c` text included (`robocopyMirror`). A `find` that renames or removes (`-exec mv`, `-exec rm`,
+    `-delete`) asks where its `-name` is a protected name itself (`settings.json`, `settings.local.json`, `.mcp.json`,
+    `variables.json`, `.claude`, a leading `*` aside) from the project root, above it or a config folder, unless a
+    `-path` test keeps the file out; a removal that starts in `.claude` or at `.alfred` asks too, unless its `-name`
+    matches no protected name (`findOverGuards`). Not read: `-path` with no `-name`, `'settings.json*'`, `| xargs`,
+    `-exec sh -c`. Content this hook
     CANNOT read asks the same question: a source the shell computes, a missing file no earlier step of the command fills,
     another compressor, a link inside an archive, a download, by `-o` or by its own `>` (what `curl` writes does not exist yet) - so a download and
     extract in the project root asks, the stated cost. A source an earlier step fills is judged on what the command
@@ -2149,6 +2173,15 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     A git patch that names such a file stops too, and so does an outside text file whose head the data guard's `dumpVerdict`
     would deny (`HEADS_MAX` 300 files and `HEADS_MS` 2 s a call). LIMIT: personal data inside a `.json` or `.txt` that a git
     patch shows is not seen.
+    A permission prompt the build list does not take is judged in its parts (`away-acts-prompts*.mts`, a `Bash` call with no ask
+    rule): a delete in the scratchpad or of files git holds as they are (never a file git or a guard reads by name), a plain
+    `curl` or `wget -O` GET, `docker compose stop` of the tracked compose files - an `up` never, since the run can write and
+    commit the file it would start. A command it cannot read, whole or in a part, that runs `rm`, `rmdir`, `curl` or
+    `wget` is refused once with the shape that passes (the guards' own reader finds the command word); each way is given once
+    a session, then the call parks. LIMITS: a fetch follows a redirect (`-L`) and a DNS name to an address nobody reads
+    here; a loopback GET can change a local service; `wget` reads `~/.netrc` by itself;
+    a `.env` beside a compose file is never opened, so `COMPOSE_PROFILES` and `COMPOSE_PROJECT_NAME` there stand; a file whose
+    size and time were put back reads as clean to git.
   - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
     auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
     run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;
@@ -2173,12 +2206,12 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
     drop-ins one by one - makes the hook park every call and allow none. A `hooks.PreToolUse` entry in any of those scopes does
     the same, since another hook's 'ask' reaches this hook like any prompt - except an entry the installer wrote:
     its keys are `matcher` and `hooks` only, and every hook in it has `type` 'command', only the keys `type`, `command`, `timeout`,
-    `async` and `onFailure` (no `args`, no `shell`), and a `command` equal, character for character, to one the installer writes for a
-    PreToolUse row (`"$CLAUDE_PROJECT_DIR/.claude/hooks/<file>"`, no argument). Those strings are `STACK_PRETOOL_COMMANDS` in
-    `permission-park-constants.mts`, a hand-kept list that a test holds equal to what `writeSettings` writes for the whole manifest,
-    so a new hook or a changed argument fails there. Anything else parks: another command, one with an extra argument (the hook
-    `guard-secret-value.js --with-sensitive -- node x.js` runs `x.js`), a dispatcher row naming a subset of guards (a de-selected
-    hook), the older bare spelling, the `${CLAUDE_PROJECT_DIR}` form, a stack file from another folder, a hook that is no command, an
+    `async`, `onFailure` and `statusMessage` (no `args`, no `shell`), and a `command` equal, character for character, to one the installer writes for a
+    PreToolUse row: `"$CLAUDE_PROJECT_DIR/.claude/hooks/<file>"`, or a dispatcher's with its own guard names after it (a copy
+    install that leaves a guard out). Those are `STACK_PRETOOL_COMMANDS` and `DISPATCHED_GUARDS` in
+    `permission-park-constants.mts`, hand-kept lists that a test holds equal to what `writeSettings` writes and to each
+    dispatcher's own list, so a new hook or a changed argument fails there. Anything else parks: another command, one with any
+    other argument (the hook `guard-secret-value.js --with-sensitive -- node x.js` runs `x.js`), the older bare spelling, the `${CLAUDE_PROJECT_DIR}` form, a stack file from another folder, a hook that is no command, an
     entry that mixes a stack hook with another. Not read, so a known gap: another plugin's own `hooks.json`, and `PreToolUse` hooks in
     skill and subagent frontmatter. A stale copy-route row from an older version parks until the update rewrites it. A relative `CLAUDE_CONFIG_DIR` parks every call (it would read against the hook's folder). A file that exists and cannot be read or parsed counts as an ask rule, so an unparseable managed file is
     one, and so is a settings text that holds one key twice in one object (`JSON.parse` keeps the last, and which one Claude Code keeps
