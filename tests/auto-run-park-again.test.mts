@@ -90,7 +90,8 @@ test('a user who is away is not asked, and a list that cannot be read gives the 
     const away = session(fx, [], { startAt: Date.now() - 40 * MINUTE_MS });
     fs.writeFileSync(away.file, [typed('<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>', Date.now() - 40 * MINUTE_MS), typed('go', Date.now() - 20 * MINUTE_MS)].map((r) => JSON.stringify(r)).join('\n') + '\n');
     fs.writeFileSync(seenFile(fx, away), `${old.join('\n')}\n`);
-    assert.strictEqual(verdict(fx, OUTSIDE, away, readTool(notes)), 'deny', 'nobody typed for twenty minutes');
+    // With the judge of harmless acts off: it lets this plain read pass while nobody is there, and the park is what is asked about.
+    assert.strictEqual(verdict(fx, OUTSIDE, away, readTool(notes), { env: { ALFRED_CODE_HOOKS_OFF: 'permission-park:away-acts' } }), 'deny', 'nobody typed for twenty minutes');
 });
 
 test('a critical act asks a present user at once, and the list holds at most 200 rows', () =>

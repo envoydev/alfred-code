@@ -6,7 +6,7 @@ import { layout, docsRootEnv, projectRoot } from './guard-fresh-session-start-ba
 import { addContext, ledgerRow } from './guard-fresh-session-start-block.mts';
 import { AUTO_ON, MODE_TYPO_RE, PLAN_TAIL_BYTES, SCORING_GRAMMAR } from './guard-fresh-session-start-constants.mts';
 import { readTail } from './guard-fresh-session-start-files.mts';
-import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT } from './mode-words-constants.mts';
+import { ASK_FIRST_LINE, AUTO_EXTRA, AUTO_ON_AWAY, AUTO_ON_HINT, AUTO_ON_PRESENT, AUTO_SAID_LINE, AUTO_SAID_RE } from './mode-words-constants.mts';
 import type { Presence } from './hook-prelude-presence.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import { planStatusEngine } from './guard-fresh-session-start-ticks.mts';
@@ -180,6 +180,8 @@ export function modePrompt() {
     }
   }
   if (wantsAsking(prompt) && whoIsThere() === 'present') lines.push(ASK_FIRST_LINE);
+  // only a message that opens on it: a question or a quoted line is talk about the mode
+  if (!flags.mode && AUTO_SAID_RE.test(prompt) && !pre.autoRunFor({ ...guardFreshSessionStartState.payload, cwd: root }, undefined, flags)) lines.push(AUTO_SAID_LINE);
   if (lines.length) addContext('UserPromptSubmit', lines.join('\n'));
   return Boolean(flags.mode) || lines.length > 0;
 }

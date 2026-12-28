@@ -9,8 +9,10 @@ import { AUTO_SELF_RE, AUTO_SKILL_RE, BOUNDARY_TAIL_BYTES, FLOW_CHAIN, POINTER_M
 import { markerDir, readTail, transcriptLines } from './guard-fresh-session-start-files.mts';
 import { writeAutoStamp, relToRoot } from './guard-fresh-session-start-mode.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
+import { harnessPrompt, isTypedCandidate, rowOf, saidPlain, typedRowText } from './hook-prelude-transcript.mts';
 import { isHumanTurn } from './guard-fresh-session-start-ticks.mts';
 import type { Flow, Prelude, ContentBlock, PointerRow, ApprovalStamp } from './guard-fresh-session-start-types.mts';
+import type { Row } from './hook-prelude-types.mts';
 const require = createRequire(import.meta.url);
 // The open stamps: every receipt in <data root>/state/approvals/, then one a pre-2.8.0 hook or skill copy left in the old
 // flow/ - only a receipt's name there (layout.mts flowKind), never the session scratch it shared the folder with.
@@ -78,6 +80,41 @@ const pluginHeads = (base: string, bare: string, folder = '') => [
   nodePath.join(base, 'setup-plugin', 'skills', bare, 'SKILL.md'), nodePath.join(base, 'commands', folder, `${bare}.md`),
   nodePath.join(base, 'setup-plugin', 'commands', folder, `${bare}.md`),
 ];
+// The newest typed message OPENS, on its first line, with attached files (`@path`) and then `/<skill>`: Claude Code then
+// runs no command, and the words are the user's. Nothing else counts - a name later in the message or in a framed paste,
+// an older message, another session's, a seat's call, a message holding a second command. Named limit: an unframed paste
+// that is the whole message and opens that way reads as typed.
+export function typedAfterFiles(skill: string): boolean {
+  try {
+    if (guardFreshSessionStartState.payload.agent_id) return false;
+    const bare = (name: string) => name.replace(/^\/?(?:alfred-code:)?/, '');
+    const rows = readTail(guardFreshSessionStartState.payload.transcript_path as string, BOUNDARY_TAIL_BYTES).text.split('\n');
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (!isTypedCandidate(rows[i] as string) && !(rows[i] as string).includes('"queued_command"')) continue;
+      const row = rowOf(rows[i] as string);
+      const text = saidPlain(row);
+      // a newer message of the user's that carries no plain words ends the search: the older one is not this call's
+      if (!text) { if (personSent(row)) return false; continue; }
+      const [first = '', ...rest] = text.replace(/^\s+/, '').split('\n');
+      const found = /^(?:@(?:"[^"]*"|\S+)[ \t]+)+(\/\S+)/.exec(first);
+      return Boolean(found && bare(found[1] as string) === bare(skill) && !SAME_LINE_COMMAND_RE.test(first.slice(found[0].length))
+        && !rest.some((line) => SECOND_COMMAND_RE.test(line)));
+    }
+  } catch { /* no transcript - the plain refusal */ }
+  return false;
+}
+// A row the person sent: typed words, an image, or a queued message that names no other sender.
+function personSent(row: Row | null): boolean {
+  if (typedRowText(row)) return true;
+  if (!row || row.isMeta || row.isSidechain) return false;
+  const att = row.type === 'attachment' ? row.attachment as { type?: string; origin?: unknown; prompt?: unknown } | undefined : undefined;
+  if (att?.type === 'queued_command') return !att.origin && !harnessPrompt(att.prompt);
+  const content = row.type === 'user' ? row.message?.content : null;
+  return Array.isArray(content) && content.some((c) => c?.type === 'image') && !content.some((c) => c?.type === 'tool_result');
+}
+const SAME_LINE_COMMAND_RE = /(?:^|\s)\/[a-z][\w:-]*(?=\s|$)/;
+// A line that is a command of its own: a command row, or `/name` at its start, attached files before it or not.
+const SECOND_COMMAND_RE = /<command-name>|^\s*(?:@(?:"[^"]*"|\S+)[ \t]+)*\/[a-z][\w:-]*(?:\s|$)/;
 export function skillHeads(root: string, skill: string): string[] {
   const bare = skill.replace(/^.*:/, '');
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
@@ -227,10 +264,33 @@ export function compactPointer() {
 // passes with a row; a seat's call and nobody at the terminal (an AUTO waiver included - the flow waives its stops)
 // are never held. The marker sits at the cycle's head - 14.6MB and a compaction before the gate call in 5e550035 - so
 // the whole transcript is read, in 4MB chunks, on these two skill calls only.
+// Under auto-run the typed words may still leave the ask to the user: a stop not taken back since, or a newest request
+// that wishes to be asked. Read back to the typed auto-run command. It may throw: the caller then keeps the hold.
+function userKeptTheAsk(): boolean {
+  const { liftsStop } = require('./auto-approval.mts') as typeof import('./auto-approval.mts');
+  const { stopsRun, asksForQuestions } = require('./guard-stop-contract-credentials.mts') as typeof import('./guard-stop-contract-credentials.mts');
+  const rows: string[] = [];
+  transcriptLines((line) => { if (line && (isTypedCandidate(line) || line.includes('"queued_command"'))) rows.push(line); });
+  let newest = true;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const text = saidPlain(rowOf(rows[i] as string));
+    if (!text) continue;
+    if (stopsRun(text) || (newest && asksForQuestions(text))) return true;
+    if (AUTO_COMMAND_RE.test(text) || liftsStop(text)) break;
+    newest = false;
+  }
+  return false;
+}
+const AUTO_COMMAND_RE = /(?:<command-name>|^)\s*\/?(?:alfred-code:)?(?:mode:auto-run|mode-auto-run)\b/;
 export function gatedStepHold() {
   const name = String(guardFreshSessionStartState.skill || '').replace(/^alfred-code:/, '').replace(/^alfred-/, '');
   const prev = name === 'task-verify-plan' ? 'task-design' : name === 'task-implement' ? 'task-verify-plan' : null;
   if (!prev || guardFreshSessionStartState.payload.agent_id || guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) return;
+  // Auto-run answers the stop's ask itself, so only a user who is present is asked. An unread mode keeps the hold.
+  try {
+    const pre = require('./hook-prelude.mts') as Prelude;
+    if (pre.autoRunFor(guardFreshSessionStartState.payload) && pre.presenceOf(guardFreshSessionStartState.payload) !== 'present' && !userKeptTheAsk()) return;
+  } catch { /* the hold stays */ }
   const MARK_RE = /<command-name>\s*\/?(?:alfred-code:)?(?:alfred-)?task-solve\s*<\/command-name>|"skill"\s*:\s*"(?:alfred-code:)?(?:alfred-)?task-solve"/;
   // spec-check.js's own two closing lines, never the skill body's backticked mention
   const PATH_RE = /(?:^|\\n)spec: [^"\n]*?\\npath: (gated|merged)\b/;

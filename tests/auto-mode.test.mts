@@ -3320,3 +3320,21 @@ test('auto-mode Stop: a close handing the user a command for their own terminal 
     assert.ok(rows(p, 'uw1').some((r) => r.kind === 'auto-wait'), 'with an auto-wait row');
     assert.strictEqual(stop('Stage 2 of 4 is done; stage 3 starts next.', 'uw2').status, 2, 'control: an idle close is still sent back');
 });
+
+// A message that says auto-run is on, with no command, switches nothing: the hook says so where it is off.
+test('auto-run said in words: one line where the mode is off, none for a question or under a live run', () =>
+{
+    const said = /^auto-run is OFF: a message turns nothing on/;
+    const p = project();
+    const t = transcript();
+    for (const words of ['I enabled auto run, stop asking me questions', "I've turned on auto-run", 'i turned on the autorun', 'I\u2019ve turned on auto run.',
+        'I switched on auto run for you', 'I enabled auto run for this session!', 'I enabled auto run now', 'I enabled auto run so you can fix the test', 'I enabled auto run so, fix it', 'I enabled auto run and I am going away', 'I enabled auto run - fix the test', 'I enabled auto run\nfix the test'])
+        assert.match(modeLine(p, 'w1', words, t), said, words);
+    assert.match(modeLine(p, 'w1', 'I enabled auto run', t), /say in one line that \/alfred-code:mode:auto-run on typed on its own line turns it on, or \/mode-auto-run <request> for one request/);
+    assert.ok(!fs.existsSync(p.gate), 'and nothing is switched on');
+    for (const words of ['have I enabled auto run?', 'why is auto run on', 'the docs say: I enabled auto run', 'I enabled auto-compact',
+        'I enabled auto run in the other project', 'I enabled auto run yesterday', 'I enabled auto run for the docker service', 'I enabled auto run for this session yesterday', 'I enabled auto-runner', 'I enabled auto run so the docker service restarts'])
+        assert.strictEqual(modeLine(p, 'w2', words, t), '', words);
+    autoStamp(p, 'w3');
+    assert.doesNotMatch(modeLine(p, 'w3', 'I enabled auto run', t), said);
+});

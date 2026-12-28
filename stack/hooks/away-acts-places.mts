@@ -6,8 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ANY_DEPTH_RE, CREDENTIAL_NAME_RE, DOTENV_RE, HISTORY_RE, KEY_FILE_RE, LOOK_ENTRIES_MAX, LOOK_MS, PLACE_PARTS, PLACE_ROOTS, PLACE_ROOTS_OK, PLACE_RUNS,
-    PLAIN_GLOB_RE, REGEX_SPECIAL_RE, SOURCE_EXT_RE } from './away-acts-constants.mts';
+    PLAIN_GLOB_RE, SOURCE_EXT_RE } from './away-acts-constants.mts';
+import { globMatches } from './away-acts-lands.mts';
 import type { AwayTools, Entry, WalkFilter } from './away-acts-types.mts';
+import { DATA_EXTS } from './guard-data-class-constants.mts';
 import { credentialByName } from './guard-secret-value-command.mts';
 import { rootOfCall } from './hook-prelude-host.mts';
 import type { Env, Payload } from './hook-prelude-types.mts';
@@ -47,33 +49,47 @@ export function credentialPlace(abs: string, shared: (p: string) => boolean): bo
     catch { return true; }
 }
 
-const globRe = (pattern: string, flags: string): RegExp =>
-    new RegExp(`^${pattern.replace(REGEX_SPECIAL_RE, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`, flags);
+// A path by its names alone, for one that need not be on the disk (a file as a commit holds it). One that is there is read as
+// credentialPlace reads it.
+export function namedPlace(abs: string, shared: (p: string) => boolean): boolean
+{
+    try { return fs.existsSync(abs) ? credentialPlace(abs, shared) : placed(path.resolve(abs), shared, false); }
+    catch { return true; }
+}
+
+const globTest = (pattern: string, fold: boolean): ((name: string) => boolean) =>
+    (fold ? (name) => globMatches(pattern.toLowerCase(), name.toLowerCase()) : (name) => globMatches(pattern, name));
 const plainGlob = (pattern: string): string => { const name = pattern.replace(ANY_DEPTH_RE, ''); return PLAIN_GLOB_RE.test(name) ? name : ''; };
 // An exclude the look cannot read excludes nothing.
 const leftOut = (patterns: readonly string[]): ((name: string) => boolean) =>
 {
-    const res = patterns.map(plainGlob).filter(Boolean).map((pattern) => globRe(pattern, ''));
-    return (name) => res.some((re) => re.test(name));
+    const tests = patterns.map(plainGlob).filter(Boolean).map((pattern) => globTest(pattern, false));
+    return (name) => tests.some((fits) => fits(name));
 };
 // An include the look cannot read takes every file; so does none at all.
 function takenIn(patterns: readonly string[]): { named: (name: string) => boolean; taken: (name: string) => boolean }
 {
     const plain = patterns.map(plainGlob);
-    const res = plain.every(Boolean) ? plain.map((pattern) => globRe(pattern, 'i')) : [];
-    const named = (name: string): boolean => res.some((re) => re.test(name));
-    return { named, taken: (name) => !res.length || named(name) };
+    const tests = plain.every(Boolean) ? plain.map((pattern) => globTest(pattern, true)) : [];
+    const named = (name: string): boolean => tests.some((fits) => fits(name));
+    return { named, taken: (name) => !tests.length || named(name) };
 }
 
 const credential: Shared = (p) => { try { return credentialByName(p); } catch { return true; } };
 
-// What a walk of `dir` would open: the first credential place in it, else clean, else why the look is not finished.
-export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools): { found: string } | { clean: true } | { unread: string }
+// A file that holds rows of data by its extension. The judge has no count that says one holds no personal data.
+export const dataNamed = (file: string): boolean => DATA_EXTS.includes(path.extname(file).toLowerCase());
+
+// What a walk of `dir` would open: the first credential place in it, or the first file `data` names, else clean, else why the
+// look is not finished.
+export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools, data: (typed: string, real: string) => boolean = () => false):
+    { found: string } | { data: string } | { clean: true } | { unread: string }
 {
     try
     {
-        // A walk that follows links opens what a link named `l.ts` leads to, so it is looked at.
-        if (!walk.follow && walk.include.length &&walk.include.every((pattern) => SOURCE_EXT_RE.test(plainGlob(pattern)))) return { clean: true };
+        // A walk that follows links opens what a link named `l.ts` leads to, so it is looked at. So is one that asks for `*.sql`.
+        const source = (pattern: string): boolean => SOURCE_EXT_RE.test(plainGlob(pattern)) && !dataNamed(plainGlob(pattern));
+        if (!walk.follow && walk.include.length && walk.include.every(source)) return { clean: true };
         const start = performance.now();
         const cap = walk.cap ?? LOOK_ENTRIES_MAX;
         const excluded = leftOut(walk.exclude);
@@ -82,7 +98,9 @@ export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools): { 
         const queue: string[] = [fs.realpathSync.native(dir)];
         const seen = new Set<string>();
         let looked = 0;
-        const late = (): boolean => tools.left() <= 0 || performance.now() - start > LOOK_MS;
+        // The reads `data` makes have a limit of their own, so their time is not the listing's.
+        let reading = 0;
+        const late = (): boolean => tools.left() <= 0 || performance.now() - start - reading > LOOK_MS;
         for (let folder = queue.pop(); folder !== undefined; folder = queue.pop())
         {
             if (seen.has(folder)) continue;
@@ -105,6 +123,9 @@ export function lookThrough(dir: string, walk: WalkFilter, tools: AwayTools): { 
                 if (!taken(entry.name) || (excluded(entry.name) && !named(entry.name))) continue;
                 const source = SOURCE_EXT_RE.test(real) && SOURCE_EXT_RE.test(entry.name);
                 if (placed(entry.path, credential, source) || (entry.link && placed(real, credential, source))) return { found: entry.name };
+                const asked = performance.now();
+                if (data(entry.path, real)) return { data: entry.name };
+                reading += performance.now() - asked;
             }
         }
         return { clean: true };
@@ -138,7 +159,7 @@ export function scratchRoot(payload: Payload, env: Env = process.env): string
 
 // The real path of `abs`, taken from the nearest part of it that is there. A link with no target throws, as does a part that is a
 // file where a folder is asked for.
-function realAhead(abs: string): string
+export function realAhead(abs: string): string
 {
     try { fs.lstatSync(abs); }
     catch (error)

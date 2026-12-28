@@ -1632,7 +1632,7 @@ test('swap 1 review fix: a PuTTY key printed by cat comes back with its private 
   assert.ok(one.out && !answer(one).updatedToolOutput.stdout.includes(priv[0]), 'a lone private line');
 });
 
-test('swap 1 masker: the 200-fragment cap', () => {
+test('swap 1 masker: every named file is read, past 200 of them', () => {
   const fx = maskFixture();
   const value = (n: number) => `capval-${String(n).padStart(3, '0')}`;
   for (let n = 1; n <= 201; n++) fx.w(`cap/f${n}/.env`, `WORD=${value(n)}\n`);
@@ -1640,7 +1640,7 @@ test('swap 1 masker: the 200-fragment cap', () => {
   const stdout = Array.from({ length: 201 }, (_, i) => `x ${value(i + 1)}`).join('\n') + '\n';
   const out = answer(masked(command, { response: said(stdout) })).updatedToolOutput.stdout.split('\n');
   assert.strictEqual(out[199], `x ${SET(value(200))}`, 'the 200th named file is read');
-  assert.strictEqual(out[200], `x ${value(201)}`, 'the 201st is past the cap (source 1 stops at 200, stated)');
+  assert.strictEqual(out[200], `x ${SET(value(201))}`, 'and so is the 201st');
 });
 
 test('swap 1: a dotenv reached through a cd is masked whole', () => {
@@ -1830,10 +1830,10 @@ test('swap 1 core: an input redirect names its file', () => {
   statuses(['cat < .env'], {}, 0);
 });
 
-test('swap 1 core: the 64-word cap', () => {
+test('swap 1 core: every word is read, past 64 of them', () => {
   const filler = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
   assert.strictEqual(pre(`echo ${filler(63)} config/creds.json`, CORE).status, 2, 'the 64th word is read');
-  assert.strictEqual(pre(`echo ${filler(64)} config/creds.json`, CORE).status, 0, 'the 65th is past the stated cap');
+  assert.strictEqual(pre(`echo ${filler(64)} config/creds.json`, CORE).status, 2, 'and so is the 65th');
 });
 
 test('swap 1 core: the store, the key file and an engine are names the core refuses', () => {
@@ -3075,6 +3075,37 @@ test('review C1: a PostToolUse call with a missing, empty or broken helper is wi
     }
     for (const input of silent) assert.deepStrictEqual([call(input).status, call(input).stdout], [0, ''], `${how}: ${input.slice(0, 40)}`);
     assert.notStrictEqual(call(post.replace('PostToolUse', 'PreToolUse')).status, 1, `${how}: PreToolUse still asks or blocks`);
+  }
+});
+
+// The shell reader is read tolerantly: a guard still runs without it, so one that loads without a function the guard
+// calls is a missing one.
+test('a missing, empty, broken or partial shell reader is a missing one', () => {
+  const v = 'Zq4' + 'reader'.repeat(2);
+  const project = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, 'reader-')));
+  fs.mkdirSync(path.join(project, 'sub'));
+  for (const file of ['.env', 'sub/.env']) fs.writeFileSync(path.join(project, file), `PLAIN_NAME=${v}\n`);
+  const spoils: [string, (file: string) => void][] = [
+    ['removed', (file) => fs.rmSync(file)],
+    ['emptied', (file) => fs.writeFileSync(file, '')],
+    ['a syntax error', (file) => fs.writeFileSync(file, 'const (\n')],
+    ['partial', (file) => fs.writeFileSync(file, 'export const nativePath = (p) => p;\n')],
+  ];
+  for (const [how, spoil] of spoils) {
+    const dir = fs.mkdtempSync(path.join(TMP, 'broken-reader-'));
+    fs.cpSync(path.dirname(HOOK), dir, { recursive: true });
+    spoil(path.join(dir, 'shell-writes.mts'));
+    const call = (event: string, command: string) => spawnSync(process.execPath, [path.join(dir, path.basename(HOOK))], { encoding: 'utf8', cwd: project,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: project, ALFRED_CODE_DOCS_PATH: '' },
+      input: JSON.stringify({ hook_event_name: event, tool_name: 'Bash', cwd: project, tool_input: { command, ...(event === 'PreToolUse' ? { run_in_background: true } : {}) },
+        ...(event === 'PostToolUse' ? { tool_response: { stdout: `${v}\n`, stderr: '', interrupted: false, isImage: false } } : {}) }) });
+    const plain = call('PostToolUse', 'cat .env');
+    assert.strictEqual(plain.status, 0, `${how}: ${plain.stderr}`);
+    assert.strictEqual(JSON.parse(plain.stdout).hookSpecificOutput.updatedToolOutput.stdout, `${SET(v)}\n`, `${how}: the named file is still read`);
+    assert.match(call('PostToolUse', 'cd sub && cat .env').stdout, /output withheld: the masker failed/, `${how}: a command that moves the shell`);
+    const before = call('PreToolUse', 'cat .env');
+    assert.notStrictEqual(before.status, 1, `${how}: the check before the call does not crash`);
+    assert.match(before.stdout, /"permissionDecision":"ask"/, `${how}: a print no masker covers is asked about`);
   }
 });
 
