@@ -18,7 +18,7 @@ description: House baseline - security. Always-on (no paths), installer-managed 
 
 ## Past the workspace
 
-- A read or a write past the workspace - another project's files or its database included - needs the user's yes first, unless AllowWriteOutside lists the folder. Under auto-run, ask a user who typed `on present`; else, unless their request names the step, skip it and list it for the user in the close.
+- A read or a write past the workspace - another project's files or its database included - needs the user's yes first, unless AllowWriteOutside lists the folder. Under auto-run, ask a user who typed `on present`; after a typed `on away` do a plain read and name it in the close, never one of a credential place; else, unless their request names the step or an approved plan line opens it, skip it and list it for the user in the close.
 
 ## Credentials
 

@@ -143,6 +143,17 @@ test('the session start line carries who is there', () =>
     assert.match(line(() => { throw new Error('unread'); }), /^Modes ON: auto-run(,|$)/);
 });
 
+test('the away banner says a local commit is done, not parked', () =>
+{
+    assert.ok(read('stack/hooks/guard-fresh-session-start-banner.mts').includes('a harmless act and a local commit are done and listed at the close; the rest waits for you: nothing leaves this machine.'));
+});
+
+test('past the workspace, a typed away does a plain read and every other act is skipped', () =>
+{
+    assert.ok(flat('stack/rules/alfred-security.md').includes('Under auto-run, ask a user who typed `on present`; after a typed `on away` do a plain read and name it in the close, never one of a credential place; else, unless their request names the step or an approved plan line opens it, skip it and list it for the user in the close.'));
+    assert.ok(flat(SKILL).includes('After a typed `auto-run on away` do a plain read there and name it in the close, never one of a credential place; else, unless their request names it, skip it and list it.'));
+});
+
 // ---- the git seed -------------------------------------------------------------------------------------------------------------
 const AWAY_LINE = 'A typed `auto-run on away` is that word for local commits: never for a push, a merge, a tag or an amend of a pushed commit.';
 const OLD_SEED = (): string => read('scripts/install/git-seed-3.28.0.md').replace(/__TODAY__/g, '2026-12-20');

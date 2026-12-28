@@ -2681,7 +2681,7 @@ test('mode command: anything but on or off changes nothing', () =>
 
 // Who answers: each typed form saves its pair of keys and says its own line; the bare command names the word.
 const AUTO_ON_PRESENT_LINE = '[mode] auto-run is ON with you present until /alfred-code:mode:auto-run off, new sessions included: each question about the project and each guard prompt comes to you, and nothing is parked. auto-compact is ON with it';
-const AUTO_ON_AWAY_LINE = '[mode] auto-run is ON while you are away until /alfred-code:mode:auto-run off, new sessions included: each question takes its (Recommended) option and is logged, a harmless act is done and listed at the close, the rest waits for you - local commits included, nothing leaves this machine. auto-compact is ON with it';
+const AUTO_ON_AWAY_LINE = '[mode] auto-run is ON while you are away until /alfred-code:mode:auto-run off, new sessions included: each question takes its (Recommended) option and is logged, a harmless act and a local commit are done and listed at the close, the rest waits for you: nothing leaves this machine. auto-compact is ON with it';
 test('mode command: on present, on away and a bare on each save their pair of keys and say their line, in both forms', () =>
 {
     const t = transcript();

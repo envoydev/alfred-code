@@ -46,8 +46,9 @@ A message against changing, deleting or discarding, or asking to be asked first,
 where it holds ignored files, build output aside.
 
 No word of a prompt opens an act. A create or edit outside the project that the user asked for is still parked or
-asked: set it aside, do the rest, and list it at the end. A plain read there passes while the user is away, a credential
-place aside. A folder the user names in `AllowWriteOutside` needs no ask.
+asked: set it aside, do the rest, and list it at the end. After a typed `auto-run on away` do a plain read there and name
+it in the close, never one of a credential place; else, unless their request names it, skip it and list it. A folder the
+user names in `AllowWriteOutside` needs no ask.
 
 The lines of an approved plan do open: `Outside: read <folder> - <why>`, `Outside: write <folder> - <why>` and
 `Act: <command> - <why>`, which takes a short list of commands only (the plan-writing skill holds it). An `Outside: write` line lifts the

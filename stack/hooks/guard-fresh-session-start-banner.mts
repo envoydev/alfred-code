@@ -72,7 +72,7 @@ export function modeBanner(autoOn: boolean) {
   const off = `${lasts()} you type \`/alfred-code:mode:auto-run off\`.`;
   const onByWho = {
     present: `**Auto-run: ON, you are present** for ${name} - each question about the project and each guard prompt comes to you; nothing is parked. A pick about how the run works is taken and logged as auto:. ${off}`,
-    away: `**Auto-run: ON, you are away** for ${name} - each question takes its (Recommended) option; a harmless act is done and listed at the close; the rest waits for you, local commits included, nothing leaves this machine. ${off}`,
+    away: `**Auto-run: ON, you are away** for ${name} - each question takes its (Recommended) option; a harmless act and a local commit are done and listed at the close; the rest waits for you: nothing leaves this machine. ${off}`,
     clock: `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you; one with no single `
       + 'recommended option is the run\'s own pick, logged as auto:, and one whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run) is parked and listed at the close. A message you type mid-run is input to the run; '
       + off,
