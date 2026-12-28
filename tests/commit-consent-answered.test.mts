@@ -65,7 +65,12 @@ for (const gate of ['commit', 'push'] as const) {
   test(`${gate}: a label beside only a mode ask is refused`, () => { refused(act(gate, picked('In this session (Recommended)'))); });
   test(`${gate}: the answered ask passes`, () => { passes(act(gate, picked(LABEL[gate]))); });
   test(`${gate}: a parked ask with no answer is refused`, () => { refused(act(gate, [asked(LABEL[gate]), parked()])); });
-  test(`${gate}: a hook's pick after the user's typed request passes as before`, () => { passes(act(gate, [typed(`${gate} it`), ...picked(LABEL[gate], 'hook')])); });
+  // the pick is the run's own answer: the typed request stands, and the receipt quotes it instead
+  test(`${gate}: a hook's pick is no answered: consent, the user's typed request before it or not`, () => {
+    const got = act(gate, [typed(`${gate} it`), ...picked(LABEL[gate], 'hook')]);
+    assert.equal(got.status, 2, String(got.stderr));
+    assert.match(String(got.stderr), /was not a yes to this (commit|push) - ask again with an option that names the (commit|push), or quote the user's typed words/);
+  });
   test(`${gate}: the ask before a compaction in the same file passes`, () => { passes(act(gate, [...picked(LABEL[gate]), ...compacted])); });
   test(`${gate}: a transcript that cannot be read is refused`, () => { refused(act(gate, null)); });
   test(`${gate}: a label carried over in a resume block from another session is refused`, () => {

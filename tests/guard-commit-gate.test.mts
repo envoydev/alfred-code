@@ -3233,8 +3233,37 @@ test('the WAIVED refusal names the receipt route when a review ran unseen', () =
   assert.doesNotMatch(s.stderr, /ran in this session but no result line reached/, 'no review left unseen, no route');
 });
 
+// The run's own answer consents to nothing it does: a pick a hook gave is no word for a commit, a push or a merge. A row whose
+// source cannot be read still counts, a limit: only a row that names a hook is left out.
+test('a pick a hook gave opens no commit, push or merge; a person\'s and one of unread source do', () => {
+  const { dir } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+  spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+  fs.writeFileSync(path.join(dir, 'b.txt'), Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n'));
+  spawnSync('git', ['-C', dir, 'add', 'b.txt'], { encoding: 'utf8' });
+  let n = 0;
+  const judged = (gate: 'COMMIT-GATE' | 'PUSH-GATE', command: string, question: string, label: string, source: string | null) => {
+    const row = { type: 'user', timestamp: '2026-11-13T10:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] },
+      ...(source === null ? {} : userPick(source)), toolUseResult: { questions: [{ question, options: [{ label }, { label: 'Hold' }] }], answers: { [question]: label } } };
+    const reviewRows = [cpSkill('a', 'review-code'), cpResult('a', 'Launching skill: review-code'), resultRow('2026-11-13T09:00:00Z', 'Findings: none')];
+    const tp = writeTranscript(dir, `hook-pick-${++n}`, [...reviewRows, row], { quotesTyped: false });
+    const auth = `answered: ${label}`;
+    writeReceipt(dir, gate, gate === 'PUSH-GATE' ? pushReceipt(headOf(dir), { auth }) : commitReceipt(headOf(dir), { first: 'VERIFIED review-code', auth, spec: 'spec: 1 files' }));
+    return gateWith(dir, command, { transcript_path: tp });
+  };
+  for (const [gate, command, question, label] of [['PUSH-GATE', 'git push', 'Push now?', 'Push (Recommended)'], ['COMMIT-GATE', 'git commit -m x', 'Commit now?', 'Commit now (Recommended)'],
+    ['PUSH-GATE', 'gh pr merge 5 --merge', 'Merge pull request 5?', 'Merge (Recommended)']] as const) {
+    const byHook = judged(gate, command, question, label, 'hook');
+    assert.equal(byHook.status, 2, `${command}: a hook picked it\n${byHook.stderr}`);
+    for (const source of ['user_temporary', null]) {
+      const person = judged(gate, command, question, label, source);
+      assert.equal(person.status, 0, `${command}: ${source}\n${person.stderr}`);
+    }
+  }
+});
+
 // ---- D25 (mode commands v2 stage 3, Task 5): a picked waiver counts only when its own row says a person picked it ----
-test('D25: a skip label a hook answered is no waiver; the user\'s is; the answered: consent reads every answer; no prelude, no waiver', () => {
+test('D25: a skip label a hook answered is no waiver; the user\'s is; a hook\'s pick is no answered: consent; no prelude, no waiver', () => {
   const { dir } = pushRepo();
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
   spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
@@ -3252,7 +3281,8 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
     ...userPick('hook'), toolUseResult: { answers: { 'Push now?': 'Push (Recommended)' } } }], { quotesTyped: false });   // the transcript first: a receipt older than the session is absent
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'answered: Push (Recommended)' }));
   const consent = gateWith(dir, 'git push', { transcript_path: consentTp });
-  assert.equal(consent.status, 0, `the answered: consent reads every answer, a hook's too\n${consent.stderr}`);
+  assert.equal(consent.status, 2, `a hook's pick is no answered: consent\n${consent.stderr}`);
+  assert.match(consent.stderr, /was not a yes to this push/);
   // a prelude older than this gate (no byUser) reads no answer as a person's - a gate with no prelude at all judges
   // nothing, since shell-writes.mts needs it (its stated fail-open)
   const older = fs.mkdtempSync(path.join(TMP, 'older-prelude-'));

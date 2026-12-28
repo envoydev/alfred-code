@@ -82,7 +82,8 @@ export function pickedAt(ctx: UngatedCommitContext, label: unknown, gate: string
       const [question, one] = pick;
       if (key(one) !== want) continue;
       asked = true;
-      if (!open.includes(pick) || !yes(question, one)) continue;
+      // a pick a hook gave (auto-run answering the ask) is the run's own word, never consent; a row of unread source counts
+      if (a.hook || !open.includes(pick) || !yes(question, one)) continue;
       if (takenBack(scan.answers, question, yes)) back = true;
       else {
         at = Math.max(at, a.ts);
