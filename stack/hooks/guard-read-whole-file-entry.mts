@@ -4,7 +4,7 @@ import { isVar } from './guard-read-whole-file-base.mts';
 import { GC_BOUND, LOOP_RE, SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
 import { stripHeredocsOf } from './guard-read-whole-file-heredoc.mts';
 import { announceRules, rangeCap } from './guard-read-whole-file-rules.mts';
-import { lineCountOf, resolvedPath, smallLiteralLoop } from './guard-read-whole-file-size.mts';
+import { builtLoopFiles, lineCountOf, resolvedPath, smallFiles, smallLiteralLoop } from './guard-read-whole-file-size.mts';
 import { headTailSpan } from './guard-read-whole-file-spans.mts';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { CapSpan, CdMatch, SpanFile } from './guard-read-whole-file-types.mts';
@@ -61,6 +61,8 @@ export function sweepLoopOf(command: string) {
     const [bodyFrom, bodyTo] = ((m.indices as RegExpIndicesArray)[3] as [number, number]);
     const list = command.slice(listFrom, listTo);
     const body = masked.slice(bodyFrom, bodyTo);
+    const built: string[] = []; // the files every `cat <dir>/$f<ext>` of the body prints, sized together
+    let first: { var: string, operand: string } | null = null;
     for (const c of body.matchAll(/(?:^|[;&|({\n]|\bthen\b|\belse\b)\s*cat\b/g)) {
       const from = bodyFrom + c.index + c[0].length;
       const stop = masked.slice(from, bodyTo).search(/[;&|<>)\n]/);
@@ -68,9 +70,16 @@ export function sweepLoopOf(command: string) {
       // sized per file only when cat reads the variable itself (`cat "$f"`), never a path built on it (`${d}/SKILL.md`)
       const bare = new RegExp(`^(?:-\\w+\\s+)*["']?\\$(?:\\{${m[1]}\\}|${m[1]}\\b)["']?$`).test(operand);
       if (new RegExp(`\\$\\{?${m[1]}\\b`).test(operand) && (SWEEP_EXT_ANY.test(list) || SWEEP_EXT_ANY.test(operand))
-        && !(bare && smallLiteralLoop(list)) && !countedFrom(masked, from))
-        return { var: m[1], operand: operand.slice(0, 120) };
+        && !(bare && smallLiteralLoop(list)) && !countedFrom(masked, from)) {
+        const sweep = { var: m[1] as string, operand: operand.slice(0, 120) };
+        // the `2` of a `2>/dev/null` behind the operand is the redirect's
+        const files = bare ? null : builtLoopFiles(command, list, m[1] as string, masked[from + stop] === '>' ? operand.replace(/\s+2$/, '') : operand, body);
+        if (!files) return sweep;
+        first ??= sweep;
+        built.push(...files);
+      }
     }
+    if (first && !smallFiles(built)) return first;
   }
   return null;
 }

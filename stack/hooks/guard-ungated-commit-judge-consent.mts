@@ -1,15 +1,18 @@
 // guard-ungated-commit-judge-consent.mts - whose word a receipt rests on: the waiver, the quoted consent or the picked option, each held to the session's transcript.
 // What the hook is for: see guard-ungated-commit-command.mts.
-import type { Receipt, ReceiptWord, Scan } from './guard-ungated-commit-types.mts';
+import type { Call, Receipt, ReceiptWord, Scan } from './guard-ungated-commit-types.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
-import { CONSENT_QUOTE_CAP, FOREIGN_HINT, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS } from './guard-ungated-commit-consent-constants.mts';
-import { consentIn, foreignQuote, matchKey } from './guard-ungated-commit-consent.mts';
-import { ANSWERED_WORDS, ENGLISH_ACT, MADE_PR, OPTION_NUMBER, PENDING, PICK_ROUTE_FILE, PUSH_GATE, QUOTE_MARKS, SHOWN_QUOTE } from './guard-ungated-commit-gate-constants.mts';
+import { CONSENT_QUOTE_CAP, DELETE_ASK, FOREIGN_HINT, KEEP_PICK, KEPT_BRANCH, PREPARED_PR, PREPARE_HINT, QUOTED, WAIVER_WORDS } from './guard-ungated-commit-consent-constants.mts';
+import { allowsAct, consentIn, foreignQuote, matchKey } from './guard-ungated-commit-consent.mts';
+import { ANSWERED_WORDS, DELETE_FLAG, DELETE_PUSH_FLAG, ENGLISH_ACT, HEAD, MADE_PR, OPTION_NUMBER, ORIGIN_REFS, PENDING, PICK_ROUTE_FILE, PLAIN_REF, PUSH_GATE, QUOTE_MARKS, SHOWN_QUOTE } from './guard-ungated-commit-gate-constants.mts';
+import { typedElsewhere } from './guard-ungated-commit-free.mts';
+import { deletionAlone } from './guard-ungated-commit-shape.mts';
+import { readGitText } from './guard-ungated-commit-git.mts';
 import { changedSince } from './guard-ungated-commit-late.mts';
 import { cutFromConsent, quoteTakenBack } from './guard-ungated-commit-newest-word.mts';
 import { pickRouteLoads } from './guard-ungated-commit-pick-route.mts';
 import { answerHint, answeredWaiver, isOwnOptionLabel, noAskProblem, pickedAt } from './guard-ungated-commit-picks.mts';
-import { quoteTyped } from './guard-ungated-commit-quote.mts';
+import { quoteTyped, wordsOnly } from './guard-ungated-commit-quote.mts';
 import { receiptRoute } from './guard-ungated-commit-receipts.mts';
 import { transcriptScan } from './guard-ungated-commit-scan.mts';
 
@@ -63,12 +66,85 @@ export function judgeConsent(ctx: UngatedCommitContext, receipt: Receipt): Recei
   return { problem: 'no authorized: line carrying the user\'s quoted words, and no answered: line naming the option they picked' };
 }
 
+// The branches this command deletes on a remote, or null where the command is anything but that deletion (deletionAlone),
+// or where a deleted name is no branch this clone has seen on that remote.
+function deletedBranches(ctx: UngatedCommitContext): string[] | null {
+  const act = ctx.publishMatch;
+  if (!act || !act.git || act.hidden || ctx.chainedPublish.length || ctx.createsPr || ctx.createsRelease || !deletionAlone(ctx, act.call)) return null;
+  const out: string[] = [];
+  for (const push of ctx.calls.filter((c) => c.sub === 'push')) {
+    const argv = (push.argv || []).map(String);
+    if (push.opaque || push.xargs || push.config.length || push.configEnv.length || argv.some((a) => a.startsWith('-') && !DELETE_PUSH_FLAG.test(a))) return null;
+    const [remote, ...specs] = argv.filter((a) => !a.startsWith('-'));
+    const flagged = argv.some((a) => DELETE_FLAG.test(a));
+    // 'origin' alone: the words cannot say which of two remotes is meant
+    if (remote !== 'origin' || !specs.length || (!flagged && !specs.every((spec) => spec.startsWith(':')))) return null;
+    for (const spec of specs) {
+      const name = spec.replace(/^:/, '').replace(/^refs\/heads\//, '');
+      if (!PLAIN_REF.test(name) || !hasRef(ctx, push, `refs/remotes/${remote}/${name}`)) return null;
+      out.push(name);
+    }
+  }
+  return out.length ? out : null;
+}
+
+// a push that deletes a branch on the remote, by its flag or an empty source
+const deletes = (c: Call): boolean => c.sub === 'push' && (c.argv || []).map(String).some((a) => DELETE_FLAG.test(a) || a.startsWith(':'));
+
+// Git's exit 1 alone says the ref is not there; every other failure, and an exit 0 that prints nothing, throws, and the
+// deletion is refused. Accepted limit: git exits 1 on a corrupt local ref file too.
+function hasRef(ctx: UngatedCommitContext, push: Call, ref: string): boolean {
+  let printed: string;
+  try { printed = readGitText(ctx, ['rev-parse', '--verify', '--quiet', ref], { cwd: ctx.callDir(push) }).trim(); } catch (e) {
+    if ((e as { status?: number }).status === 1) return false;
+    throw e;
+  }
+  if (!printed) throw new Error(`git printed nothing for ${ref}`);
+  return true;
+}
+
+// The branches on origin that are no main line: 'the remote branch' with no name stands only where there is one.
+const sideBranches = (ctx: UngatedCommitContext, push: Call): string[] => readGitText(ctx, ['for-each-ref', '--format=%(refname)', ORIGIN_REFS], { cwd: ctx.callDir(push) })
+  .split('\n').map((ref) => ref.trim().slice(ORIGIN_REFS.length)).filter((name) => name && name !== HEAD && !KEPT_BRANCH.test(name));
+
+// 'delete the remote branch' and 'delete the <name> branch' hold no publish verb. They are the word for a push that only
+// deletes that branch, where the quote is the whole of the newest typed message, no picked answer since keeps the branch,
+// and the remote branch is the one meant: the message says so, or no local branch of the name stands without an upstream.
+// A main line is never opened. 'name' where the message names no branch and origin holds more than one it could mean,
+// 'alone' where the command does more than delete.
+function deletionAsked(ctx: UngatedCommitContext, quote: string): 'yes' | 'name' | 'alone' | 'no' {
+  const scan = transcriptScan(ctx);
+  const turn = scan.typedRaw.findLast((t) => !t.notice);
+  if (!turn || turn.unread || turn.rejected || matchKey(turn.text) !== matchKey(quote)) return 'no';
+  const asked = DELETE_ASK.exec(turn.text.trim())?.groups;
+  if (!asked || (asked['end'] === '?' && !asked['ask'])) return 'no';
+  const since = turn.ts || Infinity;
+  if (scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => KEEP_PICK.test(label)))) return 'no';
+  if (ctx.calls.some(deletes) && !deletionAlone(ctx, ctx.publishMatch?.call)) return 'alone';
+  try {
+    const deleted = deletedBranches(ctx);
+    if (!deleted || deleted.some((branch) => KEPT_BRANCH.test(branch))) return 'no';
+    const push = ctx.publishMatch?.call as Call;
+    const name = (asked['after'] || asked['before'] || asked['only'] || '').replace(/^origin\//, '');
+    if (!name) return deleted.length === 1 && sideBranches(ctx, push).join() === deleted[0] ? 'yes' : 'name';
+    if (deleted.some((branch) => branch !== name)) return 'no';
+    return asked['far'] || asked['where'] || !hasRef(ctx, push, `refs/heads/${name}`) || hasRef(ctx, push, `${name}@{upstream}`) ? 'yes' : 'no';
+  } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    return 'no';
+  }
+}
+
 // Why the authorized: quote is no consent to this act, or null where it is.
 function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string): string | null {
   const { gate, forPush } = receipt;
+  const deletion = forPush ? deletionAsked(ctx, quote) : 'no';
+  if (deletion === 'yes') return null;
+  if (deletion === 'name') return `the authorized: quote (${shownQuote(quote)}) does not say which branch - origin holds more than one it could mean, so ask the user to name the branch`;
   const madeHint = forPush && MADE_PR.test(quote)
     ? ' - \'make a PR\' counts only where the whole message asks for it: ask the user to say \'open the PR\'' : '';
   if (!consentIn(quote, gate)) {
+    if (deletion === 'alone') return `the authorized: quote (${shownQuote(quote)}) asks for a deletion, so the deletion must stand alone - run the push that deletes as the whole command, then the rest`;
     if (quote.length > CONSENT_QUOTE_CAP) return `the authorized: quote runs past ${CONSENT_QUOTE_CAP} characters - a consent is the user's own answer, quoted; this is no answer`;
     if (foreignQuote(quote)) return `the authorized: quote (${shownQuote(quote)}) is not in English${FOREIGN_HINT}`;
     const verbs = forPush
@@ -80,6 +156,8 @@ function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string
     return `the authorized: quote is character-identical to an option label THIS run wrote - that is the model's sentence, not the user's. Consent given by picking an option is spelled \`answered: <the chosen label>\` instead${answerHint(ctx)}`;
   }
   if (!userTyped(ctx, receipt, quote)) {
+    if (typedElsewhere(ctx, transcriptScan(ctx).answers, gate, (text) => quoteTyped(ctx, quote, { typedRaw: [{ text, ts: 0 }], answers: [] }, gate))) return `the authorized: quote (${shownQuote(quote)}) is the user's answer to a question that did not ask about this act - ask with AskUserQuestion whether to ${forPush ? 'push' : 'commit'}, then write \`answered: <the chosen label>\``;
+    if (cutApproval(transcriptScan(ctx), quote, gate)) return `the authorized: quote (${shownQuote(quote)}) is cut from a longer message - words like these approve the act only as the whole message, and this one does not: ask the user with AskUserQuestion, then write \`answered: <the chosen label>\``;
     const only = typedStart(transcriptScan(ctx), quote);
     // the advice names a quote only where that quote would pass here
     const passing = only && consentIn(only, gate) && !isOwnOptionLabel(ctx, only) && userTyped(ctx, receipt, only) && (!forPush || cutFromConsent(ctx, only, PUSH_GATE));
@@ -93,6 +171,13 @@ function quoteRefusal(ctx: UngatedCommitContext, receipt: Receipt, quote: string
   // older words stand only until the user says no to the act, as with an `answered:` pick
   if (quoteTakenBack(ctx, gate)) return `the authorized: quote (${shownQuote(quote)}) was taken back by a newer answer of the user - ask again before the commit`;
   return null;
+}
+
+// Was this approval in words typed, but inside a message that does not give it as a whole?
+function cutApproval(scan: Scan, quote: string, gate: string | undefined): boolean {
+  if (!wordsOnly(quote, gate)) return false;
+  const key = matchKey(quote).toLowerCase();
+  return scan.typedRaw.some((t) => !t.notice && !t.unread && matchKey(t.text).toLowerCase().includes(key) && !allowsAct(t.text, gate));
 }
 
 // The typed message a quote starts with whole, where the rest of the quote is a note added inside the marks: one line,

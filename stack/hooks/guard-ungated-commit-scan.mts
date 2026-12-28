@@ -24,7 +24,7 @@ export function transcriptScan(ctx: UngatedCommitContext): Scan {
   ctx._scan = emptyScan();
   const file = ctx.payload.transcript_path;
   if (!file) return ctx._scan;
-  const reading: TranscriptReading = { calls: [], proofs: [], seatIds: new Set(), seatDone: new Set(), agentAt: new Map(), agentDoneAt: new Map(), receiptPending: new Map(), receiptCalls: [] };
+  const reading: TranscriptReading = { calls: [], proofs: [], seatIds: new Set(), seatDone: new Set(), agentAt: new Map(), agentDoneAt: new Map(), receiptPending: new Map(), receiptCalls: [], asks: new Map() };
   let rowNo = 0;
   try { eachLine(file, (line) => readRow(ctx, reading, line, ++rowNo * PLACES_PER_ROW)); } catch { /* unreadable: nothing more collected */ }
   settleReviews(ctx, reading);

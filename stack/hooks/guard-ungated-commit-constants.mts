@@ -6,8 +6,20 @@ export const LOOP_WORDS = new Set(['for', 'while', 'until', 'select', 'coproc'])
 // `$(git status --porcelain)` - only prints text for the command around it, so it is no hidden publish. A plain test of the
 // body, never a shell reader: it starts with `git` and a read subcommand, and holds no separator, redirect, nesting or
 // `--output`, so `$(git log; git push)` and `$(git diff | xargs git push)` stay gated.
-export const GIT_READ_SUBSTITUTION = /^git\s+(?:log|show|rev-parse|describe|diff|status|ls-files|branch\s+--show-current|config\s+--get)(?=\s|$)[^;&|<>`\n()]*$/;
+// A quote only as a closed pair, `${` only with its `}`, a backslash only before `*`, `.`, a quote or a space, no `#` or
+// `$'`: a `)` inside any of those ends the body early, and what the shell runs behind it would be read as part of the one
+// git call.
+export const GIT_READ_SUBSTITUTION = /^git\s+(?:log|show|rev-parse|describe|diff|status|ls-files|branch\s+--show-current|config\s+--get)(?=\s|$)(?:[^;&|<>`\n()'"\\#$]|\\[*. '"]|\$(?!['{])|\$\{[^;&|<>`\n()'"\\#${}]*\}|'[^;&|<>`\n()']*'|"(?:[^;&|<>`\n()"\\$]|\\["*. ]|\$(?!\{)|\$\{[^;&|<>`\n()'"\\{}$]*\})*")*$/;
 export const GIT_OUTPUT_OPTION = /(?:^|\s)--output(?:[=\s]|$)/;
+// A substitution body of several reads: git reads joined by `;` or `|`, a filter only after a `|`. A word is plain
+// characters and quoted text, a double-quoted one with no `$` or backtick; a backslash stands only before `*`, `.`, a
+// quote or a space; `2>/dev/null` is the one redirect.
+const READ_WORD = String.raw`(?:2>/dev/null|(?:[\w./:=,@%^+*{}~\[\]!-]|\\[*. '"]|'[^'\n]*'|"(?:[^"$\x60\\\n]|\\["*. ])*")+)`;
+const READ_GIT = String.raw`git[ \t]+(?:log|show|rev-parse|describe|diff|status|ls-files)(?:[ \t]+${READ_WORD})*`;
+const READ_FILTER = String.raw`(?:(?:/usr)?/bin/)?(?:grep|head|tail|wc|cat)(?:[ \t]+${READ_WORD})*`;
+export const GIT_READ_LIST = new RegExp(String.raw`^${READ_GIT}(?:[ \t]*(?:;[ \t]*${READ_GIT}|\|[ \t]*(?:${READ_GIT}|${READ_FILTER})))*$`);
+// what a dry run's output may be cut with
+export const DRY_RUN_READERS = new Set(['tail', 'head']);
 
 // The git subcommands that only read - no ref, config or index write - so a command made only of them may run before a push
 // the gate lets out ungated (audit 2026-10-08: `git status && git push` on a level branch moves nothing): a literal call

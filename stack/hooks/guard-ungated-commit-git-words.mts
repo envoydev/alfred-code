@@ -1,7 +1,7 @@
 // guard-ungated-commit-git-words.mts - what the words of a git, forge or MCP call say it does: a push's dry run, a commit's arguments, a
 // pull request or a release it opens, the acts a no is read against. A part of guard-ungated-commit-command.mts. It reads words alone and runs no git.
 import { createRequire } from 'node:module';
-import { COMMIT_FLAGS, COMMIT_VALUE_LONG, COMMIT_VALUE_SHORT, GIT_OUTPUT_OPTION, GIT_READ_SUBSTITUTION, MCP_REPO_KEYS, RELEASE_RE } from './guard-ungated-commit-constants.mts';
+import { COMMIT_FLAGS, COMMIT_VALUE_LONG, COMMIT_VALUE_SHORT, GIT_OUTPUT_OPTION, GIT_READ_LIST, GIT_READ_SUBSTITUTION, MCP_REPO_KEYS, RELEASE_RE } from './guard-ungated-commit-constants.mts';
 import type { Call, Cmd, RedirTarget } from './guard-ungated-commit-types.mts';
 import type { Act, Opener } from './guard-ungated-commit-reading-types.mts';
 const require = createRequire(import.meta.url);
@@ -14,6 +14,13 @@ export const pushPlain = (argv: string[]) => { try { return (require('./forge.mt
 export const gitReadSubstitution = (text: unknown) => {
   const body = String(text).trim();
   return GIT_READ_SUBSTITUTION.test(body) && !GIT_OUTPUT_OPTION.test(body);
+};
+
+// A list of git reads and of filters they pipe into, in one closed shape (GIT_READ_LIST): no expansion, redirect but to
+// /dev/null, group, second line or other program fits it.
+export const gitReadList = (text: unknown) => {
+  const body = String(text).trim();
+  return GIT_READ_LIST.test(body) && !GIT_OUTPUT_OPTION.test(body);
 };
 
 export const plainCall = (x: Call) => !x.opaque && !x.xargs && !x.dirs.length && !x.config.length && !x.configEnv.length && !x.gitDir && !x.workTree;

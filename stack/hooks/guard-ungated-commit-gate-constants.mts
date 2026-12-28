@@ -23,7 +23,7 @@ export const READ_CHUNK = 4 * MB;
 export const LONG_ROW = MB;
 // Each row takes this many places, so a block has a place inside its row.
 export const PLACES_PER_ROW = 1000;
-export const CALL_ROW = /"name"\s*:\s*"(?:Skill|Agent|Task)"/;
+export const CALL_ROW = /"name"\s*:\s*"(?:Skill|Agent|Task|AskUserQuestion)"/;
 export const ASSISTANT_ROW = /"type"\s*:\s*"assistant"/;
 export const PROOF_WORDS = /Findings|Outcome|receipt\.js/;
 export const USER_ROW = /"type"\s*:\s*"user"/;
@@ -78,6 +78,10 @@ export const DESTINATION_FLAG = /^--(?:all|branches|mirror|repo)(?:=|$)/;
 export const DESTINATION_CONFIG = /^(?:push\.|remote\.|branch\.)/i;
 export const DESTINATION_SETTINGS = '^(push\\.default|remote\\..*\\.(push|mirror))$';
 export const PLAIN_REF = /^[\w./-]+$/;
+// a push that only deletes: its delete flag, and every flag it may carry beside that
+export const DELETE_FLAG = /^(?:--delete|-d)$/;
+export const DELETE_PUSH_FLAG = /^(?:--delete|-d|-q|--quiet|-v|--verbose|--porcelain|--progress)$/;
+export const ORIGIN_REFS = 'refs/remotes/origin/';
 export const DEV_NULL = '/dev/null';
 export const HEAD = 'HEAD';
 // git prints a path as it stands, never quoted and escaped.
@@ -146,6 +150,15 @@ export const ENGLISH_ACT = /\b(?:commit|push|publish|merge|ship|PR)\b/i;
 // How much of a quote or a label a refusal shows, and of a user's own words.
 export const SHOWN_QUOTE = 60;
 export const SHOWN_ANSWER = 80;
+
+// how many commits of this branch a staged tree is looked for in, and the subject that lets such a commit skip the review
+export const HELD_TREE_DEPTH = 2000;
+export const REVERT_SUBJECT = /^\s*(?:revert|restore)(?![\w-])/i;
+// the flag whose next word is the commit's message
+export const MESSAGE_FLAG = /^(?:-[a-zA-Z]*m|--message)$/;
+export const MESSAGE_JOINED = /^--message=([\s\S]*)$/;
+// for an amend that stages nothing the user asked to change
+export const AMEND_ONLY_HINT = '\nTo change the message of the last commit alone, with other work staged: `git commit --amend --only -F -`.';
 
 // The way out where a git read failed.
 export const RUN_AGAIN = 'run the commit again, and if this refusal repeats, check that git runs in this repository';

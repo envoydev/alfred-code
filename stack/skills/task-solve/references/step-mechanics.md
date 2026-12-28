@@ -193,6 +193,8 @@ New scope arriving in-chat after `Completed:` is a NEW cycle in a NEW plan folde
 
 ## Doc-drift surfaces - the step-6 close line
 
+**An open publish, checked before the close's push ask** - a fix to a branch whose push or pull request the user asked for in this session, still open, is part of that publish. Ask the second push form ('You asked for this push'), its push marked, never the Hold mark. The push still needs that answer or the user's typed words. Where it stays held, the close opens with 'PR #<n> does not have this fix', or with no pull request '<branch> on the remote does not have this fix'.
+
 **Doc-drift awareness** - one line at most in the close report, never auto-run, by the surface list below.
 
 An architecture-critical surface, any one of which earns the close report's one-line pointer to

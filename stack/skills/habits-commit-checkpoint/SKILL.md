@@ -221,6 +221,11 @@ head `receipt.js` fills in. Run the receipt's live probe on the merged tree, nev
    - 'Publish' - push or merge exactly the set named above
    ```
 
+   A fix to a branch whose push or pull request the user asked for in this session, still open, is part of
+   that publish: ask the second ask below, its Publish marked, and wait. The push still needs that answer.
+   Where it stays held, the close opens with 'PR #<n> does not have this fix', or with no pull request
+   '<branch> on the remote does not have this fix'.
+
    Where the user's typed words in this exchange (the latest prompt and the proposal it answers) only gave a go-ahead to your own publish proposal, ask:
 
    ```ask

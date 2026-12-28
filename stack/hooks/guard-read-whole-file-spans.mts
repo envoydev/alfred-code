@@ -1,9 +1,11 @@
 // guard-read-whole-file-spans.mts - the literal line spans of guard-read-whole-file-command.mts: head, tail, sed -n and awk ranges, each read as the rows of the range cap.
 // A part of that command: it reads the run's cell and touches nothing outside.
+import fs from 'node:fs';
+import pathMod from 'node:path';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
 import type { PipeSpan, Span, SpanFile } from './guard-read-whole-file-types.mts';
 import { wordOf, wordsIn } from './guard-read-whole-file-base.mts';
-import { BIG_BYTES, FILTER_PIPE, FILTER_STAGE, SELECT_COUNT } from './guard-read-whole-file-constants.mts';
+import { BIG_BYTES, FILTER_PIPE, FILTER_STAGE, PRETTIER_STAGE, SELECT_COUNT } from './guard-read-whole-file-constants.mts';
 import { wholeFiles } from './guard-read-whole-file-verbs.mts';
 
 // ---- how many of a file's lines a pipeline segment prints (audit 2026-10-08) --------------------------------------------
@@ -16,6 +18,36 @@ function pipeStagesOf(seg: string, fseg: string): Array<[string, string]> {
   for (const s of fseg.matchAll(/(?<!\|)\|(?!\|)/g)) { out.push([seg.slice(from, s.index), fseg.slice(from, s.index)]); from = s.index + 1; }
   out.push([seg.slice(from), fseg.slice(from)]);
   return out;
+}
+// Whether a `.prettierignore` may hold `file`, read at the project root and the folder the command runs in: a line that names the
+// file or a folder above it, a glob, a `!` or a folder line. No such file: false. One that cannot be read: true.
+function mayBeIgnored(file: string): boolean {
+  const { payload, anchorDirs, here } = guardReadWholeFileState;
+  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || anchorDirs[0] || process.cwd();
+  const cwd = here || payload.cwd || root;
+  return [...new Set([root, cwd])].some((dir) => {
+    let text: string;
+    try { text = fs.readFileSync(pathMod.join(dir, '.prettierignore'), 'utf8'); }
+    catch (e) { return (e as NodeJS.ErrnoException).code !== 'ENOENT'; }
+    const parts = pathMod.relative(dir, pathMod.resolve(cwd, file)).split(pathMod.sep);
+    const held = new Set([...parts, ...parts.map((_, i) => parts.slice(0, i + 1).join('/'))]);
+    return text.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
+      .some((line) => /[*?[{!]|\/$/.test(line) || held.has(line.replace(/^(?:\.\/|\/)/, '')));
+  });
+}
+// A file or git object piped straight into prettier's check prints a verdict, never its input: `git show :a.ts | npx prettier
+// --check --stdin-filepath a.ts`. One stage after the print and none that writes on the way. Without --check, or with --write,
+// prettier prints the file; so it does for a path it ignores, which node_modules is and `.prettierignore` may name.
+export function pipedIntoCheck(seg: string, fseg: string): boolean {
+  const stages = pipeStagesOf(seg, fseg);
+  if (stages.length !== 2 || /[>(`]/.test((stages[0] as [string, string])[1].replace(/\s2>(?:&1|\/dev\/null)/g, ' '))) return false;
+  const check = PRETTIER_STAGE.exec((stages[1] as [string, string])[0].trim().replace(/(?<!\s)\s+2>(?:&1|\/dev\/null)$/, ''));
+  if (!check) return false;
+  const args = wordsIn(check[1] as string).map(wordOf);
+  const at = args.findIndex((a) => /^--stdin-filepath(?:=|$)/.test(a));
+  const file = at < 0 ? '' : (args[at] as string).split('=')[1] ?? args[at + 1] ?? '';
+  return args.some((a) => /^(?:--check|-c|--list-different|-l)$/.test(a)) && !args.some((a) => /^(?:--write|-w)$|^--ignore-path(?:=|$)/.test(a))
+    && file !== '' && !/(?:^|[\\/])node_modules[\\/]/.test(file) && !mayBeIgnored(file);
 }
 // The lines a head / tail stage lets through as a function of what it is fed, or null when the stage is not one: a count
 // (`-n N`, `-N`, `--lines=N`), all but the last K (`head -n -K`), from line K on (`tail -n +K`), ten with no count, a byte
