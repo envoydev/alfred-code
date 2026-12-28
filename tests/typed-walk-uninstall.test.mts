@@ -58,12 +58,12 @@ test('the pattern of the read-back finds the renamed lines of a real 3.10.0 inst
     const old = releaseExport('v3.10.0') ?? '';
     const now = path.join(import.meta.dirname, '..');
     const installer = (dir: string): string => path.join(dir, 'scripts', 'install', 'alfred-code.js');
-    const { outs } = seedRun(['install', 'update'], 'skill markdown-style\nskill mode-output-scorer\n', {
+    const { outs } = seedRun(['install', 'update'], 'skill markdown-style\nskill mode-output-scorer\n', { // legacy
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.10.0', scope: 'project', enabled: true }]),
         seed: [installer(old), installer(now)], source: [old, now], args: [['--scope', 'project'], ['--scope', 'project', '--installed-only', '--print-plan']],
     });
     const found = spawnSync('grep', ['-E', RENAMED], { input: outs[1], encoding: 'utf8' }).stdout;
-    assert.match(found, /renamed: skill mode-output-scorer -> mode-output-scoring/, outs[1]);
+    assert.match(found, /renamed: skill mode-output-scorer -> mode-output-scoring/, outs[1]); // legacy
 });
 
 test('the status read of a typed uninstall lets a warning line through', () =>
