@@ -10,7 +10,7 @@
 //   `## table - <title>`            printed only with --table (a reference the installer's `renamed:` lines already cover)
 // A stamp with no version (a legacy install, a garbled line) owes every dated section.
 // Past NOTES_MAX characters the sections print short, so the lines after them in the update's command are not cut off.
-// At a `--root` with a child below, the cascade's text joins that command: the limit is ROOT_NOTES_MAX.
+// At a `--root` with a project below, the cascade's text joins that command: the limit is ROOT_NOTES_MAX.
 //
 //   node scripts/install/release-notes.js [--file <update-history.md>] (--root <project> | --since <version>) [--table]
 import fs, { existsSync, realpathSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readVersion, stampFiles } from './stamp-command.mts';
-import { BLANK_LINE, HEADING, LEADS_ON, NOTES_MAX, ROOT_NOTES_MAX, WHAT_YOU_DO } from './release-notes-constants.mts';
+import { BLANK_LINE, FENCE, HEADING, LEADS_ON, NOTES_MAX, ROOT_NOTES_MAX, WHAT_YOU_DO } from './release-notes-constants.mts';
 import type { Section } from './release-notes-types.mts';
 const require = createRequire(import.meta.url);
 const ENTRY_FILE = fileURLToPath(new URL('./release-notes.js', import.meta.url));
@@ -66,12 +66,28 @@ export function owed(sections: Section[], since: unknown, { table = false }: { t
     });
 }
 
+// The paragraphs of a section's body; a code fence is one with what surrounds it, its blank lines included.
+function paragraphsOf(lines: string[]): string[]
+{
+    const out: string[][] = [[]];
+    let fence = '';
+    for (const line of lines)
+    {
+        if (!fence && BLANK_LINE.test(line)) { out.push([]); continue; }
+        const mark = FENCE.exec(line)?.[1] ?? '';
+        if (!fence) fence = mark;
+        else if (mark.startsWith(fence)) fence = '';
+        out.at(-1)?.push(line);
+    }
+    return out.map((p) => p.join('\n').trimEnd()).filter(Boolean);
+}
+
 // A section as its heading, its first paragraph and, where it has one, what the user does after the update; each with
 // what it announces where it ends in a colon.
 function shortText(text: string): string
 {
     const [heading = '', ...body] = text.split('\n');
-    const paragraphs = body.join('\n').split(BLANK_LINE).map((p) => p.replace(/^\n+/, '').trimEnd()).filter(Boolean);
+    const paragraphs = paragraphsOf(body);
     const todo = paragraphs.findIndex((p) => p.startsWith(WHAT_YOU_DO));
     const kept = new Set([0, todo]);
     // A set visits what is added while it is walked, so a colon behind a colon is followed too.
@@ -79,20 +95,27 @@ function shortText(text: string): string
     return [heading, ...paragraphs.filter((_, i) => kept.has(i))].join('\n\n');
 }
 
-// Whether `root` has a child that `workspace.js plan` would report - joined, set aside or gone - read as that verb reads
-// it: the update's command then prints the cascade's text behind the notes. A reader that fails says no.
+// Whether the update's command prints the cascade's text behind the notes: `root` has a child that `workspace.js plan`
+// would report - joined, set aside or gone - or a project below that is not joined, nested or left by an earlier release.
+// Each is read as that verb reads it. A reader that fails says no.
 function cascades(root: string): boolean
 {
     try
     {
         const ws = require('./workspace.mts') as typeof import('./workspace.mts');
-        return ws.workspaceOn({ env: process.env, projectRoot: root }) && ws.subtree(root, { env: process.env, log: () => {} }).length > 1;
+        const env = process.env;
+        const log = (): void => {};
+        if (!ws.workspaceOn({ env, projectRoot: root })) return false;
+        if (ws.subtree(root, { env, log }).length > 1) return true;
+        const legacy: string[] = [];
+        return ws.rescan(root, { env, log, legacy }).length > 0 || legacy.length > 0 || ws.nestedInstalls(root).length > 0;
     }
     catch { return false; }
 }
 
 // The texts to print and, past the limit, the line that says so: each dated section short, and where that is still past it
-// the oldest ones a heading alone, as few as fit. A table prints whole and does not count.
+// the oldest ones a heading alone, as few as fit. At a root whose headings alone are past it, no section prints. A table
+// prints whole and does not count.
 function fitted(list: Section[], file: string, atRoot: boolean): { texts: string[]; note: string }
 {
     const max = atRoot ? ROOT_NOTES_MAX : NOTES_MAX;
@@ -111,7 +134,10 @@ function fitted(list: Section[], file: string, atRoot: boolean): { texts: string
     while (size(texts) > max && alone < dated.length) { alone++; texts = shortened(); }
     if (atRoot && alone)
     {
-        return { texts, note: `release notes: a workspace root prints ${alone} of ${dated.length} section(s) as a heading alone - Read ${path.resolve(file)} from line ${dated[0]?.line} before step 3 and before the close reports them` };
+        const none = size(texts) > max;
+        const count = none ? `none of the ${dated.length} section(s) here` : `${alone} of ${dated.length} section(s) as a heading alone`;
+        const note = `release notes: a workspace root prints ${count} - Read ${path.resolve(file)} from line ${dated[0]?.line} before step 3 and before the close reports them`;
+        return { texts: none ? texts.filter((_, i) => list[i]?.kind === 'table') : texts, note };
     }
     const headings = alone ? `, ${alone} section(s) as a heading alone` : '';
     return { texts, note: `release notes: shortened from ${length} characters${headings} - Read the whole text of a heading in ${path.resolve(file)}` };

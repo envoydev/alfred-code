@@ -13,6 +13,8 @@ export const NOTES_MAX = 18_000;
 export const ROOT_NOTES_MAX = 2_700;
 // The paragraph the short form of a section keeps beside its first one.
 export const WHAT_YOU_DO = 'What you do after the update:';
-export const BLANK_LINE = /\n[ \t]*\n/;
+export const BLANK_LINE = /^[ \t]*$/;
+// The mark that opens or closes a code fence: no paragraph ends inside one.
+export const FENCE = /^\s*(`{3,}|~{3,})/;
 // A paragraph that ends in a colon, bold or not: the short form keeps the one after it too.
 export const LEADS_ON = /:\**$/;

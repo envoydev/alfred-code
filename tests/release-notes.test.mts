@@ -187,6 +187,48 @@ test('no child to cascade to: a project alone, a joined child, the switch off an
     assert.equal(notes(root), want, 'garbled');
 });
 
+// The other lines the walk's grep prints the cascade's text for: a project not joined yet, an install in a plain
+// subfolder, and a folder an earlier release left.
+for (const [name, add] of [
+    ['an unjoined project below', (root: string) => execFileSync('git', ['init', '-q', stamped(path.join(root, 'web'))])],
+    ['a nested install', (root: string) => stamped(path.join(root, 'web'))],
+    ['a legacy install', (root: string) => { fs.mkdirSync(path.join(root, 'web', '.claude'), { recursive: true }); fs.writeFileSync(path.join(root, 'web', '.claude', 'old.stamp'), ''); }],
+] as const)
+{
+    test(`a workspace root with ${name} prints the same way`, () =>
+    {
+        const root = stamped(tmp());
+        execFileSync('git', ['init', '-q', root]);
+        add(root);
+        assert.match(notes(root), /\nrelease notes: a workspace root prints \d+ of \d+ /);
+    });
+}
+
+const ROOT_LIMIT = 2700;
+
+test('a workspace root: headings that fill the limit print, one over prints the count and where to read alone', () =>
+{
+    const { root } = workspace();
+    const file = path.join(tmp(), 'history.md');
+    const head = (length: number): string => `## in 9.0.0 - ${'h'.repeat(length - '## in 9.0.0 - '.length)}`;
+    const run = (second: number): string =>
+    {
+        fs.writeFileSync(file, `${head(1349)}\n\n${'x'.repeat(3000)}\n\n${head(second)}\n\n${'x'.repeat(3000)}\n`);
+        return execFileSync(process.execPath, [SCRIPT, '--root', root, '--file', file], { encoding: 'utf8' });
+    };
+    const top = 'release notes since 3.28.0: 2 section(s)\n\n';
+    const read = `Read ${file} from line 1 before step 3 and before the close reports them\n`;
+    assert.equal(run(ROOT_LIMIT - 2 - 1349), `${top}${head(1349)}\n\n${head(1349)}\n\nrelease notes: a workspace root prints 2 of 2 section(s) as a heading alone - ${read}`);
+    assert.equal(run(ROOT_LIMIT - 1 - 1349), `${top}release notes: a workspace root prints none of the 2 section(s) here - ${read}`);
+});
+
+test('short form: a code fence with a blank line in it stays whole', () =>
+{
+    const fence = '```sh\none\n\ntwo\n```';
+    const { out } = printed(`${section('fence', 'run:', fence, 'detail'.repeat(4000))}\n`);
+    assert.ok(out.includes(`## in 2.0.0 - fence\n\nrun:\n\n${fence}\n\nrelease notes: shortened`), out.slice(0, 300));
+});
+
 test('short form: far over, the oldest sections are a heading alone and the newest stay short', () =>
 {
     const all = Array.from({ length: 100 }, (_, i) => section(`n${i}`, `first ${i} ${'y'.repeat(500)}`, 'detail'));
