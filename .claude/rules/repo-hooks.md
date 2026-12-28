@@ -138,7 +138,8 @@ The twenty-two hooks folded into the core plugin: gates, guards, engines and wha
   The two dispatchers read them before the first guard, the stop contract before an ask, and both prompt hooks before their
   own switch; each goes through `applySwitch`. An opening word is applied only for a command that waits in the running
   turn: any typed row after it ends it (so does an interrupt row), a row with another `sessionId` or no readable time is
-  none, and a prompt hook applies no opener - the command's own prompt does. A removal with no delivery reason and
+  none, any other user row but a tool result (a notice, hook feedback, an interrupt, a teammate) ends the opening words
+  before it, and a prompt hook applies no opener - the command's own prompt does. A removal with no delivery reason and
   `popAll` take a row back, and with no place stored (offset 0) a delivered removal does too. One call reads at most 8 MB,
   from 256 KB back at first, and waits once on another's lock: behind it only a closing word is still written. A seat's call applies and says nothing; the main session is
   told at its next call, once among calls side by side. Off: `guard-stop-contract:mode-queue`. LIMITS: after Esc a command

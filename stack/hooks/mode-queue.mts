@@ -6,13 +6,14 @@ import { createRequire } from 'node:module';
 import { emptyRecord, queueFile, readQueue, saveQueue } from './mode-queue-record.mts';
 import { QUEUE_BACK_BYTES, QUEUE_DELIVERED, QUEUE_READ_MAX_BYTES, QUEUE_STORE_BYTES } from './mode-queue-constants.mts';
 import { keyOf, scoringRefusal } from './mode-texts.mts';
+import { INTERRUPT_ROW_RE } from './guard-stop-contract-rows-constants.mts';
 import type { ModeHost, ModeName, Payload } from './mode-types.mts';
 import type { Prelude } from './guard-fresh-session-start-types.mts';
 import type { Env } from './hook-prelude-types.mts';
 import type { GuardResult } from './shell-guards-types.mts';
 const require = createRequire(import.meta.url);
 
-interface Held { text: string; rowAt: number; end: number; time: number }
+interface Held { text: string; passed?: boolean; rowAt: number; end: number; time: number }
 interface Read { held: Held[]; end: number; blankRow: boolean; behind: boolean }
 
 // The part of the transcript not read yet, to its last whole line: from the stored byte, else 256 KB back.
@@ -42,11 +43,11 @@ function newBytes(file: string, offset: number): { bytes: Buffer; start: number;
 }
 
 // The held commands of the new rows that still wait in the running turn: a removal with no delivery, popAll and any typed
-// row end them, and with no place stored yet a delivered removal does too. Another session's row and one with no readable
+// row end them, any other user row but a tool result ends what would open, and with no place stored yet a delivered removal does too. Another session's row and one with no readable
 // time are no command.
 function waiting(host: ModeHost, chunk: { bytes: Buffer; start: number; behind: boolean }, unread: boolean): Read
 {
-    const { typedRowText } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
+    const { saidPlain } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
     const { bytes, start } = chunk;
     const held: Held[] = [];
     let blankRow = false;
@@ -61,7 +62,13 @@ function waiting(host: ModeHost, chunk: { bytes: Buffer; start: number; behind: 
         try { row = JSON.parse(line); } catch { continue; }
         if (row?.type !== 'queue-operation')
         {
-            if (typedRowText(row as Parameters<typeof typedRowText>[0])) held.length = 0;
+            const user = row as Parameters<typeof saidPlain>[0] & { isSidechain?: boolean; message?: { content?: unknown } };
+            const content = user?.message?.content;
+            if (user?.type !== 'user' || user.isSidechain || (Array.isArray(content) && content.some((part: { type?: string } | null) => part?.type === 'tool_result'))) continue;
+            const typed = saidPlain(user);
+            if (typed && !INTERRUPT_ROW_RE.test(typed)) held.length = 0;
+            // a turn nobody typed: what would open before it is left to the command's own prompt
+            else for (const one of held) one.passed = true;
             continue;
         }
         if (row.sessionId && row.sessionId !== host.payload.session_id) continue;
@@ -145,6 +152,7 @@ function read(payload: Payload, prelude: Prelude & typeof import('./hook-prelude
                 // a prompt hook runs ahead of its own turn: what would open here is left over, or waits for its own prompt
                 // and behind another's lock only what takes something away is still written, without a wait
                 if ((only && apply.opens(flags, false, 'high')) || (behind && !apply.closesNow(host, flags))) { stuck ??= one.rowAt; continue; }
+                if (one.passed && apply.opens(flags, false, 'high') && !apply.closesNow(host, flags)) continue;
                 if (name === 'scoring')
                 {
                     const state = prelude.scoringState(root, session, process.env);

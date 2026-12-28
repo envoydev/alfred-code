@@ -547,3 +547,34 @@ test('behind a live lock a held closing word is still applied by this call, afte
     assert.ok(performance.now() - at < 5000, `${Math.round(performance.now() - at)} ms`);
     assert.strictEqual(w.state('auto-run'), 'off');
 });
+
+const notTyped = (w: World, content: string, more: object = {}) => w.row({ type: 'user', timestamp: stamp(), message: { role: 'user', content }, ...more });
+const NOTICE = '<task-notification>\n<task-id>x</task-id>\n</task-notification>';
+
+test('a turn that no typed row opened applies no left-over opening word; a closing one acts', () =>
+{
+    for (const [name, row] of [
+        ['a task notice', (w: World) => notTyped(w, NOTICE)],
+        ['a hook\'s feedback', (w: World) => notTyped(w, 'Stop hook feedback:\nrun the tests', { isMeta: true })],
+        ['an interrupt row', (w: World) => notTyped(w, '[Request interrupted by user]')],
+        ['a teammate\'s text', (w: World) => notTyped(w, '<teammate-message teammate_id="a">go on</teammate-message>')],
+    ] as [string, (w: World) => void][])
+    {
+        const w = world(BASE);
+        enqueue(w, CMD('auto-run', 'on away'), Date.now() - 20 * 3600 * 1000);
+        row(w);
+        assert.ok(!shell(w).includes('auto-run is ON'), name);
+        assert.strictEqual(w.state('auto-run'), 'off', name);
+        dequeue(w);
+        assert.match(submit(w, TAGGED('auto-run', 'on away')), /auto-run is ON/, `${name}: its own prompt`);
+        const off = world(BASE, 'auto-run', 'away');
+        enqueue(off, CMD('auto-run', 'off'));
+        row(off);
+        assert.match(shell(off), /auto-run is OFF/, name);
+        assert.strictEqual(off.state('auto-run'), 'off', name);
+    }
+    const running = world(BASE);
+    enqueue(running, CMD('auto-run', 'on away'));
+    filler(running, 100);
+    assert.match(shell(running), /auto-run is ON/, 'tool results alone between');
+});
