@@ -5,9 +5,8 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { ABORTS, CD_CHAIN, CD_LAST, CHAINED, CHAIN_BREAK, DIFF_AS_READ, ERREXIT, JOINED_LINE, LOSS_VERBS, MADE_FOLDER, MOVES_RE, OPEN_COMPOUND, OPEN_GROUP, OVER_CAP_READS, QUOTED_WORD, WHOLE_COMPOUND, WHOLE_GROUP } from './guard-catastrophic-rm-constants.mts';
+import { ABORTS, CD_AGAIN, CD_CHAIN, CD_WORD_FOLDER, CHAINED, CHAIN_BREAK, CONDITION_OPEN, DIFF_AS_READ, ERREXIT, ERREXIT_OFF, JOINED_LINE, LOSS_VERBS, MADE_FOLDER, MOVES_RE, NEST_ROUNDS, OPEN_COMPOUND, OPEN_GROUP, OVER_CAP_READS, QUOTED_WORD, STATEMENT_END, STATEMENT_START, WHOLE_COMPOUND, WHOLE_GROUP } from './guard-catastrophic-rm-constants.mts';
 import { gitIn, onDisk } from './guard-catastrophic-rm-effects.mts';
-import { PARENT_STEP } from './shell-writes-scripts-constants.mts';
 import { gitPlan, readLoss, unreadWhy } from './guard-catastrophic-rm-loss.mts';
 import { argvsOf, wordValue } from './guard-catastrophic-rm-path-words.mts';
 import type { Consent, GitCall, GitRead, Group, Loss, Payload, Plan, Refuse } from './guard-catastrophic-rm-types.mts';
@@ -43,17 +42,26 @@ function folderAlone(read: GitRead, call: GitCall): boolean
 }
 
 // Whether the shell surely stands in the folder of the last `cd` of `before`, or runs nothing, when the text there ends:
-// a `cd` that fails stops an errexit shell and its own `&&` chain, and a folder the text makes is there by then.
+// a `cd` that fails stops an errexit shell, where it is a statement of its own, and its own `&&` chain; and a folder
+// the text makes is there by then.
 function cdHolds(before: string): boolean
 {
-    const cd = CD_LAST.exec(before);
+    const cd = [...before.matchAll(CD_WORD_FOLDER)].at(-1);
     if (!cd) return false;
-    const folder = (cd[1] as string).replace(/^["']|["']$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (ERREXIT.test(before) || new RegExp(MADE_FOLDER.replace('%', () => folder)).test(before.slice(0, cd.index))) return true;
-    const rest = before.slice(cd.index + cd[0].length);
+    const rest = before.slice(cd.index + 2 + (cd[1] as string).length + (cd[2] as string).length);
+    if (CD_AGAIN.test(rest)) return false; // a later `cd` with no folder of its own
+    const folder = (cd[2] as string).replace(/^["']|["']$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(MADE_FOLDER.replaceAll('%', () => folder)).test(before.slice(0, cd.index))) return true;
+    const head = before.slice(0, cd.index).replace(JOINED_LINE, ' ');
+    if (ERREXIT.test(head) && !ERREXIT_OFF.test(before) && STATEMENT_START.test(head) && !CONDITION_OPEN.test(head) && STATEMENT_END.test(rest)) return true;
     if (!CHAINED.test(rest)) return false;
-    let chain = rest.replace(QUOTED_WORD, '""').replace(JOINED_LINE, ' ');
-    for (let last = ''; last !== chain;) { last = chain; chain = chain.replace(WHOLE_GROUP, ' ').replace(WHOLE_COMPOUND, ' '); }
+    let chain = rest.replace(QUOTED_WORD, (word, double?: string, single?: string) => (double === '"' || single === "'" ? '""' : word)).replace(JOINED_LINE, ' ');
+    for (let round = 0, last = ''; last !== chain; round++)
+    {
+        if (round === NEST_ROUNDS) return false;
+        last = chain;
+        chain = chain.replace(WHOLE_GROUP, ' ').replace(WHOLE_COMPOUND, ' ');
+    }
     return !CHAIN_BREAK.test(chain.replace(OPEN_GROUP, '').replace(OPEN_COMPOUND, ''));
 }
 
@@ -133,8 +141,6 @@ export function readDiscards(read: GitRead, shellDir: string, refuse: Refuse): {
         // `cd nope; git checkout -- a.txt` stays where the shell is when the cd fails; behind `cd x &&` git runs in x or not
         // at all, so a folder an earlier step makes (`git clone u x && cd x && ...`) is not the shell's own
         const moved = read.callDir(call);
-        // a `..` still in it: the folder could not be resolved, so what this discards there was read by nobody
-        if (call.dirs.length && PARENT_STEP.test(moved)) { losses.push(unread(`the folder '${moved}' cannot be resolved`)); continue; }
         const gitCwd = !alone && !onDisk(moved) && !cdHolds(read.command.slice(0, call.at)) ? shellDir : moved;
         for (const argv of judged.argvs)
         {
