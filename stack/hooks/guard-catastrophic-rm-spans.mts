@@ -1,6 +1,6 @@
 // Where one command ends and the next starts in a text, and the bodies of its command substitutions. It reads the text alone.
 import { reader } from './guard-catastrophic-rm-base.mts';
-import { BRACE_WORDS_RE, DEFINES_RE, DOC_STEP_CUT_RE, EARLIER_STEP_RE, EDITOR_NAMED_RE, RUNS_LATER_RE,FEEDS_SHELL_RE, GH_SPAN_PREFIX, GROUPS_RE, LAST_WORD_RE, LATER_STEP_RE, MESSAGE_DOC_RE, MESSAGE_SPAN_PREFIX, NO_FILE_REDIRECT_RE, NO_FILE_RE, OPENER_REST_RE,
+import { BRACE_WORDS_RE, DEFINES_RE, DOC_STEP_CUT_RE, EARLIER_STEP_RE, EDITOR_NAMED_RE, RUNS_LATER_RE,FEEDS_SHELL_RE, GH_SPAN_PREFIX, GROUPS_RE, LAST_WORD_RE, LATER_STEP_RE, MESSAGE_DOC_RE, MESSAGE_FLAG_RE, MESSAGE_HEAD_RE, MESSAGE_SPAN_PREFIX,NO_FILE_REDIRECT_RE, NO_FILE_RE, OPENER_REST_RE,
     OPTION_TEXT_RE, PATTERN_WORD_RE, PIPE_RE, PRINTED_DOC_RE, PRINT_SPAN_PREFIX, REDIRECT_TO_RE, RUN_FOLDER_RE, SEARCH_SPAN_PREFIX, SPAN_PREFIX_MAX, SPAN_STEP_KEEPS_RE, SPAN_STEP_RE, TEE_RE, TEXT_FILE_RE } from './guard-catastrophic-rm-constants.mts';
 
 const CUTS = [';', '|', '&', '\n'];
@@ -23,6 +23,33 @@ function cutsBefore(bare: string): (from: number) => number
         return last;
     };
 }
+// MESSAGE_SPAN_PREFIX on `text.slice(start, from)`, for places asked in rising order, so one call with many quoted texts is
+// not read again for each. The flag is the last word before the place, and the git call that opens it is read once per
+// start, on `text.slice(start, end)`.
+function messageOpens(text: string): (start: number, from: number, end?: number) => boolean
+{
+    let at = 0;
+    let word = -1;
+    let blank = true;
+    let read = -1;
+    let opened = -1;
+    return (start, from, end = from) =>
+    {
+        for (; at < from; at++)
+        {
+            const space = /\s/.test(text[at] as string);
+            if (blank && !space) word = at;
+            blank = space;
+        }
+        if (read !== start)
+        {
+            const head = MESSAGE_HEAD_RE.exec(text.slice(start, end));
+            read = start;
+            opened = head ? start + head[0].length : -1;
+        }
+        return opened >= 0 && word - 1 >= opened && MESSAGE_FLAG_RE.test(text.slice(word - 1, from));
+    };
+}
 // Whether a commit message is only kept: no function or alias, nothing that runs a text, and no `$_`. A quoted program name
 // (`| "sh"`) is read, so only the quoted texts of more than one word are taken out.
 export function keepsMessages(text: string): boolean
@@ -33,7 +60,8 @@ export function keepsMessages(text: string): boolean
     if (DEFINES_RE.test(bare) || LAST_WORD_RE.test(text) || EDITOR_NAMED_RE.test(seen.replace(/['"\\]/g, ''))) return false;
     // only what stands behind the first message can run it, unless a loop or a background step stands before it
     const cutAt = cutsBefore(bare);
-    const first = spans.find(([from]) => MESSAGE_SPAN_PREFIX.test(text.slice(cutAt(from) + 1, from)));
+    const opens = messageOpens(text);
+    const first = spans.find(([from]) => opens(cutAt(from) + 1, from, text.length));
     const behind = first && !RUNS_LATER_RE.test(seen.slice(0, first[0]));
     // the `x` keeps the cut from reading as the start of a step
     return !FEEDS_SHELL_RE.test((behind ? `x${seen.slice(first[1])}` : seen).replace(/['"\\]/g, ''));
@@ -123,6 +151,7 @@ export function splitOutsideMessages(text: string, keep: boolean = true): string
         return span && span[0] < i ? span : undefined;
     };
     const isMessage = new Map<number, boolean>();
+    const opens = messageOpens(text);
     const parts: string[] = [];
     let last = 0;
     for (const m of text.matchAll(/[;|&]{1,2}|\n/g))
@@ -130,7 +159,7 @@ export function splitOutsideMessages(text: string, keep: boolean = true): string
         const span = spanAt(m.index);
         if (span)
         {
-            if (!isMessage.has(span[0])) isMessage.set(span[0], keep && MESSAGE_SPAN_PREFIX.test(text.slice(last, span[0])));
+            if (!isMessage.has(span[0])) isMessage.set(span[0], keep && opens(last, span[0]));
             if (isMessage.get(span[0])) continue;
         }
         parts.push(text.slice(last, m.index), m[0]);

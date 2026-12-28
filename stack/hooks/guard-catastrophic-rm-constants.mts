@@ -21,7 +21,9 @@ export const LISTERS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item',
 // A commit message is data: git never runs it. The text before a quoted span ends in a `git commit`-like call's message flag (`-m`, `-am`, `--message=`),
 // so the span is that message. A span of any other command is shell for this guard - a script a wrapper runs (`ssh host "cd /; rm -rf /"`, `docker exec c sh -c
 // "..."`, `su -c`, `powershell -Command`) keeps being split at its separators, as it always was.
-export const MESSAGE_SPAN_PREFIX = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?git\s+(?:-C\s+\S+\s+)*(?:commit|tag|merge|revert|cherry-pick|notes\s+(?:add|append))\b[\s\S]*?\s(?:-[A-Za-z]*m\s*|--message(?:=|\s+))$/;
+export const MESSAGE_HEAD_RE = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?git\s+(?:-C\s+\S+\s+)*(?:commit|tag|merge|revert|cherry-pick|notes\s+(?:add|append))\b/;
+export const MESSAGE_FLAG_RE = /^\s(?:-[A-Za-z]*m\s*|--message(?:=|\s+))$/;
+export const MESSAGE_SPAN_PREFIX = new RegExp(`${MESSAGE_HEAD_RE.source}[\\s\\S]*?${MESSAGE_FLAG_RE.source.slice(1)}`);
 // How much of the command's own opening the prompt names.
 export const TARGET_NAME_MAX = 80;
 // The end of a sentence with more text after it. A `.` ends one only after a character that is no space and no dot: a `.` or
