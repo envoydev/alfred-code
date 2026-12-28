@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PRESET_STOPS } from './away-acts-constants.mts';
 import { noFilters } from './away-acts-git.mts';
-import { absOf, fillsOf, isDir, landsIn, under } from './away-acts-lands.mts';
+import { absOf, fillsOf, folded, isDir, landsIn, under } from './away-acts-lands.mts';
 import { folderWalk, judgePart, outsideData, UNREAD } from './away-acts-part.mts';
 import { credentialPlace } from './away-acts-places.mts';
 import {
@@ -230,7 +230,7 @@ function unpacks(archive: string, dir: string, at: PromptPart): boolean
 {
     if (!landsIn(archive, at.before, at.ctx) || !landsIn(dir, at.before, at.ctx) || credentialPlace(archive, at.ctx.shared)) return false;
     const folder = path.resolve(dir);
-    if (fillsOf(at.before).some((fill) => under(fill.dest, folder))) return false;
+    if (fillsOf(at.before).some((fill) => under(folded(fill.dest), folded(folder)))) return false;
     try { return fs.readdirSync(folder).length === 0; }
     catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
 }

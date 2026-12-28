@@ -10,6 +10,7 @@ import { composeKind } from './away-acts-prompts-compose.mts';
 import { COMPOSE_KEY, INNER_MAX, REST_KEY, SHAPE_KEY, WALK_KEY, WAY_ADDRESS, WAY_COMPOSE, WAY_PART, WAY_SHAPE } from './away-acts-prompts-constants.mts';
 import { fileKind } from './away-acts-prompts-files.mts';
 import { fetchKind } from './away-acts-prompts-net.mts';
+import { blankComments } from './shell-writes.mts';
 import type { PromptKind, PromptPart } from './away-acts-prompts-types.mts';
 import { deletesOrFetches } from './away-acts-prompts-words.mts';
 import { readCtx } from './away-acts-reads.mts';
@@ -79,7 +80,8 @@ function unreadAnswer(why: string, payload: Payload, command: string): AwayVerdi
 {
     if (command.length > COMMAND_MAX || !deletesOrFetches(command)) return stop(why);
     const scratch = typeof payload.scratchpad_dir === 'string' && payload.scratchpad_dir ? payload.scratchpad_dir : '<scratch>';
-    return once(WAY_SHAPE(scratch), `${SHAPE_KEY}${command}`);
+    // other comments and other blanks are the same command
+    return once(WAY_SHAPE(scratch), `${SHAPE_KEY}${blankComments(command).replace(/\s+/g, ' ').trim()}`);
 }
 
 const isUnread = (part: Part): boolean =>

@@ -256,11 +256,38 @@ test('a command nobody can read, with a delete or a fetch in it, gets the shape 
     for (const [command, alone] of rows)
     {
         const said = judge(command);
-        assert.ok(said.answer === 'way' && (said.way ?? '').includes(`rm -rf ${S}/<name> ${S}/<name>`) && said.unless === `shape:${fill(command)}` && said.note === said.unless,
+        assert.ok(said.answer === 'way' && (said.way ?? '').includes(`rm -rf "${S}/<name>" "${S}/<name>"`) && said.unless === `shape:${fill(command).replace(/\s+/g, ' ').trim()}` && said.note === said.unless,
             `${command} -> ${JSON.stringify(said)}`);
         table([alone], 'pass');
     }
     table(['cat <<E\n$A rm x\nE', 'echo "rm -rf x" && { ls; }', "echo 'a; curl x' && { ls; }", '# rm -rf x\n{ ls; }', '{ ls; } > {S}/a/log', 'ssh host rm x && { ls; }', 'rm src/changed.ts'], 'stop');
+});
+
+test('other comments and blanks give an unread command the same once-key, and the quoted shape passes with a blank', POSIX, () =>
+{
+    const key = judge('rm -rf {S}/{a,b}').unless;
+    for (const command of ['rm  -rf   {S}/{a,b}', 'rm -rf {S}/{a,b} # again', '\n rm -rf {S}/{a,b}\n'])
+        assert.strictEqual(judge(command).unless, key, command);
+    table(['rm -rf "{S}/my dir/x" "{S}/my dir/y"'], 'pass');
+});
+
+// macOS and Windows open a name in another letter case as the same file.
+test('another letter case does not hide what an earlier command of the call moved, copied, linked or unpacked', POSIX, () =>
+{
+    fs.mkdirSync(path.join(S, 'wcase', 'd'), { recursive: true });
+    put(path.join(S, 'wcase', 'd', 'keep.txt'));
+    link(O, path.join(S, 'ldir', 'd'));
+    link(path.join(S, 'wcase'), path.join(S, 'l1'));
+    fs.mkdirSync(path.join(S, 'EMPTY'), { recursive: true });
+    table([
+        'mv {S}/wcase {S}/w2 && mv {S}/ldir {S}/WCASE && rm -rf {S}/wcase/d/keep.txt',
+        'mv {S}/wcase {S}/w2 && ln -s {O} {S}/WCASE && rm -rf {S}/wcase/d/keep.txt',
+        'mv {S}/wcase {S}/w2 && cp -R {S}/ldir {S}/WCASE && rm -rf {S}/wcase/d/keep.txt',
+        'mv {S}/wcase {S}/w2 && tar xzf {S}/t.tgz -C {S}/WCASE && rm -rf {S}/wcase/d/keep.txt',
+        'mv {S}/l1 {S}/EMPTY2; tar xzf {S}/t.tgz -C {S}/empty2',
+        'cp {O}/a.txt {S}/EMPTY/c && tar xzf {S}/t.tgz -C {S}/empty',
+    ], 'refused');
+    table(['mv {S}/g.txt {S}/h.txt; rm -rf {S}/wcase/d/keep.txt', 'mv {S}/f.txt {S}/g.txt && rm {S}/a/none','mkdir -p {S}/fresh && tar xzf {S}/t.tgz -C {S}/fresh'], 'pass');
 });
 
 test('a way from a folder walk has a once-key too', POSIX, () =>

@@ -44,6 +44,9 @@ export const isDir = (file: string): boolean =>
     catch { return false; }
 };
 export const under = (file: string, folder: string): boolean => file === folder || file.startsWith(folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`);
+// A path as macOS and Windows may match it: another letter case or Unicode form opens the same file there. For a path an earlier
+// command of the call named, where a match only adds a stop; a test for being inside an allowed folder compares as written.
+export const folded = (file: string): string => file.normalize('NFKD').toUpperCase().toLowerCase();
 
 // The paths a glob word names now, the word itself where it names none; null where the look cannot say (`**`, too many, no time).
 export function globbed(word: string, cwd: string, left?: () => number): string[] | null
@@ -103,7 +106,7 @@ const madeBy = (before: readonly Part[], folder: string): boolean =>
 // A move, a link, an unpacking or a recursive copy can bring a link to a place at or above the target; this command's own copy is it.
 const broughtThere = (target: string, before: readonly Part[]): boolean =>
     before.some((part) => ['mv', 'ln', 'tar'].includes(part.name) || (part.name === 'cp' && recurses(part)))
-    && fillsOf(before).some((fill) => (fill.kind === 'move' || (fill.kind === 'copy' && fill.dest !== target)) && under(target, fill.dest));
+    && fillsOf(before).some((fill) => (fill.kind === 'move' || (fill.kind === 'copy' && fill.dest !== target)) && under(folded(target), folded(fill.dest)));
 
 // Whether a write or a delete at this path stays in the scratchpad: each parent a real folder there, or one an earlier `mkdir`
 // makes, the path itself no link and no file with a second name, and nothing moved, linked or unpacked over it before.

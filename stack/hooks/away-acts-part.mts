@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { gitRead } from './away-acts-git.mts';
-import { absOf, fillsOf, globbed, isDir, landsIn, under, type Fill } from './away-acts-lands.mts';
+import { absOf, fillsOf, folded, globbed, isDir, landsIn, under, type Fill } from './away-acts-lands.mts';
 import { credentialPlace, dataNamed, lookThrough } from './away-acts-places.mts';
 import {
     CONTENT_READERS, COPY_FLAGS, COPY_RECURSES,DIFF_WALK_CLUSTER, EXEC_GREP_FLAGS, FIND_BARE,FIND_NAME_FLAG, FIND_PRINTS, FIND_VALUE, FIND_WIDENS,
@@ -83,10 +83,11 @@ const WHOLE: WalkFilter = { include: [], exclude: [], excludeDir: [], follow: tr
 function content(file: string, walk: WalkFilter | null, judge: Judge): Judged
 {
     const { ctx, tools } = judge;
-    const fill = judge.fills.find((one) => under(path.resolve(file), one.dest));
+    const fill = judge.fills.find((one) => under(folded(path.resolve(file)), folded(one.dest)));
     if (fill)
     {
-        if (fill.kind === 'move') return 'other';
+        // Under another spelling of the path, what of the source stands there cannot be said.
+        if (fill.kind === 'move' || !under(path.resolve(file), fill.dest)) return 'other';
         if (fill.kind === 'redirect') return 'plain';
         // What a copy put there is what its source holds.
         return content(`${fill.src}${path.resolve(file).slice(fill.dest.length)}`, walk, { ...judge, fills: [] });
