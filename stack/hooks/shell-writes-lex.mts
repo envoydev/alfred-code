@@ -324,7 +324,8 @@ export function lexCore(text: string, doc: boolean, eof = true): LexResult {
         if (text[i + 1] === '#') { // a PowerShell block comment
           const end = blockEnds ? text.indexOf('#>', i + 2) : -1;
           if (end < 0) blockEnds = false;
-          if (end > 0) { comments.push([i, end + 2]); i = end + 1; }
+          if (end > f.lim) doubtAt(i, PARTED_WHY); // the backtick or string ends first: `#` is read as bash reads it
+          else if (end > 0) { comments.push([i, end + 2]); i = end + 1; }
           break;
         }
         if (text[i + 1] !== '<') break;

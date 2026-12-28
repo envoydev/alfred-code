@@ -32,6 +32,30 @@ test('the lexer ends, and marks as unread a text its reading has parted on', () 
   }
 });
 
+// A PowerShell `<# ... #>` ends at the backtick or string it opened in: bash reads `#` there and runs what follows.
+test('a block comment that would jump its backtick hides nothing, and an honest one passes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lex-block-'));
+  const home = path.join(dir, 'home');
+  const project = path.join(dir, 'project');
+  for (const folder of [home, path.join(project, '.claude')]) fs.mkdirSync(folder, { recursive: true });
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: project });
+  fs.writeFileSync(path.join(project, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\n');
+  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), '{}');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, 'acct'), CLAUDE_PROJECT_DIR: project };
+  const verdict = (tool: string, command: string): string => {
+    const input = JSON.stringify({ session_id: 'lex', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: project });
+    const run = child([path.join(HOOKS, 'shell-guards.js')], input, env, project);
+    return /"permissionDecision":"(\w+)"/.exec(run.stdout)?.[1] ?? (run.status === 2 ? 'deny' : 'pass');
+  };
+  try {
+    for (const act of ['rm -rf ~', 'git push --force origin main', 'echo x > .claude/settings.json'])
+      for (const command of [`echo \`<# \`; ${act} #>`, `echo $((echo <# ) ); ${act} #>`])
+        assert.match(verdict('Bash', command), /^(ask|deny)$/, command);
+    for (const command of ['Get-Date <# rm -rf ~ #>', '<# note #> Get-ChildItem', '<#\n  git push --force origin main\n  echo x > .claude/settings.json\n#>\nGet-ChildItem'])
+      assert.equal(verdict('PowerShell', command), 'pass', command);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a guard asks or denies a delete beside such a text', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lex-ends-'));
   // the project stands beside the home folder: a delete of `~/x` is outside it
